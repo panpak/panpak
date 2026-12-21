@@ -1087,30 +1087,39 @@ Status of the project: pre-beta.
   read, not measured). So when the user copies a file in a GTK 4 file manager, an app that reads the clipboard while it is in front (KL-7
   above: the clipboard is not mediated) can take that file, read and write, without a paste. Flatpak apps can do the same.
   Predictable keys (CVE-2026-55889): before xdg-desktop-portal 1.22.1 (the commit "file-transfer: Use xdp_generate_key to avoid
-  stealing of transfers", between the tags 1.22.0 and 1.22.1) the key is made of decimal digits from `g_random_int`, which is not a
-  cryptographic generator, so a program that collects keys might guess the next ones. Of the systems of the compatibility matrix this is
-  Ubuntu 24.04 and the systems built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3)
-  and Ubuntu 26.04 (1.21.1; its package names no fix for it in its changelog, and its keys are 39 decimal digits, measured on the
-  maintainer's computer with tests/privbus.py G); the versions are those of the compatibility matrix of 2026-12-20 (read in package
-  lists, or deduced from the base system), not measured on each. Fedora 45 has
-  1.22.1 (measured on the VM). What holds for a Panpak app there: it reaches the document portal only through the router, which serves
-  `RetrieveFiles` alone, one drag at a time and 20 a minute for each copy of the app; the methods that name documents (`List`, `Lookup`,
-  `Info`, `GetMountPoint`, and the `Add` methods) do not reach the portal (the proxy has no rule for its name; `ServiceUnknown`, measured
-  with tests/privbus.py G). So a Panpak app sees only the keys of the drags made onto it, and can try a guessed key 20 times a minute; a
-  file it takes that way still passes the rule of the destination below. Whether that many tries can be enough is not measured. A Flatpak
-  app calls the portal directly, with no such limit, and a program of the host can too.
+  stealing of transfers", between the tags 1.22.0 and 1.22.1) the key of a transfer is made of decimal digits from `g_random_int`,
+  GLib's Mersenne Twister, which is not a cryptographic generator: from enough of its outputs its state can be rebuilt and the next keys
+  guessed (https://github.com/flatpak/xdg-desktop-portal/security/advisories/GHSA-c5cf-79w8-pvfh). At 1.21.1 the key is four outputs printed as two 64-bit numbers, up to 40 digits (read in
+  `document-portal/file-transfer.c` at the tag; one key measured here had 39); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
+  tags). The same process makes the identifier of every new document from the same generator (`document-portal.c`, one 32-bit output
+  printed in hexadecimal, read at 1.18.4 and 1.21.1; at 1.22.1 a random token). Of the systems Panpak looks at, Ubuntu 24.04 and the systems
+  built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3) and Ubuntu 26.04 (1.21.1) have
+  such a portal; Fedora Kinoite 45, Aurora, Bazzite and Vanilla OS 2 are known only as 1.22, so they may too. These versions come from a
+  survey of package lists of 2026-12-20 (not in the repository; some deduced from the base system), not measured on each. Ubuntu 26.04 was
+  measured on the maintainer's computer: package 1.21.1+ds-1ubuntu3.1, whose changelog names no fix for it, and keys of decimal digits
+  (docs/bench-data/drag-and-drop-2026-12-21/privbus-G.txt). Fedora 45 has 1.22.1 (measured on the VM). What holds for a Panpak app there:
+  it reaches the document portal only through the router, which serves `RetrieveFiles` alone, one drag at a time and 20 a minute for each
+  copy of the app; the methods that name or add documents (`List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull`) get
+  `ServiceUnknown` from the proxy (measured, privbus-G.txt). It still sees outputs of the generator: the keys of the drags made onto it
+  and of files copied while it is in front (above), and the identifier in the path of every document it is given, up to 4096 in one drag
+  and one for each choice in the file dialog. So collecting outputs is in its reach; whether that is enough to guess another app's key,
+  and to win the race for it with 20 tries a minute, is not measured (deduced from the upstream code). A file it takes that way still passes
+  the rule of the destination below. A Flatpak app calls the portal directly, with no such limit, and a program of the host can too.
   Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following
-  its links, so the portal and the actor get the file a link points to and never see the link. The actor decides from that destination:
-  for a file or folder that the app does not reach yet, a drag gives nothing, and a notification says why, when the destination is in
-  `/proc`, `/sys` or `/dev`, inside a hidden folder of the home folder (a first name that starts with a dot), the home folder or a folder
-  that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos, as `user-dirs.dirs` names them; the
-  notification says to drag what is needed or to give the folder with the dialog). What the app already reaches passes as before
-  (measured before and after the rule with a link the app could have planted, 2026-12-21, docs/bench-data/drag-and-drop-2026-12-21/
-  destination-rule.txt, and in tests/privbus.py G). Residual: an app that makes a link in a folder it can write (its own folders, a folder
-  it got with write) to a single file or an ordinary folder that it does not reach gets that file or folder, read and write where the
-  user can write it, for the session, if the user drags the link onto it (seen in a lab run before the rule, link-lab.txt in the same
-  folder; Flatpak apps
-  deduced to get the same, not measured). An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
+  its links, so the portal and the actor get the file a link points to and never see the link. The actor decides from the destination
+  instead, on the object it has opened (a link put in place after a first look changes nothing): for a file or folder that is not under a
+  folder the app can write, a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys` or `/dev`,
+  inside a hidden folder of the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home),
+  the home folder or a folder that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos: the folders
+  `user-dirs.dirs` names, wherever they are, or the default names of those it does not name; when the file is there but cannot be read
+  whole, every folder directly in the home counts). Without a known home folder nothing is given. Measured before and after the rule with
+  links the app could have planted, 2026-12-21 (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt), and in tests/privbus.py G.
+  Residual: an app that makes a link in a folder it can write, to a file or folder that the rule lets through, gets that file or folder,
+  read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab run before the rule,
+  link-lab.txt in the same folder). The rule lets through more than single files: `/tmp`, `/etc`, `/var`, `$XDG_RUNTIME_DIR` (with the
+  folders of the keyring and of GnuPG), removable drives under `/run/media`, other users' homes the user can read, and a folder that holds
+  a main folder below the top of the home, each whole. Flatpak apps are deduced to get the same through a link (not measured), without
+  the rule. An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's

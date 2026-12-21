@@ -146,18 +146,6 @@ msgstr "Isolamento parziale:"
 msgid "Reduced isolation:"
 msgstr "Isolamento ridotto:"
 
-msgid "The app cannot get your whole home folder, or a folder that holds it, by a drag."
-msgstr "L'app non può ricevere con un trascinamento l'intera home, né una cartella che la contiene."
-
-msgid "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
-msgstr "L'app non può ricevere con un trascinamento l'intera cartella {folder}. Trascina i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
-
-msgid "The app cannot get {place} by a drag: it is a place of the system."
-msgstr "L'app non può ricevere {place} con un trascinamento: è un posto del sistema."
-
-msgid "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
-msgstr "L'app non può ricevere {place} con un trascinamento: è in una cartella nascosta della tua home, dove i programmi tengono le loro impostazioni e le loro chiavi."
-
 msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr "su questo sistema Panpak non può tenere le sue app in uno spazio separato dal resto del computer"
 
@@ -307,6 +295,18 @@ msgstr "La protezione delle pagine web di {name} non è attiva. Per attivarla, P
 
 msgid "Start without protection"
 msgstr "Avvia senza protezione"
+
+msgid "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop."
+msgstr "{name} non può ricevere con un trascinamento l'intera cartella home, né una cartella che la contiene."
+
+msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr "{name} non può ricevere con un trascinamento l'intera cartella {folder}. Trascina solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
+msgid "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys."
+msgstr "{name} non può ricevere {place} con un trascinamento: è dentro una cartella nascosta della tua cartella home, dove i programmi tengono impostazioni e chiavi."
+
+msgid "{name} cannot receive {place} by drag and drop: it is part of the system."
+msgstr "{name} non può ricevere {place} con un trascinamento: è una parte del sistema."
 
 msgid "{name} started without its web page protection, for this start only."
 msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."

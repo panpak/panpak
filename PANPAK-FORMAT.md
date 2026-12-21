@@ -3132,11 +3132,12 @@ not 1 to 64 letters, digits or `_`, a call with descriptors, and more than 4 cal
 folder the app can write as its own path, any other as a document of `panpak.<id>` for the session (`AddFull` with `reuse_existing`, without
 `persistent`), `read`, and `write` where the user can write the file. The portal does not tell a host caller whether the sender opened the
 transfer for writing (GTK and Qt do, Chromium does not), so a read-only transfer is given as writable too (THREAT-MODEL.md, KL-7). The
-sender has already followed every link, so the actor MUST decide from the destination: for a file or folder that is not under a folder the
-app already reaches, it MUST give nothing of the drag, and SHOULD tell the user why in a notification, when a destination is in `/proc`,
-`/sys` or `/dev`, inside a hidden folder of the home folder (a first name that starts with `.`), the home folder or a folder that holds it,
-or one of the main folders of `user-dirs.dirs` as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS`, or their
-default names when the file does not name them). At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The same key works once: the senders start the transfer with
+sender has already followed every link, so the actor MUST decide from the destination, on the object it has opened: for a file or
+folder that is not under a folder the app can write, it MUST give nothing of the drag, and SHOULD tell the user why in a notification,
+when a destination is in `/proc`, `/sys` or `/dev`, inside a hidden folder of the home folder (a first name that starts with `.`), the home
+folder or a folder that holds it, or one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS`
+of `user-dirs.dirs`, wherever the file puts them, or their default names when it does not name them; when the file is there but cannot be
+read whole, every folder directly in the home folder). Without a known home folder it MUST give nothing. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The same key works once: the senders start the transfer with
 `autostop`, so the first caller that retrieves the files ends it.
 
 The runtime reports the state of this layer in `doctor`.

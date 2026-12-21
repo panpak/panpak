@@ -21,11 +21,14 @@ pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {n
 
 // A drag that the runtime refuses (docs/FILE-CHOOSER.md 11): the destination is checked, never a link, which the sender has already followed.
 pub const DROP_REFUSED_TITLE: &str = "Panpak: drag refused";
-pub const DROP_SYSTEM: &str = "The app cannot get {place} by a drag: it is a place of the system.";
-pub const DROP_HIDDEN: &str = "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys.";
+pub const DROP_SYSTEM: &str =
+    "{name} cannot receive {place} by drag and drop: it is part of the system.";
+pub const DROP_HIDDEN: &str =
+    "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys.";
 pub const DROP_HOME: &str =
-    "The app cannot get your whole home folder, or a folder that holds it, by a drag.";
-pub const DROP_MAIN: &str = "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder.";
+    "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop.";
+pub const DROP_MAIN: &str =
+    "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
 
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";

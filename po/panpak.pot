@@ -424,18 +424,6 @@ msgstr ""
 msgid "The app can read the files in {folders}."
 msgstr ""
 
-msgid "The app cannot get your whole home folder, or a folder that holds it, by a drag."
-msgstr ""
-
-msgid "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
-msgstr ""
-
-msgid "The app cannot get {place} by a drag: it is a place of the system."
-msgstr ""
-
-msgid "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
-msgstr ""
-
 msgid "The app closed right after starting (error code {code})."
 msgstr ""
 
@@ -953,6 +941,18 @@ msgid "{name} asks for new permissions, but there is no window to show them to y
 msgstr ""
 
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
+msgstr ""
+
+msgid "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop."
+msgstr ""
+
+msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr ""
+
+msgid "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys."
+msgstr ""
+
+msgid "{name} cannot receive {place} by drag and drop: it is part of the system."
 msgstr ""
 
 msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."

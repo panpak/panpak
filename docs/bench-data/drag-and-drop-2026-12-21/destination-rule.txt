@@ -30,6 +30,7 @@ commit bbe3473f, dirty: False, stub 39dbe3d7c0dbdab1
 4. the whole Pictures by the file dialog (a folder), app without it: answers [[0, ['uris']]] in_doc_folder True listing ['pic.txt'] 
 
 ## after (9164ebe9)
+(Each line ends with the last Notify call the monitor has seen so far, with its number: case 2 sent none, so it repeats #3.)
 commit 9164ebe9, dirty: False, stub f56c23a7b17299e4
 1. link to hidden-file, app without permissions: REFUSED | runtime: panpak: drag: The app cannot get ~/.hidden/secret.txt by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys. | notification #1: "Panpak: drag refused" / "The app cannot get ~/.hidden/secret.txt by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
 1. link to hidden-folder, app without permissions: REFUSED | runtime: panpak: drag: The app cannot get ~/.hidden/conf by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys. | notification #2: "Panpak: drag refused" / "The app cannot get ~/.hidden/conf by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."

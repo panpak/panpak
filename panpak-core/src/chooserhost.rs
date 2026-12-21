@@ -19,6 +19,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct HostCtx {
     /// `panpak.<id>`.
     pub app_id: String,
+    /// The name of the app as the user sees it, for the notifications of the actor.
+    pub app_name: String,
     /// `$XDG_RUNTIME_DIR` of the user: the documents appear under `<it>/doc` for the app.
     pub runtime_dir: String,
     /// Folders the app can write on the host (its own, and the user folders and home paths with `rw`): a link inside one of them is not trusted. Set by
@@ -418,18 +420,14 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             None => to_share.push(i),
         }
     }
-    // What the app does not reach yet: the destination decides (a link the app made is never seen: the sender opened the file through it).
     if !to_share.is_empty() {
-        let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
-        let mains = main_folders(home.as_deref());
-        for &i in &to_share {
-            let real = std::fs::canonicalize(&paths[i]).unwrap_or_else(|_| paths[i].clone());
-            if let Some(why) = drop_problem(&real, home.as_deref(), &mains) {
-                return Err(Refused(why).into());
-            }
-        }
-    }
-    if !to_share.is_empty() {
+        // What the app does not reach yet: the destination decides (a link the app made is never seen: the sender opened the file through it). It is
+        // decided on the object that was opened (below), so a link put in place after a first look changes nothing. Without a known home folder
+        // nothing is given: the rules of hidden places, of the home and of the main folders could not hold.
+        let Some(home) = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) else {
+            bail!("the home folder is not known, so nothing of the drag is given");
+        };
+        let mains = main_folders(&home);
         let dv =
             docshare::documents_version(&mut conn).context("the document portal is not running")?;
         let mut link_roots = ctx.roots().to_vec();
@@ -443,6 +441,14 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
                 .iter()
                 .map(|&i| docshare::open_existing(&paths[i], &link_roots))
                 .collect::<Result<_>>()?;
+            for it in &items {
+                let real = opened_path(it)?;
+                if let Some(why) =
+                    drop_problem(&ctx.app_name, &real, it.is_dir, Some(&home), &mains)
+                {
+                    return Err(Refused(why).into());
+                }
+            }
             let mut docs = Docs {
                 conn: &mut conn,
                 version: dv,
@@ -457,76 +463,142 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The main folders of the user (desktop, documents, downloads, music, pictures, videos), from `user-dirs.dirs` or the default names, as they are on disk.
-fn main_folders(home: Option<&std::path::Path>) -> Vec<PathBuf> {
-    let Some(home) = home else {
-        return Vec::new();
-    };
-    let text = dirs::config_dir()
-        .map(|c| c.join("user-dirs.dirs"))
-        .and_then(|f| {
-            use std::io::Read;
-            let mut s = String::new();
-            std::fs::File::open(f)
-                .ok()?
-                .take(64 << 10)
-                .read_to_string(&mut s)
-                .ok()?;
-            Some(s)
-        });
-    let named = text
-        .as_deref()
-        .and_then(|t| crate::userdirs::parse_user_dirs(t, home).ok())
-        .unwrap_or_default();
-    [
-        ("desktop", "Desktop"),
-        ("documents", "Documents"),
-        ("download", "Downloads"),
-        ("music", "Music"),
-        ("pictures", "Pictures"),
-        ("videos", "Videos"),
-    ]
-    .iter()
-    .filter_map(|(name, default)| {
-        let rel = named
-            .get(*name)
-            .cloned()
-            .unwrap_or_else(|| default.to_string());
-        // An empty name points the folder at the home folder, which the rule of the home already covers.
-        (!rel.is_empty()).then(|| {
-            let p = home.join(rel);
-            std::fs::canonicalize(&p).unwrap_or(p)
-        })
-    })
-    .collect()
+/// Where an opened file or folder is, from its descriptor (`/proc/self/fd`): the object that will be shared, whatever links led to it.
+fn opened_path(it: &docshare::Opened) -> Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    let p = std::fs::read_link(format!("/proc/self/fd/{}", it.fd.as_raw_fd()))
+        .context("cannot tell where a dragged file is")?;
+    // A file that was deleted meanwhile is named with " (deleted)": it is not given.
+    if !p.is_absolute() || p.as_os_str().as_encoded_bytes().ends_with(b" (deleted)") {
+        bail!("cannot tell where a dragged file is");
+    }
+    Ok(p)
 }
 
-/// A path for a message: below the home folder as `~/...`, without control characters, at most 200 characters.
-fn shown(real: &std::path::Path, home: Option<&std::path::Path>) -> String {
-    let s = match home.and_then(|h| real.strip_prefix(h).ok()) {
-        Some(rel) => format!("~/{}", rel.display()),
-        None => real.display().to_string(),
+/// What counts as the main folders of the user (desktop, documents, downloads, music, pictures, videos), as they are on disk.
+#[derive(Debug, PartialEq, Eq)]
+enum Mains {
+    /// From `user-dirs.dirs`, or the default names.
+    Listed(Vec<PathBuf>),
+    /// `user-dirs.dirs` is there but could not be read whole: every folder directly in the home folder counts.
+    Unknown,
+}
+
+fn main_folders(home: &std::path::Path) -> Mains {
+    use std::io::Read;
+    const MAX: u64 = 64 << 10;
+    let Some(file) = dirs::config_dir().map(|c| c.join("user-dirs.dirs")) else {
+        return Mains::Listed(main_folders_from(None, home));
     };
+    let text = match std::fs::File::open(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Mains::Unknown,
+        Ok(f) => {
+            let mut s = String::new();
+            match f.take(MAX + 1).read_to_string(&mut s) {
+                Ok(n) if (n as u64) <= MAX => Some(s),
+                _ => return Mains::Unknown,
+            }
+        }
+    };
+    Mains::Listed(
+        main_folders_from(text.as_deref(), home)
+            .into_iter()
+            .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
+            .collect(),
+    )
+}
+
+/// The main folders that the text of `user-dirs.dirs` names, or the default name of each one it does not name. This reading only refuses, so it
+/// is wider than the one that grants folders (`userdirs`): a folder outside the home folder counts too, and a line it does not understand is
+/// skipped. A folder pointed at the home folder itself is left out (the rule of the home covers it).
+fn main_folders_from(text: Option<&str>, home: &std::path::Path) -> Vec<PathBuf> {
+    const KEYS: [(&str, &str); 6] = [
+        ("DESKTOP", "Desktop"),
+        ("DOCUMENTS", "Documents"),
+        ("DOWNLOAD", "Downloads"),
+        ("MUSIC", "Music"),
+        ("PICTURES", "Pictures"),
+        ("VIDEOS", "Videos"),
+    ];
+    let named = |key: &str| -> Option<Option<PathBuf>> {
+        let mut found = None;
+        for line in text?.lines() {
+            let Some(value) = line
+                .trim()
+                .strip_prefix("XDG_")
+                .and_then(|r| r.strip_prefix(key))
+                .and_then(|r| r.strip_prefix("_DIR="))
+            else {
+                continue;
+            };
+            let value = value.trim().trim_matches('"');
+            let path = if let Some(rest) = value.strip_prefix("$HOME") {
+                let rest = rest.trim_start_matches('/');
+                (!rest.is_empty()).then(|| home.join(rest))
+            } else if value.starts_with('/') {
+                Some(PathBuf::from(value))
+            } else {
+                continue;
+            };
+            // The last line wins, as in xdg-user-dirs.
+            found = Some(path.filter(|p| p.as_path() != home));
+        }
+        found
+    };
+    KEYS.iter()
+        .filter_map(|(key, default)| match named(key) {
+            Some(p) => p,
+            None => Some(home.join(default)),
+        })
+        .collect()
+}
+
+/// A text for a notification: a control character, or one that turns the direction of the text, becomes `?`; the three characters of markup are
+/// written as entities, since notification services may read markup in the body; at most 200 characters.
+fn clean_text(s: &str) -> String {
     let s: String = s
         .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| {
+            if c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                '?'
+            } else {
+                c
+            }
+        })
         .collect();
-    if s.chars().count() > 200 {
+    let s = if s.chars().count() > 200 {
         format!("{}...", s.chars().take(200).collect::<String>())
     } else {
         s
-    }
+    };
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// A path for a message: below the home folder as `~/...`, cleaned for a notification.
+fn shown(real: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    clean_text(&match home.and_then(|h| real.strip_prefix(h).ok()) {
+        Some(rel) => format!("~/{}", rel.display()),
+        None => real.display().to_string(),
+    })
 }
 
 /// Why a file or folder of a drag, which the app does not reach yet, is not given: a place of the system, anything in a hidden folder of the home folder, the
 /// home folder or a folder that holds it, a main folder as a whole. `None` for anything else. `real` is the destination with its links followed.
 fn drop_problem(
+    name: &str,
     real: &std::path::Path,
+    is_dir: bool,
     home: Option<&std::path::Path>,
-    mains: &[PathBuf],
+    mains: &Mains,
 ) -> Option<String> {
     use crate::{i18n, messages as m};
-    let place = || vec![("place", shown(real, home))];
+    let name = || ("name", clean_text(name));
+    let place = || vec![name(), ("place", shown(real, home))];
     if ["/proc", "/sys", "/dev"]
         .iter()
         .any(|p| real.starts_with(p))
@@ -535,7 +607,7 @@ fn drop_problem(
     }
     if let Some(h) = home {
         if h.starts_with(real) {
-            return Some(i18n::tr(m::DROP_HOME).into_owned());
+            return Some(i18n::fill(&i18n::tr(m::DROP_HOME), &[name()]));
         }
         if let Ok(rel) = real.strip_prefix(h) {
             if rel
@@ -547,11 +619,18 @@ fn drop_problem(
             }
         }
     }
-    if mains.iter().any(|f| f == real) {
+    let main = match mains {
+        Mains::Listed(list) => list.iter().any(|f| f == real),
+        Mains::Unknown => is_dir && home.is_some_and(|h| real.parent() == Some(h)),
+    };
+    if main {
         let folder = real
             .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        return Some(i18n::fill(&i18n::tr(m::DROP_MAIN), &[("folder", folder)]));
+            .map_or_else(String::new, |n| clean_text(&n.to_string_lossy()));
+        return Some(i18n::fill(
+            &i18n::tr(m::DROP_MAIN),
+            &[name(), ("folder", folder)],
+        ));
     }
     None
 }
@@ -590,19 +669,29 @@ mod tests {
     #[test]
     fn a_drag_never_gives_a_place_of_the_system_a_hidden_folder_the_home_or_a_main_folder() {
         let home = Path::new("/home/u");
-        let mains = vec![
+        // A localized name (Italian for Pictures) on purpose: the rule takes the names of user-dirs.dirs.
+        let mains = Mains::Listed(vec![
             PathBuf::from("/home/u/Immagini"),
             PathBuf::from("/home/u/Documents"),
-        ];
-        let why =
-            |p: &str| crate::i18n::in_english(|| drop_problem(Path::new(p), Some(home), &mains));
-        assert!(why("/proc/self/environ")
-            .unwrap()
-            .contains("a place of the system"));
+        ]);
+        let why = |p: &str| {
+            crate::i18n::in_english(|| {
+                drop_problem(
+                    "Example",
+                    Path::new(p),
+                    !p.ends_with(".txt") && !p.contains("id_"),
+                    Some(home),
+                    &mains,
+                )
+            })
+        };
+        assert!(why("/proc/self/environ").unwrap().contains(
+            "Example cannot receive /proc/self/environ by drag and drop: it is part of the system"
+        ));
         assert!(why("/dev/shm").is_some() && why("/sys").is_some());
         let hidden = why("/home/u/.ssh/id_ed25519").unwrap();
         assert!(
-            hidden.contains("~/.ssh/id_ed25519") && hidden.contains("hidden folder"),
+            hidden.contains("~/.ssh/id_ed25519") && hidden.contains("inside a hidden folder"),
             "{hidden}"
         );
         assert!(why("/home/u/.config").is_some() && why("/home/u/.bashrc").is_some());
@@ -610,7 +699,7 @@ mod tests {
         assert!(why("/home").is_some() && why("/").is_some());
         let main = why("/home/u/Immagini").unwrap();
         assert!(
-            main.contains("whole Immagini folder") && main.contains("Choose folder"),
+            main.contains("whole Immagini folder") && main.contains("Choose Folder"),
             "{main}"
         );
         // Files and folders inside a main folder, a hidden name deeper down, and places out of the home pass.
@@ -629,17 +718,111 @@ mod tests {
     }
 
     #[test]
+    fn the_rule_reads_the_object_that_was_opened_not_the_path() {
+        let base = std::env::temp_dir().join(format!("panpak-opened-{}", std::process::id()));
+        let home = base.join("home");
+        std::fs::create_dir_all(home.join(".secret/keys")).unwrap();
+        std::fs::create_dir_all(home.join("Dragged")).unwrap();
+        // A folder of the path swapped for a link after a first look (the case of a race): the path has no hidden name, but the object it opens is
+        // inside the hidden folder, and that is what the rule sees.
+        symlink(home.join(".secret"), home.join("Dragged/ordinary-name")).unwrap();
+        let it = docshare::open_existing(&home.join("Dragged/ordinary-name/keys"), &[]).unwrap();
+        let real = opened_path(&it).unwrap();
+        assert_eq!(
+            real,
+            std::fs::canonicalize(home.join(".secret/keys")).unwrap()
+        );
+        let home = std::fs::canonicalize(&home).unwrap();
+        let why = crate::i18n::in_english(|| {
+            drop_problem(
+                "Example",
+                &real,
+                it.is_dir,
+                Some(&home),
+                &Mains::Listed(Vec::new()),
+            )
+        });
+        assert!(why.unwrap().contains("inside a hidden folder"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn the_main_folders_come_from_user_dirs_or_the_default_names() {
-        let home = std::env::temp_dir().join(format!("panpak-mains-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
-        let got = main_folders(Some(&home));
-        // Whatever the configuration folder of this process says, six folders come back, each in the home folder.
+        let home = Path::new("/home/u");
+        let names = |t: Option<&str>| -> Vec<String> {
+            main_folders_from(t, home)
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect()
+        };
+        // No file: the six default names.
+        assert_eq!(
+            names(None),
+            [
+                "/home/u/Desktop",
+                "/home/u/Documents",
+                "/home/u/Downloads",
+                "/home/u/Music",
+                "/home/u/Pictures",
+                "/home/u/Videos"
+            ]
+        );
+        // The localized names of a file as xdg-user-dirs writes it (Italian, as Fedora writes it), with an unknown key that is not taken.
+        let it = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Scrivania\"\nXDG_DOWNLOAD_DIR=\"$HOME/Scaricati\"\nXDG_TEMPLATES_DIR=\"$HOME/Modelli\"\n\
+                  XDG_DOCUMENTS_DIR=\"$HOME/Documenti\"\nXDG_MUSIC_DIR=\"$HOME/Musica\"\nXDG_PICTURES_DIR=\"$HOME/Immagini\"\nXDG_VIDEOS_DIR=\"$HOME/Video\"\n";
+        assert_eq!(
+            names(Some(it)),
+            [
+                "/home/u/Scrivania",
+                "/home/u/Documenti",
+                "/home/u/Scaricati",
+                "/home/u/Musica",
+                "/home/u/Immagini",
+                "/home/u/Video"
+            ]
+        );
+        // A folder outside the home counts (this reading only refuses); one pointed at the home is left out; a line not understood is skipped and
+        // the default name stays; the last line of a key wins.
+        let odd = "XDG_PICTURES_DIR=\"/data/Pictures\"\nXDG_DESKTOP_DIR=\"$HOME/\"\nXDG_MUSIC_DIR=Music\nXDG_VIDEOS_DIR=\"$HOME/V1\"\nXDG_VIDEOS_DIR=\"$HOME/V2\"\n";
+        let got = names(Some(odd));
         assert!(
-            got.len() <= 6 && got.iter().all(|f| f.starts_with(&home)),
+            got.contains(&"/data/Pictures".to_string())
+                && !got.contains(&"/home/u/Pictures".to_string()),
             "{got:?}"
         );
-        assert!(main_folders(None).is_empty());
-        let _ = std::fs::remove_dir(&home);
+        assert!(
+            !got.iter().any(|p| p == "/home/u" || p == "/home/u/Desktop"),
+            "{got:?}"
+        );
+        assert!(
+            got.contains(&"/home/u/Music".to_string())
+                && got.contains(&"/home/u/V2".to_string())
+                && !got.contains(&"/home/u/V1".to_string()),
+            "{got:?}"
+        );
+        // A file that is there but cannot be read whole: every folder directly in the home counts as a main folder.
+        let why = |p: &str| {
+            crate::i18n::in_english(|| {
+                drop_problem(
+                    "Example",
+                    Path::new(p),
+                    !p.ends_with(".txt"),
+                    Some(home),
+                    &Mains::Unknown,
+                )
+            })
+        };
+        assert!(why("/home/u/Bilder")
+            .unwrap()
+            .contains("whole Bilder folder"));
+        assert_eq!(why("/home/u/Bilder/2026"), None);
+        assert_eq!(why("/home/u/notes.txt"), None);
+    }
+
+    #[test]
+    fn a_path_in_a_notification_has_no_markup_and_no_turn_of_direction() {
+        let shown = shown(Path::new("/srv/<b>a&b</b>\u{202e}txt.exe"), None);
+        assert_eq!(shown, "/srv/&lt;b&gt;a&amp;b&lt;/b&gt;?txt.exe");
     }
 
     /// A home with a writable `Downloads`, a read-only `Music` and an ungiven `Private`, in a folder of the test.

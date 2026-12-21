@@ -340,10 +340,21 @@ elif mode == "drag":
         res["error"] = e.message[:160]
     res["start"] = call(D, DP, FT, "StartTransfer", ({},), "(a{sv})")
     res["stop"] = call(D, DP, FT, "StopTransfer", (key,), "(s)")
-    # The methods that name or list documents (the identifiers the portal makes): none reaches the portal from the app. The Add methods take a
-    # descriptor and go the same way (the proxy has no rule for the name); these four need none.
+    # The methods that name or list documents (the identifiers the portal makes), and those that add one: none reaches the portal from the app.
     DI = "org.freedesktop.portal.Documents"
+
+    def call_fd(member, args, sig):
+        fds = Gio.UnixFDList.new()
+        fds.append(os.open("/etc/hostname", os.O_RDONLY))
+        try:
+            c.call_with_unix_fd_list_sync(D, DP, DI, member, GLib.Variant(sig, args), None, Gio.DBusCallFlags.NONE, 3000, fds, None)
+            return "ok"
+        except GLib.Error as e:
+            return "error " + e.message[:120]
     res["documents_calls"] = {
+        "Add": call_fd("Add", (0, True, False), "(hbb)"),
+        "AddNamed": call_fd("AddNamed", (0, "x", True, False), "(hsbb)"),
+        "AddFull": call_fd("AddFull", ([0], 0, "", []), "(ahusas)"),
         "List": call(D, DP, DI, "List", ("",), "(s)"),
         "Lookup": call(D, DP, DI, "Lookup", ("/etc/hostname",), "(s)"),
         "Info": call(D, DP, DI, "Info", ("0",), "(s)"),
@@ -941,7 +952,7 @@ def scenario_drag(lab):
     need(r.get('count') == 1 and r.get('in_doc_folder') and r.get('content') == 'dragged from the host\n', f'G: one file: {r}; the runtime said: {lab.last_out[-400:]}')
     need(r.get('wrote') and (src / 'a.txt').read_text() == 'dragged from the host\nappended by the app\n', f'G: the app could not save into a file the user can write: {r}')
     need(r.get('start', '').startswith('error') and r.get('stop', '').startswith('error'), f'G: StartTransfer and StopTransfer were not refused: {r}')
-    need(all(str(v).startswith('error') for v in r.get('documents_calls', {'x': 'missing'}).values()), f'G: a method of the document portal that names documents reached it: {r.get("documents_calls")}')
+    need(all('ServiceUnknown' in str(v) for v in r.get('documents_calls', {'x': 'missing'}).values()), f'G: a method of the document portal that names or adds documents was not refused by the proxy: {r.get("documents_calls")}')
     print('G   the naming methods of the document portal, from the app:', '; '.join(f'{k}: {str(v)[:90]}' for k, v in r['documents_calls'].items()))
     # The same key again: the transfer stopped at the first retrieval (autostop).
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
@@ -996,13 +1007,19 @@ def scenario_drag(lab):
         need('count' not in r and 'error' in r, f'G: {path} -> {target} was given: {r}')
         need(said in lab.last_out, f'G: the runtime did not say why {path} was refused: {lab.last_out[-400:]}')
         end(p)
+    # An app that can write Pictures (its permission `xdg_dirs` pictures rw) gets the whole folder: it reaches it already.
+    lab.install('org.panpaktest.DropPics', '[[permissions.xdg_dirs]]\nname = "pictures"\naccess = "rw"\n')
+    p, key = drag(True, lab.home / 'Pictures')
+    r = lab.run('org.panpaktest.DropPics', 'drag', '-', 0, 'k:' + key, '')
+    need(r.get('count') == 1 and r.get('listing') == ['p.txt'], f'G: Pictures for an app that can write it: {r}; the runtime said: {lab.last_out[-400:]}')
+    end(p)
     # A file inside a main folder passes.
     p, key = drag(True, lab.home / 'Pictures' / 'p.txt')
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
     need(r.get('count') == 1 and r.get('content') == 'a picture\n', f'G: a file in a main folder: {r}; the runtime said: {lab.last_out[-400:]}')
     end(p)
     print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
-          ' links to hidden places and to a main folder, a main folder and the home refused, a file in a main folder given')
+          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it, a file in a main folder given')
 
 
 def scenario_editor(lab):
