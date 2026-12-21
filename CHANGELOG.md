@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Zig is found in one place, for every script.** `scripts/zig-env.sh` looks for it for `build.sh`, `scripts/ci-local.sh`,
+  `scripts/repro-build.sh`, `scripts/zig-cc` and `scripts/zig-ar`: `PANPAK_ZIG`, the venv `PANPAK_ZIG_VENV`, `zig` on `PATH`, the venvs
+  `.venv-zig` and `target/zig-venv` (the one `build.sh` makes) at the root, the `ziglang` wheel of `python3`, and it takes the first of the
+  pinned version. Before, `scripts/repro-build.sh` and `scripts/zig-cc` did not look in the venvs, and `scripts/ci-local.sh` did not look in
+  `target/zig-venv`, so a run stopped for a Zig that `build.sh` had installed. When none is found, the run says where it looked and the
+  command that makes it. `scripts/ci-local.sh` skips `tests/domain_confirm.py`, which needs the build with the test points, as it skips
+  `tests/failpoints.py`; the CI runs both. Test: `tests/ci_local_levels.py`.
+
 - **Programs run outside the sandbox come only from the system** (THREAT-MODEL.md §2.7). Panpak runs the programs of the system it needs
   outside the sandbox only from `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin`, and only when the file, after its
   links, and the folders on its way belong to root and only root can change them; never from `PATH` or from the program of a running

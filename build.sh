@@ -7,7 +7,8 @@
 # --no-install builds and stops there: the panpak and the runtime installed for this user are left as they are (a build for tests).
 #
 # What it does, in order: checks that the tools it needs are there (and says which are missing); prepares Zig, the C compiler and linker of the
-# build, from the wheel pinned in tools/requirements-zig.txt (a Python environment in target/zig-venv, installed with the hashes checked); adds the Rust
+# build, of the version pinned in tools/requirements-zig.txt (the one scripts/zig-env.sh finds, else the wheel installed in a Python environment
+# in target/zig-venv, with the hashes checked); adds the Rust
 # target x86_64-unknown-linux-musl; builds with `cargo build --locked --release`. Nothing is installed outside this folder, except what rustup keeps (the
 # Rust toolchain of rust-toolchain.toml, and the musl target) and the cargo registry. Zig can also be given: PANPAK_ZIG=/path/to/zig (the version in
 # tools/requirements-zig.txt is required).
@@ -42,7 +43,11 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# 2. Zig.
+# 2. Zig: the pinned one where scripts/zig-env.sh finds it (the one place that looks for it; it finds the root from $0, so it gets the path
+# of a script in scripts/), else the wheel installed in $VENV.
+if [ -z "${PANPAK_ZIG:-}" ]; then
+  PANPAK_ZIG=$(bash -c '. scripts/zig-env.sh && zig_check 2>/dev/null && printf %s "$PANPAK_ZIG"' "$PWD/scripts/build.sh") || PANPAK_ZIG=""
+fi
 if [ -z "${PANPAK_ZIG:-}" ]; then
   if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c 'import ziglang' >/dev/null 2>&1; then
     echo "build.sh: preparing Zig in $VENV (the wheel of tools/requirements-zig.txt, hashes checked; needs network access to PyPI)"

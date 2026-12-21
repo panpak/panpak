@@ -39,8 +39,9 @@
 # build trees are large: not in /tmp). A test that makes a panpak store in the home of the run fails the run; the empty folders of the home are removed
 # at the end, and a home with files left is kept and named.
 #
-# Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: PANPAK_ZIG, `zig` on PATH,
-# the venv PANPAK_ZIG_VENV or `.venv-zig` at the root, or the wheel of `python3`; it must be the pinned version, checked before the first step.
+# Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: found by
+# scripts/zig-env.sh (PANPAK_ZIG, the venv PANPAK_ZIG_VENV, `zig` on PATH, the venvs `.venv-zig` and `target/zig-venv` at the root, the wheel of
+# `python3`); it must be the pinned version, checked before the first step.
 #
 # Priority limits: every heavy step runs under `nice -n 19` and `ionice -c 3`; PANPAK_LOWRUN=<wrapper> puts a wrapper in front instead (a systemd scope with a
 # memory cap, made with systemd-run). Never run it from a graphical terminal's tests by hand with another environment: the runners take the
@@ -133,30 +134,15 @@ fi
 # Zig. Without it --quick failed far down, in clippy, with an error of the C compiler.
 need_zig=true
 
-# The Zig that builds for musl: the one of the pinned wheel (scripts/zig-env.sh finds it); a venv of it on PATH is allowed, but not its python3 (it would hide the system one).
-# The venv is PANPAK_ZIG_VENV, else `.venv-zig` at the root of the repository when it is there.
-if [ -z "${PANPAK_ZIG_VENV:-}" ] && [ -x .venv-zig/bin/python ]; then
-	PANPAK_ZIG_VENV="$PWD/.venv-zig"
-fi
-# It goes on PATH at every level: clippy builds the C of the dependencies with `scripts/zig-cc` too.
-if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
-	if zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null); then
-		export PATH="$zigdir:$PATH"
-	elif [ "$need_zig" = true ]; then
-		echo "PANPAK_ZIG_VENV=$PANPAK_ZIG_VENV: no Python venv with the ziglang wheel there (make it with: python3 -m venv <folder> && <folder>/bin/pip install --require-hashes -r tools/requirements-zig.txt)." >&2
-		exit 2
-	fi
-fi
-# The steps that build for musl need the pinned Zig. Say it now, not at a step far down.
+# The Zig that builds for musl: scripts/zig-env.sh finds it (the order of the places is written there), exports it as PANPAK_ZIG for every
+# step, and says what is missing before the first step, not at a step far down.
 if [ "$need_zig" = true ]; then
-	if [ -z "${PANPAK_ZIG:-}" ] && ! command -v zig >/dev/null 2>&1 && ! python3 -c 'import ziglang' >/dev/null 2>&1; then
-		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. Every level needs it: clippy builds C with scripts/zig-cc." >&2
-		exit 2
-	fi
 	# zig-env.sh finds the root from $0: give it the path of this script from the root (the folder is already the root).
-	if ! bash -c '. scripts/zig-env.sh && zig_check' "$PWD/scripts/ci-local.sh"; then
+	if ! PANPAK_ZIG=$(bash -c '. scripts/zig-env.sh && zig_check && printf %s "$PANPAK_ZIG"' "$PWD/scripts/ci-local.sh"); then
+		echo "Every level needs it: clippy builds C with scripts/zig-cc." >&2
 		exit 2
 	fi
+	export PANPAK_ZIG
 fi
 
 lowrun() {
@@ -296,7 +282,7 @@ if [ "$level" = round ]; then
 		printf '%s\n' "$changed" | grep -qx "$script" || continue
 		ran="$ran$script"$'\n'
 		case "$script" in
-		tests/failpoints.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac
@@ -325,7 +311,7 @@ if [ "$level" = full ]; then
 		secs=${t%%:*}
 		script=${t##*:}
 		case "$script" in
-		tests/failpoints.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac
