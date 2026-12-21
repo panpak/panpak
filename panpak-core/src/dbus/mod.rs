@@ -24,6 +24,8 @@ pub use rules::{
     a11y_proxy_args, check_dbus_own, id_own_problem, mpris_alias_for, own_name_problem, proxy_args,
     router_config, BusNeeds, MAX_OWN, PORTAL, TRAY_WATCHER,
 };
+#[cfg(test)]
+pub use systemd::own_manager_name;
 pub use systemd::{
     attach_processes, grant_document, manager_on_bus, portal_id_from_unit, scope_name,
     service_properties, start_scope, start_service, unit_active_state, DocumentGrant, NO_SUCH_UNIT,

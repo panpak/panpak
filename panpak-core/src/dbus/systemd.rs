@@ -275,6 +275,20 @@ pub fn manager_on_bus(conn: &mut Connection) -> Result<bool> {
     }
 }
 
+/// For tests: take the name of the user's systemd on a bus, as a stand-in that never answers its calls.
+#[cfg(test)]
+pub fn own_manager_name(conn: &mut Connection) -> Result<()> {
+    conn.call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        vec![Value::str("org.freedesktop.systemd1"), Value::U32(0)],
+        vec![],
+    )?;
+    Ok(())
+}
+
 /// The name systemd gives the error of a unit that is not loaded.
 pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 

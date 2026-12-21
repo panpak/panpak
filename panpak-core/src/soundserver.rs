@@ -120,31 +120,34 @@ pub fn user_systemd(rt: &Path) -> bool {
 }
 
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
-/// systemd to ask; `None` when it is there and did not answer, so the answer is not known.
-fn socket_unit_listening() -> Option<bool> {
+/// systemd to ask; `None` when it is there and did not answer, so the answer is not known. `start`: for a start, which asks the bus also
+/// without `systemd/private`; else for what is shown, which never asks it then (the text says the socket of the session, which is wider).
+fn socket_unit_listening(start: bool) -> Option<bool> {
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     else {
         return Some(false);
     };
-    socket_unit_listening_in(&rt)
+    socket_unit_listening_in(&rt, start)
 }
 
 /// `socket_unit_listening` for the runtime folder `rt`.
-fn socket_unit_listening_in(rt: &Path) -> Option<bool> {
-    // Without `systemd/private` there is no user systemd (as for `user_systemd`): nothing listens, and the bus is not asked. With it, a
-    // systemd without its bus or its name on the bus yet cannot say: not known.
-    if !systemd_private(rt) {
+fn socket_unit_listening_in(rt: &Path, start: bool) -> Option<bool> {
+    // For what is shown, without `systemd/private` there is no user systemd (as for `user_systemd`), and the bus is not asked. For a start,
+    // no user systemd is neither that socket nor the name of systemd on the bus; a systemd that is there and not on its bus yet cannot say:
+    // not known.
+    let private = systemd_private(rt);
+    if !private && !start {
         return Some(false);
     }
     let bus = rt.join("bus");
     if !bus.exists() {
-        return None;
+        return (!private).then_some(false);
     }
     let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
     if !crate::dbus::manager_on_bus(&mut c).ok()? {
-        return None;
+        return (!private).then_some(false);
     }
     crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT)
         .ok()
@@ -159,18 +162,27 @@ pub const SESSION_SOCKET_UNIT: &str = "pipewire-pulse.socket";
 /// process of that name runs. The version of PipeWire comes from the libpipewire loaded by any PipeWire process of the user. For what is shown
 /// (doctor, the explanation of `audio`): a systemd that does not answer counts as no server, so the text says the socket of the session.
 pub fn find_server() -> Option<Server> {
-    find_server_checked().unwrap_or(None)
+    server_of_session(false).unwrap_or(None)
 }
 
 /// `find_server`, with an error when the user's systemd had to be asked and did not answer: the server is not known, which never gives the
 /// socket of the session to a start.
 pub fn find_server_checked() -> Result<Option<Server>, String> {
-    from_processes(&user_processes(), socket_unit_listening, |pid| {
-        std::fs::read_to_string(format!("/proc/{pid}/maps"))
-            .ok()
-            .as_deref()
-            .and_then(libpipewire_code)
-    })
+    server_of_session(true)
+}
+
+/// The two above: `start` as for `socket_unit_listening`.
+fn server_of_session(start: bool) -> Result<Option<Server>, String> {
+    from_processes(
+        &user_processes(),
+        || socket_unit_listening(start),
+        |pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/maps"))
+                .ok()
+                .as_deref()
+                .and_then(libpipewire_code)
+        },
+    )
 }
 
 fn from_processes(
@@ -1905,10 +1917,13 @@ mod tests {
             ensure_server(d.as_path(), ok(Some(Server::PulseAudio))),
             Err(NotUsed::NotPipewire)
         );
-        assert_eq!(
-            ensure_server(d.as_path(), ok(pw(Some(1611)))),
-            Err(NotUsed::NoSystemd)
-        );
+        // What the system lacks by design (the programs) comes first; with them, no user systemd.
+        let got = ensure_server(d.as_path(), ok(pw(Some(1611))));
+        match (pipewire_program(), pw_config_here()) {
+            (Some(_), Some(_)) => assert_eq!(got, Err(NotUsed::NoSystemd)),
+            (None, _) => assert_eq!(got, Err(NotUsed::NoPipewire)),
+            (_, None) => assert_eq!(got, Err(NotUsed::NoPwConfig)),
+        }
         assert!(!d.as_path().join(SOUND_DIR).exists(), "nothing made");
     }
 
@@ -2004,11 +2019,26 @@ mod tests {
             |e| *e == NotUsed::NoSystemd,
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
         );
+        // Without `systemd/private` but with somebody that has the name of systemd on the bus: what is shown does not ask the bus (the
+        // socket of the session, wider); a start asks it, and a systemd that cannot say is not known, so the server is expected.
+        let mut owner =
+            crate::dbus::Connection::open(&d.join("bus"), Duration::from_secs(5)).unwrap();
+        crate::dbus::own_manager_name(&mut owner).unwrap();
+        assert_eq!(socket_unit_listening_in(d.as_path(), false), Some(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rt = d.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(socket_unit_listening_in(rt.as_path(), true));
+        });
+        // The owner never answers the question of the unit: the call ends with its time limit, or with an error.
+        assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), None);
+        drop(owner);
         // With `systemd/private`, systemd is there and not on its bus yet (login): not ready, never the socket of the session.
         std::fs::create_dir_all(d.join("systemd")).unwrap();
         std::fs::write(d.join("systemd/private"), "").unwrap();
         assert!(user_systemd(d.as_path()));
-        assert_eq!(socket_unit_listening_in(d.as_path()), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), true), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), false), None);
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("not on the bus yet")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
@@ -2018,7 +2048,8 @@ mod tests {
         // And without the bus at all.
         std::fs::remove_file(d.join("bus")).unwrap();
         assert!(user_systemd(d.as_path()));
-        assert_eq!(socket_unit_listening_in(d.as_path()), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), true), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), false), None);
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("has no bus yet")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
@@ -2035,7 +2066,7 @@ mod tests {
         let d = scratch("nobusask");
         let l = std::os::unix::net::UnixListener::bind(d.join("bus")).unwrap();
         l.set_nonblocking(true).unwrap();
-        assert_eq!(socket_unit_listening_in(d.as_path()), Some(false));
+        assert_eq!(socket_unit_listening_in(d.as_path(), false), Some(false));
         assert!(
             matches!(l.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
             "the bus was asked"
