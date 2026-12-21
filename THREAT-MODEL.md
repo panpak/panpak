@@ -1090,7 +1090,8 @@ Status of the project: pre-beta.
   stealing of transfers", between the tags 1.22.0 and 1.22.1) the key of a transfer is made of decimal digits from `g_random_int`,
   GLib's Mersenne Twister, which is not a cryptographic generator: from enough of its outputs its state can be rebuilt and the next keys
   guessed (https://github.com/flatpak/xdg-desktop-portal/security/advisories/GHSA-c5cf-79w8-pvfh). At 1.21.1 the key is four outputs printed as two 64-bit numbers, up to 40 digits (read in
-  `document-portal/file-transfer.c` at the tag; a key measured here had 40, privbus-G.txt); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
+  `document-portal/file-transfer.c` at the tag; the length varies, since the numbers have no leading zeros: the key in privbus-G.txt has
+  38); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
   tags). The same process makes the identifier of every new document from the same generator (`document-portal.c`, one 32-bit output
   printed in hexadecimal, read at 1.18.4 and 1.21.1; at 1.22.1 a random token). Of the systems Panpak looks at, Ubuntu 24.04 and the systems
   built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3) and Ubuntu 26.04 (1.21.1) have

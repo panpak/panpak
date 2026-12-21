@@ -36,5 +36,5 @@ Two more files, from the private-bus lab of the maintainer's computer (Ubuntu 26
 uncommitted tree); and `destination-rule.txt`, the cases of that rule before (bbe3473f) and after (9164ebe9) it, with the notifications
 that the runtime sent. Its texts are those of the first version of the rule, before the approved ones; its after run checked the
 path, before the rule moved to the opened object (f0e8a850). privbus-G.txt has the same cases with the final code.
-`privbus-G.txt` is a run of `tests/privbus.py` D and G on the same computer at f0e8a850: the shape of the key of its portal (1.21.1), and
+`privbus-G.txt` is a run of `tests/privbus.py` D and G on the same computer at c2b63820, with every case of the final code: the shape of the key of its portal (1.21.1), and
 `ServiceUnknown` for the methods of the document portal that name or add documents.

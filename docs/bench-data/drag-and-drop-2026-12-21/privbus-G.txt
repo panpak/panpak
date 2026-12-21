@@ -1,9 +1,9 @@
-tests/privbus.py --only D,G, 2026-12-21T10:46:40Z, the maintainer's computer: Ubuntu 26.04, xdg-desktop-portal 1.21.1 (package 1.21.1+ds-1ubuntu3.1), commit f0e8a850, clean tree: yes, stub sha256 e6b13c97bf783c56
+tests/privbus.py --only D,G, 2026-12-21T10:58:17Z, the maintainer's computer: Ubuntu 26.04, xdg-desktop-portal 1.21.1 (package 1.21.1+ds-1ubuntu3.1), commit c2b63820, clean tree: yes, stub sha256 9ddd3a99c82cc901
 D   atomic save probe (rename in the document folder): none | io: None
 D   a revoke from the scope of the app: refused (the portal takes the identity from the scope name)
 D   the file dialog: open, close, save and a refused link, through the real portal and the document folder (a link to an ordinary file is followed, one to a hidden place is refused); remove takes the grants back: ok
-G   the key of a drag on this portal: 40 characters, decimal digits only
+G   the key of a drag on this portal: 38 characters, decimal digits only
 G   the naming methods of the document portal, from the app: Add: error GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.DBus.Error.Se; AddNamed: error GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.DBus.Error.Se; AddFull: error GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.DBus.Error.Se; List: error org.freedesktop.DBus.Error.ServiceUnknown; Lookup: error org.freedesktop.DBus.Error.ServiceUnknown; Info: error org.freedesktop.DBus.Error.ServiceUnknown; GetMountPoint: error org.freedesktop.DBus.Error.ServiceUnknown
-G   300 files in one drag: 0.21 s for the start of the app and the retrieval
-G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag, links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it, a file in a main folder given
+G   300 files in one drag: 0.23 s for the start of the app and the retrieval
+G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag, links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file in a main folder given
 private bus tests passed: D,G
