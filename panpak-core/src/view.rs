@@ -429,7 +429,7 @@ fn refused_text(p: &Path) -> String {
         format!("{} is writable by others", p.display())
     } else {
         format!(
-            "{} or a folder on its way does not belong to root, or others can change it",
+            "{} or a folder on its way is not owned by root, or others can modify it",
             p.display()
         )
     }
@@ -870,7 +870,7 @@ mod tests {
             format!("{} is writable by others", b.display())
         );
         fs::set_permissions(&b, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(refused_text(&b).ends_with("does not belong to root, or others can change it"));
+        assert!(refused_text(&b).ends_with("is not owned by root, or others can modify it"));
         // A program of the system that passes the checks is not called refused.
         assert_eq!(crate::hostprog::refused("sh"), None);
         assert_eq!(crate::hostprog::refused("no-such-program-here"), None);

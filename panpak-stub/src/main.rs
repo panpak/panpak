@@ -1788,16 +1788,16 @@ fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     });
     match (&place, late) {
         (SoundPlace::Ours(_), Some((why, waited))) => {
-            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app gets sound when the server starts");
+            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app will get sound when the server starts");
             if let Err(e) = ss::add_late_app(rt, app_id, name) {
-                eprintln!("panpak: cannot add the app to the list to notify: {e}");
+                eprintln!("panpak: cannot add the app to the notification list: {e}");
             }
             if waited {
                 spawn_sound_wait(rt);
             }
         }
         (SoundPlace::Off, Some((why, _))) => {
-            eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be made ({why}): the app has no sound");
+            eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be created ({why}): the app has no sound");
             sound_late(&note, &why, name);
         }
         _ => {
@@ -1877,7 +1877,7 @@ fn spawn_sound_wait(rt: &Path) {
         Ok(mut child) => {
             let _ = child.wait();
         }
-        Err(e) => eprintln!("panpak: the wait for the sound server did not start: {e}"),
+        Err(e) => eprintln!("panpak: could not start waiting for the sound server: {e}"),
     }
 }
 
@@ -10016,7 +10016,7 @@ mod tests {
             sound_place(Err(NotUsed::Waiting), ok),
             (
                 SoundPlace::Ours(p.socket_dir.clone()),
-                Some(("it is being started".into(), false))
+                Some(("it is starting".into(), false))
             )
         );
         // Its folder cannot be made: no sound at all, never the session's.

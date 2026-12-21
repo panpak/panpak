@@ -195,7 +195,7 @@ fn from_processes(
         Some(true) => Ok(pipewire()),
         Some(false) => Ok(None),
         None => Err(format!(
-            "the user's systemd did not say whether {SESSION_SOCKET_UNIT} listens"
+            "the user's systemd did not report whether {SESSION_SOCKET_UNIT} is listening"
         )),
     }
 }
@@ -585,7 +585,7 @@ impl PwConfigRun {
                     let _ = self.child.wait();
                     return Err(match other {
                         Err(e) => format!("pw-config: {e}"),
-                        _ => format!("pw-config did not end within {} ms", wait.as_millis()),
+                        _ => format!("pw-config did not finish within {}", duration_text(wait)),
                     });
                 }
             }
@@ -836,11 +836,11 @@ impl NotUsed {
     /// Why, in a few words (for the note of doctor and the standard error).
     pub fn text(&self) -> String {
         match self {
-            NotUsed::NotPipewire => "the sound server of the session is not pipewire-pulse".into(),
+            NotUsed::NotPipewire => "the session's sound server is not pipewire-pulse".into(),
             NotUsed::NoSystemd => "the user's systemd is not on the bus".into(),
             NotUsed::NoPwConfig => "pw-config is not installed".into(),
             NotUsed::NoPipewire => crate::hostprog::not_found("pipewire"),
-            NotUsed::Waiting => "it is being started".into(),
+            NotUsed::Waiting => "it is starting".into(),
             NotUsed::Failed(why) => why.clone(),
         }
     }
@@ -1148,7 +1148,7 @@ fn ensure(
         Ok(true) => {}
         Ok(false) if systemd_private(runtime_dir) => {
             return Err(NotUsed::Failed(
-                "the user's systemd is not on its bus yet".into(),
+                "the user's systemd is not on the bus yet".into(),
             ))
         }
         Ok(false) => return Err(NotUsed::NoSystemd),
@@ -1266,6 +1266,20 @@ pub fn hardening(installed: &[(String, crate::dbus::Value)]) -> Vec<(String, cra
     out
 }
 
+/// The note of doctor when the server of Panpak cannot run here, by design: `reason`, then what to do (`remedy`, after the reference).
+fn cannot_start(reason: &str, remedy: &str) -> String {
+    format!("NOTE sound: Panpak cannot start its sound server here ({reason}): apps with audio use the session's sound socket, so they can change other apps' volume and output and make pipewire-pulse load modules that run outside the sandbox (THREAT-MODEL.md KL-30){remedy}")
+}
+
+/// A wait in words: whole seconds as seconds, else milliseconds.
+fn duration_text(d: Duration) -> String {
+    if d.as_millis().is_multiple_of(1000) {
+        format!("{} s", d.as_secs())
+    } else {
+        format!("{} ms", d.as_millis())
+    }
+}
+
 /// The lines of doctor for the sound server of the session; none when no sound server of this user is running. `systemd`: the bus of the user's
 /// systemd is in the runtime folder, so the server of Panpak can be started.
 pub fn lines(
@@ -1281,11 +1295,14 @@ pub fn lines(
         Some(Server::PipewirePulse { version }) => version,
     };
     let mut out = if !systemd {
-        vec![format!("NOTE sound: Panpak cannot start its sound server here (the user's systemd is not on the bus): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
+        vec![cannot_start(&NotUsed::NoSystemd.text(), "")]
     } else if !pw_config {
-        vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
+        vec![cannot_start(
+            &NotUsed::NoPwConfig.text(),
+            &format!(". Install pw-config to fix this ({PW_CONFIG_PACKAGES})"),
+        )]
     } else if !pipewire {
-        vec![format!("NOTE sound: Panpak cannot start its sound server here: {}: apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}", crate::hostprog::not_found("pipewire"))]
+        vec![cannot_start(&NotUsed::NoPipewire.text(), "")]
     } else if modules_closed(server) {
         return vec![format!("OK   sound: apps with audio share Panpak's sound server: they cannot change other apps' volume or output or load modules, but they can stop other apps' sound {kl}")];
     } else {
@@ -1322,7 +1339,7 @@ pub const PW_CONFIG_PACKAGES: &str =
 /// The line of doctor for an app whose last start did not get the server of Panpak within `LATE_WAIT`; `reason` is the text of the note,
 /// cleaned by the caller.
 pub fn late_line(name: &str, reason: &str) -> String {
-    format!("NOTE {name}: at its last start Panpak's sound server did not start ({reason}), so the app had no sound. Panpak starts it again at the next start of an app with audio (THREAT-MODEL.md KL-30)")
+    format!("NOTE {name}: at its last start Panpak's sound server did not start ({reason}), so the app had no sound. Panpak will try again the next time an app with audio starts (THREAT-MODEL.md KL-30)")
 }
 
 #[cfg(test)]
@@ -1402,13 +1419,18 @@ mod tests {
         assert!(pa[0].contains("PulseAudio") && pa[0].contains("allow-module-loading = no"));
         let no_tool = lines(pw(Some(1611)), true, false, true);
         assert_eq!(no_tool.len(), 1);
-        assert!(no_tool[0].contains("pw-config") && no_tool[0].contains(PW_CONFIG_PACKAGES));
+        assert!(
+            no_tool[0].starts_with("NOTE sound: Panpak cannot start its sound server here (pw-config is not installed): ")
+                && no_tool[0].ends_with(&format!("(THREAT-MODEL.md KL-30). Install pw-config to fix this ({PW_CONFIG_PACKAGES})")),
+            "{}",
+            no_tool[0]
+        );
         assert!(lines(None, true, false, true).is_empty());
         let no_program = lines(pw(Some(1611)), true, true, false);
         assert_eq!(no_program.len(), 1);
         assert!(
             no_program[0].contains(&crate::hostprog::not_found("pipewire"))
-                && no_program[0].contains("sound socket of the session"),
+                && no_program[0].contains("the session's sound socket"),
             "{}",
             no_program[0]
         );
@@ -1529,7 +1551,7 @@ mod tests {
         );
         let t = Instant::now();
         let e = merged_sections_within(&stuck, wait).unwrap_err();
-        assert!(e.contains("did not end within 2000 ms"), "{e}");
+        assert!(e.contains("did not finish within 2 s"), "{e}");
         assert!(
             t.elapsed() < Duration::from_millis(2900),
             "{:?}",
@@ -1926,7 +1948,7 @@ mod tests {
         }
         let d = scratch("noanswer");
         fake_sound_programs(&d);
-        // The user's systemd did not say whether pipewire-pulse.socket listens: the server is not known, so it is expected.
+        // The user's systemd did not report whether pipewire-pulse.socket is listening: the server is not known, so it is expected.
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("did not say")),
             ensure_server(d.as_path(), || Err("did not say".into())),
@@ -1988,7 +2010,7 @@ mod tests {
         assert!(user_systemd(d.as_path()));
         assert_eq!(socket_unit_listening_in(d.as_path()), None);
         expected(
-            |e| matches!(e, NotUsed::Failed(w) if w.contains("not on its bus yet")),
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("not on the bus yet")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
         );
         let _ = child.kill();
