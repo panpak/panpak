@@ -112,18 +112,11 @@ fn systemd_private(rt: &Path) -> bool {
     rt.join("systemd/private").exists()
 }
 
-/// Is there a user systemd for the runtime folder `rt`? `Some(false)` only when it has no `systemd/private` and either no bus or a bus
-/// where the bus daemon says that nobody has the name of systemd (a system without systemd that starts a bus there): no user systemd, by
-/// design. With `systemd/private`, systemd is there even when it is not on the bus yet (at login it takes its name after the bus answers).
-/// `None` when the bus did not answer.
-pub fn user_systemd(rt: &Path) -> Option<bool> {
-    let bus = rt.join("bus");
-    if !bus.exists() {
-        return Some(systemd_private(rt));
-    }
-    let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
-    let on_bus = crate::dbus::manager_on_bus(&mut c).ok()?;
-    Some(on_bus || systemd_private(rt))
+/// Is there a user systemd for the runtime folder `rt`, as `inspect`, `install` and `doctor` say it: its private socket is there. A file test
+/// only: they never connect to the bus. A start asks the bus too (`ensure_server`), and gets the socket of the session only when there is
+/// neither that socket nor the name of systemd on the bus; where these differ, the text says the socket of the session, which is wider.
+pub fn user_systemd(rt: &Path) -> bool {
+    systemd_private(rt)
 }
 
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
@@ -258,7 +251,7 @@ pub enum Sound {
 /// runtime folder has the bus of the user's systemd, and `pw-config` and `pipewire` are programs of the system. A start whose server is not
 /// ready never gets the socket of the session: the app gets the server when it answers, and a note for doctor when it does not (`LATE_NOTE`).
 pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
-    if runtime_dir.and_then(user_systemd) != Some(true) {
+    if !runtime_dir.is_some_and(user_systemd) {
         return Sound::Session;
     }
     let server = find_server();
@@ -1308,8 +1301,7 @@ pub fn doctor_lines() -> Vec<String> {
     let systemd = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .and_then(|rt| user_systemd(&rt))
-        != Some(false);
+        .is_some_and(|rt| user_systemd(&rt));
     lines(
         find_server(),
         systemd,
@@ -1979,7 +1971,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(user_systemd(d.as_path()), Some(false));
+        assert!(!user_systemd(d.as_path()));
         assert_eq!(sound_state(Some(d.as_path())), Sound::Session);
         expected(
             |e| *e == NotUsed::NoSystemd,
@@ -1988,7 +1980,7 @@ mod tests {
         // With `systemd/private`, systemd is there and not on its bus yet (login): not ready, never the socket of the session.
         std::fs::create_dir_all(d.join("systemd")).unwrap();
         std::fs::write(d.join("systemd/private"), "").unwrap();
-        assert_eq!(user_systemd(d.as_path()), Some(true));
+        assert!(user_systemd(d.as_path()));
         assert_eq!(socket_unit_listening_in(d.as_path()), None);
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("not on its bus yet")),
@@ -1998,7 +1990,7 @@ mod tests {
         let _ = child.wait();
         // And without the bus at all.
         std::fs::remove_file(d.join("bus")).unwrap();
-        assert_eq!(user_systemd(d.as_path()), Some(true));
+        assert!(user_systemd(d.as_path()));
         assert_eq!(socket_unit_listening_in(d.as_path()), None);
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("has no bus yet")),
