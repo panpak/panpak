@@ -10,6 +10,7 @@ and the Landlock rules. Every check is made twice: in the view and, in a copy of
 /usr/bin/bwrap is not usable, as before the view existed.
 """
 import atexit
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -318,13 +319,29 @@ class Fake:
                                             'gnupg/S.gpg-agent.ssh', 'ssh-agent']]
         # Sockets in the home folder: SSH ControlMaster and a gpg-agent outside /run.
         paths += [Path(home) / '.ssh/cm-test', Path(home) / '.gnupg/S.gpg-agent']
+        self.by_path = {}
         for p in paths:
             p.parent.mkdir(parents=True, exist_ok=True)
-            s = socket.socket(socket.AF_UNIX)
-            s.bind(str(p))
-            s.listen(16)
-            self.socks.append(s)
-            threading.Thread(target=self.accept, args=(s,), daemon=True).start()
+            self.listen(p)
+
+    def listen(self, p):
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(str(p))
+        s.listen(16)
+        self.socks.append(s)
+        self.by_path[str(p)] = s
+        threading.Thread(target=self.accept, args=(s,), daemon=True).start()
+
+    @contextlib.contextmanager
+    def without(self, p):
+        """The socket `p` taken away for a while, then listening again."""
+        s = self.by_path.pop(str(p))
+        s.close()
+        os.unlink(p)
+        try:
+            yield
+        finally:
+            self.listen(p)
 
     @staticmethod
     def accept(s):
@@ -802,6 +819,14 @@ def main():
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.
+        # These two steps play a system without a user systemd on purpose (the fake systemd/private is taken away, and the bus of the lab
+        # has no systemd): there the app gets the socket of the session by design (PANPAK-FORMAT.md §9.2), on any machine. With the
+        # fake systemd/private and a pipewire-pulse running on the machine, the server of Panpak would be expected and not ready, so the
+        # result would depend on the machine. That case, a server that is expected and not ready never gives the socket of the session, is
+        # covered by the unit tests of panpak-core/src/soundserver.rs (a_systemd_or_a_bus_that_does_not_answer_never_gives_the_socket_of_the_session,
+        # a_session_bus_without_systemd_gives_the_socket_of_the_session) and by the measures L2-L4 on the VMs.
+        no_systemd = fake.without(Path(lab.runtime) / 'systemd/private')
+        no_systemd.__enter__()
         p = lab.install('[permissions]\naudio = true\n')
         assert 'Play sound and use the microphone' in p.stdout, p.stdout
         if view_here:
@@ -816,6 +841,7 @@ def main():
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
             print('the native PipeWire socket with its own line: ok')
+        no_systemd.__exit__(None, None, None)
 
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'
