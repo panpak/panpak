@@ -149,7 +149,7 @@ pub static ROWS: &[Row] = &[
     row("launch-files", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open the files you start it with",
         "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.", ""),
     row("files-dropped", Level::Normal, "document-open-symbolic", "\u{25a4}", "Get the files you drag onto it",
-        "A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it.", ""),
+        "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it.", ""),
     row("url-scheme", Level::Normal, "emblem-symbolic-link", "\u{2197}", "Open the links that start with {subject}:",
         "The links of this kind, in your browser or in other apps, are given to this app.", ""),
     row("printing", Level::Normal, "printer-symbolic", "\u{2399}", "Print on the printers set up on this computer",

@@ -5,8 +5,8 @@ msgstr ""
 "Language: it\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it."
-msgstr "Un file o una cartella che trascini sull'app le viene dato fino alla fine della sessione, e l'app può modificarlo se puoi farlo tu. Un file che copi nel gestore dei file può arrivarle allo stesso modo mentre l'app è in primo piano, anche se non lo incolli."
+msgid "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it."
+msgstr "Un file o una cartella che trascini sull'app le viene dato fino alla fine della sessione, e l'app può modificarlo se puoi farlo tu. In alcuni gestori di file, come File di GNOME, un file che copi può arrivarle allo stesso modo mentre è in primo piano, anche se non lo incolli."
 
 msgid "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file."
 msgstr "Un file che apri con questa app (Apri con, un doppio clic, la riga di comando) le viene dato, e solo quel file."
@@ -131,6 +131,9 @@ msgstr "Panpak non è riuscito a ritirare i file dati a {name} ({why}). Non è s
 msgid "Panpak: app removed"
 msgstr "Panpak: app rimossa"
 
+msgid "Panpak: drag refused"
+msgstr "Panpak: trascinamento rifiutato"
+
 msgid "Panpak: nothing was removed"
 msgstr "Panpak: non è stato rimosso nulla"
 
@@ -142,6 +145,18 @@ msgstr "Isolamento parziale:"
 
 msgid "Reduced isolation:"
 msgstr "Isolamento ridotto:"
+
+msgid "The app cannot get your whole home folder, or a folder that holds it, by a drag."
+msgstr "L'app non può ricevere con un trascinamento l'intera home, né una cartella che la contiene."
+
+msgid "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
+msgstr "L'app non può ricevere con un trascinamento l'intera cartella {folder}. Trascina i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
+msgid "The app cannot get {place} by a drag: it is a place of the system."
+msgstr "L'app non può ricevere {place} con un trascinamento: è un posto del sistema."
+
+msgid "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
+msgstr "L'app non può ricevere {place} con un trascinamento: è in una cartella nascosta della tua home, dove i programmi tengono le loro impostazioni e le loro chiavi."
 
 msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr "su questo sistema Panpak non può tenere le sue app in uno spazio separato dal resto del computer"

@@ -196,7 +196,7 @@ impl Actor {
         let key = match std::str::from_utf8(raw) {
             Ok(k) if panpak_core::dbus::key_shape_ok(k) => k.to_string(),
             _ => {
-                eprintln!("panpak: drag refused: the key has not the shape of one");
+                eprintln!("panpak: drag refused: the key is malformed");
                 write_answer(&writer, token, 2, None);
                 return;
             }
@@ -223,7 +223,12 @@ impl Actor {
                         chooserhost::Dropped::Ended { log, user } => {
                             eprintln!("panpak: drag: {log}");
                             if let (Some(u), true) = (user, notify) {
-                                chooserhost::notify("Panpak", &u);
+                                chooserhost::notify(
+                                    &panpak_core::i18n::tr(
+                                        panpak_core::messages::DROP_REFUSED_TITLE,
+                                    ),
+                                    &u,
+                                );
                             }
                             write_answer(&writer, token, 2, None);
                         }

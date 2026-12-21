@@ -19,6 +19,14 @@ pub const NO_DIALOG_TOOL: &str = "There is no dialog tool (zenity or kdialog) to
 pub const IS_OPEN: &str = "{name} is open. Close it and try again.";
 pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again.";
 
+// A drag that the runtime refuses (docs/FILE-CHOOSER.md 11): the destination is checked, never a link, which the sender has already followed.
+pub const DROP_REFUSED_TITLE: &str = "Panpak: drag refused";
+pub const DROP_SYSTEM: &str = "The app cannot get {place} by a drag: it is a place of the system.";
+pub const DROP_HIDDEN: &str = "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys.";
+pub const DROP_HOME: &str =
+    "The app cannot get your whole home folder, or a folder that holds it, by a drag.";
+pub const DROP_MAIN: &str = "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder.";
+
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
 pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
@@ -619,6 +627,11 @@ pub const ALL: &[&str] = &[
     PROXY_REMEDY_MISSING,
     SOUND_LATE_TITLE,
     SOUND_LATE_BODY,
+    DROP_REFUSED_TITLE,
+    DROP_SYSTEM,
+    DROP_HIDDEN,
+    DROP_HOME,
+    DROP_MAIN,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
     VIEW_REMEDY_REFUSED,

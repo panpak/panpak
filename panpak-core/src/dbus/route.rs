@@ -1962,7 +1962,7 @@ impl<F> Router<F> {
             refuse(
                 self,
                 outs,
-                "this runtime serves only RetrieveFiles of the document portal",
+                "only RetrieveFiles of the document portal is available here",
             );
             outs.push(Out::Log(format!(
                 "a call to the document portal refused: {}.{}",
@@ -1986,7 +1986,7 @@ impl<F> Router<F> {
         };
         let waiting = self.retrievals.values().filter(|(x, _, _)| *x == c).count();
         if waiting >= MAX_RETRIEVALS {
-            refuse(self, outs, "too many drags wait for their files");
+            refuse(self, outs, "too many drags are waiting for their files");
             return;
         }
         let t = self.next_token;
@@ -2059,7 +2059,7 @@ impl<F> Router<F> {
             c,
             &m,
             "org.freedesktop.DBus.Error.AccessDenied",
-            "the files of the drag could not be given to the app",
+            "the dragged files could not be given to the app",
         ) {
             outs.push(app(c, raw));
         }

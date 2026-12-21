@@ -418,6 +418,17 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             None => to_share.push(i),
         }
     }
+    // What the app does not reach yet: the destination decides (a link the app made is never seen: the sender opened the file through it).
+    if !to_share.is_empty() {
+        let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+        let mains = main_folders(home.as_deref());
+        for &i in &to_share {
+            let real = std::fs::canonicalize(&paths[i]).unwrap_or_else(|_| paths[i].clone());
+            if let Some(why) = drop_problem(&real, home.as_deref(), &mains) {
+                return Err(Refused(why).into());
+            }
+        }
+    }
     if !to_share.is_empty() {
         let dv =
             docshare::documents_version(&mut conn).context("the document portal is not running")?;
@@ -444,6 +455,105 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
         }
     }
     Ok(out)
+}
+
+/// The main folders of the user (desktop, documents, downloads, music, pictures, videos), from `user-dirs.dirs` or the default names, as they are on disk.
+fn main_folders(home: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    let text = dirs::config_dir()
+        .map(|c| c.join("user-dirs.dirs"))
+        .and_then(|f| {
+            use std::io::Read;
+            let mut s = String::new();
+            std::fs::File::open(f)
+                .ok()?
+                .take(64 << 10)
+                .read_to_string(&mut s)
+                .ok()?;
+            Some(s)
+        });
+    let named = text
+        .as_deref()
+        .and_then(|t| crate::userdirs::parse_user_dirs(t, home).ok())
+        .unwrap_or_default();
+    [
+        ("desktop", "Desktop"),
+        ("documents", "Documents"),
+        ("download", "Downloads"),
+        ("music", "Music"),
+        ("pictures", "Pictures"),
+        ("videos", "Videos"),
+    ]
+    .iter()
+    .filter_map(|(name, default)| {
+        let rel = named
+            .get(*name)
+            .cloned()
+            .unwrap_or_else(|| default.to_string());
+        // An empty name points the folder at the home folder, which the rule of the home already covers.
+        (!rel.is_empty()).then(|| {
+            let p = home.join(rel);
+            std::fs::canonicalize(&p).unwrap_or(p)
+        })
+    })
+    .collect()
+}
+
+/// A path for a message: below the home folder as `~/...`, without control characters, at most 200 characters.
+fn shown(real: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    let s = match home.and_then(|h| real.strip_prefix(h).ok()) {
+        Some(rel) => format!("~/{}", rel.display()),
+        None => real.display().to_string(),
+    };
+    let s: String = s
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if s.chars().count() > 200 {
+        format!("{}...", s.chars().take(200).collect::<String>())
+    } else {
+        s
+    }
+}
+
+/// Why a file or folder of a drag, which the app does not reach yet, is not given: a place of the system, anything in a hidden folder of the home folder, the
+/// home folder or a folder that holds it, a main folder as a whole. `None` for anything else. `real` is the destination with its links followed.
+fn drop_problem(
+    real: &std::path::Path,
+    home: Option<&std::path::Path>,
+    mains: &[PathBuf],
+) -> Option<String> {
+    use crate::{i18n, messages as m};
+    let place = || vec![("place", shown(real, home))];
+    if ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|p| real.starts_with(p))
+    {
+        return Some(i18n::fill(&i18n::tr(m::DROP_SYSTEM), &place()));
+    }
+    if let Some(h) = home {
+        if h.starts_with(real) {
+            return Some(i18n::tr(m::DROP_HOME).into_owned());
+        }
+        if let Ok(rel) = real.strip_prefix(h) {
+            if rel
+                .components()
+                .next()
+                .is_some_and(|c| c.as_os_str().as_encoded_bytes().first() == Some(&b'.'))
+            {
+                return Some(i18n::fill(&i18n::tr(m::DROP_HIDDEN), &place()));
+            }
+        }
+    }
+    if mains.iter().any(|f| f == real) {
+        let folder = real
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        return Some(i18n::fill(&i18n::tr(m::DROP_MAIN), &[("folder", folder)]));
+    }
+    None
 }
 
 /// Tell the user something in a notification of the desktop (a refused file, a failed argument). Best effort.
@@ -476,6 +586,61 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use std::path::Path;
+
+    #[test]
+    fn a_drag_never_gives_a_place_of_the_system_a_hidden_folder_the_home_or_a_main_folder() {
+        let home = Path::new("/home/u");
+        let mains = vec![
+            PathBuf::from("/home/u/Immagini"),
+            PathBuf::from("/home/u/Documents"),
+        ];
+        let why =
+            |p: &str| crate::i18n::in_english(|| drop_problem(Path::new(p), Some(home), &mains));
+        assert!(why("/proc/self/environ")
+            .unwrap()
+            .contains("a place of the system"));
+        assert!(why("/dev/shm").is_some() && why("/sys").is_some());
+        let hidden = why("/home/u/.ssh/id_ed25519").unwrap();
+        assert!(
+            hidden.contains("~/.ssh/id_ed25519") && hidden.contains("hidden folder"),
+            "{hidden}"
+        );
+        assert!(why("/home/u/.config").is_some() && why("/home/u/.bashrc").is_some());
+        assert!(why("/home/u").unwrap().contains("whole home folder"));
+        assert!(why("/home").is_some() && why("/").is_some());
+        let main = why("/home/u/Immagini").unwrap();
+        assert!(
+            main.contains("whole Immagini folder") && main.contains("Choose folder"),
+            "{main}"
+        );
+        // Files and folders inside a main folder, a hidden name deeper down, and places out of the home pass.
+        for ok in [
+            "/home/u/Immagini/2026",
+            "/home/u/Documents/a.txt",
+            "/home/u/src/x/.git",
+            "/home/uu",
+            "/srv/share/f",
+            "/tmp/f",
+        ] {
+            assert_eq!(why(ok), None, "{ok}");
+        }
+        // Control characters of a name are not shown as they are.
+        assert!(why("/home/u/.x\u{1b}[2J").unwrap().contains("~/.x?[2J"));
+    }
+
+    #[test]
+    fn the_main_folders_come_from_user_dirs_or_the_default_names() {
+        let home = std::env::temp_dir().join(format!("panpak-mains-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let got = main_folders(Some(&home));
+        // Whatever the configuration folder of this process says, six folders come back, each in the home folder.
+        assert!(
+            got.len() <= 6 && got.iter().all(|f| f.starts_with(&home)),
+            "{got:?}"
+        );
+        assert!(main_folders(None).is_empty());
+        let _ = std::fs::remove_dir(&home);
+    }
 
     /// A home with a writable `Downloads`, a read-only `Music` and an ungiven `Private`, in a folder of the test.
     fn lab(tag: &str) -> (PathBuf, Vec<(PathBuf, bool)>) {

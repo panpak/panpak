@@ -13,7 +13,7 @@ msgstr ""
 msgid "(installed with --force-host)"
 msgstr ""
 
-msgid "A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it."
+msgid "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it."
 msgstr ""
 
 msgid "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file."
@@ -313,6 +313,9 @@ msgstr ""
 msgid "Panpak: app removed"
 msgstr ""
 
+msgid "Panpak: drag refused"
+msgstr ""
+
 msgid "Panpak: no sound for {name}"
 msgstr ""
 
@@ -419,6 +422,18 @@ msgid "The app can read and change the files in {folders}."
 msgstr ""
 
 msgid "The app can read the files in {folders}."
+msgstr ""
+
+msgid "The app cannot get your whole home folder, or a folder that holds it, by a drag."
+msgstr ""
+
+msgid "The app cannot get your whole {folder} folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
+msgstr ""
+
+msgid "The app cannot get {place} by a drag: it is a place of the system."
+msgstr ""
+
+msgid "The app cannot get {place} by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
 msgstr ""
 
 msgid "The app closed right after starting (error code {code})."
