@@ -1079,7 +1079,8 @@ Status of the project: pre-beta.
   Files dropped on the app (drag and drop) take the same way (docs/FILE-CHOOSER.md §11): the router serves only `RetrieveFiles` of the
   document portal, and the actor gives each file of the drag to the app as the dialog does, for the session. Residual: the portal does not
   tell the actor whether the sender opened the transfer for writing, so the app gets write on every file of a drag that the user can write,
-  also when the sender asked for read only (Chromium as a sender does; GTK and Qt open every transfer for writing): there Panpak gives more
+  also when the sender asked for read only (Chromium as a sender does, and so do the apps of KDE Frameworks such as Dolphin:
+  `kurlmimedata.cpp`, read, not measured; GTK and Qt open every transfer for writing): there Panpak gives more
   than Flatpak (owner decision of 2026-12-21). The key of a drag is a secret only as long as it travels between the two windows: an app
   that reads it first can take the files (whoever retrieves first gets them, measured on a VM). On Wayland the compositor offers the data of a drag
   to the window under the pointer (the `wl_data_device` protocol; read, not measured). The clipboard is a second way to a key: GTK 4 offers
@@ -1107,22 +1108,30 @@ Status of the project: pre-beta.
   and to win the race for it with 20 tries a minute, is not measured (deduced from the upstream code). A file it takes that way still passes
   the rule of the destination below. A Flatpak app calls the portal directly, with no such limit, and a program of the host can too.
   Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following
-  its links, so the portal and the actor get the file a link points to and never see the link. The actor decides from the destination
-  instead, on the object it has opened (a link put in place after a first look changes nothing): for a file or folder that is not under a
-  folder the app can write, a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys`, `/dev` or the
-  runtime folder of the user (`$XDG_RUNTIME_DIR`, so also the documents of the portal given to other apps, under `doc/`; what is inside
-  its `gvfs` folder, the network shares and other mounts of GVfs, is let through),
-  inside a hidden folder of the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home),
-  the home folder or a folder that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos: the folders
-  `user-dirs.dirs` names, wherever they are, or the default names of those it does not name; when the file is there but cannot be read
-  whole, every folder directly in the home counts). Without a known home folder nothing is given. Measured before and after the rule with
-  links the app could have planted, 2026-12-21 (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt), and in tests/privbus.py G.
-  Residual: an app that makes a link in a folder it can write, to a file or folder that the rule lets through, gets that file or folder,
-  read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab run before the rule,
-  link-lab.txt in the same folder). The rule lets through more than single files: `/tmp`, `/etc`, `/var`, removable drives under `/run/media`
-  and `/media`, the shares and other mounts of GVfs under `$XDG_RUNTIME_DIR/gvfs`, other users' homes the user can read, and a folder that holds
-  a main folder below the top of the home, each whole. Flatpak apps are deduced to get the same through a link (not measured), without
-  the rule. An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
+  its links, so the portal stores the path of the file a link points to, with no link in it. The actor opens that path with no link followed
+  at any step: a link found there was put in place after the sender offered the file, and the drag gives nothing (stricter than Flatpak,
+  which gives a link to a file of the same folder; read in `file-transfer.c`). It decides from the destination, on the object it has opened:
+  for a file or folder that the app does not reach in a folder it can write, a drag gives nothing, and a notification says why, for a place
+  of the system (`/proc`, `/sys`, `/dev`, the runtime folder of the user with the documents of other apps under `doc/`, the rest of `/run`
+  apart from removable drives, a folder of sockets in `/tmp`), a hidden name anywhere in the path, the folders where programs keep their
+  settings and data (the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app`), the folders of programs that the
+  system runs (the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications`), the home folder or a folder that holds it, a whole
+  main folder, and a few folders that hold far more than one task needs, as a whole (`/tmp`, `/etc`, `/usr`, `/var`, `/media`, `/mnt`, the
+  root of a share and others: the full list is in PANPAK-FORMAT.md §9.5). The shares of GVfs and kio-fuse pass, apart from hidden names; a
+  share of this machine over sftp is judged as the real path it names. A document of the portal is judged as its real file, which the
+  portal gives in an attribute of the node since xdg-desktop-portal 1.19, and is given read only. The rule and the table of the places it
+  covers, with what Flatpak does at each, are in docs/FILE-CHOOSER.md §11. Measured before and after a first form of the rule with links the
+  app could have planted, 2026-12-21 (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt); every row of the table that can be
+  made in a lab is a case of tests/privbus.py G (privbus-G.txt in the same folder).
+  Residual, by design: an app that makes a link in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
+  gets that file or folder, read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab
+  run before the rule, link-lab.txt in the same folder). Flatpak apps are deduced to get the same through a link (not measured), without the
+  rule. The rule goes by path: the same files reached another way are not known as such (an SMB or NFS export of the home from this machine, a
+  loopback NFS mount, a bind mount, a copy of the home on a drive); hidden names stay refused there. `~/.var/app` is refused whole, also its
+  visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
+  against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the
+  portal does not say which real file it is: a drag from a Flatpak app gives nothing there.
+  An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's

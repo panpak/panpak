@@ -7,11 +7,15 @@
   the app had no document portal on the bus. The router now serves that one call, and answers for the document portal on the bus where it
   serves the file dialog; the outer runtime retrieves the files on the host and gives each to the app as the file dialog does, for the
   session: read, and write where the user can write it. The portal does not say whether the sender asked for read only, so such a drag is
-  given as writable too (more than Flatpak, for a drag out of Chromium). The app still cannot start a drag through the portal or add files to
-  one. A sender follows every link before the runtime sees the file, so the runtime decides from the destination: of what the app does
-  not reach in a folder it can write, a drag never gives a place of the system (`/proc`, `/sys`, `/dev`, the runtime folder of the user, apart from the shares and other mounts of GVfs inside it), anything hidden in the home folder, the home folder itself or a whole
-  main folder (Documents, Pictures and the others), and a notification says why. A link the app made to any other file or folder still
-  gives it (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
+  given as writable too (more than Flatpak, for a drag out of Chromium or Dolphin). The app still cannot start a drag through the portal or
+  add files to one. The runtime opens each file with no link followed, so a file swapped for a link after the sender offered it gives
+  nothing, and decides from the destination: of what the app does not reach in a folder it can write, a drag never gives a place of the
+  system (`/proc`, `/sys`, `/dev`, the runtime folder of the user, the rest of `/run` apart from removable drives, a folder of sockets in
+  `/tmp`), a hidden name anywhere in the path, the folders where programs keep their settings and data (`~/.var/app` too), the folders of
+  programs on `PATH` with `~/bin` and `~/Applications`, the home folder or a folder that holds it, a whole main folder (Documents, Pictures
+  and the others), or a few wide folders as a whole (`/tmp`, `/etc`, `/media`, the root of a share...), and a notification says why. Shares
+  of GVfs and kio-fuse pass; a document of the portal (a drag from a Flatpak app) is judged as its real file and given read only, and
+  refused with a portal older than 1.19. A link the app made to any other single file or ordinary folder still gives it (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
   way, so an app in front can take it from the clipboard without a paste, as a Flatpak app can (read in the sources, not measured). The
   permission screen has a new row for it, "Get the files you drag onto it". Test: `tests/privbus.py` scenario G.
 

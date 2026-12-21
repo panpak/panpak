@@ -483,8 +483,8 @@ the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the
 host program, so the portal answers with the real paths, and gives each file to the app the way the dialog does (4.3, 4.4): under a folder the
 app can write, the real path; any other file or folder as a document of `panpak.<id>` for the session, read, and write where the user can
 write it. The rules of the dialog for links cannot hold: a sender such as GTK 4 opens the dragged file following its links, so the portal
-gives the actor the file or folder a link points to, and never the link. The actor decides from that destination instead (**Destination**,
-below).
+gives the actor the path of the file or folder a link points to, with no link in it. The actor opens that path with no link followed and
+decides from the destination (**Destination**, below).
 
 | Case | What the app gets | Measured |
 |---|---|---|
@@ -503,30 +503,61 @@ below).
 | the whole Pictures for an app with `xdg_dirs` pictures `rw` | its own path of the view, as before | G; the lab run of the rule |
 | the home folder | nothing; a notification says why | G |
 | a file of the runtime folder of the user (`$XDG_RUNTIME_DIR`) | nothing; a notification says why | G |
-| a file inside its `gvfs` folder (a share or other mount of GVfs); the `gvfs` folder as a whole | the file; nothing for the whole folder, with a notification | G, with a plain folder in place of the FUSE tree |
+| a file in a plain folder named `gvfs` in the runtime folder (not a FUSE mount), and that folder | nothing; a notification says why | G |
+| a file of a real share of GVfs (sftp to this machine), and the share as a whole | the file; nothing for the share as a whole | the VM, with the mouse (to do before the merge); the rule in unit tests |
 | a file on a removable drive (`/run/media/<user>` or `/media/<user>`) | the file | G, only when a drive the user can write is mounted; skipped in the runs so far (privbus-G.txt) |
 | a file inside a main folder | the file | G |
+| a hidden file in a project, a file in the trash folder of a drive, a hidden folder in `~/snap` | nothing; a notification says why | G |
+| a visible file in `~/snap` | the file | G |
+| a file in `~/.var/app`, in the data folder of the user (Panpak's own included) | nothing; a notification says why | G |
+| a file in `~/bin` and in `~/Applications` | nothing; a notification says why | G |
+| the folder that holds the home, `/` | nothing; a notification says why | G |
+| `/var/tmp`, `/etc`, `/mnt` as a whole; a file of `/etc` | nothing for the folders, with a notification; the file | G |
+| the runtime folder as a whole, `/run/lock`, `/proc/version`, `/dev/shm` | nothing; a notification says why | G |
+| a folder of sockets of the user in `/tmp` | nothing; a notification says why | G (when the home of the lab is under `/tmp`) |
+| a main folder that is a link to another folder (`~/Music` → `~/disk/Music`): a file in it, and the folder | the file; nothing for the folder | G |
+| a file swapped for a link after the sender offered it | nothing; a notification says why | G |
+| a file deleted after the sender offered it; 4097 files | nothing; a notification says why | G |
+| a document of the portal (as a drag from a Flatpak app) of a plain file, and of a hidden file | the plain file, read only; nothing for the hidden one | G (xdg-desktop-portal 1.21.1) |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
 the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 and Qt open every transfer for
-writing, Chromium as a sender does not. So the actor gives write where the user can write the file, as the dialog does: the same as Flatpak
-for a drag from Files, Dolphin and the other GTK and Qt apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium:
-a Flatpak app would get it read only). Owner decision of 2026-12-21; known limit in THREAT-MODEL.md KL-7.
+writing; Chromium as a sender does not, nor do the apps of KDE Frameworks such as Dolphin (`kurlmimedata.cpp`, read, not measured). So the
+actor gives write where the user can write the file, as the dialog does: the same as Flatpak for a drag from Files and the other GTK and Qt
+apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium, a file dragged from Dolphin: a Flatpak app would get it
+read only). Owner decision of 2026-12-21; known limit in THREAT-MODEL.md KL-7.
 
-**Destination.** The actor decides on the object it has opened, not on the path (a link put in place after a first look changes
-nothing). For a file or folder that is not under a folder the app can write (its own folders and the folders of its permissions with
-`rw`), a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys`, `/dev` or the runtime folder of the user
-(`$XDG_RUNTIME_DIR`, with the documents of the portal under `doc/`, but not what is inside its `gvfs` folder: network shares
-and other mounts of GVfs pass; not the rest of `/run`), inside a hidden folder of the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home), the home folder or a folder
-that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos: the folders `user-dirs.dirs` names, wherever
-they are, or the default names of those it does not name; when the file is there but cannot be read whole, every folder directly in the
-home counts). For a main folder the notification says the two ways that work: drag the files or folders that are needed, or give the
-folder with the dialog of the app. A folder the app has read only is refused whole too, since a drag would give it write. Without a known
-home folder nothing is given. The lab run of the rule (`docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt`) shows the cases
-before and after it. Known limit (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a file or folder that the rule
-lets through, gives it that file or folder, read and write where the user can write it, if the user drags the link onto it; the rule lets
-through whole folders such as `/tmp`, `/etc`, removable drives and the mounts of GVfs.
+**Destination.** The portal stores the path of what the sender opened as the kernel shows it, with no link in it. The actor opens that path
+with no link followed at any step, so a link found there was put in place after the sender offered the file, and the drag gives nothing
+(Flatpak gives a link to a file of the same folder; the actor does not). It then decides on the object it has opened. For a file or folder
+that is not under a folder the app can write (its own folders and the folders of its permissions with `rw`), a drag gives nothing, and a
+notification says why, in the places of the table below (the full rule is in PANPAK-FORMAT.md §9.5). A folder the app has read only is
+refused whole too, since a drag would give it write. Without a known home folder or runtime folder nothing is given. The maintainer approved
+the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets from the same drag (read in the portal's sources).
+
+| Place | What the app gets | Flatpak |
+|---|---|---|
+| a file or folder of a main folder, of another visible folder of the home, of a drive, of `/tmp`, `/etc`, `/usr` | given | given |
+| a main folder as a whole (also on another disk); the home folder or a folder that holds it (`/home`, `/var/home`, `/`) | refused | given |
+| a hidden name anywhere in the path (`~/.ssh`, `~/src/x/.git`, `~/Documents/.env`, `.Trash-1000` of a drive, `.mozilla` in `~/snap`, hidden names of other users' homes and of shares) | refused | given |
+| the work folders of File Roller (`/tmp/.fr-XXXXXX`, `~/.cache/.fr-XXXXXX`, `~/.fr-XXXXXX`): files taken out of an archive | given, apart from hidden names inside | given |
+| where programs keep settings and data: the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app` (also its visible parts) | refused | given |
+| folders of programs that the system runs: the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications` | refused, the files in them too | given |
+| `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`, `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, the root of a share, each as a whole | refused | given |
+| a folder of the user in `/tmp` or `/var/tmp` that holds a socket (`ssh-XXXX`, `tmux-<uid>`) | refused | given |
+| `/proc`, `/sys`, `/dev`, the runtime folder of the user and `/run/user/<uid>`, the rest of `/run` apart from `/run/media` | refused | given |
+| a share of GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when it is a FUSE mount: its files and folders | given | given |
+| an sftp share of this machine (`localhost`, `127.0.0.0/8`, `::1`, the name of the machine) | judged as the path on this machine it names | given |
+| a document of the portal (`$XDG_RUNTIME_DIR/doc/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | the same document, no new grant (deduced) |
+| a file or folder swapped for a link after the sender offered it | refused | a link to a file of the same folder is given |
+
+The notification for a main folder says the two ways that work: drag the files or folders that are needed, or give the folder with the
+dialog of the app. Every row that a lab can make is a case of `tests/privbus.py` G; the rule itself is tested on paths in the unit tests of
+`panpak-core/src/droprule.rs`. Known limits (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an
+ordinary subfolder that it does not reach, gives it that file or folder if the user drags the link onto it; the rule goes by path, so the same
+files reached another way (an SMB or NFS export of the home from this machine, a bind mount) are not known as such; `~/.var/app` is refused
+also where a Flatpak app keeps the user's work; with a portal older than 1.19 a document of the portal is refused.
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
 in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps

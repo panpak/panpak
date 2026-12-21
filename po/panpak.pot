@@ -298,6 +298,15 @@ msgstr ""
 msgid "Other network traffic, such as UDP, is not limited."
 msgstr ""
 
+msgid "Panpak blocked the files"
+msgstr ""
+
+msgid "Panpak cannot find the folder of your session"
+msgstr ""
+
+msgid "Panpak cannot find your home folder"
+msgstr ""
+
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
@@ -311,9 +320,6 @@ msgid "Panpak's sound server did not start, so {name} has no sound. Restart the 
 msgstr ""
 
 msgid "Panpak: app removed"
-msgstr ""
-
-msgid "Panpak: drag refused"
 msgstr ""
 
 msgid "Panpak: no sound for {name}"
@@ -811,6 +817,15 @@ msgstr ""
 msgid "the display server {names}"
 msgstr ""
 
+msgid "the document portal did not answer"
+msgstr ""
+
+msgid "the document portal of this system cannot pass folders"
+msgstr ""
+
+msgid "the file no longer exists"
+msgstr ""
+
 msgid "the file of {domain} is not valid ({detail})"
 msgstr ""
 
@@ -851,6 +866,9 @@ msgid "the system's copy lacks something the app asks of it; the system's spelli
 msgstr ""
 
 msgid "the {names} portal"
+msgstr ""
+
+msgid "there are more than 4096 of them"
 msgstr ""
 
 msgid "this command was run with --offline"
@@ -943,16 +961,31 @@ msgstr ""
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
 msgstr ""
 
-msgid "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop."
+msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
 msgstr ""
 
-msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgid "{name} cannot receive your whole home folder, or a folder that contains it."
 msgstr ""
 
-msgid "{name} cannot receive {place} by drag and drop: it is hidden in your home folder, where programs keep their settings and keys."
+msgid "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr ""
 
-msgid "{name} cannot receive {place} by drag and drop: it is part of the system."
+msgid "{name} cannot receive {place}: it is hidden or inside a hidden folder, where settings and keys are often kept."
+msgstr ""
+
+msgid "{name} cannot receive {place}: it is in a folder of programs that your system runs."
+msgstr ""
+
+msgid "{name} cannot receive {place}: it is part of the system."
+msgstr ""
+
+msgid "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file."
+msgstr ""
+
+msgid "{name} cannot receive {place}: it was shared through the document portal, and this version of the portal does not say which real file it is."
+msgstr ""
+
+msgid "{name} cannot receive {place}: programs keep their settings and data there."
 msgstr ""
 
 msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
@@ -962,6 +995,9 @@ msgid "{name} could not be put right: {reason}"
 msgstr ""
 
 msgid "{name} could not go back to version {old}: {reason}"
+msgstr ""
+
+msgid "{name} did not receive the files: {reason}."
 msgstr ""
 
 msgid "{name} didn't start"

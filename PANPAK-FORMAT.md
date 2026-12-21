@@ -3131,15 +3131,41 @@ not 1 to 64 letters, digits or `_`, a call with descriptors, and more than 4 cal
 (kind 4, below), which retrieves the files on the host as a host caller and gives each to the app as the file dialog does: a file under a
 folder the app can write as its own path, any other as a document of `panpak.<id>` for the session (`AddFull` with `reuse_existing`, without
 `persistent`), `read`, and `write` where the user can write the file. The portal does not tell a host caller whether the sender opened the
-transfer for writing (GTK and Qt do, Chromium does not), so a read-only transfer is given as writable too (THREAT-MODEL.md, KL-7). The
-sender has already followed every link, so the actor MUST decide from the destination, on the object it has opened: for a file or
-folder that is not under a folder the app can write, it MUST give nothing of the drag, and SHOULD tell the user why in a notification,
-when a destination is in `/proc`, `/sys`, `/dev` or the runtime folder of the user (`$XDG_RUNTIME_DIR`, with the documents of the
-portal, but not what is inside its `gvfs` folder, the network shares and other mounts of GVfs; not the rest of `/run`, where removable
-drives are), hidden in the home folder (its first name under the home starts with `.`: a hidden file or folder of the home, or anything inside one), the home
-folder or a folder that holds it, or one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS`
-of `user-dirs.dirs`, wherever the file puts them, or their default names when it does not name them; when the file is there but cannot be
-read whole, every folder directly in the home folder). Without a known home folder it MUST give nothing. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The same key works once: the senders start the transfer with
+transfer for writing (GTK and Qt do; Chromium and the apps of KDE Frameworks, such as Dolphin, do not), so a read-only transfer is given as
+writable too (THREAT-MODEL.md, KL-7).
+
+The portal gives the path of what the sender opened, as the kernel shows it, with no link in it. The actor MUST open that path with no link
+followed at any step, and MUST give nothing of the drag when it finds a link there (one put in place after the sender offered the file). It
+MUST decide from the destination, on the object it has opened. For a file or folder that the app does not reach in a folder it can write, it
+MUST give nothing of the drag, and SHOULD say why in a notification, when the destination:
+
+- is a place of the system: `/proc`, `/sys`, `/dev`, the runtime folder of the user (`$XDG_RUNTIME_DIR`, and `/run/user/<uid>`), the rest of
+  `/run` apart from `/run/media`, or a folder of the user in `/tmp` or `/var/tmp` that holds a socket;
+- has a name that starts with `.` anywhere in its path (a hidden file or folder, or anything inside one, at any depth, on drives and shares
+  too), apart from the work folders of File Roller (`.fr-` and six characters, directly in the cache folder, a home folder or `/tmp`), where only
+  hidden names inside count;
+- is where programs keep their settings and data, or inside it: `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+  `GNUPGHOME` and `PASSWORD_STORE_DIR` (or their default places), wherever they are, and `~/.var/app`;
+- is in a folder of programs that the system runs: a folder of the home on the `PATH` of the session, `~/bin`, `~/.local/bin` or
+  `~/Applications`;
+- is the home folder or a folder that holds it (both `$HOME` and the home of the password database);
+- is one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS` of `user-dirs.dirs`, wherever the
+  file puts them, or their default names when it does not name them; when the file is there but cannot be read whole, every folder directly in
+  the home folder);
+- is, as a whole, a folder that holds far more than one task needs: `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`,
+  `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, or the root of a
+  share.
+
+A tree of shares (GVfs in `$XDG_RUNTIME_DIR/gvfs` or `~/.gvfs`, kio-fuse in `$XDG_RUNTIME_DIR/kio-fuse-*`) counts only when it is a FUSE mount.
+Its files and folders pass; the tree itself is a place of the system, the root of each share is too wide, and hidden names are refused at
+any depth. A path in an sftp share of this machine (host `localhost`, `127.0.0.0/8`, `::1` or the name of the machine) is judged as the path on
+this machine that it names. A document of the portal (a file in its tree under `$XDG_RUNTIME_DIR/doc`, known by the device of that tree) stands
+for its real file: the actor MUST read the real path from the attribute `user.document-portal.host-path` of the node (xdg-desktop-portal 1.19
+and later), open it with no link followed, refuse it when it is in the tree of documents again, judge it as any other destination, and give it
+read only. Without that attribute it MUST give nothing. Without a known home folder or runtime folder it MUST give nothing. A drag that gives
+nothing for another reason (more than 4096 files, a file deleted meanwhile, a folder with a portal that cannot pass folders, no answer of the
+portal) SHOULD also be told in a notification. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The
+same key works once: the senders start the transfer with
 `autostop`, so the first caller that retrieves the files ends it.
 
 The runtime reports the state of this layer in `doctor`.

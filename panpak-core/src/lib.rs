@@ -13,6 +13,7 @@ pub mod dbus;
 pub mod desktop;
 pub mod docshare;
 pub mod domain;
+pub mod droprule;
 pub mod durable;
 mod elfsym;
 pub mod envrecord;

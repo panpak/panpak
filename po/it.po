@@ -131,8 +131,8 @@ msgstr "Panpak non è riuscito a ritirare i file dati a {name} ({why}). Non è s
 msgid "Panpak: app removed"
 msgstr "Panpak: app rimossa"
 
-msgid "Panpak: drag refused"
-msgstr "Panpak: trascinamento rifiutato"
+msgid "Panpak blocked the files"
+msgstr "Panpak ha bloccato i file"
 
 msgid "Panpak: nothing was removed"
 msgstr "Panpak: non è stato rimosso nulla"
@@ -296,17 +296,53 @@ msgstr "La protezione delle pagine web di {name} non è attiva. Per attivarla, P
 msgid "Start without protection"
 msgstr "Avvia senza protezione"
 
-msgid "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop."
-msgstr "{name} non può ricevere con un trascinamento l'intera cartella home, né una cartella che la contiene."
+msgid "{name} cannot receive {place}: it is part of the system."
+msgstr "{name} non può ricevere {place}: è una parte del sistema."
 
-msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
-msgstr "{name} non può ricevere con un trascinamento l'intera cartella {folder}. Trascina solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+msgid "{name} cannot receive {place}: it is hidden or inside a hidden folder, where settings and keys are often kept."
+msgstr "{name} non può ricevere {place}: è un elemento nascosto o sta in una cartella nascosta, dove spesso ci sono impostazioni e chiavi."
 
-msgid "{name} cannot receive {place} by drag and drop: it is hidden in your home folder, where programs keep their settings and keys."
-msgstr "{name} non può ricevere {place} con un trascinamento: è tra gli elementi nascosti della tua cartella home, dove i programmi tengono impostazioni e chiavi."
+msgid "{name} cannot receive {place}: programs keep their settings and data there."
+msgstr "{name} non può ricevere {place}: lì i programmi tengono impostazioni e dati."
 
-msgid "{name} cannot receive {place} by drag and drop: it is part of the system."
-msgstr "{name} non può ricevere {place} con un trascinamento: è una parte del sistema."
+msgid "{name} cannot receive {place}: it is in a folder of programs that your system runs."
+msgstr "{name} non può ricevere {place}: è in una cartella di programmi che il sistema esegue."
+
+msgid "{name} cannot receive your whole home folder, or a folder that contains it."
+msgstr "{name} non può ricevere l'intera cartella home, né una cartella che la contiene."
+
+msgid "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr "{name} non può ricevere l'intera cartella {folder}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
+msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
+msgstr "{name} non può ricevere tutto {place}: contiene molto più di quanto serve. Trascina o incolla solo i file o le cartelle che le servono."
+
+msgid "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file."
+msgstr "{name} non può ricevere {place}: è stato sostituito da un collegamento mentre veniva passato, e il collegamento potrebbe portare a un altro file."
+
+msgid "{name} cannot receive {place}: it was shared through the document portal, and this version of the portal does not say which real file it is."
+msgstr "{name} non può ricevere {place}: è stato condiviso tramite il portale dei documenti, e questa versione del portale non dice a quale file vero corrisponde."
+
+msgid "{name} did not receive the files: {reason}."
+msgstr "{name} non ha ricevuto i file: {reason}."
+
+msgid "Panpak cannot find your home folder"
+msgstr "Panpak non trova la tua cartella home"
+
+msgid "Panpak cannot find the folder of your session"
+msgstr "Panpak non trova la cartella della tua sessione"
+
+msgid "there are more than 4096 of them"
+msgstr "sono più di 4096"
+
+msgid "the document portal of this system cannot pass folders"
+msgstr "il portale dei documenti di questo sistema non può passare cartelle"
+
+msgid "the file no longer exists"
+msgstr "il file non esiste più"
+
+msgid "the document portal did not answer"
+msgstr "il portale dei documenti non ha risposto"
 
 msgid "{name} started without its web page protection, for this start only."
 msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."

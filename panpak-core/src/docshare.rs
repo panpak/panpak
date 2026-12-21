@@ -307,6 +307,107 @@ pub fn open_existing(path: &Path, writable_roots: &[PathBuf]) -> Result<Opened> 
     reopen(fd, name, kind == libc::S_IFDIR)
 }
 
+/// Why a path could not be opened with no link followed.
+#[derive(Debug)]
+pub enum NoLinks {
+    /// A part of the path, or the file itself, is a link.
+    Link,
+    /// The file, or a folder on the way, is not there.
+    Gone,
+    Other(anyhow::Error),
+}
+
+/// Open an existing file or folder with no link followed at any step: each part of the path is opened with `O_NOFOLLOW` from the one before, so a
+/// link anywhere stops it. A regular file or a folder only. For the files of a drag, whose paths come from the kernel (no link in them).
+pub fn open_no_links(path: &Path) -> std::result::Result<Opened, NoLinks> {
+    use std::path::Component;
+    let other = |e: anyhow::Error| NoLinks::Other(e);
+    let from_io = |e: std::io::Error| match e.raw_os_error() {
+        Some(libc::ENOENT) | Some(libc::ENOTDIR) => NoLinks::Gone,
+        Some(libc::ELOOP) => NoLinks::Link,
+        _ => {
+            NoLinks::Other(anyhow::Error::new(e).context(format!("cannot open {}", path.display())))
+        }
+    };
+    if !path.is_absolute() {
+        return Err(other(anyhow::anyhow!(
+            "{} is not an absolute path",
+            path.display()
+        )));
+    }
+    let mut cur = open_path_at(libc::AT_FDCWD, b"/", libc::O_DIRECTORY).map_err(from_io)?;
+    let mut name: Vec<u8> = b"/".to_vec();
+    let mut kind = libc::S_IFDIR;
+    for c in path.components() {
+        match c {
+            Component::RootDir => continue,
+            Component::Normal(n) => {
+                if kind != libc::S_IFDIR {
+                    return Err(NoLinks::Gone);
+                }
+                let next = open_path_at(cur.as_raw_fd(), n.as_encoded_bytes(), libc::O_NOFOLLOW)
+                    .map_err(from_io)?;
+                let st = fstat(next.as_raw_fd()).map_err(from_io)?;
+                kind = st.st_mode & libc::S_IFMT;
+                if kind == libc::S_IFLNK {
+                    return Err(NoLinks::Link);
+                }
+                cur = next;
+                name = n.as_encoded_bytes().to_vec();
+            }
+            _ => {
+                return Err(other(anyhow::anyhow!(
+                    "{} is not a plain path",
+                    path.display()
+                )))
+            }
+        }
+    }
+    if kind != libc::S_IFREG && kind != libc::S_IFDIR {
+        return Err(other(anyhow::anyhow!(
+            "{} is not a file or a folder",
+            path.display()
+        )));
+    }
+    reopen(cur, name, kind == libc::S_IFDIR).map_err(other)
+}
+
+/// The device of an open descriptor.
+pub fn device(fd: RawFd) -> Result<u64> {
+    Ok(fstat(fd).context("cannot read a dragged file")?.st_dev)
+}
+
+/// The real path of a file of the document portal's own tree: the extended attribute `user.document-portal.host-path` that the portal sets on its
+/// nodes (xdg-desktop-portal 1.19.0, for files inside folder documents 1.19.3), computed by the portal from its own descriptor; the app cannot set
+/// it. `None` when the portal does not give it (older portals) or gives something that is not an absolute path.
+pub fn document_host_path(fd: &OwnedFd) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    const MAX: usize = 4096;
+    let proc_path = cstr(format!("/proc/self/fd/{}", fd.as_raw_fd()).as_bytes()).ok()?;
+    let attr = CString::new("user.document-portal.host-path").ok()?;
+    let mut buf = vec![0u8; MAX + 1];
+    // SAFETY: valid C strings and a buffer valid for writing its length. The magic link of an O_PATH descriptor leads to the node itself.
+    let n = unsafe {
+        libc::getxattr(
+            proc_path.as_ptr(),
+            attr.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if n <= 0 || n as usize > MAX {
+        return None;
+    }
+    buf.truncate(n as usize);
+    while buf.last() == Some(&0) {
+        buf.pop();
+    }
+    if buf.is_empty() || buf.contains(&0) || buf[0] != b'/' {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf)))
+}
+
 /// The descriptor that is handed to the portal, made from the one that was checked (no name is looked up again, so there is no race).
 fn reopen(fd: OwnedFd, name: Vec<u8>, is_dir: bool) -> Result<Opened> {
     let proc_path = cstr(format!("/proc/self/fd/{}", fd.as_raw_fd()).as_bytes())?;
@@ -671,6 +772,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_drag_is_opened_with_no_link_on_the_way() {
+        let d = std::fs::canonicalize(scratch("nolinks")).unwrap();
+        std::fs::create_dir_all(d.join("real/Music")).unwrap();
+        std::fs::write(d.join("real/Music/song.ogg"), "x").unwrap();
+        std::fs::write(d.join("other.txt"), "y").unwrap();
+        // A main folder that is a link to another disk: the portal gives the path through the real disk, with no link, and it opens.
+        symlink(d.join("real/Music"), d.join("Music")).unwrap();
+        let it = open_no_links(&d.join("real/Music/song.ogg")).unwrap();
+        assert!(!it.is_dir && it.name == b"song.ogg");
+        assert!(open_no_links(&d.join("real/Music")).unwrap().is_dir);
+        // The same file through the link, a file swapped for a link, a folder on the way swapped for a link: refused.
+        assert!(matches!(
+            open_no_links(&d.join("Music/song.ogg")),
+            Err(NoLinks::Link)
+        ));
+        symlink(d.join("other.txt"), d.join("swapped.txt")).unwrap();
+        assert!(matches!(
+            open_no_links(&d.join("swapped.txt")),
+            Err(NoLinks::Link)
+        ));
+        assert!(matches!(
+            open_no_links(&d.join("Music")),
+            Err(NoLinks::Link)
+        ));
+        // Gone, and not a plain path.
+        assert!(matches!(
+            open_no_links(&d.join("missing.txt")),
+            Err(NoLinks::Gone)
+        ));
+        assert!(matches!(
+            open_no_links(&d.join("other.txt/x")),
+            Err(NoLinks::Gone)
+        ));
+        assert!(matches!(
+            open_no_links(&d.join("real/../other.txt")),
+            Err(NoLinks::Other(_))
+        ));
+        assert!(matches!(
+            open_no_links(Path::new("relative.txt")),
+            Err(NoLinks::Other(_))
+        ));
+        // A file that is not a document of the portal has no host path.
+        let f = open_no_links(&d.join("other.txt")).unwrap();
+        assert_eq!(document_host_path(&f.fd), None);
+        assert_eq!(
+            device(f.fd.as_raw_fd()).unwrap(),
+            std::fs::metadata(&d)
+                .map(|m| std::os::unix::fs::MetadataExt::dev(&m))
+                .unwrap()
+        );
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

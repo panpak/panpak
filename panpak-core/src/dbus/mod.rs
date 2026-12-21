@@ -34,5 +34,5 @@ pub use systemd::{
 pub use wire::{
     check_elem, check_signature, check_single, encode_message, encode_with_body, message_len,
     parse_head, parse_message, split_signature, valid_dotted_name, valid_object_path, Head, Limits,
-    Message, Reader, Value, Writer, CALL, ERROR, RETURN, SIGNAL,
+    Message, Reader, TooManyElements, Value, Writer, CALL, ERROR, RETURN, SIGNAL,
 };
