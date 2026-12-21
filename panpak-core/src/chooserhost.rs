@@ -397,8 +397,18 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             // The reader of the bus refuses an answer with more than 4096 elements: a drag of more files than that.
             if e.chain().any(|c| c.is::<crate::dbus::TooManyElements>()) {
                 not_received(ctx, m::DROP_WHY_TOO_MANY, format!("RetrieveFiles: {e:#}"))
-            } else {
+            } else if e
+                .chain()
+                .filter_map(|c| c.downcast_ref::<crate::dbus::DbusError>())
+                .any(|d| {
+                    d.name == "org.freedesktop.DBus.Error.AccessDenied"
+                        && d.text == "Invalid transfer"
+                })
+            {
+                // A key the portal does not know (an app can send any key): nothing to tell the user.
                 e.context("RetrieveFiles")
+            } else {
+                not_received(ctx, m::DROP_WHY_PORTAL, format!("RetrieveFiles: {e:#}"))
             }
         })?;
     let paths: Vec<PathBuf> = match r.body.first() {
@@ -439,15 +449,12 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             .map_err(|why| not_received(ctx, why, "the session could not be read".into()))?;
         let dv = docshare::documents_version(&mut conn)
             .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
-        let doc_dev = std::fs::metadata(std::path::Path::new(&ctx.runtime_dir).join("doc"))
-            .ok()
-            .map(|md| std::os::unix::fs::MetadataExt::dev(&md));
         // Every file is opened and checked before any is shared: a drag that is refused gives nothing, not the files before the refused one. Each
         // object is shared through the descriptor that was checked, so nothing is looked up again.
         ensure_descriptors(to_share.len());
         let mut items: Vec<docshare::Opened> = Vec::with_capacity(to_share.len());
         for &i in &to_share {
-            items.push(open_dropped(ctx, &rules, &paths[i], doc_dev)?);
+            items.push(open_dropped(ctx, &rules, &paths[i])?);
         }
         if dv < 4 && items.iter().any(|it| it.is_dir) {
             return Err(not_received(
@@ -527,15 +534,18 @@ fn refused_with(
 
 /// Open one file of a drag and judge it. The path that the portal gave has no link in it (the portal read it from the sender's descriptor), so it
 /// is opened with no link followed at any step: a link there appeared while the file was being passed, and it is refused (a sender could otherwise
-/// swap its file for a link to another file of the user). A document of the portal's own tree stands for a real file: that file is opened the same
-/// way, judged, and given read only (Flatpak gives write only when the sender holds it, and the portal does not say).
+/// swap its file for a link to another file of the user). A document of the portal's own tree (`doc/<id>/...`) stands for a real file: that file
+/// is opened the same way, judged, and given read only (Flatpak gives write only when the sender holds it, and the portal does not say); the
+/// folders of the tree itself are part of the system.
 fn open_dropped(
     ctx: &HostCtx,
     rules: &droprule::Rules,
     path: &std::path::Path,
-    doc_dev: Option<u64>,
 ) -> Result<docshare::Opened> {
     use std::os::fd::AsRawFd;
+    let cannot_open = |p: &std::path::Path, e: anyhow::Error| {
+        not_received(ctx, m::DROP_WHY_OPEN, format!("{}: {e:#}", p.display()))
+    };
     let open = |p: &std::path::Path| -> Result<docshare::Opened> {
         match docshare::open_no_links(p) {
             Ok(it) => Ok(it),
@@ -545,26 +555,33 @@ fn open_dropped(
                 m::DROP_WHY_GONE,
                 format!("{} is not there", p.display()),
             )),
-            Err(docshare::NoLinks::Other(e)) => Err(e),
+            Err(docshare::NoLinks::Other(e)) => Err(cannot_open(p, e)),
         }
     };
     let it = open(path)?;
-    let dev = docshare::device(it.fd.as_raw_fd())?;
-    let (mut it, real) = if doc_dev == Some(dev) {
+    let dev = docshare::device(it.fd.as_raw_fd()).map_err(|e| cannot_open(path, e))?;
+    let doc_dev = rules.documents.as_ref().map(|d| d.1);
+    let in_documents = doc_dev == Some(dev);
+    let (mut it, real) = if in_documents {
+        if !rules.document_node(path) {
+            return Err(refused_with(ctx, rules, m::DROP_SYSTEM, path));
+        }
         let Some(host) = docshare::document_host_path(&it.fd) else {
             return Err(refused_with(ctx, rules, m::DROP_DOC_OLD, path));
         };
         let real_it = open(&host)?;
-        if Some(docshare::device(real_it.fd.as_raw_fd())?) == doc_dev {
+        if Some(docshare::device(real_it.fd.as_raw_fd()).map_err(|e| cannot_open(&host, e))?)
+            == doc_dev
+        {
             return Err(refused_with(ctx, rules, m::DROP_SYSTEM, &host));
         }
         (real_it, host)
     } else {
         (it, path.to_path_buf())
     };
-    // The object that was opened is where the path says: a rename meanwhile moves it, and a file deleted meanwhile is not given.
+    // The object that was opened is where the path says: one moved or renamed meanwhile, or deleted meanwhile, is not given.
     let at = std::fs::read_link(format!("/proc/self/fd/{}", it.fd.as_raw_fd()))
-        .context("cannot tell where a dragged file is")?;
+        .map_err(|e| cannot_open(&real, e.into()))?;
     if at.as_os_str().as_encoded_bytes().ends_with(b" (deleted)") {
         return Err(not_received(
             ctx,
@@ -573,15 +590,36 @@ fn open_dropped(
         ));
     }
     if at != real {
-        return Err(refused_with(ctx, rules, m::DROP_LINK, &real));
+        return Err(not_received(
+            ctx,
+            m::DROP_WHY_MOVED,
+            format!("{} is now at {}", real.display(), at.display()),
+        ));
     }
+    // The portal opens the object to share it: one the user cannot read (a folder also needs search) is not given, with the reason.
+    let mode = if it.is_dir {
+        libc::R_OK | libc::X_OK
+    } else {
+        libc::R_OK
+    };
+    let proc_path = std::ffi::CString::new(format!("/proc/self/fd/{}", it.fd.as_raw_fd()))
+        .map_err(|e| cannot_open(&real, e.into()))?;
+    // SAFETY: a valid C string.
+    if unsafe { libc::access(proc_path.as_ptr(), mode) } != 0 {
+        return Err(cannot_open(&real, std::io::Error::last_os_error().into()));
+    }
+    let socket_folder = || {
+        it.is_dir
+            .then(|| rules.socket_folder(&ctx.app_name, &real, it.fd.as_raw_fd()))
+            .flatten()
+    };
     if let Some(why) = rules
         .problem(&ctx.app_name, &real, it.is_dir)
-        .or_else(|| rules.socket_folder(&ctx.app_name, &real, it.is_dir))
+        .or_else(socket_folder)
     {
         return Err(refused(why));
     }
-    if doc_dev == Some(dev) {
+    if in_documents {
         it.writable = false;
     }
     Ok(it)

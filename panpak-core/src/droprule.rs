@@ -2,10 +2,11 @@
 //! The rule of the destination of a drag or a paste (PANPAK-FORMAT.md 9.5, THREAT-MODEL.md KL-7, docs/FILE-CHOOSER.md 11): which files and
 //! folders the actor gives to an app that does not reach them yet. It is decided on the real path of the object that was opened (a path with no
 //! link in it: the actor opens the path that the portal gave with no link followed). The places and the order of the checks follow the table
-//! that the maintainer approved on 2026-12-21.
+//! that the maintainer approved on 2026-12-21 (with its part H).
 
 use crate::{i18n, messages as m};
-use std::path::{Path, PathBuf};
+use std::net::IpAddr;
+use std::path::{Component, Path, PathBuf};
 
 /// The main folders of one home folder (desktop, documents, downloads, music, pictures, videos), as they are on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,14 +22,16 @@ pub enum Mains {
 pub struct Home {
     pub path: PathBuf,
     pub mains: Mains,
+    /// The desktop folder (`XDG_DESKTOP_DIR`, also when it is the home folder itself), where `.desktop` files are launchers.
+    pub desktop: Option<PathBuf>,
 }
 
 /// The kind of a FUSE tree of shares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShareKind {
-    /// GVfs (`$XDG_RUNTIME_DIR/gvfs`, or `~/.gvfs`): one folder per mount, such as `sftp:host=example.org`.
+    /// GVfs (`$XDG_RUNTIME_DIR/gvfs`, or `~/.gvfs`): one folder per mount, such as `sftp:host=example.org`, its values escaped as in a URI.
     Gvfs,
-    /// kio-fuse of KDE (`$XDG_RUNTIME_DIR/kio-fuse-XXXXXX`): `<protocol>/<host>/...`.
+    /// kio-fuse of KDE (`$XDG_RUNTIME_DIR/kio-fuse-XXXXXX`): `<protocol>/<[user@]host[:port]>/...` (kio-fuse `mapUrlToVfs`).
     KioFuse,
 }
 
@@ -48,23 +51,29 @@ pub struct Rules {
     pub runtime: PathBuf,
     /// `/run/user/<uid>`, also when `$XDG_RUNTIME_DIR` is elsewhere.
     pub run_user: PathBuf,
-    /// The name of the user, for `/media/<user>` and `/run/media/<user>`.
+    /// The name of the user (never empty), for `/media/<user>`, `/run/media/<user>` and the user of a share of this machine.
     pub user: String,
-    /// The FUSE trees of shares that are mounted (checked to be FUSE).
+    /// The FUSE trees of shares that the user mounted (checked in the table of mounts).
     pub shares: Vec<Shares>,
+    /// The tree of documents of the portal (`$XDG_RUNTIME_DIR/doc`, a FUSE mount of type `fuse.portal` of the user) and its device.
+    pub documents: Option<(PathBuf, u64)>,
     /// Where programs keep their settings and data: the XDG base folders, GnuPG, the password store, `~/.var/app`, wherever they are.
     pub program_data: Vec<PathBuf>,
-    /// The folders of the home on the user's `PATH`, with `~/bin` and `~/.local/bin`.
+    /// The folders of the home on the user's `PATH`, with `~/bin`, `~/.local/bin` and `~/Applications`.
     pub path_dirs: Vec<PathBuf>,
-    /// The names of this machine, for a share of it (`sftp://localhost`).
-    pub local_hosts: Vec<String>,
+    /// Folders refused as a whole: the list below, each also as it is resolved (on atomic systems `/mnt` is `/var/mnt`).
+    pub wide: Vec<PathBuf>,
+    /// The names of this machine (lower case, no final dot), for a share of it.
+    pub local_names: Vec<String>,
+    /// The addresses of this machine's interfaces.
+    pub local_addrs: Vec<IpAddr>,
     /// The cache folder, where File Roller may make its work folders.
     pub cache: Option<PathBuf>,
 }
 
 /// Top folders that are refused as a whole: they hold far more than one task needs (files and subfolders pass). Not every top folder: a disk
 /// mounted at `/data` is the user's.
-const WIDE: [&str; 13] = [
+pub const WIDE: [&str; 16] = [
     "/tmp",
     "/var/tmp",
     "/media",
@@ -78,11 +87,16 @@ const WIDE: [&str; 13] = [
     "/srv",
     "/var",
     "/nix",
+    "/nix/store",
+    "/sysroot",
+    "/ostree",
 ];
-const WIDE_MORE: [&str; 3] = ["/nix/store", "/sysroot", "/ostree"];
 
-fn hidden_name(c: std::path::Component<'_>) -> bool {
-    matches!(c, std::path::Component::Normal(n) if n.as_encoded_bytes().first() == Some(&b'.'))
+/// How deep a share of this machine is followed into another share of this machine.
+const MAX_SHARE_DEPTH: usize = 4;
+
+fn hidden_name(c: Component<'_>) -> bool {
+    matches!(c, Component::Normal(n) if n.as_encoded_bytes().first() == Some(&b'.'))
 }
 
 /// A name below `base` starts with a dot (`base` itself is not looked at).
@@ -91,12 +105,41 @@ fn hidden_below(real: &Path, base: &Path) -> bool {
         .is_ok_and(|rel| rel.components().any(hidden_name))
 }
 
+/// `%XX` escapes decoded, as GVfs writes the values of a mount name (`g_mount_spec_to_string`); `None` when the result is not text.
+fn unescape_uri(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// What a share says about where it leads.
+#[derive(Debug, PartialEq, Eq)]
+enum Lead {
+    /// Another machine, or a service that is not a machine (a phone, an archive, a camera).
+    Elsewhere,
+    /// This machine as the user: the path on this machine.
+    Here(PathBuf),
+    /// This machine as another user or as an administrator (`admin:`).
+    HereAsOther,
+}
+
 impl Rules {
     /// Why `real` (a file or folder that the app does not reach yet, with no link in its path) is not given, in words for the user; `None` when
     /// it is given.
     pub fn problem(&self, name: &str, real: &Path, is_dir: bool) -> Option<String> {
         let place = shown(real, self.homes.first().map(|h| h.path.as_path()));
-        self.judge(name, real, is_dir, &place, true)
+        self.judge(name, real, is_dir, &place, 0)
     }
 
     fn judge(
@@ -105,7 +148,7 @@ impl Rules {
         real: &Path,
         is_dir: bool,
         place: &str,
-        map_shares: bool,
+        depth: usize,
     ) -> Option<String> {
         let say = |text: &'static str| {
             Some(i18n::fill(
@@ -120,30 +163,48 @@ impl Rules {
                 .then(|| say(m::DROP_HIDDEN))
                 .flatten();
         }
-        // A tree of shares: the tree itself is part of the system, a share as a whole holds a whole machine or a whole service, hidden names are
-        // refused at any depth, and a share of this machine is judged as the real path it shows.
+        // A tree of shares: the tree itself is part of the system; a share of this machine is judged as the path on this machine that it names
+        // (resolved too, since GVfs follows links on the other side), as another user it is part of the system; of another machine, the share as
+        // a whole is too wide and hidden names are refused at any depth.
         for s in &self.shares {
             let Ok(rel) = real.strip_prefix(&s.root) else {
                 continue;
             };
-            let depth = rel.components().count();
-            if depth == 0 {
+            if rel.as_os_str().is_empty() {
                 return say(m::DROP_SYSTEM);
+            }
+            match self.lead(s, rel) {
+                Lead::HereAsOther => return say(m::DROP_SYSTEM),
+                Lead::Here(local) => {
+                    if depth >= MAX_SHARE_DEPTH {
+                        return say(m::DROP_SYSTEM);
+                    }
+                    return self
+                        .judge(name, &local, is_dir, place, depth + 1)
+                        .or_else(|| {
+                            let resolved = std::fs::canonicalize(&local).ok()?;
+                            (resolved != local)
+                                .then(|| self.judge(name, &resolved, is_dir, place, depth + 1))
+                                .flatten()
+                        });
+                }
+                Lead::Elsewhere => {}
             }
             let root_depth = match s.kind {
                 ShareKind::Gvfs => 1,
+                // `smb/<host>/<share>`; the other protocols have their root at `<protocol>/<host>`.
+                ShareKind::KioFuse
+                    if rel.components().next() == Some(Component::Normal("smb".as_ref())) =>
+                {
+                    3
+                }
                 ShareKind::KioFuse => 2,
             };
-            if depth <= root_depth {
+            if rel.components().count() <= root_depth {
                 return say(m::DROP_WIDE);
             }
             if hidden_below(real, &s.root) {
                 return say(m::DROP_HIDDEN);
-            }
-            if map_shares {
-                if let Some(local) = self.local_path(s, rel) {
-                    return self.judge(name, &local, is_dir, place, false);
-                }
             }
             return None;
         }
@@ -163,7 +224,14 @@ impl Rules {
         if self.program_data.iter().any(|p| real.starts_with(p)) {
             return say(m::DROP_PROGRAM_DATA);
         }
-        if self.path_dirs.iter().any(|p| real.starts_with(p)) {
+        // Folders of programs the system runs, and the launchers on the desktop.
+        let launcher = !is_dir
+            && real.as_os_str().as_encoded_bytes().ends_with(b".desktop")
+            && self
+                .homes
+                .iter()
+                .any(|h| h.desktop.is_some() && real.parent() == h.desktop.as_deref());
+        if launcher || self.path_dirs.iter().any(|p| real.starts_with(p)) {
             return say(m::DROP_PATH);
         }
         if real.components().any(hidden_name) {
@@ -184,12 +252,34 @@ impl Rules {
                 ));
             }
         }
-        let wide = WIDE.iter().chain(&WIDE_MORE).any(|w| real == Path::new(w))
-            || (!self.user.is_empty()
-                && (real == Path::new("/media").join(&self.user)
-                    || real == Path::new("/run/media").join(&self.user)));
-        if wide {
+        if self.wide.iter().any(|w| w == real) {
             return say(m::DROP_WIDE);
+        }
+        // A folder that holds a protected place below its top: a main folder, a folder of programs, a folder of program data.
+        if is_dir {
+            let inner = self
+                .homes
+                .iter()
+                .flat_map(|h| match &h.mains {
+                    Mains::Listed(list) => list.as_slice(),
+                    Mains::Unknown => &[],
+                })
+                .chain(&self.path_dirs)
+                .chain(&self.program_data)
+                .find(|p| p.as_path() != real && p.starts_with(real));
+            if let Some(inner) = inner {
+                return Some(i18n::fill(
+                    &i18n::tr(m::DROP_HOLDS),
+                    &[
+                        ("name", clean_text(name)),
+                        ("place", place.to_string()),
+                        (
+                            "inner",
+                            shown(inner, self.homes.first().map(|h| h.path.as_path())),
+                        ),
+                    ],
+                ));
+            }
         }
         None
     }
@@ -207,7 +297,7 @@ impl Rules {
             let Ok(rel) = real.strip_prefix(base) else {
                 continue;
             };
-            if let Some(std::path::Component::Normal(first)) = rel.components().next() {
+            if let Some(Component::Normal(first)) = rel.components().next() {
                 let b = first.as_encoded_bytes();
                 if b.len() == 10 && b.starts_with(b".fr-") {
                     return Some(base.join(first));
@@ -217,24 +307,116 @@ impl Rules {
         None
     }
 
-    /// For a GVfs sftp share of this machine (`sftp:host=localhost`, its other names or a loopback address), the real path that a path inside
-    /// it shows: the part after the share is the path on this machine.
-    fn local_path(&self, s: &Shares, rel: &Path) -> Option<PathBuf> {
-        if s.kind != ShareKind::Gvfs {
-            return None;
-        }
-        let mut parts = rel.components();
-        let std::path::Component::Normal(mount) = parts.next()? else {
-            return None;
-        };
-        let mount = mount.to_str()?;
-        let fields = mount.strip_prefix("sftp:")?;
-        let host = fields
-            .split(',')
-            .find_map(|f| f.strip_prefix("host="))?
+    /// A host name or address of a share is this machine: a loopback or unspecified address, an address of its interfaces (IPv4 also as
+    /// `::ffff:a.b.c.d`), or one of its names (a name that starts with the host name and a dot counts too: the full name).
+    fn is_here(&self, host: &str) -> bool {
+        let host = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .trim_end_matches('.')
             .to_ascii_lowercase();
-        let local = host.starts_with("127.") || self.local_hosts.contains(&host);
-        local.then(|| Path::new("/").join(parts.as_path()))
+        let host = host.split('%').next().unwrap_or_default();
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            let ip = ip.to_canonical();
+            return ip.is_loopback()
+                || ip.is_unspecified()
+                || self.local_addrs.iter().any(|a| a.to_canonical() == ip);
+        }
+        self.local_names.iter().any(|n| {
+            host == *n
+                || (host.len() > n.len()
+                    && host.starts_with(n.as_str())
+                    && host.as_bytes()[n.len()] == b'.')
+        })
+    }
+
+    /// Where a share leads, from the name of its folder in the tree.
+    fn lead(&self, s: &Shares, rel: &Path) -> Lead {
+        let mut parts = rel.components();
+        let Some(Component::Normal(first)) = parts.next() else {
+            return Lead::Elsewhere;
+        };
+        let Some(first) = first.to_str() else {
+            return Lead::Elsewhere;
+        };
+        match s.kind {
+            ShareKind::Gvfs => {
+                let (kind, fields) = first.split_once(':').unwrap_or((first, ""));
+                if kind == "admin" {
+                    return Lead::HereAsOther;
+                }
+                if kind != "sftp" {
+                    return Lead::Elsewhere;
+                }
+                let value = |key: &str| {
+                    fields
+                        .split(',')
+                        .find_map(|f| f.strip_prefix(key).and_then(|v| v.strip_prefix('=')))
+                        .and_then(unescape_uri)
+                };
+                let Some(host) = value("host") else {
+                    return Lead::Elsewhere;
+                };
+                if !self.is_here(&host) {
+                    return Lead::Elsewhere;
+                }
+                match value("user") {
+                    Some(u) if u != self.user => Lead::HereAsOther,
+                    _ => Lead::Here(Path::new("/").join(parts.as_path())),
+                }
+            }
+            ShareKind::KioFuse => {
+                match first {
+                    "admin" => return Lead::HereAsOther,
+                    "file" => return Lead::Here(Path::new("/").join(parts.as_path())),
+                    "sftp" | "fish" => {}
+                    _ => return Lead::Elsewhere,
+                }
+                let Some(Component::Normal(auth)) = parts.next() else {
+                    return Lead::Elsewhere;
+                };
+                let Some(auth) = auth.to_str().and_then(unescape_uri) else {
+                    return Lead::Elsewhere;
+                };
+                let (user, hostport) = match auth.rsplit_once('@') {
+                    Some((u, h)) => (
+                        Some(u.split(':').next().unwrap_or_default().to_string()),
+                        h.to_string(),
+                    ),
+                    None => (None, auth.clone()),
+                };
+                let host = if let Some(rest) = hostport.strip_prefix('[') {
+                    rest.split(']').next().unwrap_or_default().to_string()
+                } else {
+                    hostport.split(':').next().unwrap_or_default().to_string()
+                };
+                if !self.is_here(&host) {
+                    return Lead::Elsewhere;
+                }
+                match user {
+                    Some(u) if u != self.user => Lead::HereAsOther,
+                    _ => Lead::Here(Path::new("/").join(parts.as_path())),
+                }
+            }
+        }
+    }
+
+    /// A node of the tree of documents is a document (or inside one) only below `doc/<id>/` or `doc/by-app/<app>/<id>/`; the folders of the tree
+    /// itself (`doc`, `doc/<id>`, `doc/by-app/...`) are not, and the portal would name for them the folder that holds the file.
+    pub fn document_node(&self, path: &Path) -> bool {
+        let Some((root, _)) = &self.documents else {
+            return false;
+        };
+        let Ok(rel) = path.strip_prefix(root) else {
+            return false;
+        };
+        let parts: Vec<_> = rel.components().collect();
+        let need = if parts.first() == Some(&Component::Normal("by-app".as_ref())) {
+            4
+        } else {
+            2
+        };
+        parts.len() >= need && parts.iter().all(|c| matches!(c, Component::Normal(_)))
     }
 }
 
@@ -284,22 +466,6 @@ pub fn not_received(name: &str, reason: &'static str) -> String {
 
 // ---- Reading the session ------------------------------------------------------------------------------------------------------------------
 
-const FUSE_SUPER_MAGIC: i64 = 0x6573_5546;
-
-/// `path` is the root of a FUSE file system.
-fn is_fuse(path: &Path) -> bool {
-    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else {
-        return false;
-    };
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: a valid C string and a struct valid for writing.
-    let ok = unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0;
-    // The type of f_type differs between the C libraries (signed with glibc, unsigned with musl).
-    #[allow(clippy::unnecessary_cast)]
-    let kind = st.f_type as i64;
-    ok && kind == FUSE_SUPER_MAGIC
-}
-
 /// The home folder and the name of the user in the password database.
 fn passwd_entry() -> Option<(PathBuf, String)> {
     use std::ffi::CStr;
@@ -338,7 +504,40 @@ fn host_name() -> Option<String> {
     let end = buf.iter().position(|&b| b == 0)?;
     std::str::from_utf8(&buf[..end])
         .ok()
-        .map(str::to_ascii_lowercase)
+        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// The addresses of this machine's interfaces (`getifaddrs`); empty when they cannot be read.
+fn interface_addresses() -> Vec<IpAddr> {
+    let mut out = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs allocates the list and sets the pointer; it is freed below.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return out;
+    }
+    let mut cur = list;
+    while !cur.is_null() && out.len() < 1024 {
+        // SAFETY: cur is a node of the list made by getifaddrs.
+        let ifa = unsafe { &*cur };
+        if !ifa.ifa_addr.is_null() {
+            // SAFETY: ifa_addr points to a sockaddr whose family says its real type.
+            match unsafe { (*ifa.ifa_addr).sa_family } as i32 {
+                libc::AF_INET => {
+                    let sa = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+                    out.push(IpAddr::from(u32::from_be(sa.sin_addr.s_addr).to_be_bytes()));
+                }
+                libc::AF_INET6 => {
+                    let sa = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
+                    out.push(IpAddr::from(sa.sin6_addr.s6_addr));
+                }
+                _ => {}
+            }
+        }
+        cur = ifa.ifa_next;
+    }
+    // SAFETY: list came from getifaddrs.
+    unsafe { libc::freeifaddrs(list) };
+    out
 }
 
 /// An absolute folder from an environment variable, or `default`.
@@ -353,9 +552,33 @@ fn resolved(p: PathBuf) -> PathBuf {
     std::fs::canonicalize(&p).unwrap_or(p)
 }
 
+/// Read a small text file without waiting on it (a FIFO in its place does not block) and only when it is a regular file. `Ok(None)` when it is
+/// not there; `Err` when it is there but cannot be read whole within `max` bytes.
+fn read_small(path: &Path, max: u64) -> Result<Option<String>, ()> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+        Ok(f) => f,
+    };
+    if !f.metadata().is_ok_and(|md| md.is_file()) {
+        return Err(());
+    }
+    let mut s = String::new();
+    match f.take(max + 1).read_to_string(&mut s) {
+        Ok(n) if (n as u64) <= max => Ok(Some(s)),
+        _ => Err(()),
+    }
+}
+
 impl Rules {
-    /// Read what the rule needs from the session of the actor. Without a home folder or the runtime folder nothing of a drag is given: the error is
-    /// the reason, one of the texts of messages.rs.
+    /// Read what the rule needs from the session of the actor. Without a home folder, the name of the user or the runtime folder nothing of a drag
+    /// is given: the error is the reason, one of the texts of messages.rs.
     pub fn for_session(runtime_dir: &Path) -> Result<Rules, &'static str> {
         let passwd = passwd_entry();
         let mut homes: Vec<PathBuf> = Vec::new();
@@ -372,6 +595,12 @@ impl Rules {
         if homes.is_empty() {
             return Err(m::DROP_WHY_HOME);
         }
+        let user = passwd
+            .as_ref()
+            .map(|p| p.1.clone())
+            .or_else(|| std::env::var("USER").ok())
+            .filter(|u| !u.is_empty())
+            .ok_or(m::DROP_WHY_HOME)?;
         let runtime = std::fs::canonicalize(runtime_dir).map_err(|_| m::DROP_WHY_SESSION)?;
         let first = homes[0].clone();
         let config = env_dir("XDG_CONFIG_HOME", first.join(".config"));
@@ -385,8 +614,23 @@ impl Rules {
                 } else {
                     path.join(".config/user-dirs.dirs")
                 };
-                let mains = main_folders(&file, &path);
-                Home { path, mains }
+                match read_small(&file, 64 << 10) {
+                    Ok(text) => Home {
+                        mains: Mains::Listed(
+                            main_folders_from(text.as_deref(), &path)
+                                .into_iter()
+                                .map(resolved)
+                                .collect(),
+                        ),
+                        desktop: Some(resolved(desktop_from(text.as_deref(), &path))),
+                        path,
+                    },
+                    Err(()) => Home {
+                        mains: Mains::Unknown,
+                        desktop: None,
+                        path,
+                    },
+                }
             })
             .collect();
         let mut program_data = vec![
@@ -416,67 +660,113 @@ impl Rules {
                 }
             }
         }
-        // The trees of shares that are really mounted: a plain folder with that name is not one.
-        let mut candidates = vec![(runtime.join("gvfs"), ShareKind::Gvfs)];
-        for h in &homes {
-            candidates.push((h.path.join(".gvfs"), ShareKind::Gvfs));
+        // The trees of shares and of documents, from the table of mounts (the folders are not touched: a stuck FUSE mount would block): a FUSE mount
+        // of the user, of the type that its daemon makes. A plain folder with that name is not one.
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        let fuse = |dir: &Path| crate::view::fuse_mount(&mountinfo, dir, uid);
+        let mut shares = Vec::new();
+        for root in
+            std::iter::once(runtime.join("gvfs")).chain(homes.iter().map(|h| h.path.join(".gvfs")))
+        {
+            if fuse(&root).is_some_and(|(t, _)| t == "fuse.gvfsd-fuse") {
+                shares.push(Shares {
+                    root,
+                    kind: ShareKind::Gvfs,
+                });
+            }
         }
         if let Ok(rd) = std::fs::read_dir(&runtime) {
             for e in rd.flatten().take(4096) {
-                if e.file_name().as_encoded_bytes().starts_with(b"kio-fuse-") {
-                    candidates.push((e.path(), ShareKind::KioFuse));
+                if e.file_name().as_encoded_bytes().starts_with(b"kio-fuse-")
+                    && fuse(&e.path()).is_some()
+                {
+                    shares.push(Shares {
+                        root: e.path(),
+                        kind: ShareKind::KioFuse,
+                    });
                 }
             }
         }
-        let shares = candidates
-            .into_iter()
-            .filter(|(p, _)| is_fuse(p))
-            .map(|(root, kind)| Shares { root, kind })
-            .collect();
-        let mut local_hosts: Vec<String> = ["localhost", "localhost.localdomain", "::1", "[::1]"]
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
-        if let Some(h) = host_name() {
-            local_hosts.push(format!("{h}.local"));
-            local_hosts.push(h);
+        let documents = fuse(&runtime.join("doc"))
+            .filter(|(t, _)| t == "fuse.portal")
+            .map(|(_, dev)| (runtime.join("doc"), dev));
+        let mut wide = Vec::new();
+        for w in WIDE.iter().map(PathBuf::from).chain([
+            Path::new("/media").join(&user),
+            Path::new("/run/media").join(&user),
+        ]) {
+            let r = resolved(w.clone());
+            if r != w && r.as_path() != Path::new("/") {
+                wide.push(r);
+            }
+            wide.push(w);
         }
-        // SAFETY: getuid cannot fail.
-        let uid = unsafe { libc::getuid() };
+        let mut local_names: Vec<String> = [
+            "localhost",
+            "localhost.localdomain",
+            "localhost6",
+            "ip6-localhost",
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        if let Some(h) = host_name() {
+            local_names.push(h);
+        }
         Ok(Rules {
             homes,
             runtime,
             run_user: PathBuf::from(format!("/run/user/{uid}")),
-            user: passwd
-                .map(|p| p.1)
-                .or_else(|| std::env::var("USER").ok())
-                .unwrap_or_default(),
+            user,
             shares,
+            documents,
             program_data,
             path_dirs,
-            local_hosts,
+            wide,
+            local_names,
+            local_addrs: interface_addresses(),
             cache: Some(cache),
         })
     }
 
     /// A folder of the user in /tmp or /var/tmp that holds a socket (`ssh-XXXX`, `tmux-<uid>`): a folder of another program's sockets, part of
-    /// the session; with write, the app could plant links in it. Reads the folder (at most 4096 entries).
-    pub fn socket_folder(&self, name: &str, real: &Path, is_dir: bool) -> Option<String> {
+    /// the session; with write, the app could plant links in it. Read through the descriptor that was checked (`fd`, a folder); a folder that
+    /// cannot be read, or holds more than 4096 entries, is refused too.
+    pub fn socket_folder(&self, name: &str, real: &Path, fd: std::os::fd::RawFd) -> Option<String> {
         use std::os::unix::fs::{FileTypeExt, MetadataExt};
-        if !is_dir || !(real.starts_with("/tmp") || real.starts_with("/var/tmp")) {
+        if !(real.starts_with("/tmp") || real.starts_with("/var/tmp")) {
             return None;
         }
+        let at = PathBuf::from(format!("/proc/self/fd/{fd}"));
         // SAFETY: getuid cannot fail.
-        if std::fs::symlink_metadata(real).map_or(true, |md| md.uid() != unsafe { libc::getuid() })
-        {
+        if std::fs::metadata(&at).map_or(true, |md| md.uid() != unsafe { libc::getuid() }) {
             return None;
         }
-        let holds = std::fs::read_dir(real).is_ok_and(|rd| {
-            rd.flatten()
-                .take(4096)
-                .any(|e| e.file_type().is_ok_and(|t| t.is_socket()))
-        });
-        holds.then(|| {
+        let refuse = match std::fs::read_dir(&at) {
+            Err(_) => true,
+            Ok(rd) => {
+                let mut n = 0usize;
+                let mut holds = false;
+                for e in rd {
+                    n += 1;
+                    if n > 4096 {
+                        holds = true;
+                        break;
+                    }
+                    match e {
+                        Ok(e) if e.file_type().is_ok_and(|t| !t.is_socket()) => {}
+                        _ => {
+                            holds = true;
+                            break;
+                        }
+                    }
+                }
+                holds
+            }
+        };
+        refuse.then(|| {
             i18n::fill(
                 &i18n::tr(m::DROP_SYSTEM),
                 &[
@@ -491,27 +781,44 @@ impl Rules {
     }
 }
 
-/// The main folders that `file` (a `user-dirs.dirs`) names for `home`, resolved; `Unknown` when the file is there but cannot be read whole.
-fn main_folders(file: &Path, home: &Path) -> Mains {
-    use std::io::Read;
-    const MAX: u64 = 64 << 10;
-    let text = match std::fs::File::open(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return Mains::Unknown,
-        Ok(f) => {
-            let mut s = String::new();
-            match f.take(MAX + 1).read_to_string(&mut s) {
-                Ok(n) if (n as u64) <= MAX => Some(s),
-                _ => return Mains::Unknown,
-            }
+/// The value that `user-dirs.dirs` gives to `XDG_<key>_DIR`: `None` when no line names it, `Some(None)` when it names the home folder itself,
+/// read as GLib reads it (spaces and tabs around `=`, the value between the first and the last quote; the last line wins, as in xdg-user-dirs).
+fn named_dir(text: Option<&str>, key: &str, home: &Path) -> Option<Option<PathBuf>> {
+    let mut found = None;
+    for line in text?.lines() {
+        let Some((k, v)) = line.trim().split_once('=') else {
+            continue;
+        };
+        if k.trim_end_matches([' ', '\t']) != format!("XDG_{key}_DIR") {
+            continue;
         }
-    };
-    Mains::Listed(
-        main_folders_from(text.as_deref(), home)
-            .into_iter()
-            .map(resolved)
-            .collect(),
-    )
+        let v = v.trim_start_matches([' ', '\t']);
+        let Some(value) = v
+            .strip_prefix('"')
+            .and_then(|r| r.rfind('"').map(|e| &r[..e]))
+        else {
+            continue;
+        };
+        let path = if let Some(rest) = value.strip_prefix("$HOME") {
+            let rest = rest.trim_start_matches('/');
+            (!rest.is_empty()).then(|| home.join(rest))
+        } else if value.starts_with('/') {
+            Some(PathBuf::from(value))
+        } else {
+            continue;
+        };
+        found = Some(path.filter(|p| p.as_path() != home));
+    }
+    found
+}
+
+/// The desktop folder that the text of `user-dirs.dirs` names (the home folder itself when it names that), or `~/Desktop`.
+fn desktop_from(text: Option<&str>, home: &Path) -> PathBuf {
+    match named_dir(text, "DESKTOP", home) {
+        Some(Some(p)) => p,
+        Some(None) => home.to_path_buf(),
+        None => home.join("Desktop"),
+    }
 }
 
 /// The main folders that the text of `user-dirs.dirs` names, or the default name of each one it does not name. This reading only refuses, so it
@@ -526,38 +833,8 @@ pub fn main_folders_from(text: Option<&str>, home: &Path) -> Vec<PathBuf> {
         ("PICTURES", "Pictures"),
         ("VIDEOS", "Videos"),
     ];
-    let named = |key: &str| -> Option<Option<PathBuf>> {
-        let mut found = None;
-        for line in text?.lines() {
-            // As GLib reads it: spaces and tabs around `=`, and the value between the first and the last quote.
-            let Some((k, v)) = line.trim().split_once('=') else {
-                continue;
-            };
-            if k.trim_end_matches([' ', '\t']) != format!("XDG_{key}_DIR") {
-                continue;
-            }
-            let v = v.trim_start_matches([' ', '\t']);
-            let Some(value) = v
-                .strip_prefix('"')
-                .and_then(|r| r.rfind('"').map(|e| &r[..e]))
-            else {
-                continue;
-            };
-            let path = if let Some(rest) = value.strip_prefix("$HOME") {
-                let rest = rest.trim_start_matches('/');
-                (!rest.is_empty()).then(|| home.join(rest))
-            } else if value.starts_with('/') {
-                Some(PathBuf::from(value))
-            } else {
-                continue;
-            };
-            // The last line wins, as in xdg-user-dirs.
-            found = Some(path.filter(|p| p.as_path() != home));
-        }
-        found
-    };
     KEYS.iter()
-        .filter_map(|(key, default)| match named(key) {
+        .filter_map(|(key, default)| match named_dir(text, key, home) {
             Some(p) => p,
             None => Some(home.join(default)),
         })
@@ -568,23 +845,38 @@ pub fn main_folders_from(text: Option<&str>, home: &Path) -> Vec<PathBuf> {
 mod tests {
     use super::*;
 
-    /// A session as the table of 2026-12-21 describes it: home /home/u (with Pictures under a localized name), runtime folder /run/user/1000, a GVfs
-    /// tree and a kio-fuse tree, the XDG folders moved to /home/u/conf, ~/scripts on PATH, this machine named "box".
+    /// A session as the table of 2026-12-21 describes it: home /home/u (Pictures under a localized name, Music on another disk, the data folder
+    /// moved to ~/sync/data, ~/src/tools/bin on PATH), a second home /var/home/u, runtime folder /run/user/1000, a GVfs tree, a kio-fuse tree and
+    /// the tree of documents, an atomic system (`/mnt` is `/var/mnt`), this machine named "box" with the address 192.168.1.20.
     fn rules() -> Rules {
         let home = PathBuf::from("/home/u");
+        let mut wide: Vec<PathBuf> = WIDE.iter().map(PathBuf::from).collect();
+        wide.extend(
+            [
+                "/media/u",
+                "/run/media/u",
+                "/var/mnt",
+                "/var/opt",
+                "/var/srv",
+            ]
+            .map(PathBuf::from),
+        );
         Rules {
             homes: vec![
                 Home {
                     path: home.clone(),
                     mains: Mains::Listed(vec![
-                        home.join("Immagini"),
+                        home.join("Desktop"),
+                        home.join("Bilder"),
                         home.join("Documents"),
                         PathBuf::from("/mnt/data/Music"),
                     ]),
+                    desktop: Some(home.join("Desktop")),
                 },
                 Home {
                     path: PathBuf::from("/var/home/u"),
                     mains: Mains::Listed(vec![PathBuf::from("/var/home/u/Documents")]),
+                    desktop: Some(PathBuf::from("/var/home/u/Desktop")),
                 },
             ],
             runtime: PathBuf::from("/run/user/1000"),
@@ -604,9 +896,10 @@ mod tests {
                     kind: ShareKind::KioFuse,
                 },
             ],
+            documents: Some((PathBuf::from("/run/user/1000/doc"), 77)),
             program_data: vec![
                 home.join("conf"),
-                home.join(".local/share"),
+                home.join("sync/data"),
                 home.join(".cache"),
                 home.join(".var/app"),
                 home.join(".gnupg"),
@@ -615,21 +908,17 @@ mod tests {
                 home.join("bin"),
                 home.join(".local/bin"),
                 home.join("Applications"),
-                home.join("scripts"),
+                home.join("src/tools/bin"),
             ],
-            local_hosts: vec![
-                "localhost".into(),
-                "::1".into(),
-                "[::1]".into(),
-                "box".into(),
-            ],
+            wide,
+            local_names: vec!["localhost".into(), "box".into()],
+            local_addrs: vec!["192.168.1.20".parse().unwrap(), "fe80::1".parse().unwrap()],
             cache: Some(home.join(".cache")),
         }
     }
 
     /// The text for `p` (a folder when it ends with `/`), in English.
-    fn why(p: &str) -> Option<String> {
-        let r = rules();
+    fn why_in(r: &Rules, p: &str) -> Option<String> {
         let dir = p.ends_with('/');
         let p = p.trim_end_matches('/');
         crate::i18n::in_english(|| {
@@ -639,6 +928,10 @@ mod tests {
                 dir,
             )
         })
+    }
+
+    fn why(p: &str) -> Option<String> {
+        why_in(&rules(), p)
     }
 
     fn says(p: &str, part: &str) {
@@ -656,13 +949,13 @@ mod tests {
     #[test]
     fn rows_of_the_main_folders_and_the_home() {
         // Rows 1-4: files and subfolders of main folders and other visible folders pass; a main folder as a whole does not, also on another disk.
-        given("/home/u/Immagini/2026/");
+        given("/home/u/Bilder/2026/");
         given("/home/u/Documents/a.pdf");
         given("/home/u/src/x/");
         given("/mnt/data/Music/song.ogg");
-        assert!(why("/home/u/Immagini/")
+        assert!(why("/home/u/Bilder/")
             .unwrap()
-            .contains("your whole Immagini folder. Drag or paste only"));
+            .contains("your whole Bilder folder. Drag or paste only"));
         says("/mnt/data/Music/", "your whole Music folder");
         // Row 6 and P3: the home as a whole, a folder that holds it, for both homes.
         for p in [
@@ -677,10 +970,29 @@ mod tests {
         }
         says("/var/home/u/Documents/", "your whole Documents folder");
         given("/var/home/u/Documents/a.pdf");
+        // A path that only starts with the same letters is not inside: /home/uu is not /home/u.
+        given("/home/uu/Bilder/");
+        given("/home/u2/bin/tool");
     }
 
     #[test]
-    fn rows_of_hidden_names_and_program_data() {
+    fn h1_a_folder_that_holds_a_protected_place_is_not_given_whole() {
+        // A folder of programs on PATH, a moved folder of program data, a main folder on another disk, each below the top of the folder.
+        assert!(why("/home/u/src/")
+            .unwrap()
+            .contains("cannot receive all of ~/src: it holds ~/src/tools/bin"));
+        says("/home/u/src/tools/", "it holds ~/src/tools/bin");
+        says("/home/u/sync/", "it holds ~/sync/data");
+        says("/mnt/data/", "it holds /mnt/data/Music");
+        // What holds no protected place passes, files of those folders too.
+        given("/home/u/src/x/");
+        given("/home/u/src/tools/README");
+        given("/home/u/sync/notes/");
+        given("/mnt/disk/");
+    }
+
+    #[test]
+    fn rows_of_hidden_names_program_data_and_programs() {
         // Rows 7, 8, 21, 34, P4: a hidden name at any depth, anywhere.
         for p in [
             "/home/u/.ssh/id_ed25519",
@@ -697,25 +1009,31 @@ mod tests {
         }
         // Row 10: the visible parts of ~/snap pass.
         given("/home/u/snap/firefox/common/Downloads/a.pdf");
-        // P2, rows 9 and 11: where programs keep settings and data, wherever it is (here the XDG folders moved to the visible ~/conf).
+        // P2, rows 9 and 11: where programs keep settings and data, wherever it is (here moved to the visible ~/conf and ~/sync/data).
         for p in [
             "/home/u/conf/app/token",
             "/home/u/conf/",
+            "/home/u/sync/data/x",
             "/home/u/.var/app/org.x.Y/Documents/a.odt",
-            "/home/u/.local/share/panpak/",
         ] {
             says(p, "programs keep their settings and data there");
         }
-        // Row 33: folders of programs on PATH, files inside them too.
+        // Row 33 and H2: folders of programs on PATH, files inside them too, and the launchers directly on the desktop.
         for p in [
             "/home/u/bin/",
             "/home/u/bin/tool",
-            "/home/u/scripts/run.sh",
+            "/home/u/src/tools/bin/run.sh",
             "/home/u/.local/bin/x",
             "/home/u/Applications/x.AppImage",
+            "/home/u/Desktop/app.desktop",
+            "/var/home/u/Desktop/app.desktop",
         ] {
             says(p, "it is in a folder of programs that your system runs");
         }
+        given("/home/u/Desktop/notes.txt");
+        given("/home/u/Desktop/sub/app.desktop");
+        given("/home/u/Documents/app.desktop");
+        given("/home/u/Desktop/odd.desktop/");
         // Row 16: the work folders of File Roller pass, also in the cache folder, but not hidden names inside them.
         given("/tmp/.fr-AbC123/photo.jpg");
         given("/home/u/.cache/.fr-xYz789/doc/");
@@ -740,7 +1058,7 @@ mod tests {
         ] {
             says(p, "it is part of the system");
         }
-        // Rows 17, 22, 32: folders that hold far more than a task needs, as a whole; their files pass.
+        // Rows 17, 22, 32: folders that hold far more than a task needs, as a whole, also as they are on an atomic system; their files pass.
         for p in [
             "/tmp/",
             "/var/tmp/",
@@ -749,6 +1067,9 @@ mod tests {
             "/run/media/",
             "/run/media/u/",
             "/mnt/",
+            "/var/mnt/",
+            "/var/opt/",
+            "/var/srv/",
             "/etc/",
             "/usr/",
             "/opt/",
@@ -763,6 +1084,7 @@ mod tests {
             "/media/u/USB/",
             "/run/media/u/USB/a.txt",
             "/mnt/disk/",
+            "/var/mnt/disk/",
             "/data/",
             "/etc/os-release",
             "/usr/share/backgrounds/a.png",
@@ -773,7 +1095,23 @@ mod tests {
     }
 
     #[test]
-    fn rows_of_shares() {
+    fn row_29_the_runtime_folder_elsewhere_and_run_user_both_count() {
+        let mut r = rules();
+        r.runtime = PathBuf::from("/srv/rt/1000");
+        for p in [
+            "/srv/rt/1000/bus",
+            "/run/user/1000/keyring/control",
+            "/run/user/1000/",
+        ] {
+            assert!(
+                why_in(&r, p).is_some_and(|w| w.contains("part of the system")),
+                "{p}"
+            );
+        }
+    }
+
+    #[test]
+    fn rows_of_shares_of_other_machines() {
         // Rows 24-26 and P8: in a tree of shares, the tree is part of the system, a share root is too wide, files and folders below pass, hidden
         // names do not.
         says("/run/user/1000/gvfs/", "part of the system");
@@ -786,93 +1124,213 @@ mod tests {
         says("/run/user/1000/gvfs/sftp:host=nas/home/x/.ssh/", "hidden");
         given("/home/u/.gvfs/sftp:host=nas/srv/a.txt");
         says("/home/u/.gvfs/sftp:host=nas/", "far more");
-        says("/run/user/1000/kio-fuse-AbCdEf/smb/nas/", "far more");
-        given("/run/user/1000/kio-fuse-AbCdEf/smb/nas/share/a.txt");
+        // kio-fuse: `<protocol>/<host>`, and for SMB `smb/<host>/<share>`, is the root of a share.
         says("/run/user/1000/kio-fuse-AbCdEf/", "part of the system");
-        // A share of this machine is judged as the real path it shows (sftp to localhost, a loopback address, the name of the machine).
+        says("/run/user/1000/kio-fuse-AbCdEf/sftp/nas/", "far more");
+        says("/run/user/1000/kio-fuse-AbCdEf/smb/nas/", "far more");
+        says("/run/user/1000/kio-fuse-AbCdEf/smb/nas/share/", "far more");
+        given("/run/user/1000/kio-fuse-AbCdEf/smb/nas/share/a.txt");
+        // Another machine is not mapped: its /home/u is not this one.
+        given("/run/user/1000/gvfs/sftp:host=nas/home/u/");
+        given("/run/user/1000/kio-fuse-AbCdEf/sftp/nas/home/u/");
+        given("/run/user/1000/gvfs/sftp:host=boxer/home/u/");
+    }
+
+    #[test]
+    fn h4_h5_a_share_of_this_machine_is_judged_as_the_path_it_names() {
+        // Its names and addresses: localhost, the host name and its full name, an address of an interface, loopback and unspecified addresses,
+        // IPv6 as GVfs escapes it in the name of the mount.
+        for share in [
+            "sftp:host=localhost",
+            "sftp:host=127.0.0.1,port=22",
+            "sftp:host=box,user=u",
+            "sftp:host=box.example.org",
+            "sftp:host=192.168.1.20",
+            "sftp:host=0.0.0.0",
+            "sftp:host=%5B%3A%3A1%5D",
+            "sftp:host=%3A%3A1",
+            "sftp:host=%3A%3Affff%3A127.0.0.1",
+            "sftp:host=%5Bfe80%3A%3A1%5D",
+        ] {
+            let base = format!("/run/user/1000/gvfs/{share}");
+            says(&format!("{base}/home/u/"), "your whole home folder");
+            says(&format!("{base}/home/u/bin/tool"), "folder of programs");
+            says(&format!("{base}/proc/version"), "part of the system");
+            says(&format!("{base}/"), "your whole home folder");
+            given(&format!("{base}/home/u/Documents/a.pdf"));
+        }
+        // Through kio-fuse: `sftp/[user@]host[:port]/...`, and `file/...`.
+        let kio = "/run/user/1000/kio-fuse-AbCdEf";
         says(
-            "/run/user/1000/gvfs/sftp:host=localhost/home/u/",
+            &format!("{kio}/sftp/localhost/home/u/"),
             "your whole home folder",
         );
         says(
-            "/run/user/1000/gvfs/sftp:host=127.0.0.1,port=22/home/u/Documents/",
-            "your whole Documents folder",
-        );
-        says(
-            "/run/user/1000/gvfs/sftp:host=box,user=u/home/u/bin/tool",
+            &format!("{kio}/sftp/u@localhost:22/home/u/bin/x"),
             "folder of programs",
         );
+        says(&format!("{kio}/sftp/[::1]:22/home/u/.ssh/id_rsa"), "hidden");
+        says(&format!("{kio}/file/home/u/.ssh/id_rsa"), "hidden");
+        given(&format!("{kio}/sftp/box/home/u/Documents/a.pdf"));
+        // H4: this machine as another user, or as an administrator, is part of the system.
+        for p in [
+            "/run/user/1000/gvfs/sftp:host=localhost,user=root/etc/hosts",
+            "/run/user/1000/gvfs/sftp:host=box,user=other/home/other/a.txt",
+            "/run/user/1000/gvfs/admin/etc/hosts",
+            "/run/user/1000/gvfs/admin/",
+            "/run/user/1000/kio-fuse-AbCdEf/sftp/root@localhost/etc/hosts",
+            "/run/user/1000/kio-fuse-AbCdEf/admin/etc/hosts",
+        ] {
+            says(p, "part of the system");
+        }
+        // A share of this machine inside a share of this machine is followed too, up to a depth.
         says(
-            "/run/user/1000/gvfs/sftp:host=[::1]/proc/version",
-            "part of the system",
+            "/run/user/1000/gvfs/sftp:host=localhost/run/user/1000/gvfs/sftp:host=localhost/home/u/",
+            "your whole home folder",
         );
-        given("/run/user/1000/gvfs/sftp:host=localhost/home/u/Documents/a.pdf");
-        // Another machine is not mapped: its /home/u is not this one.
-        given("/run/user/1000/gvfs/sftp:host=nas/home/u/");
+        let deep = "/run/user/1000/gvfs/sftp:host=localhost".repeat(6) + "/home/u/Documents/a.pdf";
+        says(&deep, "part of the system");
+    }
+
+    #[test]
+    fn a_share_of_this_machine_is_judged_also_where_its_links_lead() {
+        // GVfs follows links on the other side of the share without showing them: the path it names is judged, and so is where it leads.
+        let tmp = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("panpak-droprule-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let home = tmp.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(home.join("src/x")).unwrap();
+        std::os::unix::fs::symlink(home.join(".ssh"), home.join("src/x/k")).unwrap();
+        let mut r = rules();
+        r.homes = vec![Home {
+            path: home.clone(),
+            mains: Mains::Listed(vec![]),
+            desktop: None,
+        }];
+        let base = format!("/run/user/1000/gvfs/sftp:host=localhost{}", home.display());
+        let w = why_in(&r, &format!("{base}/src/x/k/"));
+        assert!(w.as_deref().is_some_and(|w| w.contains("hidden")), "{w:?}");
+        assert_eq!(why_in(&r, &format!("{base}/src/x/")), None);
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]
     fn a_plain_folder_named_gvfs_is_not_a_tree_of_shares() {
         let mut r = rules();
         r.shares.clear();
-        let p = Path::new("/run/user/1000/gvfs/sftp:host=nas/a.txt");
-        assert!(crate::i18n::in_english(|| r.problem("Example", p, false))
+        assert!(why_in(&r, "/run/user/1000/gvfs/sftp:host=nas/a.txt")
             .unwrap()
             .contains("part of the system"));
+    }
+
+    #[test]
+    fn only_nodes_below_a_document_are_documents() {
+        let r = rules();
+        for p in [
+            "/run/user/1000/doc/4f2a/x.pdf",
+            "/run/user/1000/doc/4f2a/folder/a.txt",
+            "/run/user/1000/doc/by-app/org.x.Y/4f2a/x.pdf",
+        ] {
+            assert!(r.document_node(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/run/user/1000/doc",
+            "/run/user/1000/doc/4f2a",
+            "/run/user/1000/doc/by-app",
+            "/run/user/1000/doc/by-app/org.x.Y",
+            "/run/user/1000/doc/by-app/org.x.Y/4f2a",
+            "/run/user/1000/other/4f2a/x.pdf",
+        ] {
+            assert!(!r.document_node(Path::new(p)), "{p}");
+        }
+        let mut none = rules();
+        none.documents = None;
+        assert!(!none.document_node(Path::new("/run/user/1000/doc/4f2a/x.pdf")));
     }
 
     #[test]
     fn an_unreadable_user_dirs_counts_every_folder_directly_in_the_home() {
         let mut r = rules();
         r.homes[0].mains = Mains::Unknown;
-        let w = crate::i18n::in_english(|| r.problem("Example", Path::new("/home/u/Bilder"), true));
-        assert!(w.unwrap().contains("your whole Bilder folder"));
-        assert_eq!(
-            r.problem("Example", Path::new("/home/u/Bilder/a.png"), false),
-            None
-        );
-        assert_eq!(
-            r.problem("Example", Path::new("/home/u/notes.txt"), false),
-            None
-        );
+        assert!(why_in(&r, "/home/u/Fotos/")
+            .unwrap()
+            .contains("your whole Fotos folder"));
+        assert_eq!(why_in(&r, "/home/u/Fotos/a.png"), None);
+        assert_eq!(why_in(&r, "/home/u/notes.txt"), None);
     }
 
     #[test]
     fn the_main_folders_come_from_user_dirs_or_the_default_names() {
         let home = Path::new("/home/u");
-        let names = |text: Option<&str>| -> Vec<String> {
-            main_folders_from(text, home)
+        let names = |t: Option<&str>| -> Vec<String> {
+            main_folders_from(t, home)
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect()
         };
+        // No file: the six default names.
         assert_eq!(
             names(None),
             [
-                "Desktop",
-                "Documents",
-                "Downloads",
-                "Music",
-                "Pictures",
-                "Videos"
+                "/home/u/Desktop",
+                "/home/u/Documents",
+                "/home/u/Downloads",
+                "/home/u/Music",
+                "/home/u/Pictures",
+                "/home/u/Videos"
             ]
-            .map(|n| format!("/home/u/{n}"))
         );
-        let text = "XDG_PICTURES_DIR=\"$HOME/Immagini\"\nXDG_MUSIC_DIR=\"/data/Music\"\nXDG_DESKTOP_DIR=\"$HOME/\"\n";
-        let got = names(Some(text));
+        // The localized names of a file as xdg-user-dirs writes it (German), with a key that is not a main folder and is not taken.
+        let de = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n\
+                  XDG_TEMPLATES_DIR=\"$HOME/Vorlagen\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\nXDG_MUSIC_DIR=\"$HOME/Musik\"\n\
+                  XDG_PICTURES_DIR=\"$HOME/Bilder\"\nXDG_VIDEOS_DIR=\"$HOME/Videos\"\n";
+        assert_eq!(
+            names(Some(de)),
+            [
+                "/home/u/Schreibtisch",
+                "/home/u/Dokumente",
+                "/home/u/Downloads",
+                "/home/u/Musik",
+                "/home/u/Bilder",
+                "/home/u/Videos"
+            ]
+        );
+        // Spaces around `=`, as GLib reads them.
+        assert!(names(Some("XDG_PICTURES_DIR = \"$HOME/Fotos\"\n"))
+            .contains(&"/home/u/Fotos".to_string()));
+        // A folder outside the home counts (this reading only refuses); one pointed at the home is left out; a line not understood is skipped and
+        // the default name stays; the last line of a key wins.
+        let odd = "XDG_PICTURES_DIR=\"/data/Pictures\"\nXDG_DESKTOP_DIR=\"$HOME/\"\nXDG_MUSIC_DIR=Music\nXDG_VIDEOS_DIR=\"$HOME/V1\"\nXDG_VIDEOS_DIR=\"$HOME/V2\"\n";
+        let got = names(Some(odd));
         assert!(
-            got.contains(&"/home/u/Immagini".to_string())
-                && got.contains(&"/data/Music".to_string())
+            got.contains(&"/data/Pictures".to_string())
+                && !got.contains(&"/home/u/Pictures".to_string()),
+            "{got:?}"
         );
         assert!(
-            !got.contains(&"/home/u".to_string()) && !got.contains(&"/home/u/Desktop".to_string())
+            !got.iter().any(|p| p == "/home/u" || p == "/home/u/Desktop"),
+            "{got:?}"
         );
-        assert!(names(Some("XDG_PICTURES_DIR = \"$HOME/Bilder\"\n"))
-            .contains(&"/home/u/Bilder".to_string()));
-        assert!(names(Some(
-            "XDG_VIDEOS_DIR=\"$HOME/V1\"\nXDG_VIDEOS_DIR=\"$HOME/V2\"\n"
-        ))
-        .contains(&"/home/u/V2".to_string()));
+        assert!(
+            got.contains(&"/home/u/Music".to_string())
+                && got.contains(&"/home/u/V2".to_string())
+                && !got.contains(&"/home/u/V1".to_string()),
+            "{got:?}"
+        );
+        // The desktop folder, for its launchers: named, the home itself, or the default.
+        assert_eq!(desktop_from(Some(de), home), home.join("Schreibtisch"));
+        assert_eq!(desktop_from(Some(odd), home), home);
+        assert_eq!(desktop_from(None, home), home.join("Desktop"));
+    }
+
+    #[test]
+    fn a_name_of_a_mount_is_decoded_as_gvfs_escapes_it() {
+        assert_eq!(unescape_uri("%5B%3A%3A1%5D").as_deref(), Some("[::1]"));
+        assert_eq!(unescape_uri("plain").as_deref(), Some("plain"));
+        assert_eq!(unescape_uri("bad%zz"), None);
+        assert_eq!(unescape_uri("cut%4"), Some("cut%4".into()));
     }
 
     #[test]
@@ -893,15 +1351,31 @@ mod tests {
     fn the_session_is_read_from_this_process() {
         let dir = std::env::temp_dir();
         let r = Rules::for_session(&dir).expect("a home and a runtime folder");
-        assert!(!r.homes.is_empty() && r.runtime.is_absolute());
+        assert!(!r.homes.is_empty() && r.runtime.is_absolute() && !r.user.is_empty());
         assert!(
             r.path_dirs.iter().any(|p| p.ends_with("bin"))
                 && r.path_dirs.iter().any(|p| p.ends_with("Applications"))
         );
-        assert!(r.local_hosts.iter().any(|h| h == "localhost"));
+        assert!(r.local_names.iter().any(|h| h == "localhost"));
+        assert!(r.wide.iter().any(|w| w == Path::new("/tmp")));
         assert_eq!(
             Rules::for_session(Path::new("/no/such/runtime/folder")).err(),
             Some(m::DROP_WHY_SESSION)
         );
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_user_dirs_does_not_block() {
+        let tmp = std::env::temp_dir().join(format!("panpak-droprule-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+        let c = std::ffi::CString::new(tmp.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid C string.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert_eq!(read_small(&tmp, 64 << 10), Err(()));
+        assert_eq!(
+            read_small(Path::new("/no/such/user-dirs.dirs"), 64 << 10),
+            Ok(None)
+        );
+        std::fs::remove_file(&tmp).unwrap();
     }
 }

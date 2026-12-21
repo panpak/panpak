@@ -12,10 +12,12 @@
   nothing, and decides from the destination: of what the app does not reach in a folder it can write, a drag never gives a place of the
   system (`/proc`, `/sys`, `/dev`, the runtime folder of the user, the rest of `/run` apart from removable drives, a folder of sockets in
   `/tmp`), a hidden name anywhere in the path, the folders where programs keep their settings and data (`~/.var/app` too), the folders of
-  programs on `PATH` with `~/bin` and `~/Applications`, the home folder or a folder that holds it, a whole main folder (Documents, Pictures
-  and the others), or a few wide folders as a whole (`/tmp`, `/etc`, `/media`, the root of a share...), and a notification says why. Shares
-  of GVfs and kio-fuse pass; a document of the portal (a drag from a Flatpak app) is judged as its real file and given read only, and
-  refused with a portal older than 1.19. A link the app made to any other single file or ordinary folder still gives it (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
+  programs on `PATH` with `~/bin` and `~/Applications`, the launchers on the desktop, the home folder or a folder that holds it, a whole main
+  folder (Documents, Pictures and the others) or a folder that holds a main folder, a folder of programs or of program data, or a few wide
+  folders as a whole (`/tmp`, `/etc`, `/media`, the root of a share...), and a notification says why; so does a drag that gives nothing for
+  another reason (a file deleted, moved or unreadable meanwhile, more than 4096 files, the portal). Shares of GVfs and kio-fuse of other
+  machines pass; a share of this machine is judged as the path it names, and refused as another user or as `admin:`; a document of the portal
+  (a drag from a Flatpak app) is judged as its real file and given read only, and refused with a portal older than 1.19. A link the app made to any other single file or ordinary folder still gives it (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
   way, so an app in front can take it from the clipboard without a paste, as a Flatpak app can (read in the sources, not measured). The
   permission screen has a new row for it, "Get the files you drag onto it". Test: `tests/privbus.py` scenario G.
 

@@ -3140,31 +3140,45 @@ MUST decide from the destination, on the object it has opened. For a file or fol
 MUST give nothing of the drag, and SHOULD say why in a notification, when the destination:
 
 - is a place of the system: `/proc`, `/sys`, `/dev`, the runtime folder of the user (`$XDG_RUNTIME_DIR`, and `/run/user/<uid>`), the rest of
-  `/run` apart from `/run/media`, or a folder of the user in `/tmp` or `/var/tmp` that holds a socket;
+  `/run` apart from `/run/media`, or a folder of the user in `/tmp` or `/var/tmp` that holds a socket (read through the descriptor that was
+  checked; a folder that cannot be read, or holds more than 4096 entries, counts as one);
 - has a name that starts with `.` anywhere in its path (a hidden file or folder, or anything inside one, at any depth, on drives and shares
-  too), apart from the work folders of File Roller (`.fr-` and six characters, directly in the cache folder, a home folder or `/tmp`), where only
-  hidden names inside count;
+  too);
 - is where programs keep their settings and data, or inside it: `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
   `GNUPGHOME` and `PASSWORD_STORE_DIR` (or their default places), wherever they are, and `~/.var/app`;
 - is in a folder of programs that the system runs: a folder of the home on the `PATH` of the session, `~/bin`, `~/.local/bin` or
-  `~/Applications`;
+  `~/Applications`; or is a `.desktop` file directly in the desktop folder (`XDG_DESKTOP_DIR`, also when it names the home folder), a launcher
+  that the desktop runs;
 - is the home folder or a folder that holds it (both `$HOME` and the home of the password database);
 - is one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS` of `user-dirs.dirs`, wherever the
   file puts them, or their default names when it does not name them; when the file is there but cannot be read whole, every folder directly in
   the home folder);
 - is, as a whole, a folder that holds far more than one task needs: `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`,
-  `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, or the root of a
-  share.
+  `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, each also as it
+  is resolved (on atomic systems `/mnt`, `/opt` and `/srv` are links into `/var`), or the root of a share;
+- is a folder that holds, below its top, a main folder, a folder of programs of the PATH rule above or a folder of program data (a disk with
+  the music folder on it, a project with a folder on the `PATH`).
 
-A tree of shares (GVfs in `$XDG_RUNTIME_DIR/gvfs` or `~/.gvfs`, kio-fuse in `$XDG_RUNTIME_DIR/kio-fuse-*`) counts only when it is a FUSE mount.
-Its files and folders pass; the tree itself is a place of the system, the root of each share is too wide, and hidden names are refused at
-any depth. A path in an sftp share of this machine (host `localhost`, `127.0.0.0/8`, `::1` or the name of the machine) is judged as the path on
-this machine that it names. A document of the portal (a file in its tree under `$XDG_RUNTIME_DIR/doc`, known by the device of that tree) stands
-for its real file: the actor MUST read the real path from the attribute `user.document-portal.host-path` of the node (xdg-desktop-portal 1.19
-and later), open it with no link followed, refuse it when it is in the tree of documents again, judge it as any other destination, and give it
-read only. Without that attribute it MUST give nothing. Without a known home folder or runtime folder it MUST give nothing. A drag that gives
-nothing for another reason (more than 4096 files, a file deleted meanwhile, a folder with a portal that cannot pass folders, no answer of the
-portal) SHOULD also be told in a notification. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The
+The work folders of File Roller (`.fr-` and six characters, directly in the cache folder, a home folder or `/tmp`, where it puts the files
+taken out of an archive to be dragged) pass whatever the rules above say, apart from hidden names inside them.
+
+A tree of shares (GVfs in `$XDG_RUNTIME_DIR/gvfs` or `~/.gvfs`, kio-fuse in `$XDG_RUNTIME_DIR/kio-fuse-*`) counts only when the table of
+mounts shows it as a FUSE mount of the user at that folder (for GVfs, of type `fuse.gvfsd-fuse`); the folder itself is not touched. Its files and
+folders pass; the tree itself is a place of the system, the root of each share (`<mount>` of GVfs, `<protocol>/<host>` of kio-fuse,
+`smb/<host>/<share>` for SMB) is too wide, and hidden names are refused at any depth. A share of this machine is judged as the path on this
+machine that it names, and as that path resolved (the share follows links on the other side): an sftp share of GVfs, or an sftp, fish or
+`file` share of kio-fuse, whose host is `localhost`, the host name or a full name that starts with it and a dot, a loopback or unspecified
+address (also as `::ffff:a.b.c.d`), or an address of an interface of the machine, read at the drag. The values of a GVfs mount name are
+decoded first (`%XX`); a share of this machine inside another is followed at most four times. A share of this machine as another user than
+the one of the session (`user=root` too), and an `admin` share, are places of the system. A document of the portal stands for its real file:
+the tree of documents counts when the table of mounts shows `$XDG_RUNTIME_DIR/doc` as a FUSE mount of the user of type `fuse.portal`, and a file
+on its device is a document only below `doc/<id>/` or `doc/by-app/<app>/<id>/` (the folders of the tree itself are places of the system: the portal
+would name for them the folder that holds the file). The actor MUST read the real path from the attribute `user.document-portal.host-path` of the
+node (xdg-desktop-portal 1.19 and later), open it with no link followed, refuse it when it is in the tree of documents again, judge it as any
+other destination, and give it read only. Without that attribute it MUST give nothing. Without a known home folder, name of the user or runtime
+folder it MUST give nothing. A drag that gives nothing for another reason (more than 4096 files, a file deleted, moved or that the user cannot
+read meanwhile, a folder with a portal that cannot pass folders, an error or no answer of the portal) SHOULD also be told in a notification;
+a key that the portal does not know is not. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The
 same key works once: the senders start the transfer with
 `autostop`, so the first caller that retrieves the files ends it.
 

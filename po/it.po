@@ -317,6 +317,9 @@ msgstr "{name} non può ricevere l'intera cartella {folder}. Trascina o incolla 
 msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
 msgstr "{name} non può ricevere tutto {place}: contiene molto più di quanto serve. Trascina o incolla solo i file o le cartelle che le servono."
 
+msgid "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr "{name} non può ricevere tutto {place}: contiene {inner}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
 msgid "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file."
 msgstr "{name} non può ricevere {place}: è stato sostituito da un collegamento mentre veniva passato, e il collegamento potrebbe portare a un altro file."
 
@@ -343,6 +346,12 @@ msgstr "il file non esiste più"
 
 msgid "the document portal did not answer"
 msgstr "il portale dei documenti non ha risposto"
+
+msgid "Panpak cannot open one of the files"
+msgstr "Panpak non riesce ad aprire uno dei file"
+
+msgid "one of the files was moved while it was being passed"
+msgstr "uno dei file è stato spostato mentre veniva passato"
 
 msgid "{name} started without its web page protection, for this start only."
 msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."

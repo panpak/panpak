@@ -519,6 +519,12 @@ decides from the destination (**Destination**, below).
 | a file swapped for a link after the sender offered it | nothing; a notification says why | G |
 | a file deleted after the sender offered it; 4097 files | nothing; a notification says why | G |
 | a document of the portal (as a drag from a Flatpak app) of a plain file, and of a hidden file | the plain file, read only; nothing for the hidden one | G (xdg-desktop-portal 1.21.1) |
+| the folder of a document in the portal's own tree (`doc/<id>`) | nothing; a notification says why | G |
+| a file the user can no longer read (its mode changed after the sender offered it) | nothing; a notification says why | G |
+| a folder that holds a main folder (`~/disk` with `~/disk/Music`), a folder of programs on `PATH` (`~/src/tools` with `bin` on `PATH`, and `~/src`), moved program data (`~/sync` with the password store in it); the files next to them | nothing for the folders, with a notification; the files | G (the data folder itself cannot move in the lab, since Panpak keeps its apps there: the password store takes its place, read by the same rule) |
+| a `.desktop` file directly on the desktop; another file there | nothing for the launcher, with a notification; the file | G |
+| `/tmp`, `/media`, `/run/media` and `/media/<user>`, `/run/media/<user>` as a whole (those that exist); a file of `/var/tmp` | nothing for the folders, with a notification; the file | G |
+| a share of this machine as another user (`user=root`) or `admin:`; other names of this machine (its full name, an address of an interface, `0.0.0.0`, `::ffff:127.0.0.1`, `[::1]` as GVfs writes it); sftp to this machine through kio-fuse | refused as part of the system; judged as the path on this machine | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
@@ -533,7 +539,7 @@ with no link followed at any step, so a link found there was put in place after 
 (Flatpak gives a link to a file of the same folder; the actor does not). It then decides on the object it has opened. For a file or folder
 that is not under a folder the app can write (its own folders and the folders of its permissions with `rw`), a drag gives nothing, and a
 notification says why, in the places of the table below (the full rule is in PANPAK-FORMAT.md §9.5). A folder the app has read only is
-refused whole too, since a drag would give it write. Without a known home folder or runtime folder nothing is given. The maintainer approved
+refused whole too, since a drag would give it write. Without a known home folder, name of the user or runtime folder nothing is given. The maintainer approved
 the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets from the same drag (read in the portal's sources).
 
 | Place | What the app gets | Flatpak |
@@ -544,20 +550,28 @@ the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets f
 | the work folders of File Roller (`/tmp/.fr-XXXXXX`, `~/.cache/.fr-XXXXXX`, `~/.fr-XXXXXX`): files taken out of an archive | given, apart from hidden names inside | given |
 | where programs keep settings and data: the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app` (also its visible parts) | refused | given |
 | folders of programs that the system runs: the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications` | refused, the files in them too | given |
-| `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`, `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, the root of a share, each as a whole | refused | given |
+| a `.desktop` file directly in the desktop folder (a launcher the desktop runs) | refused | given |
+| a folder that holds, below its top, a main folder, a folder of programs or a folder of program data (`/mnt/data` with the music folder on it, `~/src/tools` with `bin` on `PATH`) | refused as a whole; the rest of what it holds is given | given |
+| `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`, `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, also as they are resolved (`/var/mnt` on atomic systems), the root of a share, each as a whole | refused | given |
 | a folder of the user in `/tmp` or `/var/tmp` that holds a socket (`ssh-XXXX`, `tmux-<uid>`) | refused | given |
 | `/proc`, `/sys`, `/dev`, the runtime folder of the user and `/run/user/<uid>`, the rest of `/run` apart from `/run/media` | refused | given |
-| a share of GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when it is a FUSE mount: its files and folders | given | given |
-| an sftp share of this machine (`localhost`, `127.0.0.0/8`, `::1`, the name of the machine) | judged as the path on this machine it names | given |
-| a document of the portal (`$XDG_RUNTIME_DIR/doc/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | the same document, no new grant (deduced) |
+| a share of another machine in GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when the table of mounts shows a FUSE mount of the user there: its files and folders | given | given |
+| a share of this machine (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, the host name or a full name that starts with it, a loopback or unspecified address, an address of an interface) | judged as the path on this machine it names, and as that path resolved | given |
+| a share of this machine as another user (`user=root` too), or `admin:` | refused | given |
+| a document of the portal (`$XDG_RUNTIME_DIR/doc/<id>/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | a grant of the real file: the same document for a document of one file, a new document for a file inside a document of a folder (read in the portal's sources, not measured) |
+| the folders of the portal's own tree (`doc`, `doc/<id>`, `doc/by-app/...`) | refused | given (deduced) |
 | a file or folder swapped for a link after the sender offered it | refused | a link to a file of the same folder is given |
 
 The notification for a main folder says the two ways that work: drag the files or folders that are needed, or give the folder with the
-dialog of the app. Every row that a lab can make is a case of `tests/privbus.py` G; the rule itself is tested on paths in the unit tests of
-`panpak-core/src/droprule.rs`. Known limits (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an
-ordinary subfolder that it does not reach, gives it that file or folder if the user drags the link onto it; the rule goes by path, so the same
-files reached another way (an SMB or NFS export of the home from this machine, a bind mount) are not known as such; `~/.var/app` is refused
-also where a Flatpak app keeps the user's work; with a portal older than 1.19 a document of the portal is refused.
+dialog of the app; the notification for a folder that holds a main folder, a folder of programs or of program data names what it holds. The
+rows that a lab can make without a share, a drive or a real sender are cases of `tests/privbus.py` G (the table above says which); the rule
+itself is tested on paths, shares included, in the unit tests of `panpak-core/src/droprule.rs`. A socket in a folder given through the portal
+cannot be reached from the app: the portal lists it, a connection to it is refused (measured, socket-through-portal.txt). Known limits
+(THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
+gives it that file or folder if the user drags the link onto it; a folder that is given brings what it holds, hidden names inside it too; the
+rule goes by path, so the same files reached another way (an SMB or NFS export of the home from this machine, a bind mount, a hard link, a
+forwarded port to this machine) are not known as such; `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
+older than 1.19 a document of the portal is refused.
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
 in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps

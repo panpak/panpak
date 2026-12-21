@@ -307,6 +307,9 @@ msgstr ""
 msgid "Panpak cannot find your home folder"
 msgstr ""
 
+msgid "Panpak cannot open one of the files"
+msgstr ""
+
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
@@ -769,6 +772,9 @@ msgstr ""
 msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr ""
 
+msgid "one of the files was moved while it was being passed"
+msgstr ""
+
 msgid "protected mode until updated"
 msgstr ""
 
@@ -962,6 +968,9 @@ msgid "{name} can reach other programs on this computer that can reach the inter
 msgstr ""
 
 msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
+msgstr ""
+
+msgid "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr ""
 
 msgid "{name} cannot receive your whole home folder, or a folder that contains it."

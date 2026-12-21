@@ -1183,6 +1183,52 @@ def scenario_drag(lab):
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '', timeout=300)
     need('count' not in r and 'there are more than 4096 of them' in lab.last_out, f'G: 4097 files: {r}; {lab.last_out[-400:]}')
     end(p)
+    # H6: a file the runtime cannot open (its mode changed after the sender offered it): nothing is given, and the runtime says why.
+    locked = put(src / 'locked.txt', 'soon unreadable\n')
+    p, key = drag(False, locked)
+    locked.chmod(0)
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'did not receive the files: Panpak cannot open one of the files' in lab.last_out, f'G: a file that cannot be opened: {r}; {lab.last_out[-400:]}')
+    end(p)
+    locked.chmod(0o600)
+    # H1: a folder that holds a protected place below its top is not given whole: a main folder (Music on ~/disk, above), a folder of programs on
+    # PATH, a folder of program data moved there (here PASSWORD_STORE_DIR: the data folder cannot move in the lab, Panpak keeps its apps there; the
+    # rule reads both the same way). Their other files and folders pass.
+    refused(lab.home / 'disk', 'it holds ~/disk/Music', 'a folder that holds a main folder')
+    tools_bin = lab.home / 'src' / 'tools' / 'bin'
+    put(tools_bin / 'run.sh', '#!/bin/sh\n')
+    put(lab.home / 'src' / 'tools' / 'README', 'tools\n')
+    put(lab.home / 'sync' / 'pass' / 'site.gpg', 'a password\n')
+    put(lab.home / 'sync' / 'notes' / 'n.txt', 'a note\n')
+    saved = dict(lab.env)
+    lab.env['PATH'] = f'{lab.env.get("PATH", "/usr/bin:/bin")}:{tools_bin}'
+    lab.env['PASSWORD_STORE_DIR'] = str(lab.home / 'sync' / 'pass')
+    try:
+        refused(lab.home / 'src' / 'tools', 'it holds ~/src/tools/bin', 'a folder that holds a folder of programs on PATH')
+        refused(lab.home / 'src', 'it holds ~/src/tools/bin', 'a folder above a folder of programs on PATH')
+        refused(tools_bin / 'run.sh', 'a folder of programs that your system runs', 'a file in a folder of programs on PATH')
+        given(lab.home / 'src' / 'tools' / 'README', 'tools\n', 'a file next to a folder of programs')
+        refused(lab.home / 'sync', 'it holds ~/sync/pass', 'a folder that holds moved program data')
+        refused(lab.home / 'sync' / 'pass' / 'site.gpg', programs, 'a file of moved program data')
+        given(lab.home / 'sync' / 'notes' / 'n.txt', 'a note\n', 'a file next to moved program data')
+    finally:
+        lab.env.clear()
+        lab.env.update(saved)
+    # H2: launchers directly on the desktop are run by the desktop: refused; other files there pass.
+    refused(put(lab.home / 'Desktop' / 'g-app.desktop', '[Desktop Entry]\nType=Application\nExec=true\n'), 'a folder of programs that your system runs', 'a launcher on the desktop')
+    given(put(lab.home / 'Desktop' / 'g-note.txt', 'on the desktop\n'), 'on the desktop\n', 'a file on the desktop')
+    # Rows 17, 18, 22: /tmp, /media and /run/media as a whole (the lab's home under /tmp makes /tmp a folder that holds the home folder); a file of
+    # /var/tmp passes.
+    refused(Path('/tmp'), 'whole home folder' if str(lab.home).startswith('/tmp/') else wide, '/tmp as a whole')
+    for path in (Path('/media'), Path('/run/media'), Path('/media') / user, Path('/run/media') / user):
+        if path.is_dir():
+            refused(path, wide, f'{path} as a whole')
+    vt = Path('/var/tmp') / f'panpak-drag-test-{os.getpid()}.txt'
+    vt.write_text('in /var/tmp\n')
+    try:
+        given(vt, 'in /var/tmp\n', 'a file of /var/tmp')
+    finally:
+        vt.unlink()
     # Row 27: a document of the portal (a drag from an app of Flatpak) stands for its real file: a document of a plain file passes, read only; one of
     # a hidden file is refused. Portals before 1.19 do not say the real file: refused.
     doc_add = lab.work / 'doc_add.py'
@@ -1204,9 +1250,13 @@ def scenario_drag(lab):
         need(plain.read_text() == 'shared through the portal\n', 'G: a document given read only was changed')
         end(p)
         refused(document(lab.home / '.hidden-g' / 'secret.txt'), hidden, 'a document of a hidden file')
+        # M1: a folder of the portal's own tree (the folder of one document) is part of the system: the portal would name for it the folder that
+        # holds the file.
+        refused(via_doc.parent, system, 'the folder of a document in the tree of the portal')
     print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
           ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file of the runtime folder refused, a plain gvfs folder and its files refused, a file on a removable drive given (or skipped, above), a file in a main folder given,'
-          ' hidden names at any depth, ~/snap, ~/.var/app, the data folder, ~/bin and ~/Applications, the folders that hold the home, /var/tmp, /etc and /mnt whole, a file of /etc, the runtime folder, /run/lock, /proc and /dev, a folder of sockets, a main folder that is a link, a file swapped for a link, a deleted file, 4097 files, documents of the portal')
+          ' hidden names at any depth, ~/snap, ~/.var/app, the data folder, ~/bin and ~/Applications, the folders that hold the home, /var/tmp, /etc and /mnt whole, a file of /etc, the runtime folder, /run/lock, /proc and /dev, a folder of sockets, a main folder that is a link, a file swapped for a link, a deleted file, 4097 files, a file that cannot be opened,'
+          ' folders that hold a main folder, a folder of programs on PATH or moved program data, a launcher on the desktop, /tmp, /media and /run/media whole, a file of /var/tmp, documents of the portal and the folder of a document')
 
 
 def scenario_editor(lab):

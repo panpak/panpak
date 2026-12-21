@@ -34,6 +34,8 @@ pub const DROP_MAIN: &str =
     "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
 pub const DROP_WIDE: &str =
     "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs.";
+/// Proposed on 2026-12-21 (part H1 of the table), waiting for the maintainer's approval.
+pub const DROP_HOLDS: &str = "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
 pub const DROP_LINK: &str =
     "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file.";
 pub const DROP_DOC_OLD: &str =
@@ -45,6 +47,8 @@ pub const DROP_WHY_TOO_MANY: &str = "there are more than 4096 of them";
 pub const DROP_WHY_NO_FOLDERS: &str = "the document portal of this system cannot pass folders";
 pub const DROP_WHY_GONE: &str = "the file no longer exists";
 pub const DROP_WHY_PORTAL: &str = "the document portal did not answer";
+pub const DROP_WHY_OPEN: &str = "Panpak cannot open one of the files";
+pub const DROP_WHY_MOVED: &str = "one of the files was moved while it was being passed";
 
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
@@ -654,6 +658,7 @@ pub const ALL: &[&str] = &[
     DROP_HOME,
     DROP_MAIN,
     DROP_WIDE,
+    DROP_HOLDS,
     DROP_LINK,
     DROP_DOC_OLD,
     DROP_NOT_RECEIVED,
@@ -663,6 +668,8 @@ pub const ALL: &[&str] = &[
     DROP_WHY_NO_FOLDERS,
     DROP_WHY_GONE,
     DROP_WHY_PORTAL,
+    DROP_WHY_OPEN,
+    DROP_WHY_MOVED,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
     VIEW_REMEDY_REFUSED,

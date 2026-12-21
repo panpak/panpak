@@ -1112,22 +1112,30 @@ Status of the project: pre-beta.
   at any step: a link found there was put in place after the sender offered the file, and the drag gives nothing (stricter than Flatpak,
   which gives a link to a file of the same folder; read in `file-transfer.c`). It decides from the destination, on the object it has opened:
   for a file or folder that the app does not reach in a folder it can write, a drag gives nothing, and a notification says why, for a place
-  of the system (`/proc`, `/sys`, `/dev`, the runtime folder of the user with the documents of other apps under `doc/`, the rest of `/run`
-  apart from removable drives, a folder of sockets in `/tmp`), a hidden name anywhere in the path, the folders where programs keep their
-  settings and data (the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app`), the folders of programs that the
-  system runs (the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications`), the home folder or a folder that holds it, a whole
-  main folder, and a few folders that hold far more than one task needs, as a whole (`/tmp`, `/etc`, `/usr`, `/var`, `/media`, `/mnt`, the
-  root of a share and others: the full list is in PANPAK-FORMAT.md §9.5). The shares of GVfs and kio-fuse pass, apart from hidden names; a
-  share of this machine over sftp is judged as the real path it names. A document of the portal is judged as its real file, which the
-  portal gives in an attribute of the node since xdg-desktop-portal 1.19, and is given read only. The rule and the table of the places it
-  covers, with what Flatpak does at each, are in docs/FILE-CHOOSER.md §11. Measured before and after a first form of the rule with links the
-  app could have planted, 2026-12-21 (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt); every row of the table that can be
-  made in a lab is a case of tests/privbus.py G (privbus-G.txt in the same folder).
+  of the system (`/proc`, `/sys`, `/dev`, the runtime folder of the user apart from the documents of the portal and the shares below, the
+  rest of `/run` apart from removable drives, a folder of sockets in `/tmp`), a hidden name anywhere in the path, the folders where programs
+  keep their settings and data (the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app`), the folders of programs that
+  the system runs (the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications`) and the launchers directly on the desktop, the
+  home folder or a folder that holds it, a whole main folder, a folder that holds a main folder, a folder of programs or a folder of program
+  data, and a few folders that hold far more than one task needs, as a whole (`/tmp`, `/etc`, `/usr`, `/var`, `/media`, `/mnt`, the root of a
+  share and others: the full list is in PANPAK-FORMAT.md §9.5). The shares of GVfs and kio-fuse of other machines pass, apart from hidden
+  names; a share of this machine (its names, loopback addresses and the addresses of its interfaces) is judged as the real path it names,
+  and as another user or as an administrator (`admin:`) it is refused as part of the system. A document of the portal is judged as its real
+  file, which the portal gives in an attribute of the node since xdg-desktop-portal 1.19, and is given read only; the folders of the portal's
+  own tree are refused. The rule and the table of the places it covers, with what Flatpak does at each, are in docs/FILE-CHOOSER.md §11.
+  Measured before and after a first form of the rule with links the app could have planted, 2026-12-21
+  (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt). The rows of the table that a lab can make without a share, a drive or a
+  real sender are cases of tests/privbus.py G (privbus-G.txt in the same folder); the shares, of this machine too, are covered by unit tests
+  of `droprule.rs` only, and are to be tried with the mouse on a VM. A socket in a folder given through the portal cannot be reached: the
+  portal lists it, but a connection to it is refused (measured 2026-12-21, socket-through-portal.txt in the same folder).
   Residual, by design: an app that makes a link in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
   gets that file or folder, read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab
   run before the rule, link-lab.txt in the same folder). Flatpak apps are deduced to get the same through a link (not measured), without the
-  rule. The rule goes by path: the same files reached another way are not known as such (an SMB or NFS export of the home from this machine, a
-  loopback NFS mount, a bind mount, a copy of the home on a drive); hidden names stay refused there. `~/.var/app` is refused whole, also its
+  rule. A folder that is given brings all it holds, hidden names inside it too (a project's `.git` or `.env`), and with write the app can make
+  links in it, which a later drag of them would follow as above. The rule goes by path: the same files reached another way are not known as
+  such (an SMB or NFS export of the home from this machine, a loopback NFS mount, a bind mount, a hard link, a copy of the home on a drive, a
+  name of the network that leads to this machine without being one of its names or addresses, such as a forwarded port or a tunnel); hidden
+  names stay refused there. `~/.var/app` is refused whole, also its
   visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
   against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the
   portal does not say which real file it is: a drag from a Flatpak app gives nothing there.
