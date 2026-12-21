@@ -273,7 +273,7 @@ The actor receives a path from the portal and does not follow what it did not me
 | A compromised router names a file to share | the router has no such message: the actor takes the paths from its own request to the portal |
 | A compromised router asks for many dialogs | one dialog per copy at a time, 5 per minute per copy, each visible to the user |
 | The app labels the dialog to mislead ("Save game", really a folder) | possible, same as Flatpak; limited to what the user chooses |
-| A symbolic link made by the app in its own folder | nothing is opened by the host there (4.4): the app gets the path and the kernel judges what it opens; a link made elsewhere is followed only to an ordinary file outside the hidden places of the home (4.3) |
+| A symbolic link made by the app in its own folder | nothing is opened by the host there (4.4): the app gets the path and the kernel judges what it opens; a link made elsewhere is followed only to an ordinary file outside the hidden places of the home (4.3) (file dialog; a drag follows every link, §11) |
 | A swap of the file between the choice and the sharing | the descriptor is the file; the portal checks folder handle and name later |
 | The app gets more than the user chose | `read`/`write` on the chosen file or folder only; no `grant-permissions`; a folder gives its subtree, as the dialog says |
 | Grants outlive the app | `remove` revokes them; `--purge-data` deletes them (3.5) |
@@ -364,7 +364,7 @@ Proposed rows (the owner decides the levels; the sentences are the English sourc
 | `desktop-bus` | Not isolated | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
 | `x11` | High risk | window | See and control other X11 apps, what you type in them, and what you copy (it uses X11) |
 
-`files-chosen` is shown for an app that gets the portal's file window (always, once step 11 is in); `launch-files` for an app whose menu entry takes files (a `%U`/`%F`
+`files-chosen` and `files-dropped` are shown for an app that gets the portal's file window (always, once step 11 is in); `launch-files` for an app whose menu entry takes files (a `%U`/`%F`
 entry or a MIME type). Nothing is shown for what every app has (its own folders, the private bus, the sandbox itself) or for what has no effect (`dbus_own`). The
 manifest keeps accepting `dbus_own` (old packages) and the format document says that it has no effect; it is no longer a permission that `update` asks about.
 
@@ -431,7 +431,7 @@ two small files.
    folder that does (a new file). A bare word that does not exist (`new.txt`, `org.example.App`, `1.2.3`) is left to the app: it could be anything. So
    `gnome-text-editor ./new.txt` makes a new file and `gnome-text-editor new.txt` does not. More than 64 files: the rest is dropped with a line. The menu entry that `install`
    writes has `%U` and the `MimeType` of the original `.desktop` file (`desktop.mime_types`, copied by `convert` and `build`), so a file manager offers the app under "Open with" for those types; the desktop, not the package, chooses the default.
-10. The table of permissions has the rows `files-chosen` and `launch-files` for every app, shown where this system has the document portal's folder.
+10. The table of permissions has the rows `files-chosen`, `launch-files` and `files-dropped` (since the drags, §11) for every app, shown where this system has the document portal's folder.
 11. `panpak doctor` says whether the dialog is served on this system. `panpak pack` prints a note for a GTK or Qt app that asks for a user folder with `rw`. The Text Editor recipe
     of the test harness no longer asks for `documents`.
 12. **The parent window.** The parent of a dialog is `""`, `x11:<id>` or `wayland:<handle>`; the handle is whatever the compositor made up, and GNOME's has punctuation and spaces
@@ -483,7 +483,9 @@ the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the
 host program, so the portal answers with the real paths, and gives each file to the app the way the dialog does (4.3, 4.4): under a folder the
 app can write, the real path; any other file or folder as a document of `panpak.<id>` for the session, read, and write where the user can
 write it. The rules of the dialog for links cannot hold: a sender such as GTK 4 opens the dragged file following its links, so the portal
-gives the actor the file a link points to, and a link the app made is not seen (THREAT-MODEL.md KL-7, measured).
+gives the actor the file or folder a link points to, and a link the app made is not seen: the app gets that file or folder, read and write
+where the user can write it (THREAT-MODEL.md KL-7; a link to a file seen in a lab run on an uncommitted tree, a link to a folder read in
+the code; not a published measure).
 
 | Case | What the app gets | Measured |
 |---|---|---|
@@ -491,12 +493,12 @@ gives the actor the file a link points to, and a link the app made is not seen (
 | a transfer the sender opened read only, of a file the user can write | the same, read and write (**Write**, below) | G |
 | a file the user cannot write | the same path, read only; a write is refused | G; the VM |
 | a folder | its document folder; the app lists it and makes a file in it | G; the VM |
-| many files in one drag | all, in order (in parts of at most 64 addresses between the actor and the router) | G (300); the VM (500, 0.198 s for the call, the start of a copy included, n = 1) |
+| many files in one drag | all, in order (in parts of at most 64 addresses between the actor and the router) | G (300: the first and the last read); the VM (500: the first and the last in place, the last read; 0.198 s for the call, the start of a copy included, n = 1, host load 1.87 with the VM on) |
 | the same key a second time | `Invalid transfer` (the senders start the transfer with `autostop`) | G; the VM |
-| a key of a drag meant for another app | whoever retrieves it first gets the files; the other gets `Invalid transfer`; neither reads the documents of the other | the VM |
+| a key of a drag meant for another app | whoever retrieves it first gets the files; the other gets `Invalid transfer`; the app of Panpak cannot read the document of the Flatpak app that took the drag first (the other direction was not shown: the two apps got the same document) | the VM |
 | an invented key | an error; no document is made | G; the VM |
 | `StartTransfer`, `AddFiles`, `StopTransfer` | refused by the router | G; the VM |
-| 25 drags of one copy in a minute | 20 reach the portal, 5 are refused | the VM |
+| 25 calls with invented keys from one copy in a minute | 20 reach the portal, 5 are refused | the VM |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
 the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 and Qt open every transfer for

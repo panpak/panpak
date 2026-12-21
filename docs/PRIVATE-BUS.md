@@ -119,7 +119,7 @@ bytes) and then:
 |---|---|---|
 | call to `org.freedesktop.DBus`: `Hello` | passes it on; learns the unique name from the reply | no |
 | `RequestName`, `ReleaseName` | answers itself (name table of the app) | yes: `(su)`, `(s)` |
-| `GetNameOwner`, `NameHasOwner` | answers itself if the name is a name of the app, or `org.freedesktop.portal.Documents` where it serves the file dialog (owner `:panpak.documents`); else passes it on | yes: `(s)` |
+| `GetNameOwner`, `NameHasOwner` (and `StartServiceByName` for the document portal) | answers itself if the name is a name of the app, or `org.freedesktop.portal.Documents` where it serves the file dialog (owner `:panpak.documents`); else passes it on | yes: `(s)` |
 | call of `org.freedesktop.portal.FileTransfer` to the document portal, where the router serves the file dialog | `RetrieveFiles`: the key goes to the actor, which gives the files of the drag to the app (docs/FILE-CHOOSER.md §11); every other method is refused | yes: `(sa{sv})` |
 | `AddMatch`, `RemoveMatch` | notes the rule for delivery between copies; passes it on | yes: `(s)` |
 | any other call to the bus daemon (`ListNames`, `GetConnectionUnixUser`...) | passes it on | no |

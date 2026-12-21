@@ -41,11 +41,11 @@ msgstr "Annulla"
 msgid "Connect to the network on the ports {subject}"
 msgstr "Connettersi alla rete sulle porte {subject}"
 
-msgid "Get the files you drag onto it"
-msgstr "Ricevere i file che trascini su di essa"
-
 msgid "Full isolation"
 msgstr "Isolamento completo"
+
+msgid "Get the files you drag onto it"
+msgstr "Ricevere i file che trascini su di essa"
 
 msgid "High risk"
 msgstr "Rischio alto"

@@ -16,16 +16,17 @@ What it shows (sections of `vm-run.log`):
 - 2: a file outside the view: a document path, read, written and saved into; the document is "read, write" for the app, the file on the host has
   the text; the same key again: `Invalid transfer` for the other app and for the Flatpak app.
 - 2b: a file the user cannot write: read; write refused; the document is "read".
-- 3, 3b: a drag taken first by the Flatpak app: the probe gets `Invalid transfer` and cannot read the Flatpak app's document; the other order alike.
+- 3, 3b: a drag taken first by the Flatpak app: the probe gets `Invalid transfer` and cannot read the Flatpak app's document; in the other
+  order the Flatpak app gets `Invalid transfer` (a read by the Flatpak app of the probe's document was not tried: both got the same id).
 - 4: an invented key: an error, no document made; a key `a/b`: refused by the router.
 - 5: `StartTransfer`, `AddFiles`, `StopTransfer`: refused by the router.
 - 6: a folder: listed, a file made in it.
 - 7: two files, the call sent to `:panpak.documents`: both paths.
-- 8: 25 invented keys from one copy: 20 errors of the portal, 5 refused by the limit of 20 a minute.
-- 9 (the second one, after "== done"): 500 files in one drag: 500 document paths, in order, the last read by the app; 0.198 s for the call,
-  the start of a copy of the app included.
+- 8: 25 calls with invented keys from one copy: 20 errors of the portal, 5 refused by the limit of 20 a minute.
+- 9 (the second one, after "== done"): 500 files in one drag: 500 document paths, the first f001 and the last f500 in place, the last read
+  by the app; 0.198 s for the call, the start of a copy of the app included.
 - The first 9: the Flatpak Brave also gets a document path for a drag (its file permissions are printed for the record).
 - NOT VALID: 10 (a key after the sender is gone): the script did not end the sender, so it was still running. The end of a transfer with
   its sender is not measured here.
 
-Also in `tests/privbus.py` scenario G (lab bus, real document portal of the machine), run on the commit that adds this folder.
+The same cases, without the Flatpak app, are in `tests/privbus.py` scenario G, which the CI runs.

@@ -1086,12 +1086,15 @@ Status of the project: pre-beta.
   a copied file also as a transfer of the portal, and makes a new writable key each time the type is read (`gdk/filetransferportal.c`,
   read, not measured). So when the user copies a file in a GTK 4 file manager, an app that reads the clipboard while it is in front (KL-7
   above: the clipboard is not mediated) can take that file, read and write, without a paste. Flatpak apps can do the same. Before
-  xdg-desktop-portal 1.22 the key is a number made with `g_random_int`, which is not a cryptographic generator: an app that collects many
+  xdg-desktop-portal 1.22.1 (the commit "file-transfer: Use xdp_generate_key to avoid stealing of transfers", between the tags 1.22.0
+  and 1.22.1) the key is a number made with `g_random_int`, which is not a cryptographic generator: an app that collects many
   keys might guess the next ones (deduced, not checked; the same for Flatpak). The rule of the dialog for links does not hold for a drag:
   GTK 4 opens a dragged file following its links, so the portal and the actor get the file a link points to and never see the link. An
-  app that makes a link in a folder it can write (its own folders, a folder it got with write) gets the file the link points to, also in a
-  hidden place of the home, if the user drags that link onto it (measured with a sender that opens files as GTK 4 does, 2026-12-21; the
-  same for Flatpak). An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
+  app that makes a link in a folder it can write (its own folders, a folder it got with write) gets the file or folder the link points to,
+  read and write where the user can write it, for the session, if the user drags that link onto it: a hidden place of the home, or the
+  home folder itself (a link to a file seen in a lab run on an uncommitted tree with a sender that opens files as GTK 4 does, 2026-12-21,
+  docs/bench-data/drag-and-drop-2026-12-21/link-lab.txt, not a published measure; a link to a folder read in the code; Flatpak apps
+  deduced to get the same, not measured). An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's
