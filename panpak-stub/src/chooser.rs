@@ -129,10 +129,10 @@ impl Actor {
         let permit = match self.gate.try_enter(Instant::now()) {
             Ok(p) => p,
             Err(why) => {
-                let why = if why == "busy" {
-                    "a file dialog is already open"
-                } else {
-                    "too many file dialogs in a minute"
+                let why = match why {
+                    "busy" => "a file dialog is already open",
+                    "too many in a minute" => "too many file dialogs in a minute",
+                    other => other,
                 };
                 self.refused(&writer, token, why);
                 return;
@@ -414,6 +414,73 @@ mod tests {
         };
         // The dialog still got the folder, once it was resolved.
         assert_eq!((token, code), (7, 1));
+    }
+
+    /// Every answer frame the actor wrote, as (token, code, number of addresses).
+    fn read_all(mut b: UnixStream) -> Vec<(u32, u32, usize)> {
+        let mut buf = Vec::new();
+        b.read_to_end(&mut buf).unwrap();
+        let mut out = Vec::new();
+        let mut at = 0;
+        while let Ok(Some((r, n))) = frames::parse_response(&buf[at..]) {
+            let (t, c, d) = filechooser::parse_response_text(&r.text).unwrap();
+            let uris = d
+                .and_then(|d| match d {
+                    Value::Array(_, e) => e.into_iter().find_map(|e| match e {
+                        Value::Entry(_, v) => match *v {
+                            Value::Variant(i) => match *i {
+                                Value::Array(_, items) => Some(items.len()),
+                                _ => None,
+                            },
+                            _ => None,
+                        },
+                        _ => None,
+                    }),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            out.push((t, c, uris));
+            at += n;
+        }
+        assert_eq!(at, buf.len(), "bytes that are not a frame");
+        out
+    }
+
+    #[test]
+    fn the_files_of_a_drag_go_in_parts_that_each_fit_a_frame() {
+        let uri =
+            |i: usize, len: usize| format!("file:///run/user/1000/doc/d{i}/{}", "n".repeat(len));
+        // 130 short addresses: parts of 64, the last with the code 0.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &(0..130).map(|i| uri(i, 8)).collect::<Vec<_>>());
+        drop(w);
+        assert_eq!(
+            read_all(b),
+            vec![
+                (9, filechooser::PART, 64),
+                (9, filechooser::PART, 64),
+                (9, 0, 2)
+            ]
+        );
+        // Long addresses: a part ends before the frame would be too large, so it has fewer than 64.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &(0..64).map(|i| uri(i, 1500)).collect::<Vec<_>>());
+        drop(w);
+        let got = read_all(b);
+        assert!(
+            got.len() > 1 && got.iter().all(|(_, _, n)| *n < 64),
+            "{got:?}"
+        );
+        assert_eq!(got.iter().map(|(_, _, n)| n).sum::<usize>(), 64);
+        assert_eq!(got.last().map(|(_, c, _)| *c), Some(0));
+        // One address that cannot fit a frame alone: the drag ends, with no part before it.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &[uri(0, 8), uri(1, 40000)]);
+        drop(w);
+        assert_eq!(read_all(b), vec![(9, 2, 0)]);
     }
 
     #[test]

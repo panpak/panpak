@@ -902,6 +902,7 @@ def scenario_drag(lab):
     (src / 'a.txt').write_text('dragged from the host\n')
     (src / 'ro.txt').write_text('read only for the user\n')
     (src / 'ro.txt').chmod(0o444)
+    (src / 'b.txt').write_text('sent read only\n')
     (src / 'folder' / 'inside.txt').write_text('in a folder\n')
     many = src / 'many'
     many.mkdir(exist_ok=True)
@@ -933,6 +934,12 @@ def scenario_drag(lab):
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
     need('error' in r and 'count' not in r, f'G: the same key twice: {r}')
     end(p)
+    # A transfer the sender opened read only, of a file the user can write: the app can write it too. The portal does not tell a host caller what
+    # the sender asked, so the runtime follows the file dialog (a known limit, THREAT-MODEL.md KL-7; Flatpak would give it read only).
+    p, key = drag(False, src / 'b.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('in_doc_folder') and r.get('wrote') and (src / 'b.txt').read_text() == 'sent read only\nappended by the app\n', f'G: a read-only transfer of a writable file: {r}')
+    end(p)
     # A file the user cannot write: read only for the app too.
     p, key = drag(False, src / 'ro.txt')
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
@@ -950,14 +957,14 @@ def scenario_drag(lab):
     p, key = drag(False, *files)
     t0 = time.monotonic()
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '', timeout=120)
-    print(f'G   300 files in one drag: {time.monotonic() - t0:.1f} s for the start of the app and the retrieval')
+    print(f'G   300 files in one drag: {time.monotonic() - t0:.2f} s for the start of the app and the retrieval')
     need(r.get('count') == 300 and r.get('in_doc_folder') and r.get('content') == 'file 0\n' and r.get('last') == 'file 299\n', f'G: 300 files: {r}; the runtime said: {lab.last_out[-3000:]}')
     end(p)
     # A key that is not of a drag: nothing is given.
     before = len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir()))
     r = lab.run(app, 'drag', '-', 0, 'k:Nn0tAKeyOfAnyDrag0000', '')
     need('error' in r and len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir())) == before, f'G: an invented key: {r}')
-    print('G   drag and drop: a file saved into, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag')
+    print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag')
 
 
 def scenario_editor(lab):

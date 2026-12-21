@@ -391,7 +391,8 @@ struct Client {
     creating: std::collections::BTreeMap<u32, bool>,
 }
 
-/// The key of a transfer of the document portal: 16 random bytes in base64 for D-Bus (letters, digits and `_`), so a short word of those.
+/// The key of a transfer of the document portal: from xdg-desktop-portal 1.22, 16 random bytes in base64 with `_` for `+` and `/`; before, a
+/// number in decimal digits. Both are short words of letters, digits and `_`.
 pub fn key_shape_ok(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -863,6 +864,7 @@ impl<F> Router<F> {
             }
         }
         self.opens.retain(|_, (id, _, _)| *id != c);
+        self.retrievals.retain(|_, (id, _, _)| *id != c);
         self.held.remove(&c);
         outs
     }
