@@ -8,7 +8,10 @@
   serves the file dialog; the outer runtime retrieves the files on the host and gives each to the app as the file dialog does, for the
   session: read, and write where the user can write it. The portal does not say whether the sender asked for read only, so such a drag is
   given as writable too (more than Flatpak, for a drag out of Chromium). The app still cannot start a drag through the portal or add files to
-  one. At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
+  one. A sender follows every link before the runtime sees the file, so the runtime decides from the destination: of what the app does
+  not reach yet, a drag never gives a place of the system, anything in a hidden folder of the home folder, the home folder itself or a whole
+  main folder (Documents, Pictures and the others), and a notification says why. A link the app made to any other file still gives that
+  file (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
   way, so an app in front can take it from the clipboard without a paste, as a Flatpak app can (read in the sources, not measured). The
   permission screen has a new row for it, "Get the files you drag onto it". Test: `tests/privbus.py` scenario G.
 

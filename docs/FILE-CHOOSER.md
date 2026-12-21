@@ -483,9 +483,8 @@ the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the
 host program, so the portal answers with the real paths, and gives each file to the app the way the dialog does (4.3, 4.4): under a folder the
 app can write, the real path; any other file or folder as a document of `panpak.<id>` for the session, read, and write where the user can
 write it. The rules of the dialog for links cannot hold: a sender such as GTK 4 opens the dragged file following its links, so the portal
-gives the actor the file or folder a link points to, and a link the app made is not seen: the app gets that file or folder, read and write
-where the user can write it (THREAT-MODEL.md KL-7; a link to a file seen in a lab run on an uncommitted tree, a link to a folder read in
-the code; not a published measure).
+gives the actor the file or folder a link points to, and never the link. The actor decides from that destination instead (**Destination**,
+below).
 
 | Case | What the app gets | Measured |
 |---|---|---|
@@ -499,12 +498,27 @@ the code; not a published measure).
 | an invented key | an error; no document is made | G; the VM |
 | `StartTransfer`, `AddFiles`, `StopTransfer` | refused by the router | G; the VM |
 | 25 calls with invented keys from one copy in a minute | 20 reach the portal, 5 are refused | the VM |
+| a link the app could have planted, to a hidden file or a hidden folder of the home | nothing; a notification says why | G; the lab run of the rule |
+| a link to a whole main folder, and the whole main folder itself (Pictures), for an app that does not reach it | nothing; a notification says why | G; the lab run of the rule |
+| the whole Pictures for an app with `xdg_dirs` pictures `rw` | its own path of the view, as before | the lab run of the rule |
+| the home folder | nothing; a notification says why | G |
+| a file inside a main folder | the file | G |
+| `List`, `Lookup`, `Info`, `GetMountPoint` of the document portal | `ServiceUnknown` from the proxy (the `Add` methods go the same way) | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
 the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 and Qt open every transfer for
 writing, Chromium as a sender does not. So the actor gives write where the user can write the file, as the dialog does: the same as Flatpak
 for a drag from Files, Dolphin and the other GTK and Qt apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium:
 a Flatpak app would get it read only). Owner decision of 2026-12-21; known limit in THREAT-MODEL.md KL-7.
+
+**Destination.** For a file or folder that the app does not reach yet, a drag gives nothing, and a notification says why, when the
+destination is in `/proc`, `/sys` or `/dev`, inside a hidden folder of the home folder (a first name that starts with a dot), the home folder
+or a folder that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos, as `user-dirs.dirs` names them, or
+their default names). For a main folder the notification says the two ways that work: drag the files or folders that are needed, or give the
+folder with the dialog of the app. What the app already reaches (its own folders and the folders of its permissions) passes as before. The
+lab run of the rule (`docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt`) shows every case before and after it. Known limit
+(THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an ordinary folder that it does not reach,
+gives it that file or folder, read and write where the user can write it, if the user drags the link onto it.
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
 in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps

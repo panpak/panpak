@@ -340,6 +340,15 @@ elif mode == "drag":
         res["error"] = e.message[:160]
     res["start"] = call(D, DP, FT, "StartTransfer", ({},), "(a{sv})")
     res["stop"] = call(D, DP, FT, "StopTransfer", (key,), "(s)")
+    # The methods that name or list documents (the identifiers the portal makes): none reaches the portal from the app. The Add methods take a
+    # descriptor and go the same way (the proxy has no rule for the name); these four need none.
+    DI = "org.freedesktop.portal.Documents"
+    res["documents_calls"] = {
+        "List": call(D, DP, DI, "List", ("",), "(s)"),
+        "Lookup": call(D, DP, DI, "Lookup", ("/etc/hostname",), "(s)"),
+        "Info": call(D, DP, DI, "Info", ("0",), "(s)"),
+        "GetMountPoint": call(D, DP, DI, "GetMountPoint", (), "()"),
+    }
 elif mode == "lat":
     # Round trips: Settings.ReadOne at the portal (through the router and the proxy) and Peer.Ping to a name of the app itself (answered by the router).
     request_name(name, 4)
@@ -925,11 +934,15 @@ def scenario_drag(lab):
     # One file outside the view: the app gets a path in its document folder, reads the file and, since the user can write it, saves into it (as an
     # app of Flatpak may with a drag of GTK or Qt; the portal does not tell the runtime what the transfer asked, THREAT-MODEL.md).
     p, key = drag(True, src / 'a.txt')
+    # The shape of the key says which portal this is: decimal digits before xdg-desktop-portal 1.22.1, 22 characters of base64 from it (THREAT-MODEL.md KL-7).
+    print(f'G   the key of a drag on this portal: {len(key)} characters, {"decimal digits only" if key.isdigit() else "not only digits"}')
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
     need(r.get('has_owner') == 'ok (True,)' and r.get('owner') == "ok (':panpak.documents',)", f'G: the document portal for the app: {r}')
     need(r.get('count') == 1 and r.get('in_doc_folder') and r.get('content') == 'dragged from the host\n', f'G: one file: {r}; the runtime said: {lab.last_out[-400:]}')
     need(r.get('wrote') and (src / 'a.txt').read_text() == 'dragged from the host\nappended by the app\n', f'G: the app could not save into a file the user can write: {r}')
     need(r.get('start', '').startswith('error') and r.get('stop', '').startswith('error'), f'G: StartTransfer and StopTransfer were not refused: {r}')
+    need(all(str(v).startswith('error') for v in r.get('documents_calls', {'x': 'missing'}).values()), f'G: a method of the document portal that names documents reached it: {r.get("documents_calls")}')
+    print('G   the naming methods of the document portal, from the app:', '; '.join(f'{k}: {str(v)[:90]}' for k, v in r['documents_calls'].items()))
     # The same key again: the transfer stopped at the first retrieval (autostop).
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
     need('error' in r and 'count' not in r, f'G: the same key twice: {r}')
@@ -964,7 +977,32 @@ def scenario_drag(lab):
     before = len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir()))
     r = lab.run(app, 'drag', '-', 0, 'k:Nn0tAKeyOfAnyDrag0000', '')
     need('error' in r and len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir())) == before, f'G: an invented key: {r}')
-    print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag')
+    # The destination decides, never a link (the sender has already followed it): a link the app could have planted, to a hidden file, to a hidden folder or to a
+    # whole main folder, gives nothing; so does the whole main folder itself. The runtime says why on its standard error (and in a notification, not seen here).
+    (lab.home / '.hidden-g' / 'conf').mkdir(parents=True, exist_ok=True)
+    (lab.home / '.hidden-g' / 'secret.txt').write_text('secret\n')
+    (lab.home / 'Pictures').mkdir(exist_ok=True)
+    (lab.home / 'Pictures' / 'p.txt').write_text('a picture\n')
+    for name, target, said in (('to-hidden-file', lab.home / '.hidden-g' / 'secret.txt', 'hidden folder'), ('to-hidden-folder', lab.home / '.hidden-g' / 'conf', 'hidden folder'),
+                               ('to-pictures', lab.home / 'Pictures', 'whole Pictures folder'), (None, lab.home / 'Pictures', 'whole Pictures folder'),
+                               (None, lab.home, 'whole home folder')):
+        path = target
+        if name:
+            path = src / f'link-{name}'
+            if not path.is_symlink():
+                path.symlink_to(target)
+        p, key = drag(True, path)
+        r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+        need('count' not in r and 'error' in r, f'G: {path} -> {target} was given: {r}')
+        need(said in lab.last_out, f'G: the runtime did not say why {path} was refused: {lab.last_out[-400:]}')
+        end(p)
+    # A file inside a main folder passes.
+    p, key = drag(True, lab.home / 'Pictures' / 'p.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need(r.get('count') == 1 and r.get('content') == 'a picture\n', f'G: a file in a main folder: {r}; the runtime said: {lab.last_out[-400:]}')
+    end(p)
+    print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
+          ' links to hidden places and to a main folder, a main folder and the home refused, a file in a main folder given')
 
 
 def scenario_editor(lab):

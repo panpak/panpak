@@ -30,3 +30,8 @@ What it shows (sections of `vm-run.log`):
   its sender is not measured here.
 
 The same cases, without the Flatpak app, are in `tests/privbus.py` scenario G, which the CI runs.
+
+Two more files, from the private-bus lab of the maintainer's computer (Ubuntu 26.04, xdg-desktop-portal 1.21.1), not the VM:
+`link-lab.txt`, a link to a hidden file that the app could have planted, given to the app before the rule of the destination (an
+uncommitted tree); and `destination-rule.txt`, the cases of that rule before (bbe3473f) and after (9164ebe9) it, with the notifications
+that the runtime sent.

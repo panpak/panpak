@@ -1085,15 +1085,31 @@ Status of the project: pre-beta.
   to the window under the pointer (the `wl_data_device` protocol; read, not measured). The clipboard is a second way to a key: GTK 4 offers
   a copied file also as a transfer of the portal, and makes a new writable key each time the type is read (`gdk/filetransferportal.c`,
   read, not measured). So when the user copies a file in a GTK 4 file manager, an app that reads the clipboard while it is in front (KL-7
-  above: the clipboard is not mediated) can take that file, read and write, without a paste. Flatpak apps can do the same. Before
-  xdg-desktop-portal 1.22.1 (the commit "file-transfer: Use xdp_generate_key to avoid stealing of transfers", between the tags 1.22.0
-  and 1.22.1) the key is a number made with `g_random_int`, which is not a cryptographic generator: an app that collects many
-  keys might guess the next ones (deduced, not checked; the same for Flatpak). The rule of the dialog for links does not hold for a drag:
-  GTK 4 opens a dragged file following its links, so the portal and the actor get the file a link points to and never see the link. An
-  app that makes a link in a folder it can write (its own folders, a folder it got with write) gets the file or folder the link points to,
-  read and write where the user can write it, for the session, if the user drags that link onto it: a hidden place of the home, or the
-  home folder itself (a link to a file seen in a lab run on an uncommitted tree with a sender that opens files as GTK 4 does, 2026-12-21,
-  docs/bench-data/drag-and-drop-2026-12-21/link-lab.txt, not a published measure; a link to a folder read in the code; Flatpak apps
+  above: the clipboard is not mediated) can take that file, read and write, without a paste. Flatpak apps can do the same.
+  Predictable keys (CVE-2026-55889): before xdg-desktop-portal 1.22.1 (the commit "file-transfer: Use xdp_generate_key to avoid
+  stealing of transfers", between the tags 1.22.0 and 1.22.1) the key is made of decimal digits from `g_random_int`, which is not a
+  cryptographic generator, so a program that collects keys might guess the next ones. Of the systems of the compatibility matrix this is
+  Ubuntu 24.04 and the systems built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3)
+  and Ubuntu 26.04 (1.21.1; its package names no fix for it in its changelog, and its keys are 39 decimal digits, measured on the
+  maintainer's computer with tests/privbus.py G); the versions are those of the compatibility matrix of 2026-12-20 (read in package
+  lists, or deduced from the base system), not measured on each. Fedora 45 has
+  1.22.1 (measured on the VM). What holds for a Panpak app there: it reaches the document portal only through the router, which serves
+  `RetrieveFiles` alone, one drag at a time and 20 a minute for each copy of the app; the methods that name documents (`List`, `Lookup`,
+  `Info`, `GetMountPoint`, and the `Add` methods) do not reach the portal (the proxy has no rule for its name; `ServiceUnknown`, measured
+  with tests/privbus.py G). So a Panpak app sees only the keys of the drags made onto it, and can try a guessed key 20 times a minute; a
+  file it takes that way still passes the rule of the destination below. Whether that many tries can be enough is not measured. A Flatpak
+  app calls the portal directly, with no such limit, and a program of the host can too.
+  Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following
+  its links, so the portal and the actor get the file a link points to and never see the link. The actor decides from that destination:
+  for a file or folder that the app does not reach yet, a drag gives nothing, and a notification says why, when the destination is in
+  `/proc`, `/sys` or `/dev`, inside a hidden folder of the home folder (a first name that starts with a dot), the home folder or a folder
+  that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos, as `user-dirs.dirs` names them; the
+  notification says to drag what is needed or to give the folder with the dialog). What the app already reaches passes as before
+  (measured before and after the rule with a link the app could have planted, 2026-12-21, docs/bench-data/drag-and-drop-2026-12-21/
+  destination-rule.txt, and in tests/privbus.py G). Residual: an app that makes a link in a folder it can write (its own folders, a folder
+  it got with write) to a single file or an ordinary folder that it does not reach gets that file or folder, read and write where the
+  user can write it, for the session, if the user drags the link onto it (seen in a lab run before the rule, link-lab.txt in the same
+  folder; Flatpak apps
   deduced to get the same, not measured). An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
