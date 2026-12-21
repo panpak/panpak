@@ -385,6 +385,22 @@ impl Docs<'_> {
     /// Share files and folders that exist. `want_write`: also give `write` where the user can write (the app may lower this, never raise it).
     /// Returns the document id of each, in the order given.
     pub fn share_existing(&mut self, items: &[Opened], want_write: bool) -> Result<Vec<String>> {
+        self.share_existing_flags(items, want_write, REUSE | PERSISTENT)
+    }
+
+    /// Share the files of a drag for the session, as the document portal does for a sandboxed app (`REUSE` without `PERSISTENT`), with `write` where
+    /// the user can write. The portal does not tell a host caller whether the transfer was opened for writing (GTK and Qt open it so, Chromium does not),
+    /// so this follows the file dialog (THREAT-MODEL.md, the files of a drag).
+    pub fn share_dropped(&mut self, items: &[Opened]) -> Result<Vec<String>> {
+        self.share_existing_flags(items, true, REUSE)
+    }
+
+    fn share_existing_flags(
+        &mut self,
+        items: &[Opened],
+        want_write: bool,
+        base: u32,
+    ) -> Result<Vec<String>> {
         ensure!(
             self.version >= 2,
             "the document portal is too old (version {}): AddFull needs 2",
@@ -409,7 +425,7 @@ impl Docs<'_> {
                 if group.is_empty() {
                     continue;
                 }
-                let flags = REUSE | PERSISTENT | if dir { EXPORT_DIRECTORY } else { 0 };
+                let flags = base | if dir { EXPORT_DIRECTORY } else { 0 };
                 let fds: Vec<RawFd> = group.iter().map(|&i| items[i].fd.as_raw_fd()).collect();
                 let args = vec![
                     Value::Array("h".into(), (0..fds.len() as u32).map(Value::Fd).collect()),
@@ -531,14 +547,26 @@ pub fn granted_dirs(conn: &mut Connection, app_id: &str) -> Result<Vec<PathBuf>>
         if !path.is_absolute() || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
             continue;
         }
-        let perms = conn.call(
+        let perms = match conn.call(
             "org.freedesktop.impl.portal.PermissionStore",
             "/org/freedesktop/impl/portal/PermissionStore",
             "org.freedesktop.impl.portal.PermissionStore",
             "Lookup",
             vec![Value::str("documents"), Value::str(id)],
             vec![],
-        )?;
+        ) {
+            Ok(p) => p,
+            // A document for the session only (the files of a drag): the portal keeps its permissions in memory, not in the store. Counted as one the
+            // app can write, so a link in it is never followed.
+            Err(e)
+                if e.downcast_ref::<crate::dbus::DbusError>()
+                    .is_some_and(|d| d.name == "org.freedesktop.portal.Error.NotFound") =>
+            {
+                out.push(std::fs::canonicalize(&path).unwrap_or(path));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         let Some(Value::Array(_, apps)) = perms.body.first() else {
             bail!("Lookup: unexpected reply")
         };

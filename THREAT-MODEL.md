@@ -501,6 +501,9 @@ X11 apps and read what is copied in any app.
 The clipboard, measured on GNOME (Fedora Silverblue 45, 2026-12-19, `docs/bench-data/x11-clipboard-2026-12-19/`): an X11 app in the
 view, never in front, read the clipboard and the primary selection that a Wayland app had set, at every try, through the selection
 bridge of Mutter, with the cookie of the session and with an untrusted cookie alike. Other compositors are not measured.
+The same reading of selections would give an X11 app the key of a drag and drop between other windows when it travels over X11 (the
+selection `XdndSelection`), and with it the files of that drag before the app they were meant for: deduced from the rules of X11, not
+measured (KL-7).
 How it controls them, read in the sources, not measured here: `XSendEvent` sends an event to any window of the
 X server with no check on who sends it, and GTK 3 and Qt act on such key events; the fake keys and clicks of XTEST stay in Xwayland,
 unless the compositor set it up to pass them through libei, where GNOME (the RemoteDesktop portal) and KWin ask the user first. Wayland
@@ -1073,6 +1076,15 @@ Status of the project: pre-beta.
   folder gives the app that folder until the grant is taken back (`panpak remove` does it); an app can
   label a dialog badly, as in Flatpak; the dialog of the desktop stays open when the app closes its
   request. Without the document portal the app keeps its toolkit's own dialog.
+  Files dropped on the app (drag and drop) take the same way (docs/FILE-CHOOSER.md §11): the router serves only `RetrieveFiles` of the
+  document portal, and the actor gives each file of the drag to the app as the dialog does, for the session. Residual: the portal does not
+  tell the actor whether the sender opened the transfer for writing, so the app gets write on every file of a drag that the user can write,
+  also when the sender asked for read only (Chromium as a sender does; GTK and Qt open every transfer for writing): there Panpak gives more
+  than Flatpak (owner decision of 2026-12-21). The key of a drag is a secret only as long as it travels between the two windows: an app
+  that reads it first can take the files (whoever retrieves first gets them, measured on a VM). On Wayland the compositor offers the data of a drag
+  to the window under the pointer (the `wl_data_device` protocol; read, not measured). An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
+  so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
+  measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's
   browser or mail client open any `http`, `https` or `mailto` address, up to 5 a second at
   first. In practice: it can show a deceptive page; it cannot open files or attach them.

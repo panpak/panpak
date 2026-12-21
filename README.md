@@ -270,7 +270,7 @@ delta updates that are downloaded in the background and applied when the app is 
   Wayland socket. X11 apps are not isolated from each other, and an X11 app can read what you copy in any app.
 - The audio permission includes the microphone.
 - Where the desktop has the document portal, apps use the file dialog of the desktop: they get the files you
-  choose (and the files you open them with) as document-portal paths, and nothing else of your folders. Without it
+  choose (and the files you open them with or drag onto them) as document-portal paths, and nothing else of your folders. Without it
   they use their toolkit's own dialog on the folders they were granted. The clipboard is not mediated, and there is
   no keyring.
 - The seccomp filter is a deny list, and the internal sandbox of Electron and Chromium is not available.

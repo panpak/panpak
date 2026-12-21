@@ -17,7 +17,7 @@ pub use proxy::{
     session_bus_exists, session_bus_path, ProxyStatus, MIN_PROXY,
 };
 pub use route::{
-    mpris_alias, ClientId, Config as RouterConfig, Msg, Out, Router,
+    key_shape_ok, mpris_alias, ClientId, Config as RouterConfig, Msg, Out, Router,
     MAX_MESSAGE as ROUTER_MAX_MESSAGE, MPRIS_PREFIX, OPENURI_IFACE, REGISTRY_IFACE,
 };
 pub use rules::{

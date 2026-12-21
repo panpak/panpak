@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Files can be dragged onto an app** (docs/FILE-CHOOSER.md §11, PANPAK-FORMAT.md §9.5, THREAT-MODEL.md KL-7). An app in the view got
+  nothing from a drop of files from Files or Dolphin: the toolkit asks the document portal for the files of the drag (`RetrieveFiles`), and
+  the app had no document portal on the bus. The router now serves that one call, and answers for the document portal on the bus where it
+  serves the file dialog; the outer runtime retrieves the files on the host and gives each to the app as the file dialog does, for the
+  session: read, and write where the user can write it. The portal does not say whether the sender asked for read only, so such a drag is
+  given as writable too (more than Flatpak, for a drag out of Chromium). The app still cannot start a drag through the portal or add files to
+  one. At most 4096 files per drag, one drag of a copy at a time and 20 a minute. Test: `tests/privbus.py` scenario G.
+
 - **Zig is found in one place, for every script.** `scripts/zig-env.sh` looks for it for `build.sh`, `scripts/ci-local.sh`,
   `scripts/repro-build.sh`, `scripts/zig-cc` and `scripts/zig-ar`: `PANPAK_ZIG`, the venv `PANPAK_ZIG_VENV`, `zig` on `PATH`, the venvs
   `.venv-zig` and `target/zig-venv` (the one `build.sh` makes) at the root, the `ziglang` wheel of `python3`, and it takes the first of the

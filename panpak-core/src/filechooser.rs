@@ -420,6 +420,9 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 // ---- The frames ------------------------------------------------------------------------------------------------------
 
+/// The code of an answer frame that carries a part of the files of a drag; more frames follow, the last one with the code 0.
+pub const PART: u32 = 3;
+
 /// The payload of a request frame: the token of the router (4 bytes) and the call of the app, as it came.
 pub fn request_payload(token: u32, call: &[u8]) -> Vec<u8> {
     let mut v = token.to_be_bytes().to_vec();
@@ -459,7 +462,8 @@ pub fn parse_response_text(t: &str) -> Option<(u32, u32, Option<Value>)> {
             Some(check_result_dict(&v)?)
         }
     };
-    if it.next().is_some() || (code == 0) != dict.is_some() {
+    // A dictionary comes with a chosen file (0) and with a part of the files of a drag (`PART`), and only then.
+    if it.next().is_some() || (code == 0 || code == PART) != dict.is_some() {
         return None;
     }
     Some((token, code, dict))
@@ -756,6 +760,14 @@ mod tests {
             Some((3, 1, None))
         );
         assert!(parse_response_text("3 0").is_none());
+        // A part of the files of a drag carries a dictionary, as a success does; a part without one is not an answer.
+        let part = response_text(9, PART, Some(&d));
+        assert_eq!(
+            parse_response_text(&part).map(|(t, c, _)| (t, c)),
+            Some((9, PART))
+        );
+        assert!(parse_response_text(&format!("9 {PART}")).is_none());
+        assert!(parse_response_text(&response_text(9, 1, Some(&d))).is_none());
         assert!(parse_response_text(&format!("{} extra", text)).is_none());
         assert!(parse_response_text("x 0").is_none());
         // A dictionary with a key that is not on the list is refused.

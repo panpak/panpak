@@ -308,6 +308,38 @@ elif mode == "args":
             res["wrote"] = True
     except OSError as e:
         res["io_error"] = str(e)[:100]
+elif mode == "drag":
+    # The files of a drag, as a toolkit takes them: is the document portal there, then RetrieveFiles with the key the drop gave (argv[4], "k:<key>");
+    # each file is read, and written when argv[5] has a text. Then the calls that start a drag, which the app must not make.
+    key, text = sys.argv[4][2:], sys.argv[5] if len(sys.argv) > 5 else ""
+    D, DP, FT = "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.FileTransfer"
+    res["has_owner"] = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", (D,), "(s)")
+    res["owner"] = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", (D,), "(s)")
+    try:
+        r = c.call_sync(D, DP, FT, "RetrieveFiles", GLib.Variant("(sa{sv})", (key, {})), GLib.VariantType("(as)"), Gio.DBusCallFlags.NONE, 30000, None)
+        paths = r.unpack()[0]
+        res["count"] = len(paths)
+        res["paths"] = paths[:3]
+        res["in_doc_folder"] = all(x.startswith(os.environ["XDG_RUNTIME_DIR"] + "/doc/") for x in paths)
+        first = paths[0]
+        if os.path.isdir(first):
+            res["listing"] = sorted(os.listdir(first))[:5]
+            target = os.path.join(first, "new.txt")
+        else:
+            res["content"] = open(first).read()[:100]
+            res["last"] = open(paths[-1]).read()[:100]
+            target = first
+        if text:
+            try:
+                with open(target, "a") as f:
+                    f.write(text)
+                res["wrote"] = True
+            except OSError as e:
+                res["write_error"] = (e.strerror or str(e))[:60]
+    except GLib.Error as e:
+        res["error"] = e.message[:160]
+    res["start"] = call(D, DP, FT, "StartTransfer", ({},), "(a{sv})")
+    res["stop"] = call(D, DP, FT, "StopTransfer", (key,), "(s)")
 elif mode == "lat":
     # Round trips: Settings.ReadOne at the portal (through the router and the proxy) and Peer.Ping to a name of the app itself (answered by the router).
     request_name(name, 4)
@@ -829,6 +861,105 @@ def scenario_dialog(lab):
     print('D   the file dialog: open, close, save and a refused link, through the real portal and the document folder (a link to an ordinary file is followed, one to a hidden place is refused); remove takes the grants back: ok')
 
 
+SENDER = r'''
+# A file manager that starts a drag, as GTK 4 and Qt do: StartTransfer (writable, autostop), AddFiles in groups of 16 descriptors; then it keeps its
+# connection (the portal ends a transfer whose sender is gone) until its standard input closes. Prints the key. argv: writable (0 or 1), the paths.
+import os, sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+N, P, I = "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.FileTransfer"
+opts = {"writable": GLib.Variant("b", sys.argv[1] == "1"), "autostop": GLib.Variant("b", True)}
+key = bus.call_sync(N, P, I, "StartTransfer", GLib.Variant("(a{sv})", (opts,)), GLib.VariantType("(s)"), 0, 10000, None).unpack()[0]
+paths = sys.argv[2:]
+for i in range(0, len(paths), 16):
+    fdl, idx = Gio.UnixFDList(), []
+    for p in paths[i:i + 16]:
+        fd = os.open(p, os.O_PATH | os.O_CLOEXEC)
+        idx.append(fdl.append(fd))
+        os.close(fd)
+    bus.call_with_unix_fd_list_sync(N, P, I, "AddFiles", GLib.Variant("(saha{sv})", (key, idx, {})), None, 0, 10000, fdl, None)
+print(key, flush=True)
+sys.stdin.read()
+'''
+
+
+def scenario_drag(lab):
+    """G: files dropped on the app (drag and drop): a sender as GTK starts the transfer on the host, the app retrieves the files through the router and the actor."""
+    rt = Path(lab.sess.rt)
+    lab.sess.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.StartServiceByName', 'org.freedesktop.portal.Documents', '0')
+    for _ in range(100):
+        if (rt / 'doc/by-app').is_dir():
+            break
+        time.sleep(0.1)
+    if not (rt / 'doc/by-app').is_dir():
+        return print('G   the document portal has no FUSE folder here: skipped')
+    app = 'org.panpaktest.Drop'
+    lab.install(app)
+    src = lab.home / 'Dragged'
+    (src / 'folder').mkdir(parents=True, exist_ok=True)
+    (src / 'a.txt').write_text('dragged from the host\n')
+    (src / 'ro.txt').write_text('read only for the user\n')
+    (src / 'ro.txt').chmod(0o444)
+    (src / 'folder' / 'inside.txt').write_text('in a folder\n')
+    many = src / 'many'
+    many.mkdir(exist_ok=True)
+    for i in range(300):
+        (many / f'f{i:03}.txt').write_text(f'file {i}\n')
+    sender_py = lab.work / 'sender.py'
+    sender_py.write_text(SENDER)
+
+    def drag(writable, *paths):
+        p = subprocess.Popen([sys.executable, '-I', str(sender_py), '1' if writable else '0', *map(str, paths)], env=lab.env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        key = p.stdout.readline().strip()
+        need(key, f'G: the sender gave no key: {p.stderr.read() if p.poll() is not None else "still running"}')
+        return p, key
+
+    def end(p):
+        p.stdin.close()
+        p.wait(timeout=10)
+
+    # One file outside the view: the app gets a path in its document folder, reads the file and, since the user can write it, saves into it (as an
+    # app of Flatpak may with a drag of GTK or Qt; the portal does not tell the runtime what the transfer asked, THREAT-MODEL.md).
+    p, key = drag(True, src / 'a.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('has_owner') == 'ok (True,)' and r.get('owner') == "ok (':panpak.documents',)", f'G: the document portal for the app: {r}')
+    need(r.get('count') == 1 and r.get('in_doc_folder') and r.get('content') == 'dragged from the host\n', f'G: one file: {r}; the runtime said: {lab.last_out[-400:]}')
+    need(r.get('wrote') and (src / 'a.txt').read_text() == 'dragged from the host\nappended by the app\n', f'G: the app could not save into a file the user can write: {r}')
+    need(r.get('start', '').startswith('error') and r.get('stop', '').startswith('error'), f'G: StartTransfer and StopTransfer were not refused: {r}')
+    # The same key again: the transfer stopped at the first retrieval (autostop).
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('error' in r and 'count' not in r, f'G: the same key twice: {r}')
+    end(p)
+    # A file the user cannot write: read only for the app too.
+    p, key = drag(False, src / 'ro.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('content') == 'read only for the user\n' and not r.get('wrote') and r.get('write_error'), f'G: a file the user cannot write: {r}')
+    need((src / 'ro.txt').read_text() == 'read only for the user\n', 'G: a read-only file changed')
+    end(p)
+    # A folder: the app lists it and makes a file in it.
+    p, key = drag(True, src / 'folder')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'new in the folder\n')
+    need(r.get('count') == 1 and r.get('listing') == ['inside.txt'], f'G: a folder: {r}; the runtime said: {lab.last_out[-400:]}')
+    need(r.get('wrote') and (src / 'folder' / 'new.txt').read_text() == 'new in the folder\n', f'G: a file made in a dropped folder: {r}')
+    end(p)
+    # Three hundred files in one drag: they come in several parts and groups of descriptors, in order.
+    files = sorted(many.iterdir())
+    p, key = drag(False, *files)
+    t0 = time.monotonic()
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '', timeout=120)
+    print(f'G   300 files in one drag: {time.monotonic() - t0:.1f} s for the start of the app and the retrieval')
+    need(r.get('count') == 300 and r.get('in_doc_folder') and r.get('content') == 'file 0\n' and r.get('last') == 'file 299\n', f'G: 300 files: {r}; the runtime said: {lab.last_out[-3000:]}')
+    end(p)
+    # A key that is not of a drag: nothing is given.
+    before = len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir()))
+    r = lab.run(app, 'drag', '-', 0, 'k:Nn0tAKeyOfAnyDrag0000', '')
+    need('error' in r and len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir())) == before, f'G: an invented key: {r}')
+    print('G   drag and drop: a file saved into, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag')
+
+
 def scenario_editor(lab):
     """T: a text editor with no folder permission, through the document portal: open, change, save, save as, close and open it again from its recent files; the
     second document in the same folder stays out of reach."""
@@ -1105,7 +1236,7 @@ def bench_rawlat(lab, csv_path, rounds=3):
 
 
 def main():
-    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, M, K, X. Default: all.
+    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, P, D, G (drag and drop), T, M, K, X. Default: all.
     args = sys.argv[1:]
     only = None
     if args[:1] == ['--only']:
@@ -1152,7 +1283,7 @@ def main():
             print(p.communicate(timeout=60)[0][-3000:])
             return skip(f'the app got no bus here (no systemd user session for its scope, or no xdg-dbus-proxy): {smoke}')
         for key, fn in (('A', scenario_a), ('B', scenario_b), ('C', scenario_c), ('F', scenario_f22_f23_f11), ('S', scenario_single_instance),
-                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('T', scenario_editor), ('M', scenario_mpris),
+                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('G', scenario_drag), ('T', scenario_editor), ('M', scenario_mpris),
                         ('K', scenario_printing)):
             if want(key):
                 fn(lab)

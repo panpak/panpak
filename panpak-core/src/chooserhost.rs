@@ -347,6 +347,105 @@ fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
     Ok(Outcome::Done(filechooser::result_dict(&out_uris, &results)))
 }
 
+// ---- Files dropped on the app (drag and drop) -----------------------------------------------------------------------
+
+const FILE_TRANSFER: &str = "org.freedesktop.portal.FileTransfer";
+const DOCS_PATH: &str = "/org/freedesktop/portal/documents";
+/// The most files of one drag: far above what a person drags, only against abuse.
+pub const MAX_DROP_FILES: usize = 4096;
+/// Descriptors in one call of the document portal: GTK sends 16, to stay below the limit of the bus for one message.
+const FDS_PER_CALL: usize = 16;
+
+/// What became of a drag.
+#[derive(Debug)]
+pub enum Dropped {
+    /// The addresses of the files for the app, in the order of the drag.
+    Files(Vec<String>),
+    /// Nothing given: a line for the log and, when the user should read something, a message.
+    Ended { log: String, user: Option<String> },
+}
+
+/// The files of a drag, for the app: `RetrieveFiles` with the key, asked on the host as a host program (the portal then answers with the real paths,
+/// and stops the transfer when it was started with `autostop`, as GTK, Qt and Chromium do), then each file opened here and shared with the app for the
+/// session, as the file dialog does. A file the app can already reach (under a folder it can write) is given as its real path. Never panics on what the
+/// portal says.
+pub fn retrieve(ctx: &HostCtx, key: &str) -> Dropped {
+    match retrieve_inner(ctx, key) {
+        Ok(f) => Dropped::Files(f),
+        Err(e) => Dropped::Ended {
+            log: format!("{e:#}"),
+            user: e.downcast_ref::<Refused>().map(|r| r.0.clone()),
+        },
+    }
+}
+
+fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
+    let mut conn = Connection::session(CALL_TIMEOUT).context("cannot reach the session bus")?;
+    let r = conn
+        .call(
+            docshare::DOCUMENTS,
+            DOCS_PATH,
+            FILE_TRANSFER,
+            "RetrieveFiles",
+            vec![Value::str(key), Value::Array("{sv}".into(), Vec::new())],
+            vec![],
+        )
+        .context("RetrieveFiles")?;
+    let paths: Vec<PathBuf> = match r.body.first() {
+        Some(Value::Array(_, items)) if items.len() <= MAX_DROP_FILES => items
+            .iter()
+            .map(|v| match v {
+                Value::Str(p) if p.starts_with('/') && !p.contains('\0') => Ok(PathBuf::from(p)),
+                _ => bail!("RetrieveFiles gave something that is not a path"),
+            })
+            .collect::<Result<_>>()?,
+        Some(Value::Array(_, items)) => {
+            bail!(
+                "the drag has {} files: at most {MAX_DROP_FILES}",
+                items.len()
+            )
+        }
+        _ => bail!("RetrieveFiles: unexpected reply"),
+    };
+    if paths.is_empty() {
+        bail!("the drag has no files");
+    }
+    let mut out: Vec<String> = vec![String::new(); paths.len()];
+    let mut to_share: Vec<usize> = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        match docshare::under_roots(p, ctx.roots()) {
+            Some(real) => out[i] = docshare::real_uri(&real),
+            None => to_share.push(i),
+        }
+    }
+    if !to_share.is_empty() {
+        let dv =
+            docshare::documents_version(&mut conn).context("the document portal is not running")?;
+        let mut link_roots = ctx.roots().to_vec();
+        link_roots.extend(
+            docshare::granted_dirs(&mut conn, &ctx.app_id)
+                .context("cannot read the folders given to the app")?,
+        );
+        // A few at a time: the descriptors of one call stay below the limit of the bus, and only those are open.
+        for part in to_share.chunks(FDS_PER_CALL) {
+            let items: Vec<docshare::Opened> = part
+                .iter()
+                .map(|&i| docshare::open_existing(&paths[i], &link_roots))
+                .collect::<Result<_>>()?;
+            let mut docs = Docs {
+                conn: &mut conn,
+                version: dv,
+                app_id: &ctx.app_id,
+            };
+            let ids = docs.share_dropped(&items)?;
+            for ((&i, it), id) in part.iter().zip(&items).zip(&ids) {
+                out[i] = filechooser::document_uri(&ctx.runtime_dir, id, &it.name);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Tell the user something in a notification of the desktop (a refused file, a failed argument). Best effort.
 pub fn notify(summary: &str, body: &str) {
     let Ok(mut conn) = Connection::session(CALL_TIMEOUT) else {
