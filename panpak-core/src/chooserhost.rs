@@ -547,15 +547,20 @@ fn main_folders_from(text: Option<&str>, home: &std::path::Path) -> Vec<PathBuf>
     let named = |key: &str| -> Option<Option<PathBuf>> {
         let mut found = None;
         for line in text?.lines() {
-            let Some(value) = line
-                .trim()
-                .strip_prefix("XDG_")
-                .and_then(|r| r.strip_prefix(key))
-                .and_then(|r| r.strip_prefix("_DIR="))
+            // As GLib reads it: spaces and tabs around `=`, and the value between the first and the last quote.
+            let Some((k, v)) = line.trim().split_once('=') else {
+                continue;
+            };
+            if k.trim_end_matches([' ', '\t']) != format!("XDG_{key}_DIR") {
+                continue;
+            }
+            let v = v.trim_start_matches([' ', '\t']);
+            let Some(value) = v
+                .strip_prefix('"')
+                .and_then(|r| r.rfind('"').map(|e| &r[..e]))
             else {
                 continue;
             };
-            let value = value.trim().trim_matches('"');
             let path = if let Some(rest) = value.strip_prefix("$HOME") {
                 let rest = rest.trim_start_matches('/');
                 (!rest.is_empty()).then(|| home.join(rest))
@@ -584,7 +589,7 @@ fn clean_text(s: &str) -> String {
         .chars()
         .map(|c| {
             if c.is_control()
-                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
             {
                 '?'
             } else {
@@ -806,6 +811,9 @@ mod tests {
         );
         // A folder outside the home counts (this reading only refuses); one pointed at the home is left out; a line not understood is skipped and
         // the default name stays; the last line of a key wins.
+        // Spaces around `=`, as GLib reads them.
+        assert!(names(Some("XDG_PICTURES_DIR = \"$HOME/Bilder\"\n"))
+            .contains(&"/home/u/Bilder".to_string()));
         let odd = "XDG_PICTURES_DIR=\"/data/Pictures\"\nXDG_DESKTOP_DIR=\"$HOME/\"\nXDG_MUSIC_DIR=Music\nXDG_VIDEOS_DIR=\"$HOME/V1\"\nXDG_VIDEOS_DIR=\"$HOME/V2\"\n";
         let got = names(Some(odd));
         assert!(
