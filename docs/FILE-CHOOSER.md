@@ -502,6 +502,8 @@ below).
 | a link to a whole main folder, and the whole main folder itself (Pictures), for an app that does not reach it | nothing; a notification says why | G; the lab run of the rule |
 | the whole Pictures for an app with `xdg_dirs` pictures `rw` | its own path of the view, as before | G; the lab run of the rule |
 | the home folder | nothing; a notification says why | G |
+| a file of the runtime folder of the user (`$XDG_RUNTIME_DIR`) | nothing; a notification says why | G |
+| a file on a removable drive (`/run/media/<user>` or `/media/<user>`) | the file | G, when a drive the user can write is mounted (none on the computer of the run) |
 | a file inside a main folder | the file | G |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
@@ -513,8 +515,8 @@ a Flatpak app would get it read only). Owner decision of 2026-12-21; known limit
 
 **Destination.** The actor decides on the object it has opened, not on the path (a link put in place after a first look changes
 nothing). For a file or folder that is not under a folder the app can write (its own folders and the folders of its permissions with
-`rw`), a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys` or `/dev`, inside a hidden folder of
-the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home), the home folder or a folder
+`rw`), a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys`, `/dev` or the runtime folder of the user
+(`$XDG_RUNTIME_DIR`, with the documents of the portal under `doc/`; not the rest of `/run`), inside a hidden folder of the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home), the home folder or a folder
 that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos: the folders `user-dirs.dirs` names, wherever
 they are, or the default names of those it does not name; when the file is there but cannot be read whole, every folder directly in the
 home counts). For a main folder the notification says the two ways that work: drag the files or folders that are needed, or give the
@@ -522,7 +524,7 @@ folder with the dialog of the app. A folder the app has read only is refused who
 home folder nothing is given. The lab run of the rule (`docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt`) shows the cases
 before and after it. Known limit (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a file or folder that the rule
 lets through, gives it that file or folder, read and write where the user can write it, if the user drags the link onto it; the rule lets
-through whole folders such as `/tmp`, `/etc`, `$XDG_RUNTIME_DIR` and removable drives.
+through whole folders such as `/tmp`, `/etc` and removable drives.
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
 in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps

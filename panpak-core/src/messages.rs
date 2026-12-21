@@ -24,7 +24,7 @@ pub const DROP_REFUSED_TITLE: &str = "Panpak: drag refused";
 pub const DROP_SYSTEM: &str =
     "{name} cannot receive {place} by drag and drop: it is part of the system.";
 pub const DROP_HIDDEN: &str =
-    "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys.";
+    "{name} cannot receive {place} by drag and drop: it is hidden in your home folder, where programs keep their settings and keys.";
 pub const DROP_HOME: &str =
     "{name} cannot receive your whole home folder, or a folder that contains it, by drag and drop.";
 pub const DROP_MAIN: &str =

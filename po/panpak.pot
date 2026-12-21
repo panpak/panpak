@@ -949,7 +949,7 @@ msgstr ""
 msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr ""
 
-msgid "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys."
+msgid "{name} cannot receive {place} by drag and drop: it is hidden in your home folder, where programs keep their settings and keys."
 msgstr ""
 
 msgid "{name} cannot receive {place} by drag and drop: it is part of the system."

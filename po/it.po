@@ -302,8 +302,8 @@ msgstr "{name} non può ricevere con un trascinamento l'intera cartella home, n�
 msgid "{name} cannot receive your whole {folder} folder by drag and drop. Drag only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr "{name} non può ricevere con un trascinamento l'intera cartella {folder}. Trascina solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
 
-msgid "{name} cannot receive {place} by drag and drop: it is inside a hidden folder of your home folder, where programs keep their settings and keys."
-msgstr "{name} non può ricevere {place} con un trascinamento: è dentro una cartella nascosta della tua cartella home, dove i programmi tengono impostazioni e chiavi."
+msgid "{name} cannot receive {place} by drag and drop: it is hidden in your home folder, where programs keep their settings and keys."
+msgstr "{name} non può ricevere {place} con un trascinamento: è tra gli elementi nascosti della tua cartella home, dove i programmi tengono impostazioni e chiavi."
 
 msgid "{name} cannot receive {place} by drag and drop: it is part of the system."
 msgstr "{name} non può ricevere {place} con un trascinamento: è una parte del sistema."

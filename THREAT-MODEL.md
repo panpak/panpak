@@ -1109,7 +1109,8 @@ Status of the project: pre-beta.
   Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following
   its links, so the portal and the actor get the file a link points to and never see the link. The actor decides from the destination
   instead, on the object it has opened (a link put in place after a first look changes nothing): for a file or folder that is not under a
-  folder the app can write, a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys` or `/dev`,
+  folder the app can write, a drag gives nothing, and a notification says why, when the destination is in `/proc`, `/sys`, `/dev` or the
+  runtime folder of the user (`$XDG_RUNTIME_DIR`, so also the documents of the portal given to other apps, under `doc/`),
   inside a hidden folder of the home folder (a first name that starts with a dot, so also a hidden file or folder directly in the home),
   the home folder or a folder that holds it, or a whole main folder (desktop, documents, downloads, music, pictures, videos: the folders
   `user-dirs.dirs` names, wherever they are, or the default names of those it does not name; when the file is there but cannot be read
@@ -1117,8 +1118,8 @@ Status of the project: pre-beta.
   links the app could have planted, 2026-12-21 (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt), and in tests/privbus.py G.
   Residual: an app that makes a link in a folder it can write, to a file or folder that the rule lets through, gets that file or folder,
   read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab run before the rule,
-  link-lab.txt in the same folder). The rule lets through more than single files: `/tmp`, `/etc`, `/var`, `$XDG_RUNTIME_DIR` (with the
-  folders of the keyring and of GnuPG), removable drives under `/run/media`, other users' homes the user can read, and a folder that holds
+  link-lab.txt in the same folder). The rule lets through more than single files: `/tmp`, `/etc`, `/var`, removable drives under `/run/media`
+  and `/media`, other users' homes the user can read, and a folder that holds
   a main folder below the top of the home, each whole. Flatpak apps are deduced to get the same through a link (not measured), without
   the rule. An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not

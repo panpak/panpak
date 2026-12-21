@@ -996,7 +996,7 @@ def scenario_drag(lab):
     (lab.home / '.hidden-g' / 'secret.txt').write_text('secret\n')
     (lab.home / 'Pictures').mkdir(exist_ok=True)
     (lab.home / 'Pictures' / 'p.txt').write_text('a picture\n')
-    for name, target, said in (('to-hidden-file', lab.home / '.hidden-g' / 'secret.txt', 'hidden folder'), ('to-hidden-folder', lab.home / '.hidden-g' / 'conf', 'hidden folder'),
+    for name, target, said in (('to-hidden-file', lab.home / '.hidden-g' / 'secret.txt', 'hidden in your home folder'), ('to-hidden-folder', lab.home / '.hidden-g' / 'conf', 'hidden in your home folder'),
                                ('to-pictures', lab.home / 'Pictures', 'whole Pictures folder'), (None, lab.home / 'Pictures', 'whole Pictures folder'),
                                (None, lab.home, 'whole home folder')):
         path = target
@@ -1038,6 +1038,27 @@ def scenario_drag(lab):
     r = lab.run('org.panpaktest.DropPicsRo', 'drag', '-', 0, 'k:' + key, '')
     need('count' not in r and 'whole Pictures folder' in lab.last_out, f'G: Pictures for an app that has it read only: {r}; {lab.last_out[-300:]}')
     end(p)
+    # The runtime folder of the user and all it holds are part of the system: a file there is refused.
+    (rt / 'dragged-from-run.txt').write_text('in the runtime folder\n')
+    p, key = drag(True, rt / 'dragged-from-run.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'part of the system' in lab.last_out, f'G: a file of the runtime folder was given: {r}; {lab.last_out[-300:]}')
+    end(p)
+    # A file on a removable drive passes (/run/media/<user> or /media/<user>, when a drive the user can write is mounted there; else skipped).
+    media = next((d for base in (Path('/run/media') / os.environ.get('USER', ''), Path('/media') / os.environ.get('USER', ''))
+                  if base.is_dir() for d in sorted(base.iterdir()) if d.is_dir() and os.access(d, os.W_OK)), None)
+    if media is None:
+        print('G   a file on a removable drive: skipped (no drive the user can write under /run/media or /media)')
+    else:
+        f = media / f'panpak-drag-test-{os.getpid()}.txt'
+        f.write_text('on a removable drive\n')
+        try:
+            p, key = drag(True, f)
+            r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+            need(r.get('count') == 1 and r.get('content') == 'on a removable drive\n', f'G: a file on a removable drive: {r}; {lab.last_out[-300:]}')
+            end(p)
+        finally:
+            f.unlink()
     # A file inside a main folder passes.
     p, key = drag(True, lab.home / 'Pictures' / 'p.txt')
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')

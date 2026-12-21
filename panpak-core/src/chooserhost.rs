@@ -428,6 +428,7 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             bail!("the home folder is not known, so nothing of the drag is given");
         };
         let mains = main_folders(&home);
+        let runtime = std::fs::canonicalize(&ctx.runtime_dir).ok();
         let dv =
             docshare::documents_version(&mut conn).context("the document portal is not running")?;
         let mut link_roots = ctx.roots().to_vec();
@@ -442,7 +443,14 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
         for &i in &to_share {
             let it = docshare::open_existing(&paths[i], &link_roots)?;
             let real = opened_path(&it)?;
-            if let Some(why) = drop_problem(&ctx.app_name, &real, it.is_dir, Some(&home), &mains) {
+            if let Some(why) = drop_problem(
+                &ctx.app_name,
+                &real,
+                it.is_dir,
+                Some(&home),
+                runtime.as_deref(),
+                &mains,
+            ) {
                 return Err(Refused(why).into());
             }
             items.push(it);
@@ -622,14 +630,18 @@ fn drop_problem(
     real: &std::path::Path,
     is_dir: bool,
     home: Option<&std::path::Path>,
+    runtime_dir: Option<&std::path::Path>,
     mains: &Mains,
 ) -> Option<String> {
     use crate::{i18n, messages as m};
     let name = || ("name", clean_text(name));
     let place = || vec![name(), ("place", shown(real, home))];
+    // The runtime folder of the user (`$XDG_RUNTIME_DIR`) and all it holds: the sockets of the keyring and of GnuPG, the folder of the document
+    // portal with the documents of other apps. Not `/run` as a whole: removable drives are under `/run/media`.
     if ["/proc", "/sys", "/dev"]
         .iter()
         .any(|p| real.starts_with(p))
+        || runtime_dir.is_some_and(|r| real.starts_with(r))
     {
         return Some(i18n::fill(&i18n::tr(m::DROP_SYSTEM), &place()));
     }
@@ -709,6 +721,7 @@ mod tests {
                     Path::new(p),
                     !p.ends_with(".txt") && !p.contains("id_"),
                     Some(home),
+                    Some(Path::new("/run/user/1000")),
                     &mains,
                 )
             })
@@ -717,9 +730,17 @@ mod tests {
             "Example cannot receive /proc/self/environ by drag and drop: it is part of the system"
         ));
         assert!(why("/dev/shm").is_some() && why("/sys").is_some());
+        // The runtime folder of the user and all it holds (the documents of the portal too) are part of the system; removable drives are not.
+        for p in [
+            "/run/user/1000",
+            "/run/user/1000/keyring/control",
+            "/run/user/1000/doc/4f2a/secret.txt",
+        ] {
+            assert!(why(p).unwrap().contains("part of the system"), "{p}");
+        }
         let hidden = why("/home/u/.ssh/id_ed25519").unwrap();
         assert!(
-            hidden.contains("~/.ssh/id_ed25519") && hidden.contains("inside a hidden folder"),
+            hidden.contains("~/.ssh/id_ed25519") && hidden.contains("hidden in your home folder"),
             "{hidden}"
         );
         assert!(why("/home/u/.config").is_some() && why("/home/u/.bashrc").is_some());
@@ -732,6 +753,9 @@ mod tests {
         );
         // Files and folders inside a main folder, a hidden name deeper down, and places out of the home pass.
         for ok in [
+            "/run/media/u/USB/f.txt",
+            "/media/u/USB/f.txt",
+            "/run/user/10000",
             "/home/u/Immagini/2026",
             "/home/u/Documents/a.txt",
             "/home/u/src/x/.git",
@@ -767,10 +791,11 @@ mod tests {
                 &real,
                 it.is_dir,
                 Some(&home),
+                None,
                 &Mains::Listed(Vec::new()),
             )
         });
-        assert!(why.unwrap().contains("inside a hidden folder"));
+        assert!(why.unwrap().contains("hidden in your home folder"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -839,6 +864,7 @@ mod tests {
                     Path::new(p),
                     !p.ends_with(".txt"),
                     Some(home),
+                    None,
                     &Mains::Unknown,
                 )
             })
