@@ -36,6 +36,11 @@ Two more files, from the private-bus lab of the maintainer's computer (Ubuntu 26
 uncommitted tree); and `destination-rule.txt`, the cases of that rule before (bbe3473f) and after (9164ebe9) it, with the notifications
 that the runtime sent. Its texts are those of the first version of the rule, before the approved ones; its after run checked the
 path, before the rule moved to the opened object (f0e8a850), and it predates the full rule of the table of 2026-12-21.
-`privbus-G.txt` is a run of `tests/privbus.py` D and G on the same computer at 6089e62a (clean tree), with the full rule: a case for every
-row of the table that the lab can make (docs/FILE-CHOOSER.md §11), the shape of the key of its portal (1.21.1), and `ServiceUnknown` for
-the methods of the document portal that name or add documents. A file on a removable drive was skipped: no drive was mounted.
+`privbus-G.txt` is a run of `tests/privbus.py` D and G on the same computer at 5d0c6d29 (clean tree), with the full rule: the rows of
+the table that the lab can make without a share, a drive or a real sender (docs/FILE-CHOOSER.md §11 says which), the shape of the key of its portal (1.21.1), and `ServiceUnknown` for
+the methods of the document portal that name or add documents. A file on a removable drive was skipped: there was no drive
+that the user can write under `/run/media` or `/media`.
+`socket-through-portal.txt`, same computer, lab of 58b05128: a program of the host makes a folder with a socket and a server on it, gives the
+folder to an app id with `Documents.AddFull` and tries to connect through both paths of the document (`doc/by-app/<app>/<id>`, `doc/<id>`) and
+through the real path. The connection is refused through both paths of the document; the server accepts the one on the real path. n = 1. The
+script is not kept in the repository.
