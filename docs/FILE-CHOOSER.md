@@ -504,7 +504,7 @@ decides from the destination (**Destination**, below).
 | the home folder | nothing; a notification says why | G |
 | a file of the runtime folder of the user (`$XDG_RUNTIME_DIR`) | nothing; a notification says why | G |
 | a file in a plain folder named `gvfs` in the runtime folder (not a FUSE mount), and that folder | nothing; a notification says why | G |
-| a file of a real share of GVfs (sftp to this machine), and the share as a whole | the file; nothing for the share as a whole | the VM, with the mouse (to do before the merge); the rule in unit tests |
+| a file of a real share of GVfs (sftp to another machine or a container), and the share as a whole | the file; nothing for the share as a whole | the VM, with the mouse (to do before the merge); the rule in unit tests |
 | a file on a removable drive (`/run/media/<user>` or `/media/<user>`) | the file | G, only when a drive the user can write is mounted; skipped in the runs so far (privbus-G.txt) |
 | a file inside a main folder | the file | G |
 | a hidden file in a project, a file in the trash folder of a drive, a hidden folder in `~/snap` | nothing; a notification says why | G |
@@ -525,7 +525,7 @@ decides from the destination (**Destination**, below).
 | a `.desktop` file directly on the desktop; another file there | nothing for the launcher, with a notification; the file | G |
 | a file in a work folder of File Roller (`~/.fr-XXXXXX`), and a hidden file in it | the file; nothing for the hidden one, with a notification | G (the folder made by the test, not by File Roller) |
 | `/tmp`, `/media`, `/run/media` and `/media/<user>`, `/run/media/<user>` as a whole (those that exist); a file of `/var/tmp` | nothing for the folders, with a notification; the file | G |
-| a share of this machine as another user (`user=root`) or `admin:`; other names of this machine (its full name, an address of an interface, `0.0.0.0`, `::ffff:127.0.0.1`, `[::1]` as GVfs writes it); sftp to this machine through kio-fuse | refused as part of the system; judged as the path on this machine | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
+| a file or folder of an sftp share of this machine, as any user, by any of its names and addresses (`localhost`, its full name, an address of an interface, `127.1`, `0.0.0.0`, `[::1]` as GVfs writes it), through GVfs and kio-fuse; `admin:` | nothing; a notification says why | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
@@ -557,8 +557,7 @@ the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets f
 | a folder of the user in `/tmp` or `/var/tmp` that holds a socket (`ssh-XXXX`, `tmux-<uid>`) | refused | given |
 | `/proc`, `/sys`, `/dev`, the runtime folder of the user and `/run/user/<uid>`, the rest of `/run` apart from `/run/media` | refused | given |
 | a share of another machine in GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when the table of mounts shows a FUSE mount of the user there: its files and folders | given | given |
-| a share of this machine (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, the host name or a full name that starts with it, a loopback or unspecified address, an address of an interface) | judged as the path on this machine it names, and as that path resolved | given |
-| a share of this machine as another user (`user=root` too), or `admin:` | refused | given |
+| a share of this machine as any user (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, the host name or a full name that starts with it, a loopback or unspecified address, an address of an interface), or `admin:` | refused, files too: drag them from their own folder | given |
 | a document of the portal (`$XDG_RUNTIME_DIR/doc/<id>/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | a grant of the real file: the same document for a document of one file, a new document for a file inside a document of a folder (read in the portal's sources, not measured) |
 | the folders of the portal's own tree (`doc`, `doc/<id>`, `doc/by-app/...`) | refused | given (deduced) |
 | a file or folder swapped for a link after the sender offered it | refused | a link to a file of the same folder is given |
@@ -572,7 +571,9 @@ a connection to it is refused (measured from the host, on both paths of the docu
 (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
 gives it that file or folder if the user drags the link onto it; a folder that is given brings what it holds, hidden names inside it too; the
 rule goes by path, so the same files reached another way (an SMB or NFS export of the home from this machine, a bind mount, a hard link, a
-forwarded port to this machine) are not known as such; `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
+port of another machine forwarded to this one) are not known as such; a share of `localhost` on a port forwarded to a VM or a container is
+refused (copy the file to an ordinary folder, or choose it with the dialog); in a folder given from a GVfs share of another machine the app
+may reach, through links, all that the remote account reaches (deduced, as for a Flatpak app; not measured); `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
 older than 1.19 a document of the portal is refused.
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is

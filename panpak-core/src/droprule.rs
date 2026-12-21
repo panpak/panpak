@@ -52,8 +52,6 @@ pub struct Rules {
     pub runtime: PathBuf,
     /// `/run/user/<uid>`, also when `$XDG_RUNTIME_DIR` is elsewhere.
     pub run_user: PathBuf,
-    /// The name of the user (never empty), for `/media/<user>`, `/run/media/<user>` and the user of a share of this machine.
-    pub user: String,
     /// The FUSE trees of shares that the user mounted (checked in the table of mounts).
     pub shares: Vec<Shares>,
     /// The tree of documents of the portal (`$XDG_RUNTIME_DIR/doc`, a FUSE mount of type `fuse.portal` of the user) and its device.
@@ -93,9 +91,6 @@ pub const WIDE: [&str; 16] = [
     "/ostree",
 ];
 
-/// How deep a share of this machine is followed into another share of this machine.
-const MAX_SHARE_DEPTH: usize = 4;
-
 fn hidden_name(c: Component<'_>) -> bool {
     matches!(c, Component::Normal(n) if n.as_encoded_bytes().first() == Some(&b'.'))
 }
@@ -124,15 +119,36 @@ fn unescape_uri(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// What a share says about where it leads.
-#[derive(Debug, PartialEq, Eq)]
-enum Lead {
-    /// Another machine, or a service that is not a machine (a phone, an archive, a camera).
-    Elsewhere,
-    /// This machine as the user: the path on this machine.
-    Here(PathBuf),
-    /// This machine as another user or as an administrator (`admin:`).
-    HereAsOther,
+/// An IPv4 address in the forms that inet_aton(3) reads, which getaddrinfo(3) takes too: one to four numbers, decimal, octal (`0177`) or
+/// hexadecimal (`0x7f`), the last one filling the bytes that are left (`127.1`, `2130706433`).
+fn short_ipv4(s: &str) -> Option<std::net::Ipv4Addr> {
+    let parts = s
+        .split('.')
+        .map(|p| {
+            let (digits, radix) = match p.strip_prefix("0x") {
+                Some(h) => (h, 16),
+                None if p.len() > 1 && p.starts_with('0') => (&p[1..], 8),
+                None => (p, 10),
+            };
+            if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            u32::from_str_radix(digits, radix).ok()
+        })
+        .collect::<Option<Vec<u32>>>()?;
+    let (last, head) = parts.split_last()?;
+    if head.len() > 3 || head.iter().any(|n| *n > 255) {
+        return None;
+    }
+    let room = 32 - 8 * head.len() as u32;
+    if room < 32 && *last >= 1 << room {
+        return None;
+    }
+    let high = head
+        .iter()
+        .enumerate()
+        .fold(0u32, |a, (i, n)| a | n << (24 - 8 * i));
+    Some(std::net::Ipv4Addr::from(high | last))
 }
 
 impl Rules {
@@ -140,21 +156,10 @@ impl Rules {
     /// it is given.
     pub fn problem(&self, name: &str, real: &Path, is_dir: bool) -> Option<String> {
         let place = shown(real, self.homes.first().map(|h| h.path.as_path()));
-        self.judge(name, real, is_dir, &place, 0)
-    }
-
-    fn judge(
-        &self,
-        name: &str,
-        real: &Path,
-        is_dir: bool,
-        place: &str,
-        depth: usize,
-    ) -> Option<String> {
         let say = |text: &'static str| {
             Some(i18n::fill(
                 &i18n::tr(text),
-                &[("name", clean_text(name)), ("place", place.to_string())],
+                &[("name", clean_text(name)), ("place", place.clone())],
             ))
         };
         // The work folders of File Roller (`.fr-XXXXXX` in the cache folder, the home folder or /tmp): files taken out of an archive to be dragged.
@@ -164,9 +169,9 @@ impl Rules {
                 .then(|| say(m::DROP_HIDDEN))
                 .flatten();
         }
-        // A tree of shares: the tree itself is part of the system; a share of this machine is judged as the path on this machine that it names
-        // (resolved too, since GVfs follows links on the other side), as another user it is part of the system; of another machine, the share as
-        // a whole is too wide and hidden names are refused at any depth.
+        // A tree of shares: the tree itself is part of the system; a share of this machine is refused with all it holds (GVfs follows links on the
+        // other side without showing them, so its paths say nothing of where they lead; the same files can be dragged from their own folder); of
+        // another machine, the share as a whole is too wide and hidden names are refused at any depth.
         for s in &self.shares {
             let Ok(rel) = real.strip_prefix(&s.root) else {
                 continue;
@@ -174,26 +179,8 @@ impl Rules {
             if rel.as_os_str().is_empty() {
                 return say(m::DROP_SYSTEM);
             }
-            match self.lead(s, rel) {
-                Lead::HereAsOther => return say(m::DROP_SYSTEM),
-                Lead::Here(local) => {
-                    if depth >= MAX_SHARE_DEPTH {
-                        return say(m::DROP_SYSTEM);
-                    }
-                    return self
-                        .judge(name, &local, is_dir, place, depth + 1)
-                        .or_else(|| {
-                            // A path inside another tree of shares is not resolved: a stuck mount would block.
-                            if self.shares.iter().any(|o| local.starts_with(&o.root)) {
-                                return None;
-                            }
-                            let resolved = std::fs::canonicalize(&local).ok()?;
-                            (resolved != local)
-                                .then(|| self.judge(name, &resolved, is_dir, place, depth + 1))
-                                .flatten()
-                        });
-                }
-                Lead::Elsewhere => {}
+            if let Some(text) = self.share_of_here(s.kind, rel) {
+                return say(text);
             }
             let root_depth = match s.kind {
                 ShareKind::Gvfs => 1,
@@ -318,7 +305,8 @@ impl Rules {
     }
 
     /// A host name or address of a share is this machine: a loopback or unspecified address, an address of its interfaces (IPv4 also as
-    /// `::ffff:a.b.c.d`), or one of its names (a name that starts with the host name and a dot counts too: the full name).
+    /// `::ffff:a.b.c.d` and in the short forms of inet_aton), a name below `.localhost`, or one of its names (a name that starts with one and a dot
+    /// counts too: the full name).
     fn is_here(&self, host: &str) -> bool {
         let host = host
             .trim_start_matches('[')
@@ -326,11 +314,18 @@ impl Rules {
             .trim_end_matches('.')
             .to_ascii_lowercase();
         let host = host.split('%').next().unwrap_or_default();
-        if let Ok(ip) = host.parse::<IpAddr>() {
+        let ip = host
+            .parse::<IpAddr>()
+            .ok()
+            .or_else(|| short_ipv4(host).map(IpAddr::from));
+        if let Some(ip) = ip {
             let ip = ip.to_canonical();
             return ip.is_loopback()
                 || ip.is_unspecified()
                 || self.local_addrs.iter().any(|a| a.to_canonical() == ip);
+        }
+        if host.ends_with(".localhost") {
+            return true;
         }
         self.local_names.iter().any(|n| {
             host == *n
@@ -340,75 +335,35 @@ impl Rules {
         })
     }
 
-    /// Where a share leads, from the name of its folder in the tree.
-    fn lead(&self, s: &Shares, rel: &Path) -> Lead {
-        let mut parts = rel.components();
-        let Some(Component::Normal(first)) = parts.next() else {
-            return Lead::Elsewhere;
+    /// Why a share is refused with all it holds, from the name of its folder in the tree: an sftp share of this machine (also fish and `file` of
+    /// kio-fuse), as any user, or an administrator's view of it (`admin`). `None` for another machine, and for what is not a machine.
+    fn share_of_here(&self, kind: ShareKind, rel: &Path) -> Option<&'static str> {
+        let mut parts = rel.components().map(|c| c.as_os_str().to_str());
+        let first = parts.next()??;
+        let host = match kind {
+            ShareKind::Gvfs => match first.split_once(':').unwrap_or((first, "")) {
+                ("admin", _) => return Some(m::DROP_SYSTEM),
+                ("sftp", fields) => {
+                    unescape_uri(fields.split(',').find_map(|f| f.strip_prefix("host="))?)?
+                }
+                _ => return None,
+            },
+            ShareKind::KioFuse => match first {
+                "admin" => return Some(m::DROP_SYSTEM),
+                "file" => return Some(m::DROP_HERE),
+                "sftp" | "fish" => {
+                    let auth = unescape_uri(parts.next()??)?;
+                    let host = auth.rsplit_once('@').map_or(auth.as_str(), |(_, h)| h);
+                    match host.strip_prefix('[') {
+                        Some(v6) => v6.split(']').next(),
+                        None => host.split(':').next(),
+                    }?
+                    .to_string()
+                }
+                _ => return None,
+            },
         };
-        let Some(first) = first.to_str() else {
-            return Lead::Elsewhere;
-        };
-        match s.kind {
-            ShareKind::Gvfs => {
-                let (kind, fields) = first.split_once(':').unwrap_or((first, ""));
-                if kind == "admin" {
-                    return Lead::HereAsOther;
-                }
-                if kind != "sftp" {
-                    return Lead::Elsewhere;
-                }
-                let value = |key: &str| {
-                    fields
-                        .split(',')
-                        .find_map(|f| f.strip_prefix(key).and_then(|v| v.strip_prefix('=')))
-                        .and_then(unescape_uri)
-                };
-                let Some(host) = value("host") else {
-                    return Lead::Elsewhere;
-                };
-                if !self.is_here(&host) {
-                    return Lead::Elsewhere;
-                }
-                match value("user") {
-                    Some(u) if u != self.user => Lead::HereAsOther,
-                    _ => Lead::Here(Path::new("/").join(parts.as_path())),
-                }
-            }
-            ShareKind::KioFuse => {
-                match first {
-                    "admin" => return Lead::HereAsOther,
-                    "file" => return Lead::Here(Path::new("/").join(parts.as_path())),
-                    "sftp" | "fish" => {}
-                    _ => return Lead::Elsewhere,
-                }
-                let Some(Component::Normal(auth)) = parts.next() else {
-                    return Lead::Elsewhere;
-                };
-                let Some(auth) = auth.to_str().and_then(unescape_uri) else {
-                    return Lead::Elsewhere;
-                };
-                let (user, hostport) = match auth.rsplit_once('@') {
-                    Some((u, h)) => (
-                        Some(u.split(':').next().unwrap_or_default().to_string()),
-                        h.to_string(),
-                    ),
-                    None => (None, auth.clone()),
-                };
-                let host = if let Some(rest) = hostport.strip_prefix('[') {
-                    rest.split(']').next().unwrap_or_default().to_string()
-                } else {
-                    hostport.split(':').next().unwrap_or_default().to_string()
-                };
-                if !self.is_here(&host) {
-                    return Lead::Elsewhere;
-                }
-                match user {
-                    Some(u) if u != self.user => Lead::HereAsOther,
-                    _ => Lead::Here(Path::new("/").join(parts.as_path())),
-                }
-            }
-        }
+        self.is_here(&host).then_some(m::DROP_HERE)
     }
 
     /// A node of the tree of documents is a document (or inside one) only below `doc/<id>/` or `doc/by-app/<app>/<id>/`; the folders of the tree
@@ -715,21 +670,25 @@ impl Rules {
         }
         let mut local_names: Vec<String> = [
             "localhost",
-            "localhost.localdomain",
+            "localhost4",
             "localhost6",
             "ip6-localhost",
+            "ip6-loopback",
         ]
         .iter()
         .map(|s| (*s).to_string())
         .collect();
         if let Some(h) = host_name() {
+            // The short name too, when the host name is a full one.
+            if let Some((short, _)) = h.split_once('.') {
+                local_names.push(short.to_string());
+            }
             local_names.push(h);
         }
         Ok(Rules {
             homes,
             runtime,
             run_user: PathBuf::from(format!("/run/user/{uid}")),
-            user,
             shares,
             documents,
             program_data,
@@ -892,7 +851,6 @@ mod tests {
             ],
             runtime: PathBuf::from("/run/user/1000"),
             run_user: PathBuf::from("/run/user/1000"),
-            user: "u".into(),
             shares: vec![
                 Shares {
                     root: PathBuf::from("/run/user/1000/gvfs"),
@@ -1148,83 +1106,95 @@ mod tests {
     }
 
     #[test]
-    fn h4_h5_a_share_of_this_machine_is_judged_as_the_path_it_names() {
-        // Its names and addresses: localhost, the host name and its full name, an address of an interface, loopback and unspecified addresses,
-        // IPv6 as GVfs escapes it in the name of the mount.
-        for share in [
-            "sftp:host=localhost",
-            "sftp:host=127.0.0.1,port=22",
-            "sftp:host=box,user=u",
-            "sftp:host=box.example.org",
-            "sftp:host=192.168.1.20",
-            "sftp:host=0.0.0.0",
-            "sftp:host=%5B%3A%3A1%5D",
-            "sftp:host=%3A%3A1",
-            "sftp:host=%3A%3Affff%3A127.0.0.1",
-            "sftp:host=%5Bfe80%3A%3A1%5D",
+    fn a_share_of_this_machine_is_refused_with_all_it_holds() {
+        // Its names and addresses: localhost, the host name and its full name, an address of an interface, loopback and unspecified addresses
+        // also in the short forms, IPv6 as GVfs escapes it in the name of the mount; as any user, on any port.
+        for host in [
+            "localhost",
+            "LocalHost.",
+            "x.localhost",
+            "box",
+            "box.example.org",
+            "192.168.1.20",
+            "127.0.0.1",
+            "127.1",
+            "2130706433",
+            "0x7f.1",
+            "0177.0.0.1",
+            "0.0.0.0",
+            "0",
+            "%5B%3A%3A1%5D",
+            "%3A%3A1",
+            "%3A%3Affff%3A127.0.0.1",
+            "%5Bfe80%3A%3A1%5D",
         ] {
-            let base = format!("/run/user/1000/gvfs/{share}");
-            says(&format!("{base}/home/u/"), "your whole home folder");
-            says(&format!("{base}/home/u/bin/tool"), "folder of programs");
-            says(&format!("{base}/proc/version"), "part of the system");
-            says(&format!("{base}/"), "your whole home folder");
-            given(&format!("{base}/home/u/Documents/a.pdf"));
+            for user in ["", ",user=u", ",user=root", ",port=2222"] {
+                for path in ["/", "/home/u/", "/home/u/Documents/a.pdf", "/home/u/src/x/"] {
+                    says(
+                        &format!("/run/user/1000/gvfs/sftp:host={host}{user}{path}"),
+                        "it is on a network share of this same computer",
+                    );
+                }
+            }
         }
         // Through kio-fuse: `sftp/[user@]host[:port]/...`, and `file/...`.
-        let kio = "/run/user/1000/kio-fuse-AbCdEf";
-        says(
-            &format!("{kio}/sftp/localhost/home/u/"),
-            "your whole home folder",
-        );
-        says(
-            &format!("{kio}/sftp/u@localhost:22/home/u/bin/x"),
-            "folder of programs",
-        );
-        says(&format!("{kio}/sftp/[::1]:22/home/u/.ssh/id_rsa"), "hidden");
-        says(&format!("{kio}/file/home/u/.ssh/id_rsa"), "hidden");
-        given(&format!("{kio}/sftp/box/home/u/Documents/a.pdf"));
-        // H4: this machine as another user, or as an administrator, is part of the system.
         for p in [
-            "/run/user/1000/gvfs/sftp:host=localhost,user=root/etc/hosts",
-            "/run/user/1000/gvfs/sftp:host=box,user=other/home/other/a.txt",
+            "sftp/localhost/home/u/Documents/a.pdf",
+            "sftp/u@localhost:22/home/u/Documents/a.pdf",
+            "sftp/root@box/etc/hosts",
+            "sftp/[::1]:22/home/u/Documents/",
+            "fish/127.1/home/u/a.txt",
+            "file/home/u/Documents/a.pdf",
+        ] {
+            says(
+                &format!("/run/user/1000/kio-fuse-AbCdEf/{p}"),
+                "it is on a network share of this same computer",
+            );
+        }
+        // This machine as an administrator is part of the system.
+        for p in [
             "/run/user/1000/gvfs/admin/etc/hosts",
             "/run/user/1000/gvfs/admin/",
-            "/run/user/1000/kio-fuse-AbCdEf/sftp/root@localhost/etc/hosts",
             "/run/user/1000/kio-fuse-AbCdEf/admin/etc/hosts",
         ] {
             says(p, "part of the system");
         }
-        // A share of this machine inside a share of this machine is followed too, up to a depth.
-        says(
-            "/run/user/1000/gvfs/sftp:host=localhost/run/user/1000/gvfs/sftp:host=localhost/home/u/",
-            "your whole home folder",
-        );
-        let deep = "/run/user/1000/gvfs/sftp:host=localhost".repeat(6) + "/home/u/Documents/a.pdf";
-        says(&deep, "part of the system");
+        // Other machines whose name or address only looks like this one.
+        for host in [
+            "boxer",
+            "localhosts",
+            "notlocalhost",
+            "192.168.1.2",
+            "128.1",
+            "nas",
+        ] {
+            given(&format!("/run/user/1000/gvfs/sftp:host={host}/srv/a.txt"));
+        }
     }
 
     #[test]
-    fn a_share_of_this_machine_is_judged_also_where_its_links_lead() {
-        // GVfs follows links on the other side of the share without showing them: the path it names is judged, and so is where it leads.
-        let tmp = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!("panpak-droprule-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let home = tmp.join("home");
-        std::fs::create_dir_all(home.join(".ssh")).unwrap();
-        std::fs::create_dir_all(home.join("src/x")).unwrap();
-        std::os::unix::fs::symlink(home.join(".ssh"), home.join("src/x/k")).unwrap();
-        let mut r = rules();
-        r.homes = vec![Home {
-            path: home.clone(),
-            mains: Mains::Listed(vec![]),
-            desktop: None,
-        }];
-        let base = format!("/run/user/1000/gvfs/sftp:host=localhost{}", home.display());
-        let w = why_in(&r, &format!("{base}/src/x/k/"));
-        assert!(w.as_deref().is_some_and(|w| w.contains("hidden")), "{w:?}");
-        assert_eq!(why_in(&r, &format!("{base}/src/x/")), None);
-        std::fs::remove_dir_all(&tmp).unwrap();
+    fn an_address_in_a_short_form_is_read_as_inet_aton_does() {
+        let v4 = |s: &str| short_ipv4(s).map(|a| a.to_string());
+        assert_eq!(v4("127.1").as_deref(), Some("127.0.0.1"));
+        assert_eq!(v4("2130706433").as_deref(), Some("127.0.0.1"));
+        assert_eq!(v4("0x7f.0.1").as_deref(), Some("127.0.0.1"));
+        assert_eq!(v4("0177.0.0.01").as_deref(), Some("127.0.0.1"));
+        assert_eq!(v4("10.0.300").as_deref(), Some("10.0.1.44"));
+        for bad in [
+            "",
+            ".",
+            "127.",
+            "256.1",
+            "1.2.3.256",
+            "1.2.3.4.5",
+            "0x",
+            "08",
+            "+1",
+            "4294967296",
+            "nas",
+        ] {
+            assert_eq!(v4(bad), None, "{bad:?}");
+        }
     }
 
     #[test]
@@ -1372,7 +1342,7 @@ mod tests {
     fn the_session_is_read_from_this_process() {
         let dir = std::env::temp_dir();
         let r = Rules::for_session(&dir).expect("a home and a runtime folder");
-        assert!(!r.homes.is_empty() && r.runtime.is_absolute() && !r.user.is_empty());
+        assert!(!r.homes.is_empty() && r.runtime.is_absolute());
         assert!(
             r.path_dirs.iter().any(|p| p.ends_with("bin"))
                 && r.path_dirs.iter().any(|p| p.ends_with("Applications"))

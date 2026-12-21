@@ -3165,12 +3165,13 @@ taken out of an archive to be dragged) pass whatever the rules above say, apart 
 A tree of shares (GVfs in `$XDG_RUNTIME_DIR/gvfs` or `~/.gvfs`, kio-fuse in `$XDG_RUNTIME_DIR/kio-fuse-*`) counts only when the table of
 mounts shows it as a FUSE mount of the user at that folder (for GVfs, of type `fuse.gvfsd-fuse`); the folder itself is not touched. Its files and
 folders pass; the tree itself is a place of the system, the root of each share (`<mount>` of GVfs, `<protocol>/<host>` of kio-fuse,
-`smb/<host>/<share>` for SMB) is too wide, and hidden names are refused at any depth. A share of this machine is judged as the path on this
-machine that it names, and as that path resolved (the share follows links on the other side): an sftp share of GVfs, or an sftp, fish or
-`file` share of kio-fuse, whose host is `localhost`, the host name or a full name that starts with it and a dot, a loopback or unspecified
-address (also as `::ffff:a.b.c.d`), or an address of an interface of the machine, read at the drag. The values of a GVfs mount name are
-decoded first (`%XX`); a share of this machine inside another is followed at most four times. A share of this machine as another user than
-the one of the session (`user=root` too), and an `admin` share, are places of the system. A document of the portal stands for its real file:
+`smb/<host>/<share>` for SMB) is too wide, and hidden names are refused at any depth. A share of this machine is refused with all it
+holds, as any user and on any port: the share follows links on the other side without showing them, so its paths do not say where they lead,
+and the same files can be dragged from their own folder. It is an sftp share of GVfs, or an sftp, fish or `file` share of kio-fuse, whose
+host is `localhost` or a name below `.localhost`, another name of the loopback address (`localhost4`, `localhost6`, `ip6-localhost`,
+`ip6-loopback`), the host name (whole or up to its first dot) or a name that starts with one of these and a dot, a loopback or unspecified
+address (also as `::ffff:a.b.c.d` and in the short forms of inet_aton, `127.1`), or an address of an interface of the machine, read at the
+drag. The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
 the tree of documents counts when the table of mounts shows `$XDG_RUNTIME_DIR/doc` as a FUSE mount of the user of type `fuse.portal`, and a file
 on its device is a document only below `doc/<id>/` or `doc/by-app/<app>/<id>/` (the folders of the tree itself are places of the system: the portal
 would name for them the folder that holds the file). The actor MUST read the real path from the attribute `user.document-portal.host-path` of the

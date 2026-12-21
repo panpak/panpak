@@ -985,6 +985,9 @@ msgstr ""
 msgid "{name} cannot receive {place}: it is in a folder of programs that your system runs."
 msgstr ""
 
+msgid "{name} cannot receive {place}: it is on a network share of this same computer. Drag or paste it from its own folder instead."
+msgstr ""
+
 msgid "{name} cannot receive {place}: it is part of the system."
 msgstr ""
 

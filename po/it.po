@@ -320,6 +320,9 @@ msgstr "{name} non può ricevere tutto {place}: contiene molto più di quanto se
 msgid "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr "{name} non può ricevere tutto {place}: contiene {inner}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
 
+msgid "{name} cannot receive {place}: it is on a network share of this same computer. Drag or paste it from its own folder instead."
+msgstr "{name} non può ricevere {place}: è in una condivisione di rete di questo stesso computer. Trascinalo o incollalo dalla sua cartella."
+
 msgid "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file."
 msgstr "{name} non può ricevere {place}: è stato sostituito da un collegamento mentre veniva passato, e il collegamento potrebbe portare a un altro file."
 

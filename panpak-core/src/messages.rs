@@ -34,8 +34,8 @@ pub const DROP_MAIN: &str =
     "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
 pub const DROP_WIDE: &str =
     "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs.";
-/// Proposed on 2026-12-21 (part H1 of the table), waiting for the maintainer's approval.
 pub const DROP_HOLDS: &str = "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
+pub const DROP_HERE: &str = "{name} cannot receive {place}: it is on a network share of this same computer. Drag or paste it from its own folder instead.";
 pub const DROP_LINK: &str =
     "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file.";
 pub const DROP_DOC_OLD: &str =
@@ -659,6 +659,7 @@ pub const ALL: &[&str] = &[
     DROP_MAIN,
     DROP_WIDE,
     DROP_HOLDS,
+    DROP_HERE,
     DROP_LINK,
     DROP_DOC_OLD,
     DROP_NOT_RECEIVED,

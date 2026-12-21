@@ -1091,8 +1091,8 @@ Status of the project: pre-beta.
   stealing of transfers", between the tags 1.22.0 and 1.22.1) the key of a transfer is made of decimal digits from `g_random_int`,
   GLib's Mersenne Twister, which is not a cryptographic generator: from enough of its outputs its state can be rebuilt and the next keys
   guessed (https://github.com/flatpak/xdg-desktop-portal/security/advisories/GHSA-c5cf-79w8-pvfh). At 1.21.1 the key is four outputs printed as two 64-bit numbers, up to 40 digits (read in
-  `document-portal/file-transfer.c` at the tag; the length varies, since the numbers have no leading zeros: the key in privbus-G.txt has
-  39); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
+  `document-portal/file-transfer.c` at the tag; the length varies, since the numbers have no leading zeros: privbus-G.txt gives the
+  length of one key); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
   tags). The same process makes the identifier of every new document from the same generator (`document-portal.c`, one 32-bit output
   printed in hexadecimal, read at 1.18.4 and 1.21.1; at 1.22.1 a random token). Of the systems Panpak looks at, Ubuntu 24.04 and the systems
   built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3) and Ubuntu 26.04 (1.21.1) have
@@ -1119,22 +1119,27 @@ Status of the project: pre-beta.
   home folder or a folder that holds it, a whole main folder, a folder that holds a main folder, a folder of programs or a folder of program
   data, and a few folders that hold far more than one task needs, as a whole (`/tmp`, `/etc`, `/usr`, `/var`, `/media`, `/mnt`, the root of a
   share and others: the full list is in PANPAK-FORMAT.md §9.5). The shares of GVfs and kio-fuse of other machines pass, apart from hidden
-  names; a share of this machine (its names, loopback addresses and the addresses of its interfaces) is judged as the real path it names,
-  and as another user or as an administrator (`admin:`) it is refused as part of the system. A document of the portal is judged as its real
+  names; an sftp share of this machine (its names, loopback addresses and the addresses of its interfaces) is refused with all it holds,
+  since GVfs follows links on the other side without showing them; an `admin:` share is refused as part of the system. A document of the portal is judged as its real
   file, which the portal gives in an attribute of the node since xdg-desktop-portal 1.19, and is given read only; the folders of the portal's
   own tree are refused. The rule and the table of the places it covers, with what Flatpak does at each, are in docs/FILE-CHOOSER.md §11.
   Measured before and after a first form of the rule with links the app could have planted, 2026-12-21
   (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt). The rows of the table that a lab can make without a share, a drive or a
   real sender are cases of tests/privbus.py G (privbus-G.txt in the same folder); the shares, of this machine too, are covered by unit tests
-  of `droprule.rs` only, and are to be tried with the mouse on a VM. A socket in a folder given through the portal cannot be reached: the
-  portal lists it, but a connection to it is refused (measured 2026-12-21, socket-through-portal.txt in the same folder).
+  of `droprule.rs` only, and are to be tried with the mouse on a VM. The portal lists a socket in a folder given through it, but a connection to it is
+  refused (measured from the host on both paths of the document, 2026-12-21, socket-through-portal.txt in the same folder).
   Residual, by design: an app that makes a link in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
   gets that file or folder, read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab
   run before the rule, link-lab.txt in the same folder). Flatpak apps are deduced to get the same through a link (not measured), without the
   rule. A folder that is given brings all it holds, hidden names inside it too (a project's `.git` or `.env`), and with write the app can make
-  links in it, which a later drag of them would follow as above. The rule goes by path: the same files reached another way are not known as
+  links in it, which a later drag of them would follow as above. In a folder given from a GVfs share of another machine no later drag is
+  needed: GVfs follows links on the other side at once and lets the app make them, so the app may reach all that the remote account reaches
+  there, hidden names included; a file given from such a share could be swapped for a link by an app that can already write beside it. This is
+  deduced from the sources of GVfs and of the portal, not measured; a Flatpak app is deduced to get the same, since the portal's code is the
+  same. An sftp share of `localhost` on a port forwarded to a VM, a container or another machine is refused too, though its files are not of this
+  machine (a loss against Flatpak): copy the file to an ordinary folder first, or choose it with the file dialog. The rule goes by path: the same files reached another way are not known as
   such (an SMB or NFS export of the home from this machine, a loopback NFS mount, a bind mount, a hard link, a copy of the home on a drive, a
-  name of the network that leads to this machine without being one of its names or addresses, such as a forwarded port or a tunnel); hidden
+  name of the network that leads to this machine without being one of its names or addresses, such as one forwarded to it); hidden
   names stay refused there. `~/.var/app` is refused whole, also its
   visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
   against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the
