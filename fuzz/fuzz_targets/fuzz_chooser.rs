@@ -43,7 +43,8 @@ fuzz_target!(|data: &[u8]| {
     }
     let text = String::from_utf8_lossy(data);
     if let Some((_, code, dict)) = filechooser::parse_response_text(&text) {
-        assert_eq!(code == 0, dict.is_some());
+        // A dictionary comes with a chosen file (0) and with a part of the files of a drag, and only then.
+        assert_eq!(code == 0 || code == filechooser::PART, dict.is_some());
         if let Some(d) = &dict {
             assert!(
                 filechooser::check_result_dict(d).is_some(),
