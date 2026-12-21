@@ -26,6 +26,7 @@ Regression tests of the findings of docs/SOURCE-BUILD.md section 4 and docs/PRIV
 import json
 import signal
 import os
+import pwd
 from pathlib import Path
 import shutil
 import tempfile
@@ -1044,8 +1045,22 @@ def scenario_drag(lab):
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
     need('count' not in r and 'part of the system' in lab.last_out, f'G: a file of the runtime folder was given: {r}; {lab.last_out[-300:]}')
     end(p)
+    # Inside the gvfs folder of the runtime folder (the network shares and other mounts of GVfs) a file passes; the gvfs folder as a whole is
+    # refused. A plain folder stands in for the FUSE tree: the rule reads the path of the opened object.
+    share = rt / 'gvfs' / 'sftp:host=localhost'
+    share.mkdir(parents=True, exist_ok=True)
+    (share / 'remote.txt').write_text('on a share\n')
+    p, key = drag(True, share / 'remote.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need(r.get('count') == 1 and r.get('content') == 'on a share\n', f'G: a file inside the gvfs folder: {r}; {lab.last_out[-300:]}')
+    end(p)
+    p, key = drag(True, rt / 'gvfs')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'part of the system' in lab.last_out, f'G: the whole gvfs folder was given: {r}; {lab.last_out[-300:]}')
+    end(p)
     # A file on a removable drive passes (/run/media/<user> or /media/<user>, when a drive the user can write is mounted there; else skipped).
-    media = next((d for base in (Path('/run/media') / os.environ.get('USER', ''), Path('/media') / os.environ.get('USER', ''))
+    user = os.environ.get('USER') or pwd.getpwuid(os.getuid()).pw_name
+    media = next((d for base in (Path('/run/media') / user, Path('/media') / user)
                   if base.is_dir() for d in sorted(base.iterdir()) if d.is_dir() and os.access(d, os.W_OK)), None)
     if media is None:
         print('G   a file on a removable drive: skipped (no drive the user can write under /run/media or /media)')
@@ -1065,7 +1080,7 @@ def scenario_drag(lab):
     need(r.get('count') == 1 and r.get('content') == 'a picture\n', f'G: a file in a main folder: {r}; the runtime said: {lab.last_out[-400:]}')
     end(p)
     print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
-          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file in a main folder given')
+          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file of the runtime folder refused, a file inside its gvfs folder given and the gvfs folder refused, a file on a removable drive given (or skipped, above), a file in a main folder given')
 
 
 def scenario_editor(lab):

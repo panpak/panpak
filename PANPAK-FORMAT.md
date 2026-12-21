@@ -3135,7 +3135,8 @@ transfer for writing (GTK and Qt do, Chromium does not), so a read-only transfer
 sender has already followed every link, so the actor MUST decide from the destination, on the object it has opened: for a file or
 folder that is not under a folder the app can write, it MUST give nothing of the drag, and SHOULD tell the user why in a notification,
 when a destination is in `/proc`, `/sys`, `/dev` or the runtime folder of the user (`$XDG_RUNTIME_DIR`, with the documents of the
-portal; not the rest of `/run`, where removable drives are), hidden in the home folder (its first name under the home starts with `.`: a hidden file or folder of the home, or anything inside one), the home
+portal, but not what is inside its `gvfs` folder, the network shares and other mounts of GVfs; not the rest of `/run`, where removable
+drives are), hidden in the home folder (its first name under the home starts with `.`: a hidden file or folder of the home, or anything inside one), the home
 folder or a folder that holds it, or one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS`
 of `user-dirs.dirs`, wherever the file puts them, or their default names when it does not name them; when the file is there but cannot be
 read whole, every folder directly in the home folder). Without a known home folder it MUST give nothing. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The same key works once: the senders start the transfer with

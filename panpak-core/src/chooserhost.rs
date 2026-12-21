@@ -428,7 +428,9 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             bail!("the home folder is not known, so nothing of the drag is given");
         };
         let mains = main_folders(&home);
-        let runtime = std::fs::canonicalize(&ctx.runtime_dir).ok();
+        let Ok(runtime) = std::fs::canonicalize(&ctx.runtime_dir) else {
+            bail!("the runtime folder of the user is not known, so nothing of the drag is given");
+        };
         let dv =
             docshare::documents_version(&mut conn).context("the document portal is not running")?;
         let mut link_roots = ctx.roots().to_vec();
@@ -448,7 +450,7 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
                 &real,
                 it.is_dir,
                 Some(&home),
-                runtime.as_deref(),
+                Some(&runtime),
                 &mains,
             ) {
                 return Err(Refused(why).into());
@@ -623,8 +625,8 @@ fn shown(real: &std::path::Path, home: Option<&std::path::Path>) -> String {
     })
 }
 
-/// Why a file or folder of a drag, which the app does not reach yet, is not given: a place of the system, anything in a hidden folder of the home folder, the
-/// home folder or a folder that holds it, a main folder as a whole. `None` for anything else. `real` is the destination with its links followed.
+/// Why a file or folder of a drag, which the app does not reach yet, is not given: a place of the system (`/proc`, `/sys`, `/dev`, the runtime
+/// folder of the user), anything hidden in the home folder, the home folder or a folder that holds it, a main folder as a whole. `None` for anything else. `real` is the destination with its links followed.
 fn drop_problem(
     name: &str,
     real: &std::path::Path,
@@ -637,11 +639,17 @@ fn drop_problem(
     let name = || ("name", clean_text(name));
     let place = || vec![name(), ("place", shown(real, home))];
     // The runtime folder of the user (`$XDG_RUNTIME_DIR`) and all it holds: the sockets of the keyring and of GnuPG, the folder of the document
-    // portal with the documents of other apps. Not `/run` as a whole: removable drives are under `/run/media`.
+    // portal with the documents of other apps. Not `/run` as a whole: removable drives are under `/run/media`. What is inside its `gvfs`
+    // folder passes: the network shares and the other mounts of GVfs, which the file manager shows as ordinary folders (owner decision of
+    // 2026-12-21); the `gvfs` folder itself, as a whole, does not.
+    let in_runtime = runtime_dir.is_some_and(|r| {
+        let gvfs = r.join("gvfs");
+        real.starts_with(r) && !(real.starts_with(&gvfs) && real != gvfs)
+    });
     if ["/proc", "/sys", "/dev"]
         .iter()
         .any(|p| real.starts_with(p))
-        || runtime_dir.is_some_and(|r| real.starts_with(r))
+        || in_runtime
     {
         return Some(i18n::fill(&i18n::tr(m::DROP_SYSTEM), &place()));
     }
@@ -735,6 +743,7 @@ mod tests {
             "/run/user/1000",
             "/run/user/1000/keyring/control",
             "/run/user/1000/doc/4f2a/secret.txt",
+            "/run/user/1000/gvfs",
         ] {
             assert!(why(p).unwrap().contains("part of the system"), "{p}");
         }
@@ -754,6 +763,8 @@ mod tests {
         // Files and folders inside a main folder, a hidden name deeper down, and places out of the home pass.
         for ok in [
             "/run/media/u/USB/f.txt",
+            "/run/user/1000/gvfs/sftp:host=localhost/f.txt",
+            "/run/user/1000/gvfs/smb-share:server=nas,share=photos",
             "/media/u/USB/f.txt",
             "/run/user/10000",
             "/home/u/Immagini/2026",
