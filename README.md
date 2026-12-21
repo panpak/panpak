@@ -224,6 +224,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Run programs that it downloads | Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed. |
 | \[ \] Normal | Open and save the files you choose in the file window of your desktop | When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed. |
 | \[ \] Normal | Open the files you start it with | A file you open with this app (Open with, a double click, the command line) is given to it, and only that file. |
+| \[ \] Normal | Get the files you drag onto it | A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it. |
 | \[ \] Normal | Open the links that start with *x*: | The links of this kind, in your browser or in other apps, are given to this app. |
 | \[ \] Normal | Print on the printers set up on this computer |  |
 | \[ \] Normal | Show notifications | It can show messages in the notification area of your desktop, also while it works in the background. |

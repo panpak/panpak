@@ -5,6 +5,9 @@ msgstr ""
 "Language: it\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it."
+msgstr "Un file o una cartella che trascini sull'app le viene dato fino alla fine della sessione, e l'app può modificarlo se puoi farlo tu. Un file che copi nel gestore dei file può arrivarle allo stesso modo mentre l'app è in primo piano, anche se non lo incolli."
+
 msgid "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file."
 msgstr "Un file che apri con questa app (Apri con, un doppio clic, la riga di comando) le viene dato, e solo quel file."
 
@@ -37,6 +40,9 @@ msgstr "Annulla"
 
 msgid "Connect to the network on the ports {subject}"
 msgstr "Connettersi alla rete sulle porte {subject}"
+
+msgid "Get the files you drag onto it"
+msgstr "Ricevere i file che trascini su di essa"
 
 msgid "Full isolation"
 msgstr "Isolamento completo"

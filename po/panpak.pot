@@ -13,6 +13,9 @@ msgstr ""
 msgid "(installed with --force-host)"
 msgstr ""
 
+msgid "A file or folder you drag onto the app is given to it until you log out, and it can change it if you can. A file you copy in your file manager can reach it the same way while the app is in front, even if you do not paste it."
+msgstr ""
+
 msgid "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file."
 msgstr ""
 
@@ -131,6 +134,9 @@ msgid "GLib: the app's copy: {reason}"
 msgstr ""
 
 msgid "GLib: the system's copy: {reason}"
+msgstr ""
+
+msgid "Get the files you drag onto it"
 msgstr ""
 
 msgid "Get the package for this architecture from the author."
