@@ -1217,6 +1217,9 @@ def scenario_drag(lab):
     # H2: launchers directly on the desktop are run by the desktop: refused; other files there pass.
     refused(put(lab.home / 'Desktop' / 'g-app.desktop', '[Desktop Entry]\nType=Application\nExec=true\n'), 'a folder of programs that your system runs', 'a launcher on the desktop')
     given(put(lab.home / 'Desktop' / 'g-note.txt', 'on the desktop\n'), 'on the desktop\n', 'a file on the desktop')
+    # Row 16: a work folder of File Roller (made here by hand): its files pass, hidden names in it do not.
+    given(put(lab.home / '.fr-AbC123' / 'photo.txt', 'out of an archive\n'), 'out of an archive\n', 'a file in a work folder of File Roller')
+    refused(put(lab.home / '.fr-AbC123' / '.secret', 'hidden\n'), hidden, 'a hidden file in a work folder of File Roller')
     # Rows 17, 18, 22: /tmp, /media and /run/media as a whole (the lab's home under /tmp makes /tmp a folder that holds the home folder); a file of
     # /var/tmp passes.
     refused(Path('/tmp'), 'whole home folder' if str(lab.home).startswith('/tmp/') else wide, '/tmp as a whole')
@@ -1256,7 +1259,7 @@ def scenario_drag(lab):
     print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
           ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file of the runtime folder refused, a plain gvfs folder and its files refused, a file on a removable drive given (or skipped, above), a file in a main folder given,'
           ' hidden names at any depth, ~/snap, ~/.var/app, the data folder, ~/bin and ~/Applications, the folders that hold the home, /var/tmp, /etc and /mnt whole, a file of /etc, the runtime folder, /run/lock, /proc and /dev, a folder of sockets, a main folder that is a link, a file swapped for a link, a deleted file, 4097 files, a file that cannot be opened,'
-          ' folders that hold a main folder, a folder of programs on PATH or moved program data, a launcher on the desktop, /tmp, /media and /run/media whole, a file of /var/tmp, documents of the portal and the folder of a document')
+          ' folders that hold a main folder, a folder of programs on PATH or moved program data, a launcher on the desktop, a work folder of File Roller, /tmp, /media and /run/media whole, a file of /var/tmp, documents of the portal and the folder of a document')
 
 
 def scenario_editor(lab):

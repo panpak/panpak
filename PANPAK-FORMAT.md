@@ -3147,8 +3147,8 @@ MUST give nothing of the drag, and SHOULD say why in a notification, when the de
 - is where programs keep their settings and data, or inside it: `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
   `GNUPGHOME` and `PASSWORD_STORE_DIR` (or their default places), wherever they are, and `~/.var/app`;
 - is in a folder of programs that the system runs: a folder of the home on the `PATH` of the session, `~/bin`, `~/.local/bin` or
-  `~/Applications`; or is a `.desktop` file directly in the desktop folder (`XDG_DESKTOP_DIR`, also when it names the home folder), a launcher
-  that the desktop runs;
+  `~/Applications`; or is a `.desktop` file directly in the desktop folder (`XDG_DESKTOP_DIR`, also when it names the home folder; when
+  `user-dirs.dirs` is there but cannot be read whole, the home folder and every folder directly in it), a launcher that the desktop runs;
 - is the home folder or a folder that holds it (both `$HOME` and the home of the password database);
 - is one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS` of `user-dirs.dirs`, wherever the
   file puts them, or their default names when it does not name them; when the file is there but cannot be read whole, every folder directly in

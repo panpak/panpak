@@ -523,6 +523,7 @@ decides from the destination (**Destination**, below).
 | a file the user can no longer read (its mode changed after the sender offered it) | nothing; a notification says why | G |
 | a folder that holds a main folder (`~/disk` with `~/disk/Music`), a folder of programs on `PATH` (`~/src/tools` with `bin` on `PATH`, and `~/src`), moved program data (`~/sync` with the password store in it); the files next to them | nothing for the folders, with a notification; the files | G (the data folder itself cannot move in the lab, since Panpak keeps its apps there: the password store takes its place, read by the same rule) |
 | a `.desktop` file directly on the desktop; another file there | nothing for the launcher, with a notification; the file | G |
+| a file in a work folder of File Roller (`~/.fr-XXXXXX`), and a hidden file in it | the file; nothing for the hidden one, with a notification | G (the folder made by the test, not by File Roller) |
 | `/tmp`, `/media`, `/run/media` and `/media/<user>`, `/run/media/<user>` as a whole (those that exist); a file of `/var/tmp` | nothing for the folders, with a notification; the file | G |
 | a share of this machine as another user (`user=root`) or `admin:`; other names of this machine (its full name, an address of an interface, `0.0.0.0`, `::ffff:127.0.0.1`, `[::1]` as GVfs writes it); sftp to this machine through kio-fuse | refused as part of the system; judged as the path on this machine | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
@@ -565,8 +566,9 @@ the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets f
 The notification for a main folder says the two ways that work: drag the files or folders that are needed, or give the folder with the
 dialog of the app; the notification for a folder that holds a main folder, a folder of programs or of program data names what it holds. The
 rows that a lab can make without a share, a drive or a real sender are cases of `tests/privbus.py` G (the table above says which); the rule
-itself is tested on paths, shares included, in the unit tests of `panpak-core/src/droprule.rs`. A socket in a folder given through the portal
-cannot be reached from the app: the portal lists it, a connection to it is refused (measured, socket-through-portal.txt). Known limits
+itself is tested on paths, shares included, in the unit tests of `panpak-core/src/droprule.rs`. A file moved between the opening and the check gives
+nothing too, with a notification; no test covers it (it is a race). A socket in a folder given through the portal is listed by the portal, but
+a connection to it is refused (measured from the host, on both paths of the document, socket-through-portal.txt). Known limits
 (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
 gives it that file or folder if the user drags the link onto it; a folder that is given brings what it holds, hidden names inside it too; the
 rule goes by path, so the same files reached another way (an SMB or NFS export of the home from this machine, a bind mount, a hard link, a

@@ -22,7 +22,8 @@ pub enum Mains {
 pub struct Home {
     pub path: PathBuf,
     pub mains: Mains,
-    /// The desktop folder (`XDG_DESKTOP_DIR`, also when it is the home folder itself), where `.desktop` files are launchers.
+    /// The desktop folder (`XDG_DESKTOP_DIR`, also when it is the home folder itself), where `.desktop` files are launchers; `None` when
+    /// `user-dirs.dirs` is there but could not be read whole.
     pub desktop: Option<PathBuf>,
 }
 
@@ -182,6 +183,10 @@ impl Rules {
                     return self
                         .judge(name, &local, is_dir, place, depth + 1)
                         .or_else(|| {
+                            // A path inside another tree of shares is not resolved: a stuck mount would block.
+                            if self.shares.iter().any(|o| local.starts_with(&o.root)) {
+                                return None;
+                            }
                             let resolved = std::fs::canonicalize(&local).ok()?;
                             (resolved != local)
                                 .then(|| self.judge(name, &resolved, is_dir, place, depth + 1))
@@ -230,7 +235,12 @@ impl Rules {
             && self
                 .homes
                 .iter()
-                .any(|h| h.desktop.is_some() && real.parent() == h.desktop.as_deref());
+                .any(|h| match (&h.desktop, real.parent()) {
+                    (Some(d), Some(p)) => p == d,
+                    // The desktop folder is not known (`user-dirs.dirs` could not be read): the home folder and every folder directly in it count.
+                    (None, Some(p)) => p == h.path || p.parent() == Some(h.path.as_path()),
+                    (_, None) => false,
+                });
         if launcher || self.path_dirs.iter().any(|p| real.starts_with(p)) {
             return say(m::DROP_PATH);
         }
@@ -741,7 +751,8 @@ impl Rules {
         }
         let at = PathBuf::from(format!("/proc/self/fd/{fd}"));
         // SAFETY: getuid cannot fail.
-        if std::fs::metadata(&at).map_or(true, |md| md.uid() != unsafe { libc::getuid() }) {
+        let mine = std::fs::metadata(&at).map(|md| md.uid() == unsafe { libc::getuid() });
+        if matches!(mine, Ok(false)) {
             return None;
         }
         let refuse = match std::fs::read_dir(&at) {
@@ -1258,6 +1269,16 @@ mod tests {
             .unwrap()
             .contains("your whole Fotos folder"));
         assert_eq!(why_in(&r, "/home/u/Fotos/a.png"), None);
+        assert_eq!(why_in(&r, "/home/u/Fotos/2026/"), None);
+        // The desktop folder is not known either: a launcher in any folder directly in the home, or in the home itself, is refused.
+        r.homes[0].desktop = None;
+        for p in ["/home/u/Schreibtisch/app.desktop", "/home/u/app.desktop"] {
+            assert!(
+                why_in(&r, p).unwrap().contains("a folder of programs"),
+                "{p}"
+            );
+        }
+        assert_eq!(why_in(&r, "/home/u/Fotos/2026/app.desktop"), None);
         assert_eq!(why_in(&r, "/home/u/notes.txt"), None);
     }
 
