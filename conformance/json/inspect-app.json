@@ -1,0 +1,98 @@
+{
+  "data": {
+    "app": {
+      "bytes": {
+        "cache": null,
+        "data": null,
+        "package": 4096,
+        "tree": 4096
+      },
+      "converted": false,
+      "icon": false,
+      "id": "org.example.contract",
+      "lines": [],
+      "menu_hidden": false,
+      "name": "Contract",
+      "previous": null,
+      "problems": [],
+      "protected": null,
+      "status": "ok",
+      "unprotected": null,
+      "updates": {
+        "host": "example.org",
+        "ready": null,
+        "source": "author",
+        "state": "not_checked",
+        "text": "Not checked yet: Panpak checks after you open the app"
+      },
+      "verified": null,
+      "version": "1.0",
+      "version_text": "Version 1.0",
+      "waiting": [],
+      "window": false
+    },
+    "families": {
+      "enchant": null,
+      "glib": null,
+      "glibc": {
+        "asks": null,
+        "carried": null,
+        "side": "system",
+        "system": "2.41"
+      },
+      "wayland": null
+    },
+    "id": "org.example.contract",
+    "identity_problem": null,
+    "key_fingerprint": "0000000000000000",
+    "menu_hidden": false,
+    "modules_not_available": [],
+    "name": "Contract",
+    "permissions": {
+      "can": [
+        {
+          "detail": "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address.",
+          "icon": "network-wireless-symbolic",
+          "id": "network-connect",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "subjects": [
+            "443"
+          ],
+          "text": "Connect to the network on the ports 443"
+        },
+        {
+          "detail": "",
+          "icon": "network-wireless-symbolic",
+          "id": "network-other",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "subjects": [],
+          "text": "Other network traffic, such as UDP, is not limited."
+        }
+      ],
+      "cannot": [
+        "It cannot see your documents, photos or other personal files.",
+        "It cannot watch other apps or read what you type in them.",
+        "It cannot control your other apps or the services of your desktop.",
+        "It cannot record sound.",
+        "It cannot read your passwords, keys or the saved logins of other programs."
+      ],
+      "isolation": {
+        "key": "full",
+        "text": "Full isolation"
+      },
+      "note": "This holds for this computer, where all of Panpak's protections are active."
+    },
+    "programs_not_working": [],
+    "sbom_coverage": "best-effort",
+    "version": "1.0"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

@@ -612,7 +612,10 @@ fn a_library_that_only_a_module_asks_for_is_not_an_error_and_inspect_says_it_is_
     // The manifest signs the hash of the report, and the report is in the package.
     let man = l.manifest(&pkg);
     assert!(man.contains("modules = \""), "{man}");
-    let json = text(&cli(&l.home, &["inspect", "--json", pkg.to_str().unwrap()]));
+    let json = text(&cli(
+        &l.home,
+        &["inspect", "--json", "--", pkg.to_str().unwrap()],
+    ));
     assert!(
         json.contains("\"modules_not_available\":[\"libplugin-only.so.5\"]"),
         "{json}"

@@ -63,6 +63,38 @@ pub struct Update {
     pub accepted: bool,
 }
 
+/// `Status` in a document (docs/JSON.md).
+#[derive(Debug, serde::Serialize)]
+pub struct Document {
+    pub id: String,
+    pub name: String,
+    pub kind: &'static str,
+    pub protected: bool,
+    pub floor: u64,
+    pub revision: u64,
+    pub internet_back_on: bool,
+    pub reach: &'static str,
+    pub update: Option<UpdateDocument>,
+    pub actions: Vec<&'static str>,
+    pub texts: Texts,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct UpdateDocument {
+    pub version: String,
+    pub new_permissions: Vec<String>,
+    pub accepted: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Texts {
+    pub title: String,
+    pub body: String,
+    pub line: String,
+    pub update: String,
+    pub internet_risk: String,
+}
+
 /// Everything a front end needs to show protected mode and to act. `None` from `status_of` means the app is not in protected mode.
 #[derive(Debug, Clone)]
 pub struct Status {
@@ -284,46 +316,36 @@ impl Status {
         )
     }
 
-    /// The state as JSON, with the texts in the language of the person (the same messages for every front end).
-    pub fn json(&self) -> String {
-        let j = crate::remove::json_str;
-        let update = match &self.update {
-            Some(u) => format!(
-                "{{\"version\":{},\"new_permissions\":[{}],\"accepted\":{}}}",
-                j(&u.version),
-                u.new_permissions
+    /// The state for a document, with the texts in the language of the person (the same messages for every front end).
+    pub fn document(&self) -> Document {
+        let clean = crate::json::third_party;
+        Document {
+            id: self.app_id.clone(),
+            name: clean(&self.name),
+            kind: self.kind.name(),
+            protected: true,
+            floor: self.floor,
+            revision: self.revision,
+            internet_back_on: self.internet_back_on,
+            reach: self.reach.name(),
+            update: self.update.as_ref().map(|u| UpdateDocument {
+                version: clean(&u.version),
+                new_permissions: u
+                    .new_permissions
                     .iter()
-                    .map(|p| j(p))
-                    .collect::<Vec<_>>()
-                    .join(","),
-                u.accepted
-            ),
-            None => "null".to_string(),
-        };
-        let actions = self
-            .actions()
-            .iter()
-            .map(|a| j(a))
-            .collect::<Vec<_>>()
-            .join(",");
-        let texts = format!(
-            "{{\"title\":{},\"body\":{},\"line\":{},\"update\":{},\"internet_risk\":{}}}",
-            j(&self.title()),
-            j(&self.body()),
-            j(&self.line()),
-            j(&tr(m::UPDATE_NOW)),
-            j(&risk(&self.name, self.reach))
-        );
-        format!(
-            "{{\"id\":{},\"name\":{},\"kind\":{},\"protected\":true,\"floor\":{},\"revision\":{},\"internet_back_on\":{},\"reach\":{},\"update\":{update},\"actions\":[{actions}],\"texts\":{texts}}}",
-            j(&self.app_id),
-            j(&self.name),
-            j(self.kind.name()),
-            self.floor,
-            self.revision,
-            self.internet_back_on,
-            j(self.reach.name())
-        )
+                    .map(|p| crate::json::own_text(p))
+                    .collect(),
+                accepted: u.accepted,
+            }),
+            actions: self.actions(),
+            texts: Texts {
+                title: crate::json::own_text(&self.title()),
+                body: crate::json::own_text(&self.body()),
+                line: crate::json::own_text(&self.line()),
+                update: tr(m::UPDATE_NOW).into_owned(),
+                internet_risk: crate::json::own_text(&risk(&self.name, self.reach)),
+            },
+        }
     }
 }
 
@@ -959,21 +981,39 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
         .filter_map(|id| status_of(id).ok().flatten())
         .collect();
     if json {
+        // An app that is not here, or whose record cannot be read, is an error: `null` would say that it is not in protected mode.
+        if let Some(id) = app_id {
+            status_of(id)?;
+            panpak_core::ensure_code!(
+                installed_opened(&appdir_of(id)?).is_some(),
+                ErrorCode::E2004,
+                "{id} is not installed, or its record cannot be read"
+            );
+        }
+        // For one app `null` is "not in protected mode"; without an id, the apps that are in it.
+        #[derive(serde::Serialize)]
+        struct One {
+            protected: Option<Document>,
+        }
+        #[derive(serde::Serialize)]
+        struct All {
+            apps: Vec<Document>,
+            /// Installed apps whose record cannot be read: whether they are in the mode is not known.
+            unreadable: Vec<String>,
+        }
+        let mut docs: Vec<Document> = states.iter().map(Status::document).collect();
         match app_id {
-            Some(_) => println!(
-                "{}",
-                states
-                    .first()
-                    .map_or("{\"protected\":false}".to_string(), Status::json)
-            ),
-            None => println!(
-                "[{}]",
-                states
+            Some(_) => crate::json::print(One {
+                protected: docs.pop(),
+            })?,
+            None => crate::json::print(All {
+                apps: docs,
+                unreadable: ids
                     .iter()
-                    .map(Status::json)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+                    .filter(|id| appdir_of(id).is_ok_and(|d| installed_opened(&d).is_none()))
+                    .cloned()
+                    .collect(),
+            })?,
         }
         return Ok(());
     }
@@ -1079,6 +1119,12 @@ pub fn trust_lines() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Status {
+        fn document_text(&self) -> String {
+            serde_json::to_string(&self.document()).unwrap()
+        }
+    }
 
     fn man(extra: &str) -> Manifest {
         toml::from_str(&format!(
@@ -1257,7 +1303,7 @@ mod tests {
                 list_text(Reach::NotIsolated, back),
                 tr(m::PROTECTED_LIST_NOT_ISOLATED)
             );
-            assert!(ni.json().contains("\"reach\":\"not-isolated\""));
+            assert!(ni.document_text().contains("\"reach\":\"not-isolated\""));
         }
         assert_eq!(risk("X", Reach::NotIsolated), not_isolated);
         assert_eq!(
@@ -1305,7 +1351,7 @@ mod tests {
                 x(m::PROTECTED_PARTIAL_NOTE)
             )
         );
-        assert!(pa.json().contains("\"reach\":\"partial\""));
+        assert!(pa.document_text().contains("\"reach\":\"partial\""));
         let pa_on = Status {
             internet_back_on: true,
             ..pa.clone()
@@ -1366,7 +1412,7 @@ mod tests {
         });
         st.internet_back_on = true;
         assert_eq!(st.actions(), vec!["update", "internet_off"]);
-        let j = st.json();
+        let j = st.document_text();
         assert!(
             j.contains("\"actions\":[\"update\",\"internet_off\"]")
                 && j.contains("\"new_permissions\":[\"a \\\"b\\\"\"]")

@@ -264,10 +264,8 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
         state.contains("\"title\":\"Rel is running in protected mode\""),
         "{state}"
     );
-    assert_eq!(
-        text(&cli(&l.home, &["protected", "--json", "org.example.other"])).trim(),
-        "{\"protected\":false}"
-    );
+    let other = text(&cli(&l.home, &["protected", "--json", "org.example.other"]));
+    assert!(other.contains("PANPAK-E2004"), "{other}");
     // A start that opens a file the app may change is not told that the app is kept in: without the document portal the file, and with a rename
     // its folder, are given to the app directly. A start without a file still is.
     let start = text(&cli(&l.home, &["protected-start", ID, "--with-file"]));

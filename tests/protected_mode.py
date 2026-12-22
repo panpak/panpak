@@ -22,6 +22,7 @@ the script says whether each one arrived.
   4. `allow-internet --yes` (for scripts): the network is back (TCP, UDP, DNS, addresses), written programs still are not; `--undo` takes it away again;
   5. the fixed version (revision 2, floor 2) installed over it: the mode ends with a message, the choice is gone, everything works again.
 """
+import json
 import os
 from pathlib import Path
 import select
@@ -131,6 +132,10 @@ class Lab:
         self.appdir = self.home / '.local/share/panpak/apps' / ID
         self.n = 0
         self.graphical = False
+
+    def protected(self):
+        """What `protected --json` says of the app: None when it is not in protected mode."""
+        return json.loads(self.cli('protected', '--json', ID).stdout)['data']['protected']
 
     def cli(self, *args, check=True):
         p = subprocess.run([str(BIN / 'panpak'), *map(str, args)], env=self.env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
@@ -260,7 +265,7 @@ def main():
         # With no view a package made here does not start (PANPAK-FORMAT.md §9.2): nothing of it runs.
         rep, err = lab.start(masked=True)
         assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
-        assert lab.cli('protected', '--json', ID).stdout.strip() == '{"protected":false}'
+        assert lab.protected() is None
         p = lab.cli('allow-internet', '--yes', ID, check=False)
         assert p.returncode != 0 and 'not in protected mode' in p.stdout + p.stderr, p.stdout + p.stderr
         print('  not in protected mode: network, UDP, DNS, addresses, loopback and written programs work: ok')
@@ -280,13 +285,12 @@ def main():
         assert 'protected mode until updated: no internet' in listing, listing
         assert '"protected":{"internet_back_on":false}' in lab.cli('list', '--json').stdout
         assert f'({ID}) is in protected mode' in lab.cli('doctor', check=False).stdout
-        import json
-        state = json.loads(lab.cli('protected', '--json', ID).stdout)
-        assert state['protected'] and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
+        state = lab.protected()
+        assert state and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
         assert state['update'] is None and state['actions'] == ['internet_on'] and 'protected mode' in state['texts']['title'] and 'serious problem' in state['texts']['body'], state
         # In the view, with no permission that reaches other programs: protected mode keeps the internet away, and the texts say so.
         assert state['reach'] == 'kept' and 'runs without internet' in state['texts']['body'], state
-        assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)] == [ID]
+        assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)['data']['apps']] == [ID]
         # With no view it does not start in protected mode either (PANPAK-E2009), and the line of protected mode says only what the author reported:
         # not that it runs without isolation, nor that it is kept off the internet (PANPAK-FORMAT.md §3.1.10).
         rep, err = lab.start(masked=True)
@@ -347,7 +351,7 @@ def main():
         rep, _ = lab.start()
         expect(rep, host='ok', loop='ok', written='deny', arrived=everything, open='ok')
         assert 'turned the internet back on' in lab.cli('list').stdout
-        on = json.loads(lab.cli('protected', '--json', ID).stdout)
+        on = lab.protected()
         assert on['actions'] == ['internet_off'] and 'without internet' not in on['texts']['body'], on
         lab.cli('allow-internet', '--undo', ID)
         rep, _ = lab.start()
@@ -370,7 +374,7 @@ def main():
         lab.cli('install', '--yes', '--trust-first-key', '--runtime', lab.stub, lab.pack(3))
         refused = lab.cli('install', '--yes', '--trust-first-key', '--runtime', lab.stub, lab.pack(4, 'floor = 4\nchannel = "beta"\n'), check=False)
         assert 'PANPAK-E4005' in refused.stdout + refused.stderr
-        assert json.loads(lab.cli('protected', '--json', ID).stdout)['kind'] == 'graphical'
+        assert lab.protected()['kind'] == 'graphical'
         rep, text = lab.start(stdin='tty', stderr='tty', keys=[])
         expect(rep, host='deny', arrived=[])
         assert 'protected mode' in text and '[y/N]' not in text and '[Y/n]' not in text, text

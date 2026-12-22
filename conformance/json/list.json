@@ -1,0 +1,41 @@
+{
+  "data": {
+    "apps": [
+      {
+        "converted": false,
+        "icon": false,
+        "id": "org.example.contract",
+        "lines": [],
+        "menu_hidden": false,
+        "name": "Contract",
+        "previous": null,
+        "problems": [],
+        "protected": null,
+        "status": "ok",
+        "unprotected": null,
+        "updates": {
+          "host": "example.org",
+          "ready": null,
+          "source": "author",
+          "state": "not_checked",
+          "text": "Not checked yet: Panpak checks after you open the app"
+        },
+        "verified": null,
+        "version": "1.0",
+        "version_text": "Version 1.0",
+        "waiting": [],
+        "window": false
+      }
+    ],
+    "protection": {
+      "key": "full",
+      "text": "All of Panpak's protections are active.",
+      "title": "Full protection on this computer."
+    },
+    "summary": "1 app",
+    "waiting": 0
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

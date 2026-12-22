@@ -874,7 +874,8 @@ fn list_with_none_one_and_several_apps() {
     let e = env("list");
     let t = text(&cli(&e.home, &["list"]));
     assert!(t.contains("no apps installed"), "{t}");
-    assert_eq!(text(&cli(&e.home, &["list", "--json"])).trim(), "[]");
+    let none = text(&cli(&e.home, &["list", "--json"]));
+    assert!(none.contains("\"apps\":[]"), "{none}");
     e.install(A, "1", "a");
     let t = text(&cli(&e.home, &["list"]));
     assert!(
@@ -889,18 +890,19 @@ fn list_with_none_one_and_several_apps() {
     let t = text(&cli(&e.home, &["list"]));
     assert!(t.contains(A) && t.contains(B), "{t}");
     let j = String::from_utf8(cli(&e.home, &["list", "--json"]).stdout).unwrap();
-    // The output parses as JSON and has the fields.
-    if let Ok(o) = Command::new("python3").args(["-I", "-c", "import json,sys; d=json.load(sys.stdin); assert len(d)==2 and d[0]['id']=='org.example.alpha' and d[1]['version']=='2' and d[1]['data_bytes']>0 and d[0]['data_bytes'] is None and d[0]['status']=='ok', d; print('json ok')"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().and_then(|mut c| {
-        use std::io::Write;
-        c.stdin.take().unwrap().write_all(j.as_bytes())?;
-        c.wait_with_output()
-    }) {
-        assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    }
-    assert!(
-        j.starts_with("[\n") && j.contains("\"package_bytes\":"),
-        "{j}"
-    );
+    let doc: serde_json::Value = serde_json::from_str(&j).unwrap();
+    let apps = doc["data"]["apps"].as_array().unwrap();
+    assert_eq!(apps.len(), 2, "{j}");
+    let of = |id: &str| apps.iter().find(|a| a["id"] == id).unwrap();
+    assert_eq!(of(A)["status"], "ok");
+    assert_eq!(of(B)["version"], "2");
+    // The sizes are counted for one app only.
+    let bytes = |id: &str| {
+        let j = String::from_utf8(cli(&e.home, &["inspect", "--json", id]).stdout).unwrap();
+        serde_json::from_str::<serde_json::Value>(&j).unwrap()["data"]["app"]["bytes"].clone()
+    };
+    assert!(of(A).get("bytes").is_none() && bytes(A)["data"].is_null());
+    assert!(bytes(B)["data"].as_u64().unwrap() > 0);
     // Unknown arguments are refused with a code.
     let o = cli(&e.home, &["list", "--bogus"]);
     assert!(!o.status.success() && text(&o).contains("PANPAK-E5001"));

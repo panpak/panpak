@@ -1,0 +1,15 @@
+{
+  "data": {
+    "bytes": 1,
+    "extra": [],
+    "files": 1,
+    "id": "org.example.contract",
+    "modified": [],
+    "ok": true,
+    "root": "0000000000000000",
+    "version": "1.0"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

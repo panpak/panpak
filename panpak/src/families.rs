@@ -294,34 +294,64 @@ pub fn doctor_line(names: &[String], cat: Option<&Catalog>) -> Option<String> {
     }
 }
 
-/// The fields `glibc`, `wayland`, `glib` and `enchant` of `inspect --json` (PANPAK-FORMAT.md §7.7).
-pub fn json(f: &Families) -> (String, String, String, String) {
-    let q = |s: &Option<String>| s.as_ref().map_or("null".to_string(), |s| format!("{s:?}"));
-    let glibc = f.glibc.as_ref().map_or("null".to_string(), |g| {
-        format!(
-            "{{\"side\":{},\"system\":{},\"asks\":{},\"carried\":{}}}",
-            g.side
-                .map_or("null".to_string(), |s| format!("{:?}", s.word())),
-            q(&g.system),
-            q(&g.asks),
-            q(&g.carried)
-        )
-    });
+/// The sides of the families in `inspect --json` (PANPAK-FORMAT.md §7.7).
+#[derive(serde::Serialize)]
+pub struct Document<'a> {
+    glibc: Option<GlibcDocument<'a>>,
+    wayland: Option<FamilyDocument>,
+    glib: Option<FamilyDocument>,
+    enchant: Option<FamilyDocument>,
+}
+
+#[derive(serde::Serialize)]
+struct GlibcDocument<'a> {
+    side: Option<&'static str>,
+    system: Option<&'a str>,
+    asks: Option<&'a str>,
+    carried: Option<&'a str>,
+}
+
+#[derive(serde::Serialize)]
+struct FamilyDocument {
+    side: &'static str,
+    rule: &'static str,
+}
+
+pub fn document(f: &Families) -> Document<'_> {
     let side = |w: &Option<Family>| {
-        w.as_ref().map_or("null".to_string(), |w| {
-            format!(
-                "{{\"side\":{:?},\"rule\":{:?}}}",
-                w.side.word(),
-                rule_word(w.rule)
-            )
+        w.as_ref().map(|w| FamilyDocument {
+            side: w.side.word(),
+            rule: rule_word(w.rule),
         })
     };
-    (glibc, side(&f.wayland), side(&f.glib), side(&f.enchant))
+    Document {
+        glibc: f.glibc.as_ref().map(|g| GlibcDocument {
+            side: g.side.map(|s| s.word()),
+            system: g.system.as_deref(),
+            asks: g.asks.as_deref(),
+            carried: g.carried.as_deref(),
+        }),
+        wayland: side(&f.wayland),
+        glib: side(&f.glib),
+        enchant: side(&f.enchant),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The four parts of the document, as text.
+    fn json(f: &Families) -> (String, String, String, String) {
+        let d = document(f);
+        let t = |v: serde_json::Result<String>| v.unwrap();
+        (
+            t(serde_json::to_string(&d.glibc)),
+            t(serde_json::to_string(&d.wayland)),
+            t(serde_json::to_string(&d.glib)),
+            t(serde_json::to_string(&d.enchant)),
+        )
+    }
 
     fn s(x: &str) -> Option<String> {
         Some(x.to_string())

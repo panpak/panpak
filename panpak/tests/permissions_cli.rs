@@ -400,17 +400,19 @@ fn list_and_inspect_give_ids_and_levels_in_json() {
         System::AppsDoNotStart => "unavailable",
         _ => "reduced",
     };
-    assert!(
-        j.contains(&format!("\"isolation\":\"{word}\""))
-            && j.contains("{\"id\":\"x11\",\"level\":\"high\",\"subjects\":[]}"),
-        "{j}"
-    );
-    assert!(
-        j.contains("{\"id\":\"network-connect\",\"level\":\"attention\",\"subjects\":[\"443\"]}"),
-        "{j}"
-    );
-    let list = text(&l.cli("C", &["list", "--json"]));
-    assert!(list.contains("\"permissions\":[{\"id\":\"x11\""), "{list}");
+    let doc: serde_json::Value = serde_json::from_str(&j).unwrap();
+    let perms = &doc["data"]["permissions"];
+    assert_eq!(perms["isolation"]["key"], word, "{j}");
+    let row = |id: &str| {
+        let rows = perms["can"].as_array().unwrap();
+        rows.iter().find(|r| r["id"] == id).unwrap().clone()
+    };
+    assert_eq!(row("x11")["level"]["key"], "high");
+    assert_eq!(row("network-connect")["level"]["key"], "attention");
+    assert_eq!(row("network-connect")["subjects"][0], "443");
+    // The keys never change with the language, the texts do.
+    assert_eq!(doc["lang"], "it");
+    assert_eq!(row("network-connect")["level"]["text"], "Attenzione");
     let t = text(&l.cli("C", &["list"]));
     assert!(
         t.contains("PERMISSIONS") && t.contains("High risk, 4 permissions"),

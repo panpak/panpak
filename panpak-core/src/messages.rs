@@ -389,6 +389,41 @@ pub const VIEW_APPARMOR_OFF: &str =
 pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
+// What a front end shows about the apps (docs/JSON.md).
+pub const FRONT_PROTECTED: &str = "Full protection on this computer.";
+pub const FRONT_PROTECTED_TEXT: &str = "All of Panpak's protections are active.";
+pub const FRONT_LESS_PROTECTED: &str = "Protection is not complete on this computer.";
+pub const FRONT_LESS_PROTECTED_TEXT: &str = "Some of Panpak's protections are not active.";
+pub const FRONT_DOES_NOT_START: &str = "Does not start";
+pub const FRONT_PROTECTED_MODE_NO_INTERNET: &str = "In protected mode: no internet";
+pub const FRONT_PROTECTED_MODE: &str = "In protected mode";
+pub const FRONT_CURRENT: &str = "Up to date";
+pub const FRONT_YOURSELF: &str = "Manual update";
+pub const FRONT_VERSION: &str = "Version {version}";
+pub const FRONT_VERSION_CURRENT: &str = "Version {version}, up to date";
+pub const FRONT_UPDATE_READY: &str = "Version {version} starts the next time you open the app";
+pub const FRONT_UPDATE_ASKS: &str = "The new version asks for new permissions";
+pub const FRONT_UPDATES_BY_HAND: &str = "Download the new version yourself from the same site";
+pub const FRONT_UPDATES_NEVER: &str =
+    "This app does not update itself: ask the author for the new version";
+pub const FRONT_UPDATES_OFF: &str = "The checks are off";
+pub const FRONT_UPDATES_NOT_YET: &str = "Not checked yet: Panpak checks after you open the app";
+pub const FRONT_UPDATES_BY_ITSELF: &str = "Automatic, from {host}";
+pub const FRONT_PREVIOUS: &str =
+    "If the new version gives you trouble, you can go back to {version}.";
+pub const FRONT_GO_BACK: &str = "Go back to {version}";
+pub const FRONT_NEW_PERMISSIONS: &str = "Version {version} of {name} asks for new permissions";
+pub const FRONT_SEE: &str = "See";
+pub const FRONT_PROTECTED_UPDATE: &str =
+    "An update that takes {name} out of protected mode is ready";
+pub const FRONT_UNPROTECTED_ALLOWED: &str = "Without protection: allowed on {date}";
+pub const FRONT_UNPROTECTED_NEVER: &str = "Without protection: never";
+pub const FRONT_CANNOT_HERE: &str =
+    "This holds for this computer, where all of Panpak's protections are active.";
+pub const FRONT_CANNOT_LESS: &str =
+    "On this computer some protections are not active, so the list is shorter.";
+pub const FRONT_APPS_ONE: &str = "{n} app";
+pub const FRONT_APPS_MANY: &str = "{n} apps";
 // `panpak update --all`: a line for each app as it is checked, then the summary and what the person has to do.
 pub const UPDATE_ALL_START: &str = "Checking {n} apps for updates…";
 pub const UPDATE_ALL_UPDATED: &str = "{name}: updated {old} → {new}";
@@ -735,4 +770,31 @@ pub const ALL: &[&str] = &[
     UPDATE_ALL_NO_DESPITE,
     TMP_FULL_SHARED,
     TMP_FULL_OWN,
+    FRONT_PROTECTED,
+    FRONT_PROTECTED_TEXT,
+    FRONT_LESS_PROTECTED,
+    FRONT_LESS_PROTECTED_TEXT,
+    FRONT_DOES_NOT_START,
+    FRONT_PROTECTED_MODE_NO_INTERNET,
+    FRONT_PROTECTED_MODE,
+    FRONT_CURRENT,
+    FRONT_YOURSELF,
+    FRONT_VERSION,
+    FRONT_VERSION_CURRENT,
+    FRONT_UPDATE_READY,
+    FRONT_UPDATE_ASKS,
+    FRONT_UPDATES_BY_HAND,
+    FRONT_UPDATES_NEVER,
+    FRONT_UPDATES_OFF,
+    FRONT_UPDATES_NOT_YET,
+    FRONT_UPDATES_BY_ITSELF,
+    FRONT_PREVIOUS,
+    FRONT_GO_BACK,
+    FRONT_NEW_PERMISSIONS,
+    FRONT_SEE,
+    FRONT_PROTECTED_UPDATE,
+    FRONT_UNPROTECTED_ALLOWED,
+    FRONT_UNPROTECTED_NEVER,
+    FRONT_CANNOT_HERE,
+    FRONT_CANNOT_LESS,
 ];

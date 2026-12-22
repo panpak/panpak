@@ -376,10 +376,9 @@ in a terminal that has colors (`NO_COLOR` is honored).
 
 - `panpak install` and `update`: the list, the highest level first, one line each (`mark icon sentence`), then the questions as now. For an update only what is new, or what went to a
   higher level, is listed ("This update asks for more"). The lines about `dbus_own` are gone.
-- `panpak list`: a column PERMISSIONS with the highest level and the number of items (`Attention, 4`); `--json` gets `permissions: [{ "id", "level", "params" }]` (ids and values,
-  not sentences: they do not change with the language).
+- `panpak list`: a column PERMISSIONS with the highest level and the number of items (`Attention, 4`). The document of `--json` has no permissions: they are in the one of `inspect`.
 - `panpak inspect <package or app id>` (new): verifies the package (as `doctor` does), says the name, version, key fingerprint and origin, lists the permissions with their `detail`
-  sentence, and shows the layers of isolation; `--json` as above.
+  sentence, and shows the layers of isolation; `--json` gives the same rows with keys and texts (docs/JSON.md).
 - README and QUICKSTART: a section "What an app can ask for" is the table rendered as Markdown by `panpak permissions --markdown`; a test fails when the README differs from the
   table, so the README cannot drift.
 

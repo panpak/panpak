@@ -181,38 +181,42 @@ fn package_names(packages: &Option<Dir>) -> Vec<String> {
 }
 
 /// Everything known about one app id.
-struct Facts {
-    id: String,
-    in_apps: bool,
-    problems: Vec<String>,
-    name: Option<String>,
-    version: Option<String>,
-    packages: Vec<String>,
-    package_bytes: u64,
-    roots: Vec<String>,
-    tree_bytes: u64,
-    data_bytes: Option<u64>,
-    cache_bytes: Option<u64>,
+pub struct Facts {
+    /// The sizes were counted; else they are zero.
+    pub sized: bool,
+    pub id: String,
+    pub in_apps: bool,
+    pub problems: Vec<String>,
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub packages: Vec<String>,
+    pub package_bytes: u64,
+    pub roots: Vec<String>,
+    pub tree_bytes: u64,
+    pub data_bytes: Option<u64>,
+    pub cache_bytes: Option<u64>,
     /// What the installed version asks for; `None` when there is no readable current package.
-    perms: Option<Vec<panpak_core::permissions::Item>>,
-    has_launcher: bool,
-    has_desktop: bool,
-    has_icon: bool,
+    pub perms: Option<Vec<panpak_core::permissions::Item>>,
+    pub has_launcher: bool,
+    pub has_desktop: bool,
+    pub has_icon: bool,
     /// Protected mode (the installed version is below the floor its author set): `Some(true)` when the person turned the internet back on.
-    protected: Option<bool>,
+    pub protected: Option<bool>,
     /// The person took the app out of the menu with `panpak hide`.
-    menu_hidden: bool,
+    pub menu_hidden: bool,
     /// Where updates come from: the host of `[update].url` (`None` when the app has none) and who named the place (`author`).
-    updates_host: Option<String>,
-    updates_source: String,
+    pub updates_host: Option<String>,
+    pub updates_source: String,
     /// An update that is staged: its version, and whether it waits for the user (it asks for permissions that the installed version does not have).
-    pending: Option<(String, bool)>,
+    pub pending: Option<(String, bool)>,
+    /// The person already accepted those permissions while a copy was running: the next start applies it and asks nothing.
+    pub pending_accepted: bool,
     /// When the background verification last came to the end of the files of the installed version.
-    last_round: Option<u64>,
+    pub last_round: Option<u64>,
 }
 
 impl Facts {
-    fn status(&self) -> &'static str {
+    pub fn status(&self) -> &'static str {
         if !self.in_apps && self.packages.is_empty() {
             "data-only"
         } else if self.problems.is_empty() {
@@ -284,7 +288,13 @@ impl Ctx {
     }
 
     fn facts(&self, id: &str) -> Facts {
+        self.facts_sized(id, true)
+    }
+
+    /// `sized`: also what everything takes on the disk, which reads every folder of the app.
+    fn facts_sized(&self, id: &str, sized: bool) -> Facts {
         let mut f = Facts {
+            sized,
             id: id.to_string(),
             in_apps: false,
             problems: Vec::new(),
@@ -299,6 +309,7 @@ impl Ctx {
             perms: None,
             has_launcher: false,
             pending: None,
+            pending_accepted: false,
             last_round: None,
             has_desktop: false,
             has_icon: false,
@@ -355,6 +366,11 @@ impl Ctx {
                         if let (Some(t), Some(p)) = (target, self.packages.as_ref()) {
                             if let Some(i) = read_pkg(p, OsStr::new(&t)) {
                                 f.pending = Some((i.version, waits));
+                                f.pending_accepted =
+                                    read_text(&d, OsStr::new(panpak_core::pending::STATE))
+                                        .is_some_and(|t| {
+                                            t.lines().any(|l| l.trim() == "accepted=1")
+                                        });
                             }
                         }
                     }
@@ -415,7 +431,7 @@ impl Ctx {
                 Some(c) => f.problems.push(format!("the package {c} is missing")),
                 None => {}
             }
-            for r in &f.roots {
+            for r in f.roots.iter().filter(|_| sized) {
                 if let Some(t) = &self.trees {
                     f.tree_bytes += t.disk_usage(OsStr::new(r)).unwrap_or(0);
                 }
@@ -424,18 +440,17 @@ impl Ctx {
                 }
             }
         }
-        f.data_bytes = self.userdata.as_ref().and_then(|d| {
-            d.lstat(OsStr::new(id))
-                .ok()
-                .flatten()
-                .map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0))
-        });
-        f.cache_bytes = self.cache.as_ref().and_then(|d| {
-            d.lstat(OsStr::new(id))
-                .ok()
-                .flatten()
-                .map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0))
-        });
+        let used = |d: &Dir| {
+            d.lstat(OsStr::new(id)).ok().flatten().map(|_| {
+                if sized {
+                    d.disk_usage(OsStr::new(id)).unwrap_or(0)
+                } else {
+                    0
+                }
+            })
+        };
+        f.data_bytes = self.userdata.as_ref().and_then(used);
+        f.cache_bytes = self.cache.as_ref().and_then(used);
         if let Some(bin) = dirs::home_dir()
             .map(|h| h.join(".local/bin"))
             .and_then(|p| Dir::open_path(&p).ok())
@@ -464,57 +479,20 @@ impl Ctx {
     }
 }
 
-/// `panpak list [--json]`.
-/// `{"source":"author","host":"example.org"}`: where the updates of an app come from.
-fn updates_json(source: &str, host: Option<&str>) -> String {
-    format!(
-        "{{\"source\":{},\"host\":{}}}",
-        json_str(source),
-        host.map_or("null".into(), json_str)
-    )
+/// What the store has of `id`; none when nothing of it is there.
+pub fn facts_of(id: &str) -> Result<Option<Facts>> {
+    let f = Ctx::open()?.facts(id);
+    Ok(f.found_anything().then_some(f))
 }
 
+/// `panpak list [--json]`.
 pub fn cmd_list(json: bool) -> Result<()> {
     let ctx = Ctx::open()?;
     recover_removals(&ctx);
     let ids = ctx.app_ids();
-    let facts: Vec<Facts> = ids.iter().map(|id| ctx.facts(id)).collect();
+    let facts: Vec<Facts> = ids.iter().map(|id| ctx.facts_sized(id, !json)).collect();
     if json {
-        let mut out = String::from("[");
-        for (i, f) in facts.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            let opt = |v: Option<u64>| v.map_or("null".to_string(), |n| n.to_string());
-            let strs = |v: &[String]| {
-                format!(
-                    "[{}]",
-                    v.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")
-                )
-            };
-            out.push_str(&format!(
-                "\n  {{\"id\":{},\"name\":{},\"version\":{},\"status\":{},\"problems\":{},\"package_bytes\":{},\"tree_bytes\":{},\"data_bytes\":{},\"cache_bytes\":{},\"permissions\":{},\"protected\":{},\"menu_hidden\":{},\"updates\":{},\"pending\":{},\"verified_round\":{},\"packages\":{}}}",
-                json_str(&f.id),
-                f.name.as_deref().map_or("null".into(), json_str),
-                f.version.as_deref().map_or("null".into(), json_str),
-                json_str(f.status()),
-                strs(&f.problems),
-                f.package_bytes,
-                f.tree_bytes,
-                opt(f.data_bytes),
-                opt(f.cache_bytes),
-                f.perms.as_deref().map_or("null".to_string(), panpak_core::permissions::items_json),
-                f.protected.map_or("null".to_string(), |b| format!("{{\"internet_back_on\":{b}}}")),
-                f.menu_hidden,
-                updates_json(&f.updates_source, f.updates_host.as_deref()),
-                f.pending.as_ref().map_or("null".to_string(), |(v, w)| format!("{{\"version\":{},\"waits_for_you\":{}}}", json_str(v), w)),
-                f.last_round.map_or("null".to_string(), |n| n.to_string()),
-                strs(&f.packages),
-            ));
-        }
-        out.push_str(if facts.is_empty() { "]\n" } else { "\n]\n" });
-        print!("{out}");
-        return Ok(());
+        return crate::frontend::list(&facts);
     }
     if facts.is_empty() {
         println!("no apps installed. Install one with `panpak install <file.panpak>`.");

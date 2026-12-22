@@ -605,7 +605,7 @@ msgid "This Panpak ({mine}) is older than the one the background updates use ({h
 msgstr "Questo Panpak ({mine}) è più vecchio di quello che usano gli aggiornamenti in background ({have}). Aggiornalo: {how}."
 
 msgid "This app does not update itself: for a new version, download the file again from the author."
-msgstr "Questa app non si aggiorna da sola: per una versione nuova scarica di nuovo il file dall'autore."
+msgstr "Questa app non si aggiorna da sola: per una nuova versione scarica di nuovo il file dall'autore."
 
 msgid "{name}: the author changed their signing key in the regular way. You do not need to do anything."
 msgstr "{name}: l'autore ha cambiato la sua chiave di firma in modo regolare. Non devi fare nulla."
@@ -893,7 +893,7 @@ msgid "{name} is no longer in the menu, so its notifications are off. To put it 
 msgstr "{name} non è più nel menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
-msgstr "{name} continua a funzionare alla versione {installed}. Per avere la versione nuova, aggiorna Panpak: {how}."
+msgstr "{name} continua a funzionare alla versione {installed}. Per avere la nuova versione, aggiorna Panpak: {how}."
 
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr "{name} è stata nascosta da un editor dei menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
@@ -1204,3 +1204,89 @@ msgstr "I socket che Panpak crea per questa app non stanno in 107 byte: il perco
 
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr "Ora è {path}. Impostala su una cartella più corta che solo tu puoi aprire: sulla maggior parte dei sistemi è /run/user/{uid}, creata all'accesso. Cambiala dove viene impostata oggi (per esempio nel profilo della shell o in uno script della sessione), poi esci e rientra."
+
+msgid "All of Panpak's protections are active."
+msgstr "Tutte le protezioni di Panpak sono attive."
+
+msgid "An update that takes {name} out of protected mode is ready"
+msgstr "È pronto un aggiornamento che fa uscire {name} dalla modalità protetta"
+
+msgid "Automatic, from {host}"
+msgstr "Automatici, da {host}"
+
+msgid "Does not start"
+msgstr "Non si avvia"
+
+msgid "Download the new version yourself from the same site"
+msgstr "Scarica tu la nuova versione dallo stesso sito"
+
+msgid "Full protection on this computer."
+msgstr "Protezione completa su questo computer."
+
+msgid "Go back to {version}"
+msgstr "Torna alla {version}"
+
+msgid "If the new version gives you trouble, you can go back to {version}."
+msgstr "Se la nuova versione ti dà problemi, puoi tornare alla {version}."
+
+msgid "In protected mode"
+msgstr "In modalità protetta"
+
+msgid "In protected mode: no internet"
+msgstr "In modalità protetta: senza internet"
+
+msgid "Not checked yet: Panpak checks after you open the app"
+msgstr "Non ancora controllati: Panpak controlla dopo che apri l'app"
+
+msgid "On this computer some protections are not active, so the list is shorter."
+msgstr "Su questo computer alcune protezioni non sono attive, quindi l'elenco è più corto."
+
+msgid "Protection is not complete on this computer."
+msgstr "Protezione non completa su questo computer."
+
+msgid "See"
+msgstr "Vedi"
+
+msgid "Some of Panpak's protections are not active."
+msgstr "Alcune protezioni di Panpak non sono attive."
+
+msgid "The checks are off"
+msgstr "Controllo spento"
+
+msgid "The new version asks for new permissions"
+msgstr "La nuova versione chiede nuovi permessi"
+
+msgid "This app does not update itself: ask the author for the new version"
+msgstr "Questa app non si aggiorna da sola: chiedi all'autore la nuova versione"
+
+msgid "This holds for this computer, where all of Panpak's protections are active."
+msgstr "Vale per questo computer, dove tutte le protezioni di Panpak sono attive."
+
+msgid "Up to date"
+msgstr "Aggiornata"
+
+msgid "Manual update"
+msgstr "Aggiornamento manuale"
+
+msgid "Version {version}"
+msgstr "Versione {version}"
+
+msgid "Version {version} of {name} asks for new permissions"
+msgstr "La versione {version} di {name} chiede nuovi permessi"
+
+msgid "Version {version} starts the next time you open the app"
+msgstr "La {version} parte la prossima volta che apri l'app"
+
+msgid "Version {version}, up to date"
+msgstr "Versione {version}, aggiornata"
+
+msgid "Without protection: allowed on {date}"
+msgstr "Senza protezione: consentito il {date}"
+
+msgid "Without protection: never"
+msgstr "Senza protezione: mai"
+
+msgid "{n} app"
+msgid_plural "{n} apps"
+msgstr[0] "{n} app"
+msgstr[1] "{n} app"

@@ -194,7 +194,7 @@ it (KL-4): its line is "No isolation" with the reason of the system, a row at th
 line under it says only what was measured ("Panpak still limits direct access to your home folder, but the app can reach other programs on this
 computer."); every other package says that it does not start there. With the view on a kernel below Landlock V6 the line is "Reduced isolation", with
 what is missing before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The
-`isolation` field of `inspect --json` gives the same cases of the system (`none` for a converted app without the view, `unavailable` where the app
+`isolation.key` of `inspect --json` gives the same cases of the system (`none` for a converted app without the view, `unavailable` where the app
 does not start, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the person, which the `permissions` field lists. A
 permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the whole desktop) makes the line "No
 isolation" and the field `none` on every system where apps start, and the list of what the app cannot do is empty: such an app can leave what the
@@ -484,6 +484,15 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   home, can (KL-18). The programs of the system run with what the user's files tell them: `xdg-open` and the portals choose the program
   that opens a link from the `.desktop` files and `mimeapps.list` of the user, so an app that can write `~/.local/share/applications` or
   `~/.config` (the hidden folders of the home, or the whole home) can choose what opens the next link outside the sandbox.
+
+### 2.8 Front ends and the JSON contract (tested in panpak/tests/json.rs)
+
+- **A front end cannot answer for the person.** With `--json` every option that answers a question (`--yes`, `--trust-first-key`) is refused, and so is any option that is not in a closed list.
+- **What comes from a package is cleaned.** Names, versions and files have no control character, none that hides text or changes its direction, and a limit on their length; what an app can do is not cut
+  at that length. The icon passes the check of `panpak-icon` and leaves as bytes, never as a path. The front end decodes its pixels.
+- **`panpak start --json` runs the installed version with the runtime of the store**, not the file in `~/.local/bin`, and passes no open file of the front end to it.
+- **Not covered:** a program that runs outside the sandbox can run `panpak` with any option, as the person can.
+
 ## 3. What the sandbox does NOT guarantee
 
 **X11 opt-in (`[permissions] x11 = true`)**: default false. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable (without the view the

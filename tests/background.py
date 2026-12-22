@@ -176,8 +176,8 @@ def main():
             assert 'could not be repaired' in p.stderr, p.stderr
             lst = run([panpak, 'list'], envn).stdout
             assert 'incomplete' in lst and 'payload5' in lst and f'panpak repair {ID}' in lst, lst
-            js = json.loads(run([panpak, 'list', '--json'], envn).stdout)
-            assert js[0]['status'] == 'incomplete' and js[0]['verified_round'] is not None, js
+            js = json.loads(run([panpak, 'list', '--json'], envn).stdout)['data']['apps']
+            assert js[0]['status'] == 'incomplete' and js[0]['verified'] is not None, js
             rec = (appdir / 'current').resolve()
             doc = run([panpak, 'doctor', rec], envn, ok=None).stdout
             assert 'do not match the signed index' in doc and 'payload5' in doc, doc  # doctor checks the tree itself too

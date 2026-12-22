@@ -133,7 +133,7 @@ def main():
         # 3. `inspect` says that there is one without reading the tree; the author cannot write the table.
         inspected = run([BIN / 'panpak', 'inspect', tmp / 'one.panpak'], env).stdout
         assert 'SBOM: best-effort coverage' in inspected, inspected
-        assert json.loads(run([BIN / 'panpak', 'inspect', '--json', tmp / 'one.panpak'], env).stdout)['sbom_coverage'] == 'best-effort'
+        assert json.loads(run([BIN / 'panpak', 'inspect', '--json', '--', tmp / 'one.panpak'], env).stdout)['data']['sbom_coverage'] == 'best-effort'
         (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Sbom Lab"\nversion="1"\nentry="bin/hello"\n[sbom]\nhash="{"0" * 64}"\ncoverage="build"\n')
         refused = run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / 'bad.panpak'], env, ok=False)
         assert 'written by `panpak pack`' in refused.stderr and 'PANPAK-E0008' in refused.stderr, refused.stderr

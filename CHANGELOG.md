@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The JSON of `panpak` is a contract with a version** (docs/JSON.md), for the Panpak app and for scripts: one envelope for every command, errors as documents, texts in the language of the person, a
+  serializer (`serde_json`). `list`, `inspect`, `verify` and `protected` have a new form; the old one is gone. New: `panpak version --json`, `panpak start --json <id>`, `panpak icon --json <id>` (the picture of an app, checked). An option that answers in the place of
+  the person is refused with `--json` (`PANPAK-E5012`). For scripts that read the old form: everything is below `data`; `list --json` has no more `packages`, `permissions` and sizes (the last two are in
+  `inspect --json <app-id>`, the sizes as `app.bytes`); `inspect --json` reads a file only after `--`; `protected --json <app-id>` gives `null` for an app that is not in protected mode.
 - **The CI has no optional step any more, and no test is left out in silence.** The full run of `tests/dbus_filter.py` failed in every run that was looked at since it was added, in a step that was shown as passed: the
   filter was right, the test was not (its lab gave the older portal of the runner no configuration, and the test hid the systemd that it needs). It is required now, with all the scenarios of
   `tests/privbus.py`, the Sway job and the startup budget (measured once more when it is over the limit). What cannot run on a runner is in `tests/allowed-skips.txt` with its reason,

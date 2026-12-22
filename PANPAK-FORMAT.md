@@ -2259,8 +2259,8 @@ the family (7720751; the later fix for a package that lacks a member does not ch
 files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`;
 none for a package that includes a glibc, §7, or has no `[host].glibc`, and none when the resolution fails) and,
 for a package that carries the Wayland family, a member of the GLib family or the Enchant family, a line for each with the side and the rule
-that chose it. For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has four fields,
-with stable values:
+that chose it. For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has four fields in
+`families` (docs/JSON.md), with stable values:
 - `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
   the package includes a glibc, §7) or `null` (a package file, or an app whose files are not on disk yet); `system` is the highest `GLIBC_x.y`
   of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
@@ -3191,10 +3191,11 @@ The runtime reports the state of this layer in `doctor`.
 
 ### 9.6 Listing and removing apps [NORMATIVE for the policy; the mechanism is INFORMATIVE]
 
-`panpak list [--json]` shows every app of the store: id, name and version of the installed package, the disk space of
+`panpak list` shows every app of the store: id, name and version of the installed package, the disk space of
 its packages and unpacked trees, the space of its settings, data and cache, and a status (`ok`, `incomplete` with the
 missing parts, or `data-only` for an id that has data and no installation). A tree shared with another app is counted
-for both.
+for both. `panpak list --json` is for a front end (docs/JSON.md): it has no sizes, which `panpak inspect --json <app-id>`
+gives for one app.
 
 `panpak remove [--purge-data] [--yes] <app-id>` removes an installed app. The runtime MUST:
 

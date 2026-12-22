@@ -112,7 +112,7 @@ def main():
         t = run([BIN / 'panpak', 'inspect', app_id], env).stdout
         assert ('programs that will not work on this system (libraries of the system that they need are missing; the app starts, and these programs '
                 f'do not):\n  usr/bin/helper: missing {LIB}\n') in t, t
-        j = json.loads(run([BIN / 'panpak', 'inspect', '--json', app_id], env).stdout)
+        j = json.loads(run([BIN / 'panpak', 'inspect', '--json', app_id], env).stdout)['data']
         assert j['programs_not_working'] == [{'program': 'usr/bin/helper', 'missing': [LIB]}], j
 
         # The library arrives on the system: the program is no longer named, and the app is not installed again.
@@ -121,7 +121,7 @@ def main():
         d = run([BIN / 'panpak', 'doctor', record], env, ok=False).stdout
         assert 'NOTE program usr/bin/helper' not in d, d
         assert 'programs that will not work' not in run([BIN / 'panpak', 'inspect', app_id], env).stdout
-        assert json.loads(run([BIN / 'panpak', 'inspect', '--json', app_id], env).stdout)['programs_not_working'] == []
+        assert json.loads(run([BIN / 'panpak', 'inspect', '--json', app_id], env).stdout)['data']['programs_not_working'] == []
         (tmp / 'inventory').write_bytes(inventory)
 
         # The script runs the helper: it is a main program, and install fails with the library named.

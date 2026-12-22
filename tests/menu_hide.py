@@ -112,8 +112,8 @@ def main():
         need('\nNoDisplay=true\n' in text and 'Hidden' not in text, f'hide writes NoDisplay=true: {text}')
         need(hidden_state.is_file(), 'the choice is in the state of Panpak')
         need('hidden from the menu' in run('list').stdout, f'list says it: {run("list").stdout}')
-        need(json.loads(run('list', '--json').stdout)[0]['menu_hidden'] is True, 'list --json says it')
-        need('hidden from the menu' in run('inspect', ID).stdout and json.loads(run('inspect', '--json', ID).stdout)['menu_hidden'] is True, 'inspect says it')
+        need(json.loads(run('list', '--json').stdout)['data']['apps'][0]['menu_hidden'] is True, 'list --json says it')
+        need('hidden from the menu' in run('inspect', ID).stdout and json.loads(run('inspect', '--json', ID).stdout)['data']['menu_hidden'] is True, 'inspect says it')
         need('out of the menu by your choice' in run('doctor').stdout, 'doctor notes the choice')
         run('hide', ID)       # again: nothing changes
         need(entry_text() == text, 'hide twice is the same')
@@ -121,7 +121,7 @@ def main():
         need('\nNoDisplay=true\n' in entry_text(), f'an update keeps the choice: {entry_text()}')
         run('show', ID)
         need('NoDisplay' not in entry_text() and not hidden_state.exists(), f'show puts it back: {entry_text()}')
-        need(json.loads(run('list', '--json').stdout)[0]['menu_hidden'] is False, 'list --json says it is shown')
+        need(json.loads(run('list', '--json').stdout)['data']['apps'][0]['menu_hidden'] is False, 'list --json says it is shown')
         run('show', ID)       # again: nothing changes
         run('hide', 'org.example.nothere', ok=False)
         run('show', ID, 'extra', ok=False)
@@ -227,7 +227,7 @@ def main():
         # inspect and doctor still say it, with the two ways
         p = run('inspect', ID)
         need('is no longer in the menu' in p.stdout and 'panpak doctor --fix' in p.stdout and f'panpak hide {ID}' in p.stdout, f'inspect says what is wrong and the two ways: {p.stdout}')
-        need(json.loads(run('inspect', '--json', ID).stdout)['identity_problem'] == 'entry_missing', 'inspect --json names the problem')
+        need(json.loads(run('inspect', '--json', ID).stdout)['data']['identity_problem'] == 'entry_missing', 'inspect --json names the problem')
         need_doctor(False)
         # Only the launcher is missing: no question (doctor says it, --fix writes it)
         run('doctor', '--fix')
