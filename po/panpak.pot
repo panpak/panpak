@@ -34,6 +34,9 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "Allow"
+msgstr ""
+
 msgid "Allow it always, on this system? [y/N]"
 msgstr ""
 
@@ -655,6 +658,9 @@ msgstr ""
 msgid "With \"no\" it does not start."
 msgstr ""
 
+msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
+msgstr ""
+
 msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
 msgstr ""
 
@@ -1013,6 +1019,12 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} needs a permission to protect its web pages"
+msgstr ""
+
+msgid "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password."
 msgstr ""
 
 msgid "{name} runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
