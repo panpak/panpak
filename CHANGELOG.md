@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A screen reader that starts after an app can read it.** The two rules that let an app hear that a screen reader has started named the signal where the
+  bus name of the sender goes, so the proxy of the accessibility bus dropped both signals. An app that was already open stayed silent in Orca until it was started again. A test
+  now compares the whole text of the rules. Measured on Ubuntu 24.04 with Orca 46.1, three runs each, app first and Orca after: with a GTK 4 app and with a Qt 6
+  app Orca read the menus in 0 of 3 runs before and in 3 of 3 after.
 - **Zig is found from a git worktree, and the tests that build with it say at once when it is missing.** `scripts/zig-env.sh`, the one
   place that looks for Zig, now also looks at the venvs `.venv-zig` and `target/zig-venv` at the root of the main working tree when the
   repository is a linked worktree, after those of the worktree itself. The tests that build small libraries with `scripts/zig-cc`

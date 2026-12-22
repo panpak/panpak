@@ -484,6 +484,11 @@ unfiltered run is one run. **The silence of the menus is not explained by the fi
 (it fixed itself in 2 of 4 filtered runs, with nothing changed). It stays an open point: phase 2 should repeat the filtered and the unfiltered setup several times
 each, restarting Orca between runs, and log the proxy in all of them.
 
+Update, 2026-12-22: the two `--broadcast` rules named the signal where the bus name of the sender goes, so the proxy dropped `EventListenerRegistered` and
+`EventListenerDeregistered`; "filtered in" in its log means dropped. An app that was open before Orca was not told that Orca had started. With the rules corrected, on
+Ubuntu 24.04 (GNOME 46, Orca 46.1, `xdg-dbus-proxy` 0.1.5), three runs each, app first and Orca after: Text Editor and FeatherPad 0 of 3 before, 3 of 3
+after; with Orca first, 3 of 3 before and after. Whether it also explains runs 1 and 3 above is not known.
+
 ### 11.4 Investigation 4: empty `app_id` on Fedora, `xdg-desktop-portal` 1.22.1
 
 Cause, from the source (tags 1.20.3, 1.21.0, 1.22.1; function `get_app_from_pid` in `src/xdp-app-info-host.c`):

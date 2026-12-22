@@ -349,8 +349,9 @@ pub fn a11y_proxy_args() -> Vec<String> {
     vec![
         "--filter".into(),
         "--sloppy-names".into(),
-        format!("--broadcast={REG}.EventListenerRegistered=@/org/a11y/atspi/registry"),
-        format!("--broadcast={REG}.EventListenerDeregistered=@/org/a11y/atspi/registry"),
+        // The rule is `NAME=INTERFACE.MEMBER@PATH`: the name is the one that owns the signal, not the signal.
+        format!("--broadcast={REG}={REG}.EventListenerRegistered@/org/a11y/atspi/registry"),
+        format!("--broadcast={REG}={REG}.EventListenerDeregistered@/org/a11y/atspi/registry"),
         format!("--call={REG}=org.a11y.atspi.Socket.Embed@/org/a11y/atspi/accessible/root"),
         format!("--call={REG}=org.a11y.atspi.Socket.Unembed@/org/a11y/atspi/accessible/root"),
         format!(
@@ -724,9 +725,15 @@ mod tests {
         let a = a11y_proxy_args();
         assert_eq!(a[0], "--filter");
         assert_eq!(a.iter().filter(|x| x.starts_with("--call=")).count(), 5);
+        // The whole text of the two rules: with the name of the signal before `=` the proxy takes the rule for a bus name that nobody owns, and
+        // drops the signals that tell an open app that a screen reader has started.
+        let broadcasts: Vec<_> = a.iter().filter(|x| x.starts_with("--broadcast=")).collect();
         assert_eq!(
-            a.iter().filter(|x| x.starts_with("--broadcast=")).count(),
-            2
+            broadcasts,
+            [
+                "--broadcast=org.a11y.atspi.Registry=org.a11y.atspi.Registry.EventListenerRegistered@/org/a11y/atspi/registry",
+                "--broadcast=org.a11y.atspi.Registry=org.a11y.atspi.Registry.EventListenerDeregistered@/org/a11y/atspi/registry",
+            ]
         );
         assert!(
             a.iter().all(|x| !x.contains("NotifyListeners")
