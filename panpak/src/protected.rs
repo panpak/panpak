@@ -186,6 +186,7 @@ const REACHES_HOST: &[&str] = &[
     "folder-write",
     "files-chosen",
     "launch-files",
+    "files-dropped",
     "home-all-read",
     "home-wide-read",
     "home-secret-read",

@@ -153,6 +153,7 @@ fn call(method: &str, opts: Vec<Value>) -> filechooser::Call {
 fn ctx() -> HostCtx {
     HostCtx {
         app_id: "panpak.org.example.App".into(),
+        app_name: "Example".into(),
         runtime_dir: "/run/user/1000".into(),
         writable_roots: Arc::new(OnceLock::new()),
         granted: Arc::new(OnceLock::new()),

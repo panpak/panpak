@@ -224,6 +224,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Run programs that it downloads | Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed. |
 | \[ \] Normal | Open and save the files you choose in the file window of your desktop | When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed. |
 | \[ \] Normal | Open the files you start it with | A file you open with this app (Open with, a double click, the command line) is given to it, and only that file. |
+| \[ \] Normal | Get the files you drag onto it | A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it. |
 | \[ \] Normal | Open the links that start with *x*: | The links of this kind, in your browser or in other apps, are given to this app. |
 | \[ \] Normal | Print on the printers set up on this computer |  |
 | \[ \] Normal | Show notifications | It can show messages in the notification area of your desktop, also while it works in the background. |
@@ -270,7 +271,7 @@ delta updates that are downloaded in the background and applied when the app is 
   Wayland socket. X11 apps are not isolated from each other, and an X11 app can read what you copy in any app.
 - The audio permission includes the microphone.
 - Where the desktop has the document portal, apps use the file dialog of the desktop: they get the files you
-  choose (and the files you open them with) as document-portal paths, and nothing else of your folders. Without it
+  choose (and the files you open them with or drag onto them) as document-portal paths, and nothing else of your folders. Without it
   they use their toolkit's own dialog on the folders they were granted. The clipboard is not mediated, and there is
   no keyring.
 - The seccomp filter is a deny list, and the internal sandbox of Electron and Chromium is not available.

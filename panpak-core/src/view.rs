@@ -595,6 +595,41 @@ pub fn is_fuse_mount_of(mountinfo: &str, dir: &Path, uid: u32) -> bool {
     found
 }
 
+/// The FUSE file system that the user `uid` mounted at `dir`, from the text of `/proc/self/mountinfo`: its type (`fuse.gvfsd-fuse`,
+/// `fuse.portal`) and its device. The last line for the path counts, as in `is_fuse_mount_of`; the folder is never touched.
+pub(crate) fn fuse_mount(mountinfo: &str, dir: &Path, uid: u32) -> Option<(String, u64)> {
+    let mut found = None;
+    for line in mountinfo.lines() {
+        let Some((head, tail)) = line.split_once(" - ") else {
+            continue;
+        };
+        let h: Vec<&str> = head.split(' ').collect();
+        let (Some(dev), Some(point)) = (h.get(2), h.get(4)) else {
+            continue;
+        };
+        if Path::new(&unescape_mountinfo(point)) != dir {
+            continue;
+        }
+        let mut t = tail.split(' ');
+        let fstype = t.next().unwrap_or("");
+        let super_opts = t.nth(1).unwrap_or("");
+        let mine = fstype.starts_with("fuse")
+            && super_opts.split(',').any(|o| {
+                o.strip_prefix("user_id=")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    == Some(uid)
+            });
+        let dev = dev
+            .split_once(':')
+            .and_then(|(a, b)| Some(libc::makedev(a.parse().ok()?, b.parse().ok()?)));
+        found = match (mine, dev) {
+            (true, Some(d)) => Some((fstype.to_string(), d)),
+            _ => None,
+        };
+    }
+    found
+}
+
 /// What the FUSE tree of GVfs is, for an app with the permission `gvfs`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum GvfsFuse {
@@ -1172,6 +1207,37 @@ mod tests {
         assert!(network_requested(Some(&conn)));
         let bind: Permissions = toml::from_str("network_bind_tcp = [8080]").unwrap();
         assert!(network_requested(Some(&bind)));
+    }
+
+    #[test]
+    fn the_type_and_device_of_a_fuse_mount_of_the_user() {
+        let info = "36 35 0:30 / /run/user/1000 rw,nosuid shared:1 - tmpfs tmpfs rw,size=1k\n\
+                    8172 39 0:167 / /run/user/1000/gvfs rw,nosuid - fuse.gvfsd-fuse gvfsd-fuse rw,user_id=1000,group_id=1000\n\
+                    8173 39 0:168 / /run/user/1000/doc rw,nosuid - fuse.portal portal rw,user_id=1000,group_id=1000\n";
+        assert_eq!(
+            fuse_mount(info, Path::new("/run/user/1000/gvfs"), 1000),
+            Some(("fuse.gvfsd-fuse".to_string(), libc::makedev(0, 167)))
+        );
+        assert_eq!(
+            fuse_mount(info, Path::new("/run/user/1000/doc"), 1000),
+            Some(("fuse.portal".to_string(), libc::makedev(0, 168)))
+        );
+        // Another user, a folder that is not a mount point, a mount that is not FUSE, a later mount that covers it: none.
+        assert_eq!(
+            fuse_mount(info, Path::new("/run/user/1000/doc"), 1001),
+            None
+        );
+        assert_eq!(
+            fuse_mount(info, Path::new("/run/user/1000/doc/x"), 1000),
+            None
+        );
+        assert_eq!(fuse_mount(info, Path::new("/run/user/1000"), 1000), None);
+        let covered = format!("{info}9000 39 0:200 / /run/user/1000/doc rw - tmpfs tmpfs rw\n");
+        assert_eq!(
+            fuse_mount(&covered, Path::new("/run/user/1000/doc"), 1000),
+            None
+        );
+        assert_eq!(fuse_mount("garbage - x\n", Path::new("/x"), 1000), None);
     }
 
     #[test]

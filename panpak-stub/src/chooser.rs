@@ -20,6 +20,8 @@ use std::{
 
 /// Dialogs a copy may open in a minute.
 const PER_MINUTE: usize = 5;
+/// Drags whose files a copy may retrieve in a minute (each one needs a drag of the user; the limit stops an app that tries keys).
+const DROPS_PER_MINUTE: usize = 20;
 
 type Runner = dyn Fn(&HostCtx, &Call) -> Outcome + Send + Sync;
 /// Where the dialog starts for a folder that the app names (`HostCtx::start_folder`); another one in the tests.
@@ -29,6 +31,7 @@ type Writer = Arc<Mutex<UnixStream>>;
 struct Gate {
     busy: AtomicBool,
     recent: Mutex<VecDeque<Instant>>,
+    per_minute: usize,
 }
 
 /// Lets a dialog go only when none is open and fewer than five were opened in the last minute. Dropping the permit frees the copy.
@@ -47,7 +50,7 @@ impl Gate {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err("a file dialog is already open");
+            return Err("busy");
         }
         let permit = Permit(self.clone());
         let mut r = self.recent.lock().map_err(|_| "internal error")?;
@@ -57,8 +60,8 @@ impl Gate {
         {
             r.pop_front();
         }
-        if r.len() >= PER_MINUTE {
-            return Err("too many file dialogs in a minute");
+        if r.len() >= self.per_minute {
+            return Err("too many in a minute");
         }
         r.push_back(now);
         Ok(permit)
@@ -70,6 +73,7 @@ pub struct Actor {
     notify: bool,
     ctx: Arc<HostCtx>,
     gate: Arc<Gate>,
+    drops: Arc<Gate>,
     runner: Arc<Runner>,
     start: Arc<Start>,
 }
@@ -105,6 +109,12 @@ impl Actor {
             gate: Arc::new(Gate {
                 busy: AtomicBool::new(false),
                 recent: Mutex::new(VecDeque::new()),
+                per_minute: PER_MINUTE,
+            }),
+            drops: Arc::new(Gate {
+                busy: AtomicBool::new(false),
+                recent: Mutex::new(VecDeque::new()),
+                per_minute: DROPS_PER_MINUTE,
             }),
             runner: Arc::new(runner),
             start: Arc::new(|ctx: &HostCtx, p: &str| ctx.start_folder(p)),
@@ -119,6 +129,11 @@ impl Actor {
         let permit = match self.gate.try_enter(Instant::now()) {
             Ok(p) => p,
             Err(why) => {
+                let why = match why {
+                    "busy" => "a file dialog is already open",
+                    "too many in a minute" => "too many file dialogs in a minute",
+                    other => other,
+                };
                 self.refused(&writer, token, why);
                 return;
             }
@@ -170,6 +185,100 @@ impl Actor {
     }
 }
 
+impl Actor {
+    /// A request frame of kind file transfer: the token of the router and the key of a drag. The files
+    /// are retrieved and shared on a thread of their own (a file may sit on a network mount that does not answer); one drag at a time per copy.
+    pub fn retrieve(&self, payload: &[u8], writer: Writer) {
+        let Some((token, raw)) = filechooser::parse_request_payload(payload) else {
+            return;
+        };
+        // The key is checked again here: the router is not trusted to have checked it.
+        let key = match std::str::from_utf8(raw) {
+            Ok(k) if panpak_core::dbus::key_shape_ok(k) => k.to_string(),
+            _ => {
+                eprintln!("panpak: drag refused: the key is malformed");
+                write_answer(&writer, token, 2, None);
+                return;
+            }
+        };
+        let permit = match self.drops.try_enter(Instant::now()) {
+            Ok(p) => p,
+            Err(why) => {
+                eprintln!("panpak: drag refused: {why}");
+                write_answer(&writer, token, 2, None);
+                return;
+            }
+        };
+        let ctx = self.ctx.clone();
+        let notify = self.notify;
+        let spawned = std::thread::Builder::new()
+            .name("drag-files".into())
+            .spawn({
+                let writer = writer.clone();
+                move || {
+                    let outcome = chooserhost::retrieve(&ctx, &key);
+                    drop(permit);
+                    match outcome {
+                        chooserhost::Dropped::Files(uris) => write_parts(&writer, token, &uris),
+                        chooserhost::Dropped::Ended { log, user } => {
+                            eprintln!("panpak: drag: {log}");
+                            // The app gets its answer first: a toolkit waits for it only a few seconds (Qt, 5), and a notification may take longer.
+                            write_answer(&writer, token, 2, None);
+                            if let (Some(u), true) = (user, notify) {
+                                chooserhost::notify(
+                                    &panpak_core::i18n::tr(
+                                        panpak_core::messages::DROP_REFUSED_TITLE,
+                                    ),
+                                    &u,
+                                );
+                            }
+                        }
+                    }
+                }
+            });
+        if spawned.is_err() {
+            write_answer(&writer, token, 2, None);
+        }
+    }
+}
+
+/// The files of a drag, in frames of at most `MAX_FILES` addresses that each fit a frame: every frame but the last has the code `PART`, the last 0.
+fn write_parts(writer: &Writer, token: u32, uris: &[String]) {
+    let fits = |group: &[String], code: u32| {
+        frames::encode_chooser_response(&filechooser::response_text(
+            token,
+            code,
+            Some(&filechooser::result_dict(group, &[])),
+        ))
+        .ok()
+    };
+    let mut frames_out: Vec<Vec<u8>> = Vec::new();
+    let mut group: Vec<String> = Vec::new();
+    for u in uris {
+        group.push(u.clone());
+        if group.len() > filechooser::MAX_FILES || fits(&group, filechooser::PART).is_none() {
+            let last = group.pop().unwrap_or_default();
+            match fits(&group, filechooser::PART) {
+                Some(f) if !group.is_empty() => frames_out.push(f),
+                // One address that does not fit a frame alone: the drag is not given.
+                _ => return write_answer(writer, token, 2, None),
+            }
+            group = vec![last];
+        }
+    }
+    match fits(&group, 0) {
+        Some(f) => frames_out.push(f),
+        None => return write_answer(writer, token, 2, None),
+    }
+    if let Ok(mut w) = writer.lock() {
+        for f in frames_out {
+            if w.write_all(&f).is_err() {
+                return;
+            }
+        }
+    }
+}
+
 /// Answer a request that cannot be served: ended, with a line on standard error.
 pub fn answer_ended(writer: &Writer, payload: &[u8], why: &str) {
     if let Some((token, _)) = filechooser::parse_request_payload(payload) {
@@ -205,6 +314,7 @@ mod tests {
     fn ctx() -> HostCtx {
         HostCtx {
             app_id: "panpak.org.example.App".into(),
+            app_name: "Example".into(),
             runtime_dir: "/run/user/1000".into(),
             writable_roots: Arc::new(OnceLock::new()),
             granted: Arc::new(OnceLock::new()),
@@ -311,6 +421,73 @@ mod tests {
         };
         // The dialog still got the folder, once it was resolved.
         assert_eq!((token, code), (7, 1));
+    }
+
+    /// Every answer frame the actor wrote, as (token, code, number of addresses).
+    fn read_all(mut b: UnixStream) -> Vec<(u32, u32, usize)> {
+        let mut buf = Vec::new();
+        b.read_to_end(&mut buf).unwrap();
+        let mut out = Vec::new();
+        let mut at = 0;
+        while let Ok(Some((r, n))) = frames::parse_response(&buf[at..]) {
+            let (t, c, d) = filechooser::parse_response_text(&r.text).unwrap();
+            let uris = d
+                .and_then(|d| match d {
+                    Value::Array(_, e) => e.into_iter().find_map(|e| match e {
+                        Value::Entry(_, v) => match *v {
+                            Value::Variant(i) => match *i {
+                                Value::Array(_, items) => Some(items.len()),
+                                _ => None,
+                            },
+                            _ => None,
+                        },
+                        _ => None,
+                    }),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            out.push((t, c, uris));
+            at += n;
+        }
+        assert_eq!(at, buf.len(), "bytes that are not a frame");
+        out
+    }
+
+    #[test]
+    fn the_files_of_a_drag_go_in_parts_that_each_fit_a_frame() {
+        let uri =
+            |i: usize, len: usize| format!("file:///run/user/1000/doc/d{i}/{}", "n".repeat(len));
+        // 130 short addresses: parts of 64, the last with the code 0.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &(0..130).map(|i| uri(i, 8)).collect::<Vec<_>>());
+        drop(w);
+        assert_eq!(
+            read_all(b),
+            vec![
+                (9, filechooser::PART, 64),
+                (9, filechooser::PART, 64),
+                (9, 0, 2)
+            ]
+        );
+        // Long addresses: a part ends before the frame would be too large, so it has fewer than 64.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &(0..64).map(|i| uri(i, 1500)).collect::<Vec<_>>());
+        drop(w);
+        let got = read_all(b);
+        assert!(
+            got.len() > 1 && got.iter().all(|(_, _, n)| *n < 64),
+            "{got:?}"
+        );
+        assert_eq!(got.iter().map(|(_, _, n)| n).sum::<usize>(), 64);
+        assert_eq!(got.last().map(|(_, c, _)| *c), Some(0));
+        // One address that cannot fit a frame alone: the drag ends, with no part before it.
+        let (a, b) = UnixStream::pair().unwrap();
+        let w: Writer = Arc::new(Mutex::new(a));
+        write_parts(&w, 9, &[uri(0, 8), uri(1, 40000)]);
+        drop(w);
+        assert_eq!(read_all(b), vec![(9, 2, 0)]);
     }
 
     #[test]
@@ -425,6 +602,7 @@ mod tests {
         let gate = Arc::new(Gate {
             busy: AtomicBool::new(false),
             recent: Mutex::new(VecDeque::new()),
+            per_minute: PER_MINUTE,
         });
         let t0 = Instant::now();
         for i in 0..PER_MINUTE {

@@ -503,6 +503,9 @@ X11 apps and read what is copied in any app.
 The clipboard, measured on GNOME (Fedora Silverblue 45, 2026-12-19, `docs/bench-data/x11-clipboard-2026-12-19/`): an X11 app in the
 view, never in front, read the clipboard and the primary selection that a Wayland app had set, at every try, through the selection
 bridge of Mutter, with the cookie of the session and with an untrusted cookie alike. Other compositors are not measured.
+The same reading of selections would give an X11 app the key of a drag and drop between other windows when it travels over X11 (the
+selection `XdndSelection`), and with it the files of that drag before the app they were meant for: deduced from the rules of X11, not
+measured (KL-7).
 How it controls them, read in the sources, not measured here: `XSendEvent` sends an event to any window of the
 X server with no check on who sends it, and GTK 3 and Qt act on such key events; the fake keys and clicks of XTEST stay in Xwayland,
 unless the compositor set it up to pass them through libei, where GNOME (the RemoteDesktop portal) and KWin ask the user first. Wayland
@@ -1077,6 +1080,83 @@ Status of the project: pre-beta.
   folder gives the app that folder until the grant is taken back (`panpak remove` does it); an app can
   label a dialog badly, as in Flatpak; the dialog of the desktop stays open when the app closes its
   request. Without the document portal the app keeps its toolkit's own dialog.
+  Files dropped on the app (drag and drop) take the same way (docs/FILE-CHOOSER.md §11): the router serves only `RetrieveFiles` of the
+  document portal, and the actor gives each file of the drag to the app as the dialog does, for the session. Residual: the portal does not
+  tell the actor whether the sender opened the transfer for writing, so the app gets write on every file of a drag that the user can write,
+  also when the sender asked for read only. Chromium as a sender does, and so do the apps of KDE Frameworks such as Dolphin
+  (`kurlmimedata.cpp`, read, not measured): there Panpak gives more than Flatpak (owner decision of 2026-12-21). GTK opens every transfer
+  for writing, and so does Qt from 6.12, on Wayland (read; Qt up to 6.11 starts none itself). The key of a drag is a secret only as long as it travels between the two windows: an app
+  that reads it first can take the files (whoever retrieves first gets them, measured on a VM with a sender that uses `autostop`, as GTK does). KDE Frameworks starts a transfer
+  without `autostop`: its key gives the files to every app that has it until the drag, or the content of the clipboard, ends (read, not
+  measured; the same for Flatpak apps). On Wayland the compositor offers the data of a drag
+  to the window under the pointer (the `wl_data_device` protocol; read, not measured). The clipboard is a second way to a key: GTK 4 offers
+  a copied file also as a transfer of the portal, and makes a new writable key each time the type is read (`gdk/filetransferportal.c`,
+  read, not measured). So when the user copies a file in a GTK 4 file manager, an app that reads the clipboard while it is in front (KL-7
+  above: the clipboard is not mediated) can take that file, read and write, without a paste. Flatpak apps can do the same.
+  Predictable keys (CVE-2026-55889): before xdg-desktop-portal 1.22.1 (the commit "file-transfer: Use xdp_generate_key to avoid
+  stealing of transfers", between the tags 1.22.0 and 1.22.1) the key of a transfer is made of decimal digits from `g_random_int`,
+  GLib's Mersenne Twister, which is not a cryptographic generator: from enough of its outputs its state can be rebuilt and the next keys
+  guessed (https://github.com/flatpak/xdg-desktop-portal/security/advisories/GHSA-c5cf-79w8-pvfh). At 1.21.1 the key is four outputs printed as two 64-bit numbers, up to 40 digits (read in
+  `document-portal/file-transfer.c` at the tag; the length varies, since the numbers have no leading zeros: privbus-G.txt gives the
+  length of one key); at 1.18.4 and 1.20.3 it is one 64-bit number (read at the
+  tags). The same process makes the identifier of every new document from the same generator (`document-portal.c`, one 32-bit output
+  printed in hexadecimal, read at 1.18.4 and 1.21.1; at 1.22.1 a random token). Of the systems Panpak looks at, Ubuntu 24.04 and the systems
+  built on it (Linux Mint 22.3, Pop!_OS 24.04, elementary OS 8.1, Zorin OS 18: 1.18.4), Debian 13 (1.20.3) and Ubuntu 26.04 (1.21.1) have
+  such a portal; Fedora Kinoite 45, Aurora, Bazzite and Vanilla OS 2 are known only as 1.22, so they may too. These versions come from a
+  survey of package lists of 2026-12-20 (not in the repository; some deduced from the base system), not measured on each. Ubuntu 26.04 was
+  measured on the maintainer's computer: package 1.21.1+ds-1ubuntu3.1, whose changelog names no fix for it, and keys of decimal digits
+  (docs/bench-data/drag-and-drop-2026-12-21/privbus-G.txt). Fedora 45 has 1.22.1 (measured on the VM). What holds for a Panpak app there:
+  it reaches the document portal only through the router, which serves `RetrieveFiles` alone, one drag at a time and 20 a minute for each
+  copy of the app; the methods that name or add documents (`List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull`) get
+  `ServiceUnknown` from the proxy (measured, privbus-G.txt). It still sees outputs of the generator: the keys of the drags made onto it
+  and of files copied while it is in front (above), and the identifier in the path of every document it is given, up to 4096 in one drag
+  and one for each choice in the file dialog. So collecting outputs is in its reach; whether that is enough to guess another app's key,
+  and to win the race for it with 20 tries a minute, is not measured (deduced from the upstream code). A file it takes that way still passes
+  the rule of the destination below. A Flatpak app calls the portal directly, with no such limit, and a program of the host can too.
+  Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following
+  its links, so the portal stores the path of the file a link points to, with no link in it. The actor opens that path with no link followed
+  at any step: a link found there was put in place after the sender offered the file, and the drag gives nothing (stricter than Flatpak,
+  which gives a link to a file of the same folder; read in `file-transfer.c`). It decides from the destination, on the object it has opened:
+  for a file or folder that the app does not reach in a folder it can write, a drag gives nothing, and a notification says why, for a place
+  of the system (`/proc`, `/sys`, `/dev`, the runtime folder of the user apart from the documents of the portal and the shares below, the
+  rest of `/run` apart from removable drives, a folder of sockets in `/tmp`), a hidden name anywhere in the path, the folders where programs
+  keep their settings and data (the XDG base folders wherever they are, GnuPG, the password store, `~/.var/app`), the folders of programs that
+  the system runs (the folders of the home on `PATH`, `~/bin`, `~/.local/bin`, `~/Applications`) and the launchers directly on the desktop, the
+  home folder or a folder that holds it, a whole main folder, a folder that holds a main folder, a folder of programs or a folder of program
+  data, and a few folders that hold far more than one task needs, as a whole (`/tmp`, `/etc`, `/usr`, `/var`, `/media`, `/mnt`, the root of a
+  share and others: the full list is in PANPAK-FORMAT.md §9.5). The shares of GVfs and kio-fuse of other machines pass, apart from hidden
+  names; an sftp share of this machine (its names, loopback addresses and the addresses of its interfaces) is refused with all it holds,
+  since GVfs follows links on the other side without showing them; an `admin:` share is refused as part of the system. A document of the portal is judged as its real
+  file, which the portal gives in an attribute of the node since xdg-desktop-portal 1.19, and is given read only; the folders of the portal's
+  own tree are refused. The rule and the table of the places it covers, with what Flatpak does at each, are in docs/FILE-CHOOSER.md §11.
+  Measured before and after a first form of the rule with links the app could have planted, 2026-12-21
+  (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt). The rows of the table that a lab can make without a share, a drive or a
+  real sender are cases of tests/privbus.py G (privbus-G.txt in the same folder); the shares, of this machine too, are covered by unit tests
+  of `droprule.rs`, and were tried with the mouse on a VM on 2026-12-22 (docs/bench-data/drag-mouse-vm-2026-12-22/). The portal lists a socket in a folder given through it, but a connection to it is
+  refused (measured from the host on both paths of the document, 2026-12-21, socket-through-portal.txt in the same folder).
+  Residual, by design: an app that makes a link in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
+  gets that file or folder, read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab
+  run before the rule, link-lab.txt in the same folder). Flatpak apps are deduced to get the same through a link (not measured), without the
+  rule. A folder that is given brings all it holds, hidden names inside it too (a project's `.git` or `.env`), and with write the app can make
+  links in it, which a later drag of them would follow as above. In a folder given from a GVfs share of another machine no later drag is
+  needed: GVfs follows links on the other side at once and lets the app make them, so the app may reach all that the remote account reaches
+  there, hidden names included; a file given from such a share could be swapped for a link by an app that can already write beside it.
+  Measured on a VM on 2026-12-22 (docs/bench-data/drag-mouse-vm-2026-12-22/): a Panpak app and a Flatpak app given the same folder of an sftp
+  share of another machine both made links in it and read a hidden file of the remote account through them, and a page in Chromium read it
+  after a drag with the mouse. The same for both. An sftp share of `localhost` on a port forwarded to a VM, a container or another machine is refused too, though its files are not of this
+  machine (a loss against Flatpak): copy the file to an ordinary folder first, or choose it with the file dialog. The rule goes by path: the same files reached another way are not known as
+  such (an SMB or NFS export of the home from this machine, a loopback NFS mount, a bind mount, a hard link, a copy of the home on a drive, a
+  name of the network that leads to this machine without being one of the names or addresses that the system itself knows, such as an alias
+  or a full name only in the DNS, or an address forwarded to it); hidden
+  names stay refused there. `~/.var/app` is refused whole, also its
+  visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
+  against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the
+  portal does not say which real file it is: a drag from a Flatpak app that has the file only through the portal (given by the file dialog
+  or by Open With) gives nothing there. A Flatpak app that reaches the file with its own permissions gives the real path, which is judged as
+  any other file (read in the portal's sources, 1.18.4 to 1.22.1; measured with Loupe and Brave on 1.22.1).
+  An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
+  so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
+  measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's
   browser or mail client open any `http`, `https` or `mailto` address, up to 5 a second at
   first. In practice: it can show a deceptive page; it cannot open files or attach them.
