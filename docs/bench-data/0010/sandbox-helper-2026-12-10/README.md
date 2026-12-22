@@ -25,7 +25,6 @@ output names them so:
 | `chiave2.py` | `tools/chrome_starts.py` |
 | `porta.sh` | `tools/steps.sh` |
 | `profilo-door.sh` | `tools/load-profile.sh` |
-| `ptrace.sh` | `tools/ptrace-steps.sh` (with the cuts written under `ptrace/`) |
 | the folder `chiave/` in paths ("key", of the key test) | kept as it ran |
 | `*-negativi2.txt` | `mount/*-negative.txt` |
 | `Bfix-3-capacita.txt` | `mount/Bfix-3-capabilities.txt` |
@@ -124,22 +123,20 @@ capabilities) whose children run in `panpak-inner` with `sys_admin` and `sys_chr
 **The tracer check and the ptrace rules (`ptrace/`, 2026-12-10).** Build **8191a38** of `proto/door-1012` (the sandbox helper with its new
 name; release build with musl, 8 jobs); the sandbox helper of the runs is the binary built from `tools/sandbox-helper.c` (SHA-256 `d6f355b3...`, `*-facts.txt`),
 installed 0755 by root. VM 24.04 from `base-pulita-profilo-sudo`, VM 26.04 from `base-pulita-sudo`, each started from its snapshot and
-reverted to it at the end. The same changes as above: `/home/user` for the user's home (also in `tools/test-tracer`, which ran with the
-real path) and the title of a new Chrome window in English. Left in the language of the VMs: the titles of four web pages (gnu.org,
+reverted to it at the end. The same changes as above: `/home/user` for the user's home and the title of a new Chrome window in English. Left in the language of the VMs: the titles of four web pages (gnu.org,
 debian.org, flathub.org, mozilla.org; line 2 of `*-F3-use-fix2-summary.txt`) and "Apri file" ("Open file", the title of the file chooser,
 line 5).
-- `tools/tracer.c` (static, musl through zig): forks; the child calls `PTRACE_TRACEME` and executes the target; the parent waits for the
-  stop after the `exec`, prints the label (`/proc/<child>/attr/apparmor/current`) and `CapEff`, `NoNewPrivs`, `Seccomp`, `Seccomp_filters`
-  from `/proc/<child>/status`, then kills the child. With `--stops 2` it lets the child go on (`PTRACE_CONT`, no signal) to the next `exec`
-  stop. It never reads or writes the memory or the registers of the child.
+- The tracer, the profile of the tracer for the control and the script of the steps are not kept in the repository; the results are. The
+  tracer started the target as its traced child and printed, at each stop after an `exec`, the label of the child and the lines `CapEff`,
+  `NoNewPrivs`, `Seccomp` and `Seccomp_filters` of its `/proc/<pid>/status`, then ended it.
 - `tools/panpak-sandbox-helper-fix1`: `tools/panpak-sandbox-helper` with `allow ptrace,` replaced by `allow ptrace (trace, read),` in
   `panpak-sandbox-helper` and `panpak-bwrap`. `tools/panpak-sandbox-helper-fix2`: the same plus
-  `allow ptrace (tracedby, readby) peer=panpak-*,` in both; the text of the decision. `tools/test-tracer`: a profile for the tracer itself
-  (the control with a confined tracer; its name does not start with `panpak-`).
-- `tools/ptrace-steps.sh`: the steps that made these files (`load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5`, `yama`);
+  `allow ptrace (tracedby, readby) peer=panpak-*,` in both; the text of the decision. The control with a confined tracer gave the tracer a
+  profile of its own, `test-tracer` (its name does not start with `panpak-`).
+- The steps that made these files were `load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5` and `yama`;
   F3 is `tools/chrome_starts.py` (`panpak <state> 10`, then `use <state>`). The F3 files keep the probes, the `chrome://sandbox` page of
   the first start and the tally of the ten starts; the real use is one line per key of its JSON. The step `yama` of the run also read
-  the value through another program; those three lines are cut from `*-yama.txt`, the name of that program is cut from the first line of both files, and the command is cut from the script. The same for the step `control-helper`: it first ran the tracer on
+  the value through another program; those three lines are cut from `*-yama.txt`, and the name of that program is cut from the first line of both files. The same for the step `control-helper`: it first ran the tracer on
   another program to print the tracer's own label; those lines (and on 26.04 the DENIED line of that attempt) are cut, and the label
   `test-tracer` shows in the DENIED lines that stay (its rule `/usr/bin/cat ix,` served the cut run). Line 2 of
   `2604-facts.txt` ("false") is the output of a command of the preparation of the VM (a GNOME setting for the window watcher of F3), run in
