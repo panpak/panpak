@@ -3840,7 +3840,6 @@ fn real_main() -> Result<()> {
         access.x11_path = x11_path_display(&tree, &entries);
     }
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
-    let _ = writable_roots.set(access.rw.clone());
     let _ = granted_dirs.set(granted_folders(&man, &granted, &access));
     if !granted.is_empty()
         || man
@@ -3884,6 +3883,9 @@ fn real_main() -> Result<()> {
             _ => {}
         }
     }
+    // The folders the app can write, for the actor of the file dialog and of drags (a link in one of them is not followed): after the folders of GVfs,
+    // which the app can write too.
+    let _ = writable_roots.set(access.rw.clone());
     access.sockets = panpak_core::implied_sockets(
         man.permissions.as_ref(),
         runtime_dir.as_deref(),

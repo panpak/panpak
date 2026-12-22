@@ -1,0 +1,14 @@
+A link in a folder the app can write, dragged later (2026-12-21)
+
+Code: branch portal/drag-and-drop, f4e2d04b with the first review fixes, the test build with fake programs. Machine: Ryzen 7 7735HS,
+Ubuntu 26.04, tests/privbus.py scenario G (lab bus, the real document portal of the machine), n = 1. The case was then taken out of G,
+pending a decision.
+
+Steps: the app gets a folder by a drag (read and write); a link folder/planted -> <home>/.hidden/secret.txt is made in it (on the host, as
+the app could make it through its document path); a sender that opens the files as GTK 4 does (O_PATH without O_NOFOLLOW) drags planted.
+
+Result: the app got a document path ending in secret.txt and read "not for the app". Raw line of the test:
+FAIL: G: a link in a dropped folder was followed: {'count': 1, 'paths': ['/run/user/1000/pkd-5219ujal/doc/8e58c0e9/secret.txt'],
+'in_doc_folder': True, 'content': 'not for the app\n', 'last': 'not for the app\n'}
+
+A link to a folder was not measured; the code exports a folder the same way (read and write where the user can write it).

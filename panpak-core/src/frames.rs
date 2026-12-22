@@ -30,6 +30,8 @@ pub const MAX_CHOOSER_TEXT: usize = 60_000;
 pub const KIND_OPEN_URI: u8 = 1;
 pub const KIND_FILE_CHOOSER: u8 = 2;
 pub const KIND_BROWSER: u8 = 3;
+/// The key of a drag whose files the actor retrieves for the app; the payload is the token of the router and the key, as for a file dialog.
+pub const KIND_FILE_TRANSFER: u8 = 4;
 
 /// How a request ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

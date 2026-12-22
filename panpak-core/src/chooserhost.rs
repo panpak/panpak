@@ -5,6 +5,7 @@
 use crate::dbus::{Connection, Message, Value};
 use crate::docshare::{self, Docs, Refused};
 use crate::filechooser::{self, Call, Method, MAX_FILES};
+use crate::{droprule, i18n, messages as m};
 use anyhow::{bail, Context, Result};
 use std::{path::PathBuf, time::Duration};
 
@@ -19,6 +20,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct HostCtx {
     /// `panpak.<id>`.
     pub app_id: String,
+    /// The name of the app as the user sees it, for the notifications of the actor.
+    pub app_name: String,
     /// `$XDG_RUNTIME_DIR` of the user: the documents appear under `<it>/doc` for the app.
     pub runtime_dir: String,
     /// Folders the app can write on the host (its own, and the user folders and home paths with `rw`): a link inside one of them is not trusted. Set by
@@ -347,6 +350,281 @@ fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
     Ok(Outcome::Done(filechooser::result_dict(&out_uris, &results)))
 }
 
+// ---- Files dropped on the app (drag and drop) -----------------------------------------------------------------------
+
+const FILE_TRANSFER: &str = "org.freedesktop.portal.FileTransfer";
+const DOCS_PATH: &str = "/org/freedesktop/portal/documents";
+/// The most files of one drag: far above what a person drags, only against abuse.
+pub const MAX_DROP_FILES: usize = 4096;
+/// Descriptors in one call of the document portal: GTK sends 16, to stay below the limit of the bus for one message.
+const FDS_PER_CALL: usize = 16;
+
+/// What became of a drag.
+#[derive(Debug)]
+pub enum Dropped {
+    /// The addresses of the files for the app, in the order of the drag.
+    Files(Vec<String>),
+    /// Nothing given: a line for the log and, when the user should read something, a message.
+    Ended { log: String, user: Option<String> },
+}
+
+/// The files of a drag, for the app: `RetrieveFiles` with the key, asked on the host as a host program (the portal then answers with the real paths,
+/// and stops the transfer when it was started with `autostop`, as GTK, Qt 6.12 and Chromium do and KDE Frameworks does not), then each file opened here and shared with the app for the
+/// session, as the file dialog does. A file the app can already reach (under a folder it can write) is given as its real path. Never panics on what the
+/// portal says.
+pub fn retrieve(ctx: &HostCtx, key: &str) -> Dropped {
+    match retrieve_inner(ctx, key) {
+        Ok(f) => Dropped::Files(f),
+        Err(e) => Dropped::Ended {
+            log: format!("{e:#}"),
+            user: e.downcast_ref::<Refused>().map(|r| r.0.clone()),
+        },
+    }
+}
+
+fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
+    let mut conn = Connection::session(CALL_TIMEOUT).context("cannot reach the session bus")?;
+    let r = conn
+        .call(
+            docshare::DOCUMENTS,
+            DOCS_PATH,
+            FILE_TRANSFER,
+            "RetrieveFiles",
+            vec![Value::str(key), Value::Array("{sv}".into(), Vec::new())],
+            vec![],
+        )
+        .map_err(|e| {
+            // The reader of the bus refuses an answer with more than 4096 elements: a drag of more files than that.
+            if e.chain().any(|c| c.is::<crate::dbus::TooManyElements>()) {
+                not_received(ctx, m::DROP_WHY_TOO_MANY, format!("RetrieveFiles: {e:#}"))
+            } else if e
+                .chain()
+                .filter_map(|c| c.downcast_ref::<crate::dbus::DbusError>())
+                .any(|d| {
+                    d.name == "org.freedesktop.DBus.Error.AccessDenied"
+                        && d.text == "Invalid transfer"
+                })
+            {
+                // A key the portal does not know (an app can send any key): nothing to tell the user.
+                e.context("RetrieveFiles")
+            } else {
+                not_received(ctx, m::DROP_WHY_PORTAL, format!("RetrieveFiles: {e:#}"))
+            }
+        })?;
+    let paths: Vec<PathBuf> = match r.body.first() {
+        Some(Value::Array(_, items)) if items.len() <= MAX_DROP_FILES => items
+            .iter()
+            .map(|v| match v {
+                Value::Str(p) if p.starts_with('/') && !p.contains('\0') => Ok(PathBuf::from(p)),
+                _ => bail!("RetrieveFiles gave something that is not a path"),
+            })
+            .collect::<Result<_>>()?,
+        Some(Value::Array(_, items)) => {
+            return Err(not_received(
+                ctx,
+                m::DROP_WHY_TOO_MANY,
+                format!(
+                    "the drag has {} files: at most {MAX_DROP_FILES}",
+                    items.len()
+                ),
+            ));
+        }
+        _ => bail!("RetrieveFiles: unexpected reply"),
+    };
+    if paths.is_empty() {
+        bail!("the drag has no files");
+    }
+    let mut out: Vec<String> = vec![String::new(); paths.len()];
+    let mut to_share: Vec<usize> = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        match docshare::under_roots(p, ctx.roots()) {
+            Some(real) => out[i] = docshare::real_uri(&real),
+            None => to_share.push(i),
+        }
+    }
+    if !to_share.is_empty() {
+        // What the app does not reach yet: the rule of the destination decides (droprule.rs). Without a known home folder or runtime folder nothing
+        // is given, and the user is told.
+        let rules = droprule::Rules::for_session(std::path::Path::new(&ctx.runtime_dir))
+            .map_err(|why| not_received(ctx, why, "the session could not be read".into()))?;
+        let dv = docshare::documents_version(&mut conn)
+            .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
+        // Every file is opened and checked before any is shared: a drag that is refused gives nothing, not the files before the refused one. Each
+        // object is shared through the descriptor that was checked, so nothing is looked up again.
+        ensure_descriptors(to_share.len());
+        let mut items: Vec<docshare::Opened> = Vec::with_capacity(to_share.len());
+        for &i in &to_share {
+            items.push(open_dropped(ctx, &rules, &paths[i])?);
+        }
+        if dv < 4 && items.iter().any(|it| it.is_dir) {
+            return Err(not_received(
+                ctx,
+                m::DROP_WHY_NO_FOLDERS,
+                format!("the document portal has version {dv}: folders need 4"),
+            ));
+        }
+        // A few at a time: the descriptors of one call stay below the limit of the bus.
+        for (part, opened) in to_share
+            .chunks(FDS_PER_CALL)
+            .zip(items.chunks(FDS_PER_CALL))
+        {
+            let mut docs = Docs {
+                conn: &mut conn,
+                version: dv,
+                app_id: &ctx.app_id,
+            };
+            let ids = docs
+                .share_dropped(opened)
+                .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
+            for ((&i, it), id) in part.iter().zip(opened).zip(&ids) {
+                out[i] = filechooser::document_uri(&ctx.runtime_dir, id, &it.name);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Room for `n` more descriptors: the soft limit of this process is raised towards its hard limit when it is lower than what a drag of `n`
+/// files holds open at once (an O_PATH descriptor for each, while all are checked). Best effort: when it cannot be raised, an open fails with
+/// an error and nothing of the drag is given.
+fn ensure_descriptors(n: usize) {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes into the struct given.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
+        return;
+    }
+    let want = (n as libc::rlim_t).saturating_add(256);
+    if lim.rlim_cur < want {
+        lim.rlim_cur = want.min(lim.rlim_max);
+        // SAFETY: setrlimit reads the struct given; a soft limit at most the hard one is always allowed.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lim) };
+    }
+}
+
+/// A drag that gave nothing for a reason that is not the destination: the user is told why; `detail` goes to the log.
+fn not_received(ctx: &HostCtx, reason: &'static str, detail: String) -> anyhow::Error {
+    anyhow::Error::new(Refused(droprule::not_received(&ctx.app_name, reason))).context(detail)
+}
+
+/// A refusal of the rule of the destination, with its text for the user.
+fn refused(text: String) -> anyhow::Error {
+    Refused(text).into()
+}
+
+fn refused_with(
+    ctx: &HostCtx,
+    rules: &droprule::Rules,
+    text: &'static str,
+    place: &std::path::Path,
+) -> anyhow::Error {
+    refused(i18n::fill(
+        &i18n::tr(text),
+        &[
+            ("name", droprule::clean_text(&ctx.app_name)),
+            (
+                "place",
+                droprule::shown(place, rules.homes.first().map(|h| h.path.as_path())),
+            ),
+        ],
+    ))
+}
+
+/// Open one file of a drag and judge it. The path that the portal gave has no link in it (the portal read it from the sender's descriptor), so it
+/// is opened with no link followed at any step: a link there appeared while the file was being passed, and it is refused (a sender could otherwise
+/// swap its file for a link to another file of the user). A document of the portal's own tree (`doc/<id>/...`) stands for a real file: that file
+/// is opened the same way, judged, and given read only (Flatpak gives write only when the sender holds it, and the portal does not say); the
+/// folders of the tree itself are part of the system.
+fn open_dropped(
+    ctx: &HostCtx,
+    rules: &droprule::Rules,
+    path: &std::path::Path,
+) -> Result<docshare::Opened> {
+    use std::os::fd::AsRawFd;
+    let cannot_open = |p: &std::path::Path, e: anyhow::Error| {
+        not_received(ctx, m::DROP_WHY_OPEN, format!("{}: {e:#}", p.display()))
+    };
+    let open = |p: &std::path::Path| -> Result<docshare::Opened> {
+        match docshare::open_no_links(p) {
+            Ok(it) => Ok(it),
+            Err(docshare::NoLinks::Link) => Err(refused_with(ctx, rules, m::DROP_LINK, p)),
+            Err(docshare::NoLinks::Gone) => Err(not_received(
+                ctx,
+                m::DROP_WHY_GONE,
+                format!("{} is not there", p.display()),
+            )),
+            Err(docshare::NoLinks::Other(e)) => Err(cannot_open(p, e)),
+        }
+    };
+    let it = open(path)?;
+    let dev = docshare::device(it.fd.as_raw_fd()).map_err(|e| cannot_open(path, e))?;
+    let doc_dev = rules.documents.as_ref().map(|d| d.1);
+    let in_documents = doc_dev == Some(dev);
+    let (mut it, real) = if in_documents {
+        if !rules.document_node(path) {
+            return Err(refused_with(ctx, rules, m::DROP_SYSTEM, path));
+        }
+        let Some(host) = docshare::document_host_path(&it.fd) else {
+            return Err(refused_with(ctx, rules, m::DROP_DOC_OLD, path));
+        };
+        let real_it = open(&host)?;
+        if Some(docshare::device(real_it.fd.as_raw_fd()).map_err(|e| cannot_open(&host, e))?)
+            == doc_dev
+        {
+            return Err(refused_with(ctx, rules, m::DROP_SYSTEM, &host));
+        }
+        (real_it, host)
+    } else {
+        (it, path.to_path_buf())
+    };
+    // The object that was opened is where the path says: one moved or renamed meanwhile, or deleted meanwhile, is not given.
+    let at = std::fs::read_link(format!("/proc/self/fd/{}", it.fd.as_raw_fd()))
+        .map_err(|e| cannot_open(&real, e.into()))?;
+    if at.as_os_str().as_encoded_bytes().ends_with(b" (deleted)") {
+        return Err(not_received(
+            ctx,
+            m::DROP_WHY_GONE,
+            format!("{} was deleted", real.display()),
+        ));
+    }
+    if at != real {
+        return Err(not_received(
+            ctx,
+            m::DROP_WHY_MOVED,
+            format!("{} is now at {}", real.display(), at.display()),
+        ));
+    }
+    // The portal opens the object to share it: one the user cannot read (a folder also needs search) is not given, with the reason.
+    let mode = if it.is_dir {
+        libc::R_OK | libc::X_OK
+    } else {
+        libc::R_OK
+    };
+    let proc_path = std::ffi::CString::new(format!("/proc/self/fd/{}", it.fd.as_raw_fd()))
+        .map_err(|e| cannot_open(&real, e.into()))?;
+    // SAFETY: a valid C string.
+    if unsafe { libc::access(proc_path.as_ptr(), mode) } != 0 {
+        return Err(cannot_open(&real, std::io::Error::last_os_error().into()));
+    }
+    let socket_folder = || {
+        it.is_dir
+            .then(|| rules.socket_folder(&ctx.app_name, &real, it.fd.as_raw_fd()))
+            .flatten()
+    };
+    if let Some(why) = rules
+        .problem(&ctx.app_name, &real, it.is_dir)
+        .or_else(socket_folder)
+    {
+        return Err(refused(why));
+    }
+    if in_documents {
+        it.writable = false;
+    }
+    Ok(it)
+}
+
 /// Tell the user something in a notification of the desktop (a refused file, a failed argument). Best effort.
 pub fn notify(summary: &str, body: &str) {
     let Ok(mut conn) = Connection::session(CALL_TIMEOUT) else {
@@ -378,7 +656,6 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::Path;
 
-    /// A home with a writable `Downloads`, a read-only `Music` and an ungiven `Private`, in a folder of the test.
     fn lab(tag: &str) -> (PathBuf, Vec<(PathBuf, bool)>) {
         let home = std::env::temp_dir().join(format!("panpak-start-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);

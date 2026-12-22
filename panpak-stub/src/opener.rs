@@ -554,6 +554,19 @@ fn act_loop(
                         }
                         continue;
                     }
+                    if req.kind == frames::KIND_FILE_TRANSFER
+                        && panpak_core::filechooser::parse_request_payload(&req.payload).is_some()
+                    {
+                        match &chooser {
+                            Some(c) => c.retrieve(&req.payload, writer.clone()),
+                            None => crate::chooser::answer_ended(
+                                &writer,
+                                &req.payload,
+                                "this system has no document portal for the app",
+                            ),
+                        }
+                        continue;
+                    }
                     let resp = frames::act(&req, &mut limit, Instant::now(), &mut *target);
                     let ok = writer
                         .lock()

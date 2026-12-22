@@ -148,6 +148,8 @@ pub static ROWS: &[Row] = &[
         "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed.", ""),
     row("launch-files", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open the files you start it with",
         "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.", ""),
+    row("files-dropped", Level::Normal, "document-open-symbolic", "\u{25a4}", "Get the files you drag onto it",
+        "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it.", ""),
     row("url-scheme", Level::Normal, "emblem-symbolic-link", "\u{2197}", "Open the links that start with {subject}:",
         "The links of this kind, in your browser or in other apps, are given to this app.", ""),
     row("printing", Level::Normal, "printer-symbolic", "\u{2399}", "Print on the printers set up on this computer",
@@ -296,12 +298,13 @@ pub fn items(man: &Manifest) -> Vec<Item> {
     items_with(i18n::current(), man, documents_available())
 }
 
-/// `items_in`, and the two file permissions when `documents` says that the system serves them.
+/// `items_in`, and the three file permissions when `documents` says that the system serves them.
 pub fn items_with(lang: Option<&Catalog>, man: &Manifest, documents: bool) -> Vec<Item> {
     let mut out = items_in(lang, man);
     if documents {
         out.push(item(lang, "files-chosen", vec![]));
         out.push(item(lang, "launch-files", vec![]));
+        out.push(item(lang, "files-dropped", vec![]));
         let pos = |id: &str| ROWS.iter().position(|r| r.id == id).unwrap_or(usize::MAX);
         out.sort_by(|a, b| b.level.cmp(&a.level).then(pos(a.id).cmp(&pos(b.id))));
     }
@@ -1544,6 +1547,7 @@ mod tests {
             [
                 ("files-chosen", Level::Normal),
                 ("launch-files", Level::Normal),
+                ("files-dropped", Level::Normal),
                 ("notifications", Level::Normal)
             ]
         );
@@ -1558,7 +1562,8 @@ mod tests {
         assert_eq!(summary(None, &with, ALL, false), "Full isolation");
         assert!(added(&man(""), &m).iter().all(|i| !i.id.ends_with("-files")
             && i.id != "files-chosen"
-            && i.id != "launch-files"));
+            && i.id != "launch-files"
+            && i.id != "files-dropped"));
     }
 
     #[test]

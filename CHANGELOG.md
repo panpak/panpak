@@ -23,6 +23,26 @@
   cannot use it, with the `setfacl` command that allows it, the mask kept at `--x`), and lists the accounts that the ACLs of the folder and of the file let through
   ("Sandbox helper, accounts that can use it: root, ..."; a deleted account by its number). The dialog that installs the files comes in the
   next pull request.
+- **Files can be dragged onto an app** (docs/FILE-CHOOSER.md §11, PANPAK-FORMAT.md §9.5, THREAT-MODEL.md KL-7). An app in the view got
+  nothing from a drop of files from Files or Dolphin: the toolkit asks the document portal for the files of the drag (`RetrieveFiles`), and
+  the app had no document portal on the bus. The router now serves that one call, and answers for the document portal on the bus where it
+  serves the file dialog; the outer runtime retrieves the files on the host and gives each to the app as the file dialog does, for the
+  session: read, and write where the user can write it. The portal does not say whether the sender asked for read only, so such a drag is
+  given as writable too (more than Flatpak, for a drag out of Chromium or Dolphin). The app still cannot start a drag through the portal or
+  add files to one. A Qt app up to 6.11 without KDE Frameworks does not ask the portal: it gets only the addresses of the files, which work in
+  the folders it reaches, as in Flatpak (read in the sources, not measured). The runtime opens each file with no link followed, so a file swapped for a link after the sender offered it gives
+  nothing, and decides from the destination: of what the app does not reach in a folder it can write, a drag never gives a place of the
+  system (`/proc`, `/sys`, `/dev`, the runtime folder of the user, the rest of `/run` apart from removable drives, a folder of sockets in
+  `/tmp`), a hidden name anywhere in the path, the folders where programs keep their settings and data (`~/.var/app` too), the folders of
+  programs on `PATH` with `~/bin` and `~/Applications`, the launchers on the desktop, the home folder or a folder that holds it, a whole main
+  folder (Documents, Pictures and the others) or a folder that holds a main folder, a folder of programs or of program data, or a few wide
+  folders as a whole (`/tmp`, `/etc`, `/media`, the root of a share...), and a notification says why; so does a drag that gives nothing for
+  another reason (a file deleted, moved or unreadable meanwhile, more than 4096 files, the portal). Shares of GVfs and kio-fuse of other
+  machines pass; an sftp share of this machine is refused, files too (they can be dragged from their own folder); a document of the portal
+  (a file the sender reaches only through the portal, as a Flatpak app with a file it was given) is judged as its real file and given read only, and refused with a portal older than 1.19. A link the app made to any other single file or ordinary folder still gives it (known limit). At most 4096 files per drag, one drag of a copy at a time and 20 a minute. A file copied in a GTK 4 file manager travels the same
+  way, so an app in front can take it from the clipboard without a paste, as a Flatpak app can (read in the sources, not measured). The
+  permission screen has a new row for it, "Get the files you drag onto it". Test: `tests/privbus.py` scenario G.
+
 - **Zig is found in one place, for every script.** `scripts/zig-env.sh` looks for it for `build.sh`, `scripts/ci-local.sh`,
   `scripts/repro-build.sh`, `scripts/zig-cc` and `scripts/zig-ar`: `PANPAK_ZIG`, the venv `PANPAK_ZIG_VENV`, `zig` on `PATH`, the venvs
   `.venv-zig` and `target/zig-venv` (the one `build.sh` makes) at the root, the `ziglang` wheel of `python3`, and it takes the first of the

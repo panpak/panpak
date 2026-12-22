@@ -206,6 +206,14 @@ fuzz_target!(|data: &[u8]| {
                     );
                     dialogs.push(*token);
                 }
+                Out::Retrieve { token, key, .. } => {
+                    assert!(
+                        panpak_core::dbus::key_shape_ok(key),
+                        "a key of the wrong shape went to the actor"
+                    );
+                    // The actor answers a drag like a dialog, with parts (code 3) before the last answer.
+                    dialogs.push(*token);
+                }
                 Out::Close(id, _) => {
                     let _ = r.client_gone(*id);
                     ids.retain(|x| x != id);
