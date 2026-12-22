@@ -1,6 +1,6 @@
 # Questions that Panpak asks, with and without `zenity` or `kdialog`
 
-Panpak asks a question in seven places. Each one is a window with two buttons. An eighth message is not a question: the notification that an app did not start (below).
+Panpak asks a question in eight places. Each one is a window with two buttons. An eighth message is not a question: the notification that an app did not start (below).
 
 | Question | When | Buttons |
 |---|---|---|
@@ -9,10 +9,13 @@ Panpak asks a question in seven places. Each one is a window with two buttons. A
 | {app} is in protected mode: update | the author reported a serious problem; the update asks for new permissions | Update / Not now |
 | Turn the internet back on for {app} | the menu action of protected mode | Turn on / Not now |
 | Update {app} | the update asks for new permissions | Update / Not now |
+| {app} needs a permission to protect its web pages | on Ubuntu 24.04 and later, an app with its own sandbox (`inner_sandbox`) starts while the view works and the sandbox helper, its profiles, or the entry of this account are missing (PANPAK-FORMAT.md §9.10, the variant of the dialog of the system permission) | Allow / Start without protection |
 | Web page protection for {app} is not active | an app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) started and its sandbox did not come on: Panpak closed it | Cancel / Start without protection |
 | {app} is no longer in the menu | the start finds the menu entry of the app gone, or hidden by a menu editor (`Hidden=true`); asked once for each app (docs/DESKTOP-INTEGRATION.md, section 4b). A missing launcher alone is not asked: `panpak doctor` says it | Yes, keep it hidden / No, put it back in the menu |
 
 The protection question and the last one differ from the others in one rule: **only a button that was pressed is an answer**. A closed window, a notification that is ignored, dismissed or expired, a window tool that fails, and a window tool that cannot open a display (its status is the same as for a closed window) write nothing. For the protection question, "Cancel" comes first, so Enter presses it, and no answer is "Cancel": the app stays closed, and the terminal has the line "Web page protection for {app} is not active. To turn it on, Panpak needs an update." "Start without protection" starts the app once, with its own sandbox off and the narrower filter of an app without `inner_sandbox`; the question comes back at the next start. For the menu question, the app starts with the portals that need an identity closed, the mark keeps the question from coming at every start, and `panpak doctor` and `panpak inspect` still say what is wrong, with the two ways (`panpak doctor --fix`, `panpak hide <id>`). With `zenity` the two buttons are extra buttons (no OK and no Cancel) and the label of the button that was pressed is the answer. A window tool is used only with a display that can be reached (`WAYLAND_DISPLAY` or a local `DISPLAY` naming a socket that is there; a `DISPLAY` of another host, `host:N`, is taken as reachable); otherwise the question is a notification with two buttons, and with no session bus nothing is asked. `kdialog` is not used for this question.
+
+For the permission question, "Allow" is the default and asks for the password of the system (`pkexec`); when it is given, the start goes on through the sandbox helper. "Start without protection" starts the app once without its own sandbox, as above. A closed window, or a password that is cancelled or wrong, does not start the app, and the question comes back at the next start while the permission is missing.
 
 Seen on a real desktop (Ubuntu 26.04, `zenity` 4.2.1, 2026-11-28): the window has no X (the dialog of `zenity` 4 has no close button; Esc and Alt+F4 close it, and that is no answer), and **Enter presses the first button, "Yes, keep it hidden"**. That is kept on purpose: of the two answers it is the one that does less (the app keeps all its functions and stays out of the menu) and `panpak show <id>` undoes it. On the GNOME notification (Fedora 45, GNOME 51) the buttons still work when the notification is opened from the list later, while the question waits (5 minutes); after that the notification is withdrawn and nothing is written.
 
