@@ -53,6 +53,10 @@ The guest runs `install`, `update`, `rollback`, `update --stage`, `apply`, `remo
 - The check is the store and a start of a small app (400 files, 24 MB), not every byte of a large one.
 - No point and no cycle needed a repair, so the path "error names its repair command" was not exercised by a real loss of power here (the stops of
   `tests/failpoints.py` do exercise it).
+- The file that says whose the data of an app are (PANPAK-FORMAT.md section 6.11), written once for an app that was installed before it existed. *Tested, in isolated homes and with small
+  packages made by the tests:* the process stopped at both named points of that writing (`tests/failpoints.py`), and a file that is cut, empty, edited, missing or cannot be written
+  (`tests/data_owner.py`). No file of the app changed, its place on the disk and its times included, the app started, and the next command finished the work. *Not tested:* a stop at a random
+  moment, a loss of power during it (test 2 was not run again on this code), a virtual machine, the profile of a real browser.
 - Not tested: a real machine with a real power cut, other file systems (the VM test was run on the file system of the guest as it was), other disks.
 
 ## Run them again
