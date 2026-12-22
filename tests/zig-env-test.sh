@@ -4,6 +4,9 @@
 # working tree; the venv of the worktree comes first; without any, zig_check names the main working tree among the places it looked at.
 # A fake Python and a fake Zig stand in for the real ones, so nothing is downloaded or built.
 set -euo pipefail
+# git must act on the repositories of the test only, never on one that the environment names (a hook exports GIT_DIR).
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -47,4 +50,16 @@ check "a worktree finds the venv of the main working tree" "$main/target/zig-ven
 fake_venv "$tmp/wt/.venv-zig"
 check "the venv of the worktree comes first" "$tmp/wt/.venv-zig/zig/zig" "$(search "$tmp/wt")"
 check "the main working tree finds its own venv" "$main/target/zig-venv/zig/zig" "$(search "$main")"
+# A copy that is not a repository of its own, inside another repository with a venv at its root: not a worktree, the venv is not taken.
+outer="$tmp/outer"
+mkdir -p "$outer/copy/scripts" "$outer/copy/tools"
+cp "$here/scripts/zig-env.sh" "$outer/copy/scripts/"
+cp "$here/tools/requirements-zig.txt" "$outer/copy/tools/"
+git -C "$outer" init -q
+fake_venv "$outer/.venv-zig"
+out=$(search "$outer/copy" || true)
+case "$out" in
+  "$outer/.venv-zig/zig/zig") echo "FAIL a copy inside another repository took the venv of that repository"; fail=1 ;;
+  *) echo "ok   a copy inside another repository does not take the venv of that repository" ;;
+esac
 if [ "$fail" = 0 ]; then echo "zig-env PASS"; else echo "zig-env FAIL"; exit 1; fi

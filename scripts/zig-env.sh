@@ -26,10 +26,20 @@ _panpak_zig_of_python() {
   [ -x "$1" ] || command -v "$1" >/dev/null 2>&1 || return 0
   "$1" -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))' 2>/dev/null || true
 }
-# The root of the main working tree when the root is a linked worktree (git is asked only here, and only when it is installed), or nothing.
+# The root of the main working tree when the root of this repository is a linked worktree (`git worktree add`), or nothing. Only then: the
+# root must be the top of its own work tree (a copy inside another repository is not one), and the git folder of the worktree must differ
+# from the common one (they are the same in the main working tree). The variables of the environment that point git elsewhere (GIT_DIR,
+# GIT_COMMON_DIR, GIT_WORK_TREE ...) are ignored for this call. git is asked only here, and only when it is installed.
 _panpak_main_root() {
-  _panpak_common="$(git -C "$PANPAK_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-  [ "${_panpak_common##*/}" = .git ] || return 0
+  command -v git >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2046
+  _panpak_g="$(unset $(git rev-parse --local-env-vars 2>/dev/null); cd "$PANPAK_ROOT" &&
+    git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir 2>/dev/null)" || return 0
+  _panpak_top="$(printf '%s\n' "$_panpak_g" | sed -n 1p)"
+  _panpak_dir="$(printf '%s\n' "$_panpak_g" | sed -n 2p)"
+  _panpak_common="$(printf '%s\n' "$_panpak_g" | sed -n 3p)"
+  [ -n "$_panpak_common" ] && [ "$_panpak_dir" != "$_panpak_common" ] && [ "${_panpak_common##*/}" = .git ] || return 0
+  [ "$(cd "$_panpak_top" 2>/dev/null && pwd -P)" = "$(cd "$PANPAK_ROOT" && pwd -P)" ] || return 0
   _panpak_main="${_panpak_common%/.git}"
   [ "$(cd "$_panpak_main" 2>/dev/null && pwd -P)" != "$(cd "$PANPAK_ROOT" && pwd -P)" ] || return 0
   printf %s "$_panpak_main"
