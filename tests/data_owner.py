@@ -296,6 +296,22 @@ def first_use(lab, a1):
     print('  data of a package file started by itself are found by the install; `data clear` does not run under a copy of the app PASS')
 
 
+def nothing_runs(lab):
+    """The work after a start is detached: it may still write in the folder of the test, which goes away when the test ends."""
+    home = b'HOME=' + os.fsencode(lab.env['HOME'])
+    for _ in range(300):
+        left = []
+        for pid in filter(str.isdigit, os.listdir('/proc')):
+            try:
+                if home in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0'):
+                    left.append(Path(f'/proc/{pid}/cmdline').read_bytes())
+            except OSError:
+                pass
+        if not left:
+            return
+        subprocess.run(['sleep', '0.1'], check=True)
+    raise AssertionError(f'still running 30 s after the start: {left}')
+
 
 def by_a_start(lab):
     """Last: the work after a start goes on beside the test."""
@@ -310,6 +326,7 @@ def by_a_start(lab):
             break
         subprocess.run(['sleep', '0.1'], check=True)
     assert lab.fields()['key'] == pub, 'the start did not write it'
+    nothing_runs(lab)
     print('  a start writes the file of an app that has none, beside itself PASS')
 
 
