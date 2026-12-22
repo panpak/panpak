@@ -88,6 +88,59 @@ pub fn refused(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The folder where the package of Panpak installs the programs of Panpak that root owns (the sandbox helper, PANPAK-FORMAT.md §9.10). It is
+/// looked in only for those programs ([`panpak_program`]), never by [`find`].
+pub const PANPAK_PROGRAMS_DIR: &str = "/usr/libexec/panpak";
+
+/// Where a program of Panpak that root installs stands, seen from this account ([`panpak_program`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Its path: it passes the checks of the programs of the system and is the same path after the links.
+    Found(PathBuf),
+    /// Its folder passes the checks and this account may not enter it (the ACL of the folder has no entry for it).
+    Hidden,
+    /// Anything else: no such file, a link, or a file or a folder on its way that does not pass the checks.
+    Missing,
+}
+
+/// The program `name` of Panpak that root installs: only in [`PANPAK_PROGRAMS_DIR`], with the checks of [`find`], and never through a link
+/// (an AppArmor profile attaches to it by its path). In a build for the tests that is given a folder of fake programs, only that folder.
+pub fn panpak_program(name: &str) -> Place {
+    #[cfg(feature = "test-fake-programs")]
+    match fake_dir() {
+        Some(Ok(d)) => {
+            // SAFETY: geteuid has no preconditions.
+            let me = unsafe { libc::geteuid() };
+            return place_in(&d, name, me, Some(&d));
+        }
+        Some(Err(())) => return Place::Missing,
+        None => {}
+    }
+    place_in(Path::new(PANPAK_PROGRAMS_DIR), name, 0, None)
+}
+
+/// [`panpak_program`] with the folder, the owner and the top of the check of the folders as parameters (the tests).
+pub(crate) fn place_in(dir: &Path, name: &str, owner: u32, top: Option<&Path>) -> Place {
+    if !plain(name) {
+        return Place::Missing;
+    }
+    let p = dir.join(name);
+    match std::fs::symlink_metadata(&p) {
+        Ok(m) if m.file_type().is_file() => match checked(&p, owner, top) {
+            Some(real) if real == p => Place::Found(real),
+            _ => Place::Missing,
+        },
+        Err(e)
+            if e.kind() == std::io::ErrorKind::PermissionDenied
+                && std::fs::canonicalize(dir).is_ok_and(|real| real == dir)
+                && folders_ok(Some(dir), owner, top) =>
+        {
+            Place::Hidden
+        }
+        _ => Place::Missing,
+    }
+}
+
 /// The program of the system at the fixed path `p`, with the checks of [`find`] (its real path, after the links), never a fake program of the
 /// tests: for a program that runs another one at a path that cannot change, as the sandbox helper runs `/usr/bin/bwrap` (its AppArmor profile
 /// names that path).
@@ -161,17 +214,24 @@ fn checked(p: &Path, owner: u32, top: Option<&Path>) -> Option<PathBuf> {
     if !m.is_file() || m.uid() != owner || m.mode() & 0o022 != 0 || m.mode() & 0o111 == 0 {
         return None;
     }
-    let mut dir = real.parent();
+    folders_ok(real.parent(), owner, top).then_some(real)
+}
+
+/// Whether `dir` and every folder above it (up to `top`, not included) belong to `owner` or root and others cannot write them, or can only
+/// with the sticky bit.
+fn folders_ok(mut dir: Option<&Path>, owner: u32, top: Option<&Path>) -> bool {
     while let Some(d) = dir.filter(|d| top.is_none_or(|t| d.starts_with(t) && *d != t)) {
-        let m = std::fs::metadata(d).ok()?;
+        let Ok(m) = std::fs::metadata(d) else {
+            return false;
+        };
         let others_write = m.mode() & 0o022 != 0;
         let sticky = m.mode() & 0o1000 != 0;
         if (m.uid() != owner && m.uid() != 0) || (others_write && !sticky) {
-            return None;
+            return false;
         }
         dir = d.parent();
     }
-    Some(real)
+    true
 }
 
 #[cfg(test)]
@@ -295,6 +355,76 @@ mod tests {
     }
 
     #[test]
+    fn a_program_of_panpak_is_taken_only_from_its_folder_with_the_checks_and_never_through_a_link()
+    {
+        assert_eq!(PANPAK_PROGRAMS_DIR, "/usr/libexec/panpak");
+        let root_file = |p: &&Path| {
+            std::fs::symlink_metadata(p)
+                .is_ok_and(|m| m.file_type().is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
+        };
+        let split = |p: &Path| {
+            (
+                p.parent().unwrap().to_path_buf(),
+                p.file_name().unwrap().to_str().unwrap().to_string(),
+            )
+        };
+        // A file of root that is not a link, in folders of root.
+        if let Some(f) = ["/usr/bin/bash", "/usr/bin/dash", "/usr/bin/env"]
+            .into_iter()
+            .map(Path::new)
+            .find(root_file)
+        {
+            let (d, n) = split(f);
+            assert_eq!(place_in(&d, &n, 0, None), Place::Found(f.to_path_buf()));
+        }
+        // A link of root in a folder of root: never taken, even when what it leads to would pass.
+        if let Some(l) = ["/usr/bin/sh", "/bin/sh", "/usr/bin/python3"]
+            .into_iter()
+            .map(Path::new)
+            .find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        {
+            let (d, n) = split(l);
+            assert_eq!(place_in(&d, &n, 0, None), Place::Missing);
+        }
+        for bad in ["", ".", "..", "a/b"] {
+            assert_eq!(
+                place_in(Path::new("/usr/bin"), bad, 0, None),
+                Place::Missing,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            place_in(Path::new("/nonexistent"), "sandbox-helper", 0, None),
+            Place::Missing
+        );
+        // A file of this user: missing for root's folder of programs, found when the owner is this user (the fake programs of the tests).
+        if uid() != 0 {
+            let base = scratch("own");
+            let mine = program(&base, "sandbox-helper", 0o755)
+                .canonicalize()
+                .unwrap();
+            assert_eq!(place_in(&base, "sandbox-helper", 0, None), Place::Missing);
+            let real_base = base.canonicalize().unwrap();
+            assert_eq!(
+                place_in(&real_base, "sandbox-helper", uid(), Some(&real_base)),
+                Place::Found(mine)
+            );
+            let _ = std::fs::remove_dir_all(&base);
+        }
+        // A folder of root that this account cannot enter: hidden, not missing (`/root` on the usual systems; nothing to check elsewhere).
+        let hidden = Path::new("/root/sandbox-helper");
+        let closed = std::fs::symlink_metadata("/root")
+            .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
+            && matches!(std::fs::symlink_metadata(hidden), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+        if closed {
+            assert_eq!(
+                place_in(Path::new("/root"), "sandbox-helper", 0, None),
+                Place::Hidden
+            );
+        }
+    }
+
+    #[test]
     fn a_program_at_a_fixed_path_has_the_checks_of_the_programs_of_the_system() {
         // A file of root in folders of root passes; the real path after the links is given.
         let sh = at_fixed_path(Path::new("/bin/sh")).expect("/bin/sh of the system");
@@ -320,10 +450,20 @@ mod tests {
         std::fs::create_dir(&fake).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let sh = program(&fake, "sh", 0o755).canonicalize().unwrap();
+        let helper = program(&fake, "sandbox-helper", 0o755)
+            .canonicalize()
+            .unwrap();
         let system_sh = find("sh").expect("sh");
+        let system_helper = panpak_program("sandbox-helper");
         std::env::set_var("PANPAK_TEST_TOOLS_DIR", &fake);
         if READS_FAKE_PROGRAMS {
             assert_eq!(find("sh"), Some(sh.clone()));
+            // A program of Panpak: the fake one, and never the one installed on this machine.
+            assert_eq!(
+                panpak_program("sandbox-helper"),
+                Place::Found(helper.clone())
+            );
+            assert_eq!(panpak_program("other"), Place::Missing);
             // A program that is not in the folder: the system's for `find`, none at all where a real dialog must never show.
             assert!(find("ls").is_some());
             assert_eq!(find_only_fake_when_set("ls"), None);
@@ -335,10 +475,12 @@ mod tests {
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o775)).unwrap();
             assert_eq!(find("sh"), None);
             assert_eq!(find_only_fake_when_set("ls"), None);
+            assert_eq!(panpak_program("sandbox-helper"), Place::Missing);
         } else {
             // A release: the variable changes nothing.
             assert_eq!(find("sh"), Some(system_sh.clone()));
             assert!(find_only_fake_when_set("ls").is_some());
+            assert_eq!(panpak_program("sandbox-helper"), system_helper);
         }
         std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
     }

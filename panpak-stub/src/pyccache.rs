@@ -544,7 +544,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         tree_link: Some(at(&canon(c.tree))),
         cameras: Vec::new(),
         env: Vec::new(),
-        bwrap: panpak_core::BWRAP,
+        own_sandbox: false,
         stub,
         fd: job_fd.as_raw_fd(),
         systemd_run: None,

@@ -25,8 +25,12 @@ pub fn bwrap_command() -> anyhow::Result<Command> {
 }
 
 /// Panpak's sandbox helper (PANPAK-FORMAT.md §9.10), installed by root: it runs `/usr/bin/bwrap` for the view of an app with its own sandbox
-/// on a system where AppArmor takes the capabilities of a user namespace away.
+/// on a system where AppArmor takes the capabilities of a user namespace away. Its place, for the texts; it is found by
+/// [`crate::hostprog::panpak_program`].
 pub const SANDBOX_HELPER: &str = "/usr/libexec/panpak/sandbox-helper";
+
+/// The name of the sandbox helper in [`crate::hostprog::PANPAK_PROGRAMS_DIR`].
+const SANDBOX_HELPER_NAME: &str = "sandbox-helper";
 
 /// The loaded profiles of AppArmor, one folder each (`<name>.<n>`, with the files `name` and `mode`), readable by every user.
 pub const APPARMOR_PROFILES: &str = "/sys/kernel/security/apparmor/policy/profiles";
@@ -56,67 +60,60 @@ pub fn userns_restricted() -> bool {
 
 /// The state of the sandbox helper of this system ([`HelperState`]).
 pub fn helper_state() -> HelperState {
-    helper_state_at(Path::new(SANDBOX_HELPER), Path::new(APPARMOR_PROFILES))
+    helper().0
 }
 
-/// [`helper_state`] for a file and a folder of profiles given (tests).
-pub fn helper_state_at(helper: &Path, profiles: &Path) -> HelperState {
-    let place = helper_place(helper);
-    if place == Place::Missing {
-        return HelperState::Missing;
-    }
-    if !helper_profiles_loaded(profiles) {
-        return HelperState::NotLoaded;
-    }
-    if place == Place::Hidden || !may_execute(helper) {
-        return HelperState::NotAllowed;
-    }
-    HelperState::Usable
+/// The state of the sandbox helper and, when it is usable, its path: one search, the one of the programs of the system
+/// ([`crate::hostprog::panpak_program`]), for the stub and for `doctor`.
+fn helper() -> (HelperState, Option<PathBuf>) {
+    state_of(
+        crate::hostprog::panpak_program(SANDBOX_HELPER_NAME),
+        Path::new(APPARMOR_PROFILES),
+    )
 }
 
-/// The program that builds the view of an app: the sandbox helper for an app with its own sandbox (`own`) when it is usable, otherwise
-/// `/usr/bin/bwrap`, as for every other app. Without the sandbox helper such an app then fails its test child where AppArmor takes the
+/// The state from the place of the file and the folder of the loaded profiles.
+fn state_of(place: crate::hostprog::Place, profiles: &Path) -> (HelperState, Option<PathBuf>) {
+    use crate::hostprog::Place;
+    match place {
+        Place::Missing => (HelperState::Missing, None),
+        _ if !helper_profiles_loaded(profiles) => (HelperState::NotLoaded, None),
+        Place::Hidden => (HelperState::NotAllowed, None),
+        Place::Found(p) if !may_execute(&p) => (HelperState::NotAllowed, None),
+        Place::Found(p) => (HelperState::Usable, Some(p)),
+    }
+}
+
+/// [`helper_state`] for a file and a folder of profiles given (tests): the file is looked for in its own folder, with the checks of the
+/// programs of the system.
+#[cfg(test)]
+fn helper_state_at(helper: &Path, profiles: &Path) -> HelperState {
+    state_of(place_of(helper), profiles).0
+}
+
+#[cfg(test)]
+fn place_of(helper: &Path) -> crate::hostprog::Place {
+    match (helper.parent(), helper.file_name().and_then(|n| n.to_str())) {
+        (Some(dir), Some(name)) => crate::hostprog::place_in(dir, name, 0, None),
+        _ => crate::hostprog::Place::Missing,
+    }
+}
+
+/// The command that builds the view of an app: the sandbox helper for an app with its own sandbox (`own`) when it is usable, otherwise `bwrap`
+/// of the system, as for every other app. Without the sandbox helper such an app then fails its test child where AppArmor takes the
 /// capabilities away, and the person is told why.
-pub fn bwrap_for(own: bool) -> &'static str {
-    if own && helper_state() == HelperState::Usable {
-        SANDBOX_HELPER
-    } else {
-        BWRAP
+pub fn view_command(own: bool) -> anyhow::Result<Command> {
+    if own {
+        if let (HelperState::Usable, Some(p)) = helper() {
+            return Ok(Command::new(p));
+        }
     }
-}
-
-/// Where the file of the sandbox helper stands, seen from this account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// A regular file (not a link: AppArmor attaches the profile by the path it resolves), owned by root and not writable by group or others,
-    /// in a folder with the same properties; so only root can have put it there or change it.
-    Found,
-    /// The folder is in place and this account may not enter it: the ACL of the folder has no entry for it (and the file has none either).
-    Hidden,
-    /// Anything else.
-    Missing,
-}
-
-/// The [`Place`] of the file. With an ACL, the group bits of the mode are its mask, so a write right given to anyone shows there.
-fn helper_place(helper: &Path) -> Place {
-    let root_only = |m: &fs::Metadata| m.uid() == 0 && m.mode() & 0o022 == 0;
-    let dir = helper
-        .parent()
-        .and_then(|d| fs::symlink_metadata(d).ok())
-        .is_some_and(|m| m.file_type().is_dir() && root_only(&m));
-    if !dir {
-        return Place::Missing;
-    }
-    match fs::symlink_metadata(helper) {
-        Ok(m) if m.file_type().is_file() && root_only(&m) => Place::Found,
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Place::Hidden,
-        _ => Place::Missing,
-    }
+    bwrap_command()
 }
 
 #[cfg(test)]
 fn helper_in_place(helper: &Path) -> bool {
-    helper_place(helper) == Place::Found
+    matches!(place_of(helper), crate::hostprog::Place::Found(_))
 }
 
 /// Who may run the sandbox helper, read from the ACLs of its folder and of the file (PANPAK-FORMAT.md §9.10), for `doctor`: the accounts and
@@ -1207,7 +1204,7 @@ mod tests {
         if !closed {
             return;
         }
-        assert_eq!(super::helper_place(helper), super::Place::Hidden);
+        assert_eq!(super::place_of(helper), crate::hostprog::Place::Hidden);
         let t = std::env::temp_dir().join(format!("panpak-aahidden-{}", std::process::id()));
         let _ = fs::remove_dir_all(&t);
         assert_eq!(
@@ -1282,7 +1279,12 @@ mod tests {
         assert!(!super::helper_in_place(Path::new("/")));
         fs::remove_dir_all(&t).unwrap();
         // For every app but one with its own sandbox the choice is bwrap, whatever the system has.
-        assert_eq!(super::bwrap_for(false), BWRAP);
+        assert_eq!(
+            super::view_command(false)
+                .ok()
+                .map(|c| PathBuf::from(c.get_program())),
+            super::bwrap()
+        );
     }
     use super::*;
     use std::os::unix::fs::PermissionsExt;

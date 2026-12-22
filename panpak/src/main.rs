@@ -8093,7 +8093,7 @@ fn own_sandbox_probe_in_view() -> bool {
     let Ok(me) = std::env::current_exe() else {
         return false;
     };
-    let Ok(mut bwrap) = panpak_core::bwrap_command() else {
+    let Ok(mut bwrap) = panpak_core::view_command(true) else {
         return false;
     };
     bwrap

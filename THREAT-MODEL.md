@@ -468,7 +468,10 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   `panpak doctor` names it; where it only skips a step (`update-desktop-database`, `gsettings`, `ldconfig`, `lpstat`, `systemctl`, the
   notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing. The sandbox helper
   (`PANPAK-FORMAT.md` §9.10) runs only `/usr/bin/bwrap`, the path that its AppArmor profile names, and checks that file and its folders
-  with the same rules before it runs it.
+  with the same rules before it runs it. The programs of Panpak that root installs (today the sandbox helper) are taken only from
+  `/usr/libexec/panpak`, with the same rules and never through a link (its profile attaches by path); that folder is not looked in for any
+  other program. A folder of root that this account cannot enter (the ACL of the sandbox helper has no entry for it) is told apart from a
+  missing file, so that `doctor` says which.
   Each search reads the metadata of the file and of every folder on its way: measured 2026-12-20 on commit 56ade91c of this change, 8 to 14 µs for one,
   warm (Ryzen 7 7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
   A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.

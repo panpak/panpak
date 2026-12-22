@@ -14,8 +14,10 @@
   `REPRODUCIBLE-HASHES.md` has its hash. Nothing runs it yet: the use in the view, the dialogs and `doctor` come in the next pull request.
 - **The view of an app with its own sandbox goes through the sandbox helper where it is usable** (PANPAK-FORMAT.md §9.10). Where the file and
   its folder are owned by root and writable by no other account, the three profiles are loaded in enforce mode and this account may run the
-  file, the runtime starts the view of an app with `inner_sandbox` through `/usr/libexec/panpak/sandbox-helper` instead of `/usr/bin/bwrap`;
-  every other app, and every app elsewhere, still uses `/usr/bin/bwrap`. `panpak doctor` says why the web page protection is not available
+  file, the runtime starts the view of an app with `inner_sandbox` through `/usr/libexec/panpak/sandbox-helper` instead of `bwrap`;
+  every other app, and every app elsewhere, still uses `bwrap` of the system. The sandbox helper is found by the one search of the programs
+  of the system (`hostprog::panpak_program`), with `/usr/libexec/panpak` as the one more folder for the programs of Panpak that root
+  installs, for the stub and `doctor` alike; a build for the tests takes it from the folder of fake programs when one is given. `panpak doctor` says why the web page protection is not available
   on a system where AppArmor restricts user namespaces (the sandbox helper is not installed, its profiles are not loaded, or this account
   cannot use it, with the `setfacl` command that allows it, the mask kept at `--x`), and lists the accounts that the ACLs of the folder and of the file let through
   ("Sandbox helper, accounts that can use it: root, ..."; a deleted account by its number). The dialog that installs the files comes in the

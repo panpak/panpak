@@ -518,8 +518,9 @@ pub struct ViewPlan {
     /// Variables given to `bwrap` itself, and so to the init of the view: the id of the app and the mark of a start without protection, which
     /// `inspect` reads there (PANPAK-FORMAT.md §9.10). The app gets the same values from the job.
     pub env: Vec<(String, String)>,
-    /// The program that builds the view: `/usr/bin/bwrap`, or the sandbox helper for an app with its own sandbox (`panpak_core::bwrap_for`).
-    pub bwrap: &'static str,
+    /// The app has its own sandbox: the view is built through the sandbox helper when it is usable, otherwise with `bwrap` of the system
+    /// (`panpak_core::view_command`).
+    pub own_sandbox: bool,
     pub stub: PathBuf,
     pub fd: i32,
     /// A sealed memfd with `SYSTEMD_RUN`, mounted read-only on `/usr/bin/systemd-run` (a converted app, when the host has the program; PANPAK-FORMAT.md
@@ -1382,11 +1383,13 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = panpak_core::bwrap_command()?
+    let mut cmd = panpak_core::view_command(plan.own_sandbox)?;
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let err = cmd
         .args(&args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .exec();
-    bail!("cannot run bwrap: {err}")
+    bail!("cannot run {program}: {err}")
 }
 
 static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -1432,12 +1435,15 @@ pub fn run_bwrap<K>(
     // The standard error of the app goes through a pipe to this process only when `capture` is asked and it is not a terminal (an app that writes to a terminal keeps its
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
-    let mut cmd = panpak_core::bwrap_command()?;
+    let mut cmd = panpak_core::view_command(plan.own_sandbox)?;
+    let program = cmd.get_program().to_string_lossy().into_owned();
     cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
-    let mut child = cmd.spawn().context("cannot run bwrap")?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("cannot run {program}"))?;
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {
@@ -1934,7 +1940,7 @@ mod tests {
             tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
             cameras: Vec::new(),
             env: Vec::new(),
-            bwrap: panpak_core::BWRAP,
+            own_sandbox: false,
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
             systemd_run: None,

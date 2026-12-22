@@ -215,6 +215,8 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         tree_link: Some(p.tree.to_path_buf()),
         cameras: Vec::new(),
         env: Vec::new(),
+        // The probe is not an app with its own sandbox: bwrap of the system, as for every other app.
+        own_sandbox: false,
         stub,
         fd: -1,
         systemd_run: None,

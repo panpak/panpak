@@ -3432,9 +3432,13 @@ password), by the command that `panpak doctor` gives (`setfacl` with the mask `-
 of an account: when an account is deleted its entry stays and would serve a later account with the same number, so `panpak doctor`, which
 lists the accounts that the ACL lets through, names such an entry as an account that no longer exists. Where the file system has no ACLs,
 `setfacl` fails, the step stops with that error, and the state stays the one of an account without an entry. What the sandbox helper gives to an account with an entry, and what the ACL does not close, is in THREAT-MODEL.md,
-KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the file and its folder are owned by root
-and writable by no other account, the three profiles are loaded in enforce mode (read from `/sys/kernel/security/apparmor/policy/profiles/`),
-and this account may run the file. Every other app, and that app without them, uses `/usr/bin/bwrap`. The
+KL-41. The runtime finds the sandbox helper as it finds every program of the system that it runs (THREAT-MODEL.md §2.7), with one more
+folder that is looked in only for the programs of Panpak that root installs, `/usr/libexec/panpak`: the file, not a link, owned by root and
+writable by no other account, in folders with the same properties up to `/`. The stub and `panpak doctor` use the same search. The runtime
+starts the view of an app with `inner_sandbox` through the sandbox helper only when the file passes, the three profiles are loaded in enforce
+mode (read from `/sys/kernel/security/apparmor/policy/profiles/`), and this account may run the file. Every other app, and that app without
+them, uses `bwrap` of the system. A build for the tests with the feature `test-fake-programs` takes the sandbox helper from the folder of fake
+programs when one is given, as every other program; the build that users run has no such feature (`scripts/check-no-fake-programs.sh`). The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `setfacl`, `apparmor_parser`); how
 one password covers its steps, and how it refuses links and files that are not regular, are written with the code (THREAT-MODEL.md,
