@@ -521,7 +521,7 @@ decides from the destination (**Destination**, below).
 | a main folder that is a link to another folder (`~/Music` → `~/disk/Music`): a file in it, and the folder | the file; nothing for the folder | G |
 | a file swapped for a link after the sender offered it | nothing; a notification says why | G |
 | a file deleted after the sender offered it; 4097 files | nothing; a notification says why | G |
-| a document of the portal (as a drag from a Flatpak app) of a plain file, and of a hidden file | the plain file, read only; nothing for the hidden one | G (xdg-desktop-portal 1.21.1) |
+| a document of the portal (a file the sender reaches only through the portal) of a plain file, and of a hidden file | the plain file, read only; nothing for the hidden one | G (xdg-desktop-portal 1.21.1) |
 | the folder of a document in the portal's own tree (`doc/<id>`) | nothing; a notification says why | G |
 | a file the user can no longer read (its mode changed after the sender offered it) | nothing; a notification says why | G |
 | a folder that holds a main folder (`~/disk` with `~/disk/Music`), a folder of programs on `PATH` (`~/src/tools` with `bin` on `PATH`, and `~/src`), moved program data (`~/sync` with the password store in it); the files next to them | nothing for the folders, with a notification; the files | G (the data folder itself cannot move in the lab, since Panpak keeps its apps there: the password store takes its place, read by the same rule) |
@@ -561,7 +561,7 @@ the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets f
 | `/proc`, `/sys`, `/dev`, the runtime folder of the user and `/run/user/<uid>`, the rest of `/run` apart from `/run/media` | refused | given |
 | a share of another machine in GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when the table of mounts shows a FUSE mount of the user there: its files and folders | given | given |
 | a share of this machine as any user (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, a name of the machine as the system knows it, a loopback or unspecified address, an address of an interface), or `admin:` | refused, files too: drag them from their own folder | given |
-| a document of the portal (`$XDG_RUNTIME_DIR/doc/<id>/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | a grant of the real file: the same document for a document of one file, a new document for a file inside a document of a folder (read in the portal's sources, not measured) |
+| a document of the portal (`$XDG_RUNTIME_DIR/doc/<id>/...`: a file the sender reaches only through the portal, as a Flatpak app does with a file it was given by the file dialog or by Open With) | judged as its real file, given read only; refused with a portal older than 1.19 | a grant of the real file: the same document for a document of one file, a new document for a file inside a document of a folder (read in the portal's sources, not measured) |
 | the folders of the portal's own tree (`doc`, `doc/<id>`, `doc/by-app/...`) | refused | given (deduced) |
 | a file or folder swapped for a link after the sender offered it | refused | a link to a file of the same folder is given |
 
@@ -576,8 +576,15 @@ gives it that file or folder if the user drags the link onto it; a folder that i
 rule goes by path, so the same files reached another way (an SMB or NFS export of the home from this machine, a bind mount, a hard link, a
 port of another machine forwarded to this one, a share by a name of this machine that only the DNS knows) are not known as such; a share of `localhost` on a port forwarded to a VM or a container is
 refused (copy the file to an ordinary folder, or choose it with the dialog); in a folder given from a GVfs share of another machine the app
-may reach, through links, all that the remote account reaches (deduced, as for a Flatpak app; not measured); `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
+may reach, through links, all that the remote account reaches (measured on a VM, the same for a Flatpak app); `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
 older than 1.19 a document of the portal is refused.
+
+**Flatpak apps as senders.** The portal records the path of the file that the sender opened, turned into a path of this machine, and
+gives it as it is to an app that it does not see as sandboxed, which is how the router takes the files for a Panpak app
+(`xdp_app_info_get_path_for_fd` and `file_transfer_execute`, the same in xdg-desktop-portal 1.18.4, 1.21.1 and 1.22.1). A Flatpak app
+that reaches the file with its own permissions (`filesystems=host`, `xdg-download`, the home) gives the real path, judged as any other
+file (measured with the mouse from Loupe and from the downloads of Brave). A Flatpak app that has the file only through the portal gives a
+document of the portal, judged as above, and refused with a portal older than 1.19 (Ubuntu 24.04 has 1.18.4).
 
 **Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
 in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps
@@ -588,6 +595,9 @@ calls of one connection waiting in the router. The documents are for the session
 
 **The VM** is Fedora Silverblue 45 with xdg-desktop-portal 1.22.1 and Flatpak 1.18.4, on 2026-12-21, with two probe apps and a Flatpak app and
 a script that plays a GTK 4 sender (`docs/bench-data/drag-and-drop-2026-12-21/`). G is the private bus lab with the real document portal of
-the machine. Not measured: a real file manager as the sender and a real toolkit as the receiver (the drag with the mouse from Files to
-Chromium is planned with the maintainer before the merge), the end of a transfer when its sender goes away, a drag on X11 (XDND), a Flatpak
-app as the sender.
+the machine. With the mouse, on the same VM on 2026-12-22, Files as the sender and Chromium as the receiver
+(`docs/bench-data/drag-mouse-vm-2026-12-22/`): files and folders arrive from the home, from a USB drive, from an sftp share of another
+machine, from Recent and from the results of a search, and a file copied in Files arrives with a paste; files arrive from Loupe and from
+Brave, both Flatpak; the trash gives nothing (Files offers only `trash://` addresses and no transfer, so the runtime sees nothing); an sftp
+share of this machine is refused with its notification. Not measured: the end of a transfer when its sender goes away, a drag on X11 (XDND),
+Dolphin as the sender, a Flatpak app that has the file only through the portal as the sender.

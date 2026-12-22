@@ -1128,7 +1128,7 @@ Status of the project: pre-beta.
   Measured before and after a first form of the rule with links the app could have planted, 2026-12-21
   (docs/bench-data/drag-and-drop-2026-12-21/destination-rule.txt). The rows of the table that a lab can make without a share, a drive or a
   real sender are cases of tests/privbus.py G (privbus-G.txt in the same folder); the shares, of this machine too, are covered by unit tests
-  of `droprule.rs` only, and are to be tried with the mouse on a VM. The portal lists a socket in a folder given through it, but a connection to it is
+  of `droprule.rs`, and were tried with the mouse on a VM on 2026-12-22 (docs/bench-data/drag-mouse-vm-2026-12-22/). The portal lists a socket in a folder given through it, but a connection to it is
   refused (measured from the host on both paths of the document, 2026-12-21, socket-through-portal.txt in the same folder).
   Residual, by design: an app that makes a link in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
   gets that file or folder, read and write where the user can write it, for the session, if the user drags the link onto it (seen in a lab
@@ -1136,9 +1136,10 @@ Status of the project: pre-beta.
   rule. A folder that is given brings all it holds, hidden names inside it too (a project's `.git` or `.env`), and with write the app can make
   links in it, which a later drag of them would follow as above. In a folder given from a GVfs share of another machine no later drag is
   needed: GVfs follows links on the other side at once and lets the app make them, so the app may reach all that the remote account reaches
-  there, hidden names included; a file given from such a share could be swapped for a link by an app that can already write beside it. This is
-  deduced from the sources of GVfs and of the portal, not measured; a Flatpak app is deduced to get the same, since the portal's code is the
-  same. An sftp share of `localhost` on a port forwarded to a VM, a container or another machine is refused too, though its files are not of this
+  there, hidden names included; a file given from such a share could be swapped for a link by an app that can already write beside it.
+  Measured on a VM on 2026-12-22 (docs/bench-data/drag-mouse-vm-2026-12-22/): a Panpak app and a Flatpak app given the same folder of an sftp
+  share of another machine both made links in it and read a hidden file of the remote account through them, and a page in Chromium read it
+  after a drag with the mouse. The same for both. An sftp share of `localhost` on a port forwarded to a VM, a container or another machine is refused too, though its files are not of this
   machine (a loss against Flatpak): copy the file to an ordinary folder first, or choose it with the file dialog. The rule goes by path: the same files reached another way are not known as
   such (an SMB or NFS export of the home from this machine, a loopback NFS mount, a bind mount, a hard link, a copy of the home on a drive, a
   name of the network that leads to this machine without being one of the names or addresses that the system itself knows, such as an alias
@@ -1146,7 +1147,9 @@ Status of the project: pre-beta.
   names stay refused there. `~/.var/app` is refused whole, also its
   visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
   against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the
-  portal does not say which real file it is: a drag from a Flatpak app gives nothing there.
+  portal does not say which real file it is: a drag from a Flatpak app that has the file only through the portal (given by the file dialog
+  or by Open With) gives nothing there. A Flatpak app that reaches the file with its own permissions gives the real path, which is judged as
+  any other file (read in the portal's sources, 1.18.4 to 1.22.1; measured with Loupe and Brave on 1.22.1).
   An app with `x11 = true` could also read the key of a drag between two X11 windows, or one put on the clipboard, and
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
