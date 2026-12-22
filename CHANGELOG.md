@@ -17,7 +17,8 @@
   file, the runtime starts the view of an app with `inner_sandbox` through `/usr/libexec/panpak/sandbox-helper` instead of `bwrap`;
   every other app, and every app elsewhere, still uses `bwrap` of the system. The sandbox helper is found by the one search of the programs
   of the system (`hostprog::panpak_program`), with `/usr/libexec/panpak` as the one more folder for the programs of Panpak that root
-  installs, for the stub and `doctor` alike; a build for the tests takes it from the folder of fake programs when one is given. `panpak doctor` says why the web page protection is not available
+  installs, for the stub and `doctor` alike; a build for the tests takes it only from the folder of fake programs when one is given, never
+  the installed one. `panpak doctor` says why the web page protection is not available
   on a system where AppArmor restricts user namespaces (the sandbox helper is not installed, its profiles are not loaded, or this account
   cannot use it, with the `setfacl` command that allows it, the mask kept at `--x`), and lists the accounts that the ACLs of the folder and of the file let through
   ("Sandbox helper, accounts that can use it: root, ..."; a deleted account by its number). The dialog that installs the files comes in the
