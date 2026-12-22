@@ -679,9 +679,7 @@ mod tests {
             ],
         );
         if !built || !Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
-            crate::testutil::skip(
-                "Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place",
-            );
+            crate::skip::here("Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place");
             let _ = fs::remove_dir_all(&dir);
             return;
         }
@@ -823,9 +821,7 @@ mod tests {
                 &["-o", "tree/bin/helper", "helper.c", "later/libextra.so.1"],
             );
         if !built || !Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
-            crate::testutil::skip(
-                "Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place",
-            );
+            crate::skip::here("Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place");
             let _ = fs::remove_dir_all(&dir);
             return;
         }

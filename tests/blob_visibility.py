@@ -91,8 +91,7 @@ def work_dirs(store):
 
 def main():
     if not shutil.which('strace'):
-        print('strace is not installed: the test needs it to stop the program between two system calls (SKIP)')
-        return
+        isolation.skip('strace is not installed: the test needs it to stop the program between two system calls')
     (ROOT / 'target').mkdir(exist_ok=True)
     modes = set()
     for base in (ROOT / 'target', Path('/dev/shm')):

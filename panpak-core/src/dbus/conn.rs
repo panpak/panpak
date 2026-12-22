@@ -881,14 +881,14 @@ mod tests {
             .into_iter()
             .find(|p| Path::new(p).exists())
         else {
-            eprintln!("skipped: no dbus-daemon");
+            crate::skip::skip("talks_to_a_real_daemon", "no dbus-daemon");
             return;
         };
         let conf = ["/usr/share/dbus-1/session.conf", "/etc/dbus-1/session.conf"]
             .into_iter()
             .find(|p| Path::new(p).exists());
         let Some(conf) = conf else {
-            eprintln!("skipped: no session.conf");
+            crate::skip::skip("talks_to_a_real_daemon", "no session.conf");
             return;
         };
         let dir = scratch("real");

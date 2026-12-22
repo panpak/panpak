@@ -996,6 +996,7 @@ mod tests {
     #[test]
     fn the_installed_filter_of_a_profile_refuses_the_neighbours() {
         if !kernel_supports() {
+            crate::skip::here("the kernel has no seccomp filter for this");
             return;
         }
         // Built before the fork: the child allocates nothing.
@@ -1277,6 +1278,7 @@ mod tests {
     #[test]
     fn the_installed_filter_of_the_sandbox_helper_returns_enosys_for_the_new_mount_api() {
         if !kernel_supports() {
+            crate::skip::here("the kernel has no seccomp filter for this");
             return;
         }
         let prog = build_sandbox_helper().unwrap();

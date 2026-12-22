@@ -1667,7 +1667,10 @@ mod tests {
             });
         }
         let Ok(mut there) = cmd.spawn() else {
-            eprintln!("skipped: no user namespaces here");
+            crate::skip::skip(
+                "a_process_in_another_mount_namespace_is_not_counted",
+                "no user namespaces here",
+            );
             return;
         };
         assert!(!same_mount_ns(there.id(), &own));
@@ -1987,14 +1990,20 @@ mod tests {
             .into_iter()
             .find(|p| Path::new(p).exists())
         else {
-            eprintln!("skipped: no dbus-daemon");
+            crate::skip::skip(
+                "a_session_bus_without_systemd_gives_the_socket_of_the_session",
+                "no dbus-daemon",
+            );
             return;
         };
         let Some(conf) = ["/usr/share/dbus-1/session.conf", "/etc/dbus-1/session.conf"]
             .into_iter()
             .find(|p| Path::new(p).exists())
         else {
-            eprintln!("skipped: no session.conf");
+            crate::skip::skip(
+                "a_session_bus_without_systemd_gives_the_socket_of_the_session",
+                "no session.conf",
+            );
             return;
         };
         let d = scratch("dbuslaunch");

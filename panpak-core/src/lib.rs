@@ -47,6 +47,9 @@ pub mod removal;
 pub mod safefs;
 pub mod sbom;
 pub mod seccomp;
+#[cfg(test)]
+#[path = "../../testsupport/skip.rs"]
+mod skip;
 pub mod soundserver;
 pub mod stalelocks;
 pub mod startfiles;
@@ -4841,7 +4844,8 @@ pub mod abi {
             // as paths of its own.
             let host = host_libs();
             let (Some(z), Some(m)) = (host.get("libz.so.1"), host.get("libm.so.6")) else {
-                return; // No libz or libm here (musl).
+                crate::skip::here("no libz or libm here (musl)");
+                return;
             };
             let d = scratch("cache-in-root");
             let lib = d.join("lib");
@@ -4864,7 +4868,8 @@ pub mod abi {
             });
             if !made {
                 let _ = fs::remove_dir_all(&d);
-                return; // No ldconfig here.
+                crate::skip::here("no ldconfig here");
+                return;
             }
             // In the copy, the folder of the cache has libz as an absolute link to a file of the copy; libm is not there.
             let in_copy = r.join(lib.strip_prefix("/").unwrap());
@@ -4887,7 +4892,8 @@ pub mod abi {
         #[test]
         fn the_glibc_of_another_system_is_read_from_its_libc() {
             let Some(libc) = host_libs().remove("libc.so.6") else {
-                return; // musl: no glibc to copy.
+                crate::skip::here("musl: no glibc to copy");
+                return;
             };
             let r = scratch("glibc-in-root");
             fs::create_dir_all(r.join("usr/lib")).unwrap();
@@ -5270,7 +5276,10 @@ pub mod abi {
                 )
             };
             let Some(host_libc) = find("libc.so.6") else {
-                eprintln!("skipped: no libc.so.6 of glibc on this machine");
+                crate::skip::skip(
+                    "a_converted_tree_leaves_its_glibc_out_only_when_the_system_one_is_enough",
+                    "no libc.so.6 of glibc on this machine",
+                );
                 return;
             };
             let true_prog = first_file(&["/bin/true", "/usr/bin/true"]).expect("a true program");
@@ -5343,7 +5352,7 @@ pub mod abi {
                 );
                 let _ = std::fs::remove_file(dir.join("lib/libc_malloc_debug.so.0"));
             } else {
-                eprintln!("part skipped: no libc_malloc_debug.so.0 on this machine");
+                crate::skip::here("no libc_malloc_debug.so.0 on this machine");
             }
             // A program of the tree that names an interpreter inside it (`/t/...`, as GIMP 3.2's after convert): kept.
             let mut prog = std::fs::read(&true_prog).unwrap();
@@ -5391,7 +5400,7 @@ pub mod abi {
                 std::fs::write(dir.join("bin/tool"), &prog).unwrap();
                 assert_eq!(names_loader_in_tree(&tree, wide), Ok(false));
             } else {
-                eprintln!("part skipped: the true program has another interpreter");
+                crate::skip::here("the true program has another interpreter");
             }
             let _ = std::fs::remove_dir_all(&dir);
         }

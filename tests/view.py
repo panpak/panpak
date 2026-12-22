@@ -593,7 +593,7 @@ def main():
                                 capture_output=True)
         view_here = status.returncode == 0
         if not view_here:
-            print('bubblewrap is not usable here: only the start without the view is tested')
+            isolation.skip_part('view: the isolated view', 'bubblewrap is not usable here: only the start without the view is tested')
 
         # 1. A plain app: the base case.
         p = lab.install('')
@@ -891,7 +891,7 @@ def main():
             assert rep['ns_pid'] != host_ns['pid']
             print('X11 only with the permission: ok')
         else:
-            print('X11 test skipped (no Xvfb; set PANPAK_XVFB)')
+            isolation.skip_part('view: X11 only with the permission', 'no Xvfb; set PANPAK_XVFB')
 
         # 6. A file opened with `panpak open`: writable by default (that file only), read-only with --read-only.
         lab.env.pop('DISPLAY', None)
@@ -1122,6 +1122,8 @@ def main():
         if shutil.which('update-desktop-database') and shutil.which('xdg-mime'):
             q = subprocess.run(['xdg-mime', 'query', 'default', 'x-scheme-handler/panpaktest'], env=lab.env, capture_output=True, text=True)
             assert q.stdout.strip() == f'panpak.{app_dirs.ID}.desktop', (q.stdout, q.stderr)
+        else:
+            isolation.skip_part('view: the scheme is known to the desktop', 'no update-desktop-database or xdg-mime here')
         _, rep = run_report(lab, ['panpaktest://open/1?x=y'], mask=False)
         check(rep, args='panpaktest://open/1?x=y')
         try:
@@ -1197,7 +1199,7 @@ def main():
             if srv is None:
                 # In the CI a skip is a test that passes without having run (isolation.in_ci): it fails there; fuse3 is installed by the workflow.
                 assert not isolation.in_ci(), 'FUSE tree of GVfs: no fusermount3 or /dev/fuse in the CI (the workflow installs fuse3)'
-                print('FUSE tree of GVfs: SKIPPED (no fusermount3 or /dev/fuse here)')
+                isolation.skip_part('view: the FUSE tree of GVfs', 'no fusermount3 or /dev/fuse here')
                 gv.rmdir()
             else:
                 try:

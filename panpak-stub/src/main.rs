@@ -2,6 +2,9 @@
 // Panpak stub: verify (spec §5) -> materialize -> Landlock sandbox -> exec.
 // Build: cargo build --release --target x86_64-unknown-linux-musl
 #[cfg(test)]
+#[path = "../../testsupport/skip.rs"]
+mod skip;
+#[cfg(test)]
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use anyhow::{bail, ensure, Context, Result};
@@ -6488,18 +6491,12 @@ mod tests {
         ));
     }
 
-    /// Skip explicitly (with reason) if the kernel ABI is too old.
-    fn require_abi(min: landlock::ABI, what: &str) -> bool {
+    /// Skip explicitly (with reason) the test `name` if the kernel ABI is too old.
+    fn require_abi(min: landlock::ABI, name: &str) -> bool {
         match panpak_core::detect_abi() {
             Ok(a) if a >= min => true,
             other => {
-                let why = format!("{what}: detected ABI {other:?}, requires {min:?}");
-                // A test that needs more than the kernel of the CI runner has cannot run there: that is named, not hidden.
-                if min > crate::testutil::RUNNER_ABI {
-                    crate::testutil::skip_known(&why)
-                } else {
-                    crate::testutil::skip(&why)
-                }
+                crate::skip::skip(name, &format!("Landlock {other:?}, the test needs {min:?}"))
             }
         }
     }
@@ -6510,7 +6507,10 @@ mod tests {
             return;
         }
         use std::net::TcpListener;
-        if !require_abi(landlock::ABI::V4, "TCP network") {
+        if !require_abi(
+            landlock::ABI::V4,
+            "sandbox_network_denied_by_default_and_allowlist",
+        ) {
             return;
         }
         // Parent listener on loopback: the child tries to connect.
@@ -6740,7 +6740,10 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V6, "scope") {
+        if !require_abi(
+            landlock::ABI::V6,
+            "sandbox_scope_signals_and_abstract_sockets",
+        ) {
             return;
         }
         let parent_pid = std::process::id();
@@ -6810,7 +6813,7 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V6, "X11 signal scope") {
+        if !require_abi(landlock::ABI::V6, "x11_keeps_signal_scope") {
             return;
         }
         let (dir, pkg, tree, appdata) = fixture_tree("x11-signal", "[permissions]\nx11 = true\n");
@@ -6829,7 +6832,7 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V9, "unix path") {
+        if !require_abi(landlock::ABI::V9, "sandbox_unix_allow_path") {
             return;
         }
         use std::os::unix::net::UnixListener;
@@ -9410,7 +9413,7 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V5, "device ioctl") {
+        if !require_abi(landlock::ABI::V5, "sandbox_device_ioctl_only_where_named") {
             return;
         }
         let (dir, panpak, tree, appdata) = fixture_tree("dev-ioctl", "");
@@ -9522,7 +9525,10 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V5, "device ioctl") {
+        if !require_abi(
+            landlock::ABI::V5,
+            "sandbox_camera_nodes_get_the_device_ioctl",
+        ) {
             return;
         }
         let (dir, panpak, tree, appdata) = fixture_tree("camera-ioctl", "");
@@ -9794,7 +9800,7 @@ mod tests {
         }
         // GTK_THEME may be set in the environment of the test run: the function respects it.
         if std::env::var_os("GTK_THEME").is_some() {
-            eprintln!("SKIP: GTK_THEME is set");
+            crate::skip::skip("dark_theme_from_gsettings", "GTK_THEME is set");
             return;
         }
         let t = std::time::Duration::from_secs(10);
@@ -9831,6 +9837,7 @@ mod tests {
             return;
         }
         if std::env::var_os("GTK_THEME").is_some() {
+            crate::skip::here("GTK_THEME is set");
             return;
         }
         let g = fake_gsettings("gs-slow", "'prefer-dark'", "'Yaru'", "5", 0);
@@ -9892,7 +9899,10 @@ mod tests {
         // On kernels < V9 the allowlist must fail hard, never pass unnoticed.
         let abi = panpak_core::detect_abi().unwrap();
         if abi >= landlock::ABI::V9 {
-            eprintln!("SKIP: kernel supports V9, guard does not trigger here");
+            crate::skip::skip(
+                "sockets_allow_requires_v9",
+                "kernel supports V9, guard does not trigger here",
+            );
             return;
         }
         let (_dir, panpak, tree, appdata) = fixture_tree("ux-guard", "");
@@ -10133,7 +10143,10 @@ mod tests {
     fn the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else() {
         let abi = panpak_core::detect_abi().unwrap();
         if abi < landlock::ABI::V9 {
-            eprintln!("SKIP: Landlock {abi:?}, the rule needs V9");
+            crate::skip::skip(
+                "the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else",
+                &format!("Landlock {abi:?}, the rule needs V9"),
+            );
             return;
         }
         let (dir, panpak, tree, appdata) = fixture_tree("sound-dir", "");

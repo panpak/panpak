@@ -83,8 +83,7 @@ def main():
     p = run(REL / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', REL / 'panpak-stub', pkg)
     need(p.returncode == 0, p.stdout + p.stderr)
     if 'isolated view: not available' in run(REL / 'panpak', 'doctor').stdout or 'NOTE isolated view' in run(REL / 'panpak', 'doctor').stdout:
-        print('SKIP: no isolated view here (bubblewrap cannot run), so the runtime does not stay to see the app end')
-        return
+        isolation.skip('no isolated view here (bubblewrap cannot run), so the runtime does not stay to see the app end')
     base = home / f'.local/share/panpak/userdata/{ID}'
     lock, lock2 = base / '.config/lockfile', base / '.config/lockfile2'
     data = base / '.local/share'

@@ -95,8 +95,7 @@ def main():
         if max(cached(f) for f in files) > 0.05:
             # In the CI the checkout is on a disk: a file system that keeps the pages there is a failure, not a reason to skip.
             assert not isolation.in_ci(), 'the file system of target/ does not drop pages on request: this test cannot see anything'
-            print('SKIP: this file system does not drop pages on request (tmpfs?); the test needs a disk')
-            return
+            isolation.skip('this file system does not drop pages on request (tmpfs?); the test needs a disk')
         warm = [f for f in files if f.name == 'payload0']
         for f in warm:
             f.read_bytes()

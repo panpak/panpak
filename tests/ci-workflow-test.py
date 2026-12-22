@@ -11,6 +11,7 @@ which depended on `monday`, which is skipped on every event but the schedule.
 
 Usage: python3 tests/ci-workflow-test.py [workflow-file]
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -90,7 +91,10 @@ for wf in sorted(path.parent.glob('*.yml')):
 try:
     import yaml
 except ImportError:
-    print('skip every workflow parses as YAML: PyYAML is not installed')
+    if os.environ.get('PANPAK_CI') == '1':
+        bad.append('PyYAML is not installed: the CI must check that every workflow is valid YAML')
+    else:
+        print('not checked: every workflow parses as YAML (PyYAML is not installed)')
 else:
     for wf in sorted(path.parent.glob('*.yml')):
         try:
@@ -193,6 +197,102 @@ for b in blocks:
                 bad.append(f'{tm.group(1)} reads target/failpoints, which only the shard points builds: the step must run in that shard')
         if after_prep and "matrix.shard ==" not in st.split('run:', 1)[0]:
             bad.append(f'the step "{name.group(1)[:50]}" of rust-tests runs in no shard (it has no `if:` on matrix.shard)')
+def members_dirs(root):
+    return re.findall(r'"([\w-]+)"', re.search(r'members = \[([^\]]*)\]', (root / 'Cargo.toml').read_text()).group(1))
+
+
+# Nothing fails, or is left out, without being seen. No step and no job is optional; a test that cannot run says so through testsupport/skip.rs or tests/isolation.py,
+# which fail in the CI for what tests/allowed-skips.txt does not name; every #[ignore] is named there too; every job of that list compares it at its end.
+before = len(bad)
+
+
+def keys(node, name, where=''):
+    """Every place in a parsed YAML file where the key `name` is, however it is written."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == name:
+                yield where or '(top)'
+            yield from keys(v, name, f'{where}/{node.get("name", k) if k == "run" else k}')
+    elif isinstance(node, list):
+        for n, v in enumerate(node):
+            yield from keys(v, name, f'{where}/{v["name"][:40] if isinstance(v, dict) and "name" in v else n}')
+
+
+def runs(node):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == 'run' and isinstance(v, str):
+                yield node.get('name', '?'), v
+            else:
+                yield from runs(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from runs(v)
+
+
+for wf in sorted(path.parent.glob('*.yml')):
+    text_of = '\n'.join(l for l in wf.read_text().splitlines() if not l.lstrip().startswith('#'))
+    if 'yaml' in globals() and 'yaml' in sys.modules:
+        doc = yaml.safe_load(wf.read_text())
+        found = list(keys(doc, 'continue-on-error'))
+        for step, script in runs(doc):
+            for line in script.replace('\\\n', ' ').splitlines():
+                if re.search(r'tests/|cargo |scripts/', line) and (re.search(r'\|\|(?!.*exit 1)', line) or re.search(r'\bset \+e|;\s*true\b', line)):
+                    bad.append(f'{wf.name}: the step "{step[:50]}" hides the failure of a test: {line.strip()[:90]}')
+    else:
+        found = re.findall('continue-on-error', text_of)
+    for where in found:
+        bad.append(f'{wf.name}: continue-on-error at {where} shows a failure as a success: make it required, or take it out')
+sys.path.insert(0, str(root / 'tests'))
+import check_skips  # noqa: E402
+allowed = check_skips.read_list(check_skips.LIST.read_text())
+body_of = {m.group(1): b for b in blocks for m in [re.match(r'\n?  ([A-Za-z0-9_-]+):\n', b)] if m}
+for job in sorted({j for j, *_ in allowed} - {'ignored'}):
+    shard = f'- shard: {job}\n' in body_of.get('rust-tests', '')
+    body, arg = (body_of['rust-tests'], r'\$\{\{ matrix\.shard \}\}') if shard else (body_of.get(job, ''), re.escape(job))
+    if not re.search(rf'tests/check_skips\.py {arg} "\$PANPAK_SKIP_LOG"', body) or 'PANPAK_SKIP_LOG: ' not in body:
+        bad.append(f'tests/allowed-skips.txt names the job {job}, which does not exist or does not compare the list at its end')
+if 'tests/check_skips.py --self-test' not in workflows:
+    bad.append('no step runs tests/check_skips.py --self-test')
+SAYS = r'\b(?:SKIP(?:PED)?|[Ss]kipped|not (?:checked|covered|run|tested))\b'
+rust = [f for crate in members_dirs(root) for part in ('src', 'tests') for f in sorted((root / crate / part).rglob('*.rs'))]
+ignored = set()
+for f in rust:
+    src, rel = f.read_text(), f.relative_to(root)
+    after = r'#\[ignore\b[^\]]*\](?:\s*#\[[^\]]*\])*\s*(?:pub )?fn (\w+)'
+    ignored |= set(re.findall(after, src))
+    if len(re.findall(r'#\[ignore\b', src)) != len(re.findall(after, src)):
+        bad.append(f'{rel}: an #[ignore] with no function after it')
+    # The body of each test: a bare `return` leaves the rest out, so it stands beside the shared skip, a helper that calls it, or a comment that says why it is not a skip.
+    helpers = [m.group(1) for m in re.finditer(r'\bfn (\w+)[^{;]*\{', src) if 'skip::' in src[m.end():src.find('\n}\n' if src[:m.start()].rsplit('\n', 1)[-1] == '' else '\n    }\n', m.end())]]
+    beside = re.compile(r'skip::(?:skip|here)\(|testutil::alone\(\)|// Not a skip: |\b(?:' + '|'.join(sorted(set(helpers)) or ['-']) + r')\(')
+    lines = src.split('\n')
+    n = 0
+    while n < len(lines):
+        if not re.match(r'\s*#\[test\]', lines[n]):
+            n += 1
+            continue
+        pad = lines[n][:len(lines[n]) - len(lines[n].lstrip())]
+        end = next((k for k in range(n, len(lines)) if lines[k] == pad + '}'), len(lines))
+        name = next((m.group(1) for k in range(n, end) for m in [re.match(r'\s*(?:pub )?fn (\w+)', lines[k])] if m), '')
+        for k in range(n, end):
+            if re.search(r'\breturn\b *(?:;|\}|,|$)', lines[k].split('//')[0]) and name not in ignored and not beside.search('\n'.join(lines[max(n, k - 9):k + 1])):
+                bad.append(f'{rel}:{k + 1}: the test {name} returns early and says nothing: use testsupport/skip.rs, or write `// Not a skip: <why>`')
+            if re.search(r'println!\(', lines[k]) and re.search(SAYS, ' '.join(lines[k:k + 3])):
+                bad.append(f'{rel}:{k + 1}: the test {name} prints that something was left out: use testsupport/skip.rs')
+        n = end + 1
+for name in sorted(ignored ^ {n for j, n, *_ in allowed if j == 'ignored'}):
+    bad.append(f'{name}: ' + ('has #[ignore] and is not in tests/allowed-skips.txt (job `ignored`)' if name in ignored else 'is in tests/allowed-skips.txt as ignored, and no test with #[ignore] has that name'))
+for f in sorted(list((root / 'tests').rglob('*.py')) + list((root / 'tests').rglob('*.sh'))):
+    if f.name in ('isolation.py', 'check_skips.py', 'ci-workflow-test.py', 'ci-gate-test.sh', 'ci-changes-test.sh') or listed.get(str(f.relative_to(root))) == 'manual':
+        continue
+    src = f.read_text().splitlines()
+    for n, line in enumerate(src):
+        said = re.search(r'\bprint\(|\becho\b', line) and re.search(SAYS, line)
+        if said and not (f.suffix == '.sh' and any('PANPAK_CI' in l for l in src[max(0, n - 3):n])):
+            bad.append(f'{f.relative_to(root)}:{n + 1}: prints that something was left out: use isolation.skip or isolation.skip_part (a shell script fails when PANPAK_CI is 1)')
+if len(bad) == before:
+    print(f'ok   no optional step; every skip and every ignored test is named with its reason ({len(allowed)} lines)')
 if not any('ci-coverage' in b or 'runs in no workflow' in b for b in bad):
     print(f'ok   every test runs in a level of the CI or is listed with a reason ({len(listed)} listed)')
 for b in bad:

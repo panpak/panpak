@@ -8,6 +8,8 @@
 //! Nothing is installed and nothing outside the temporary folder is touched.
 //! Zig is found by the search of `scripts/zig-env.sh` (also the venv of the main
 //! working tree from a git worktree); without it the test stops at once, saying where it looked and how to make it.
+#[path = "../../testsupport/skip.rs"]
+mod skip;
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use panpak_core::abi::{resolve_tree, InfoCache, Source};
@@ -339,7 +341,7 @@ fn sides(d: &[(String, Source)]) -> String {
 }
 
 fn skip() {
-    eprintln!("SKIP: Zig cannot be run (set PANPAK_ZIG)");
+    skip::here("Zig cannot be run (set PANPAK_ZIG)");
 }
 
 #[test]

@@ -779,12 +779,11 @@ mod tests {
         assert!(parse_request_payload(b"abc").is_none());
     }
 
-    /// Writes the seeds of the fuzz target when asked: `PANPAK_WRITE_SEEDS=<folder> cargo test -p panpak-core a_call_keeps`.
+    /// Writes the seeds of the fuzz target when asked: `PANPAK_WRITE_SEEDS=<folder> cargo test -p panpak-core seeds_for_the_fuzz_target -- --ignored`.
     #[test]
+    #[ignore = "writes files when asked, checks nothing"]
     fn seeds_for_the_fuzz_target() {
-        let Some(dir) = std::env::var_os("PANPAK_WRITE_SEEDS") else {
-            return;
-        };
+        let dir = std::env::var_os("PANPAK_WRITE_SEEDS").expect("PANPAK_WRITE_SEEDS=<folder>");
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let opts = vec![

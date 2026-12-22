@@ -523,13 +523,15 @@ mod tests {
             .env("LC_ALL", "C")
             .output()
         else {
-            return; // No ldd: nothing to compare with.
+            crate::skip::here("no ldd: nothing to compare with");
+            return;
         };
         let text = String::from_utf8_lossy(&out.stdout).into_owned()
             + &String::from_utf8_lossy(&out.stderr);
         let first = text.lines().next().unwrap_or("");
         if first.contains("musl") {
             assert_eq!(glibc_of_system(), None);
+            // Not a skip: this is the check for musl.
             return;
         }
         let ldd = first.split_whitespace().last().unwrap_or("");

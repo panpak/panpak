@@ -193,7 +193,7 @@ def check(tmp, runtime):
     second = envmap(p.stdout)
     for k in ('MYAPP_WORD', 'GIO_MODULE_DIR', 'PATH', 'APPDIR', 'LD_LIBRARY_PATH'):
         assert second.get(k) == seen.get(k), (k, second.get(k), seen.get(k))
-    print('  second start: the script did not run; the same environment')
+    print('  second start: no run of the script; the same environment')
 
     # A start with an option goes through the script, which chooses its other program.
     p = run([launcher, '--other'], env)

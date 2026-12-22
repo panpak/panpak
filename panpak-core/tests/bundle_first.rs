@@ -7,6 +7,8 @@
 //! `decide`. With the system library the loader stops with "symbol lookup error". Nothing is
 //! installed and nothing outside the temporary folder is touched. Zig is found by the search of `scripts/zig-env.sh` (also the venv of the main
 //! working tree from a git worktree); without it the test stops at once, saying where it looked and how to make it.
+#[path = "../../testsupport/skip.rs"]
+mod skip;
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use panpak_core::abi::{apply, decide, Source};
@@ -152,7 +154,10 @@ impl Drop for Lab {
 #[test]
 fn the_system_library_alone_gives_a_symbol_lookup_error() {
     let Some(lab) = Lab::new() else {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "the_system_library_alone_gives_a_symbol_lookup_error",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         return;
     };
     let system = vec![(
@@ -170,7 +175,10 @@ fn the_system_library_alone_gives_a_symbol_lookup_error() {
 #[test]
 fn the_included_library_wins_and_the_program_starts() {
     let Some(lab) = Lab::new() else {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "the_included_library_wins_and_the_program_starts",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         return;
     };
     let needs = ["libfoo.so.1".to_string()];
@@ -226,7 +234,10 @@ fn the_cxx_runtime_copy_is_chosen_by_symbol_versions() {
         && cxx_lib(&dir, "new", &["3.4.20", "3.4.30"])
         && cxx_lib(&dir, "newer", &["3.4.20", "3.4.30", "3.4.31"]);
     if !built {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "the_cxx_runtime_copy_is_chosen_by_symbol_versions",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         let _ = fs::remove_dir_all(&dir);
         return;
     }
@@ -282,7 +293,10 @@ fn the_cxx_runtime_copy_is_chosen_by_symbol_versions() {
 fn doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines() {
     use panpak_core::abi::diagnose;
     let Some(lab) = Lab::new() else {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         return;
     };
     let tree = lab.dir.join("tree");
@@ -293,7 +307,10 @@ fn doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines() {
     // The system libraries the program needs besides libfoo (libc) are found as the loader finds them.
     let host = panpak_core::abi::host_libs();
     if !host.contains_key("libc.so.6") {
-        eprintln!("skipped: no glibc on this machine");
+        skip::skip(
+            "doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines",
+            "no glibc on this machine",
+        );
         return;
     }
     let d = diagnose(&tree, "bin/app", &system, None, &host, &[]).unwrap();
@@ -495,13 +512,8 @@ impl Drop for Glib {
 const NEW_GLIB: &str = "int g_old(void) { return 1; }\nint g_new(void) { return 2; }\n";
 const OLD_GLIB: &str = "int g_old(void) { return 1; }\n";
 
-/// A test that cannot run here says why; in the CI (`PANPAK_CI=1`) it fails with the reason instead (a skip there is a test that passes without having run).
 fn skip(reason: &str) {
-    assert!(
-        std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"),
-        "cannot run here and PANPAK_CI=1 forbids a skip: {reason}"
-    );
-    eprintln!("skipped: {reason}");
+    skip::here(reason);
 }
 
 #[test]
@@ -546,7 +558,10 @@ fn a_system_library_that_needs_newer_symbols_moves_the_included_one_to_the_syste
 #[test]
 fn a_symbol_that_nothing_defines_stays_reported_and_nothing_changes() {
     let Some(g) = Glib::new("none", OLD_GLIB, OLD_GLIB, "int nowhere_fn(void);") else {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "a_symbol_that_nothing_defines_stays_reported_and_nothing_changes",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         return;
     };
     // Neither copy of libglib has `g_new`: libgobject (system) asks for a symbol no copy defines.
@@ -569,7 +584,10 @@ fn a_symbol_that_nothing_defines_stays_reported_and_nothing_changes() {
 fn a_step_that_does_not_help_is_undone_and_the_loop_ends() {
     // The system libglib has `g_new` but not `g_old`: moving to it fixes one symbol and breaks another.
     let Some(g) = Glib::new("loop", OLD_GLIB, "int g_new(void) { return 2; }\n", "") else {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG)");
+        skip::skip(
+            "a_step_that_does_not_help_is_undone_and_the_loop_ends",
+            "Zig cannot be run (set PANPAK_ZIG)",
+        );
         return;
     };
     let r = g.resolve();
@@ -630,7 +648,10 @@ fn symbols_defined_by_the_loader_are_not_reported_missing() {
     );
     let full = panpak_core::abi::host_libs();
     if !built || !full.contains_key("libc.so.6") || !full.contains_key("ld-linux-x86-64.so.2") {
-        eprintln!("skipped: Zig cannot be run (set PANPAK_ZIG) or there is no glibc here");
+        skip::skip(
+            "symbols_defined_by_the_loader_are_not_reported_missing",
+            "Zig cannot be run (set PANPAK_ZIG) or there is no glibc here",
+        );
         let _ = fs::remove_dir_all(&dir);
         return;
     }

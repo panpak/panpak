@@ -572,7 +572,7 @@ The figures are in [`bench-data/menu-entry-check.csv`](bench-data/menu-entry-che
 
 The check costs a fraction of the run-to-run noise of the fixed cost (the step-7 figure was 24.5 ms). The rewrite happens once per
 version change of the template and per app, the first time the app starts after a runtime update. `tests/startup_budget.py` fails
-above 0.3 ms for the first case (advisory in the CI like the rest of the file).
+above 0.3 ms for the first case, twice in a row.
 
 ### 8.4 Not done here
 

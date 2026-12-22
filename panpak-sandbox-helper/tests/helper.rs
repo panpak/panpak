@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The sandbox helper as a program, and the file of its AppArmor profiles.
+#[path = "../../testsupport/skip.rs"]
+mod skip;
 use std::path::Path;
 use std::process::Command;
 
@@ -16,13 +18,8 @@ fn profiles() -> String {
         .collect()
 }
 
-/// A skip is refused where the CI runs (`PANPAK_CI=1`), as in the other crates.
 fn skip(reason: &str) {
-    assert!(
-        std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"),
-        "cannot run here and PANPAK_CI=1 forbids a skip: {reason}"
-    );
-    eprintln!("skipped: {reason}");
+    skip::here(reason);
 }
 
 #[test]

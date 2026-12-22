@@ -1,0 +1,15 @@
+# The tests, and the parts of tests, that may be skipped in the CI. Nothing else may: with PANPAK_CI=1 a skip that is not here fails (testsupport/skip.rs,
+# tests/isolation.py), and a line here that its job did not use fails the job too (tests/check_skips.py), so this list says what the CI really leaves out.
+# A line: <job> | <name of the skip> | <why it cannot run there> | <where it runs instead>.
+# The job is the one of .github/workflows/ci.yml (for rust-tests, the shard); `ignored` is for the tests with #[ignore], which no job runs by itself.
+unit | sandbox_unix_allow_path | the kernel of the runner has Landlock V8, the rule for a socket path needs V9 | by hand on the Fedora VM, at every round on the VMs
+unit | the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else | the kernel of the runner has Landlock V8, the rule for a socket folder needs V9 | by hand on the Fedora VM, at every round on the VMs
+private-bus | privbus G: a file on a removable drive | the runner has no drive under /run/media or /media | by hand on the VMs, with a second disk
+private-bus | privbus G: a document of the portal is given | xdg-desktop-portal 1.18 of the runner does not say which real file a document is: there only the refusal is checked | on a developer machine and on the Ubuntu 26.04 and Fedora VMs
+private-bus | dbus_filter: org.freedesktop.host.portal.Registry | xdg-desktop-portal 1.18 of the runner does not have it (it came with 1.19.4) | on a developer machine and on the Ubuntu 26.04 and Fedora VMs
+ignored | twin_check_cost | a measurement, not a test | by hand, when the check of the menu entries changes
+ignored | inventory_time_on_a_big_tree | a measurement on a tree of tens of thousands of files | by hand, when the inventory of a tree changes
+ignored | app_in_view | not a test by itself: the test of the running copies starts it inside a view | in that test, in the job unit
+ignored | builds_the_patched_packages | about 15 minutes of build and the network | the weekly workflow apps-harness builds the same packages cold
+ignored | registry_manifest_and_layer_download | needs the network and a registry that others run | the weekly workflow apps-harness downloads the same image
+ignored | seeds_for_the_fuzz_target | writes the seeds of a fuzz target when asked, checks nothing | by hand, when the format of the seeds changes

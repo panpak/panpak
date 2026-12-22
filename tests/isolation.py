@@ -40,6 +40,23 @@ def in_ci():
     return os.environ.get(CI_VAR) == '1'
 
 
+ALLOWED = Path(__file__).resolve().parent / 'allowed-skips.txt'
+
+
+def skip_part(name, reason):
+    """A part of a test that cannot run here; the test goes on. In the CI the part must be named in tests/allowed-skips.txt, and it is written to the file
+    PANPAK_SKIP_LOG, which tests/check_skips.py compares with that list at the end of the job (the same as testsupport/skip.rs for the Rust tests)."""
+    if in_ci():
+        named = [l.split(' | ')[1].strip() for l in ALLOWED.read_text().splitlines() if l.count(' | ') == 3 and not l.startswith('#')]
+        if name not in named:
+            print(f'FAIL: {name}: it cannot run here, and tests/allowed-skips.txt does not name it: {reason}')
+            sys.exit(1)
+        if os.environ.get('PANPAK_SKIP_LOG'):
+            with open(os.environ['PANPAK_SKIP_LOG'], 'a') as f:
+                f.write(name + '\n')
+    print(f'skipped: {name}: {reason}')
+
+
 def skip(reason):
     """A test that cannot run here says why and ends with success. In the CI (PANPAK_CI=1) it fails with the reason instead: a skip there is
     a test that passes without having run."""

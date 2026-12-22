@@ -2842,7 +2842,7 @@ mod tests {
     /// Whether the tests that run a real view can run (no bubblewrap, no user namespaces or no python3: they are skipped, and fail in the CI).
     fn view_usable_or_skip() -> bool {
         panpak_core::view_status().usable() && Path::new("/usr/bin/python3").exists()
-            || crate::testutil::skip("bubblewrap or python3 is not usable here")
+            || crate::skip::here("bubblewrap or python3 is not usable here")
     }
 
     /// A fake host root with the folders of a typical system, a Silverblue-like `/home` link and

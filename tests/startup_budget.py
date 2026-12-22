@@ -12,7 +12,7 @@ The app is a two-line shell script that ends at once. It is started
 - as `bwrap --unshare-all ... true`, to show how much of the cost is bubblewrap itself (only reported).
 The three are run in turn, N times each, and the medians are compared: the cost is
 `median(launcher) - median(direct)`. The medians, the 90th percentiles and the verdict are printed. Exit status 1 when
-the cost is over the budget (30 ms by default, 45 ms with `--dbus`), unless `--advisory`, which only reports.
+the cost is over the budget (30 ms by default, 45 ms with `--dbus`) twice in a row, unless `--advisory`, which only reports.
 
 When the view cannot be made (a runner whose kernel refuses user namespaces to bubblewrap), the script says so
 and measures the start without the view; that number is not comparable with the budget and is marked.
@@ -213,15 +213,23 @@ def main():
         once(direct); once([str(launcher)])
         if view_ok:
             once(bare)
-    t_direct, t_launch, t_bare = [], [], []
-    for _ in range(a.runs):
-        t_direct.append(once(direct))
-        t_launch.append(once([str(launcher)]))
-        if view_ok:
-            t_bare.append(once(bare))
+    def measure():
+        t_direct, t_launch, t_bare = [], [], []
+        for _ in range(a.runs):
+            t_direct.append(once(direct))
+            t_launch.append(once([str(launcher)]))
+            if view_ok:
+                t_bare.append(once(bare))
+        return t_direct, t_launch, t_bare, statistics.median(t_launch) - statistics.median(t_direct)
 
+    t_direct, t_launch, t_bare, cost = measure()
+    if view and cost > a.budget_ms and not a.advisory:
+        # A machine that was busy for a moment: measured once more, and the second result counts.
+        print(f'over the budget at the first measure ({cost:.1f} ms, budget {a.budget_ms:.0f} ms): measured once more')
+        if a.csv:
+            write_csv(Path(a.csv), f'{a.label} (first measure, over the budget)', rel, a.runs, a.dbus, view, t_direct, t_launch, t_bare)
+        t_direct, t_launch, t_bare, cost = measure()
     md, ml = statistics.median(t_direct), statistics.median(t_launch)
-    cost = ml - md
     print(f'runs: {a.runs} each, interleaved; [host] with a display and Landlock: {"yes" if a.host else "no"}; session bus layer: {"on" if a.dbus else "off"}; isolated view: {"yes" if view else "NO (start without the view)"}; protected mode: {"yes" if a.protected else "no"}')
     print(f'direct   (/bin/sh script):  median {md:6.1f} ms   p90 {pct(t_direct, 90):6.1f} ms')
     print(f'launcher (panpak):          median {ml:6.1f} ms   p90 {pct(t_launch, 90):6.1f} ms')
@@ -229,7 +237,11 @@ def main():
         mb = statistics.median(t_bare)
         print(f'bare bwrap (true):          median {mb:6.1f} ms   p90 {pct(t_bare, 90):6.1f} ms   (bubblewrap alone; panpak adds {ml - mb - md:+.1f} ms to it)')
     print(f'fixed cost of panpak: {cost:.1f} ms (budget {a.budget_ms:.0f} ms)')
-    entry_ok = menu_entry_cost(env, launcher, home / f'.local/share/applications/panpak.{ID}.desktop', a.runs, a.entry_budget_ms, Path(a.entry_csv) if a.entry_csv else None, a.label)
+    def entry_cost(label):
+        return menu_entry_cost(env, launcher, home / f'.local/share/applications/panpak.{ID}.desktop', a.runs, a.entry_budget_ms, Path(a.entry_csv) if a.entry_csv else None, label)
+
+    # The same rule: over the limit, it is measured once more, and the second result counts.
+    entry_ok = entry_cost(a.label) or (not a.advisory and entry_cost(f'{a.label} (second measure)'))
     if a.csv:
         write_csv(Path(a.csv), a.label, rel, a.runs, a.dbus, view, t_direct, t_launch, t_bare)
     run(rel / 'panpak', 'remove', ID)
@@ -245,8 +257,7 @@ def main():
     if not entry_ok and not a.advisory:
         sys.exit(1)
     if not view:
-        print('NOTE: no isolated view here, so this is the cost of the start without it; not compared with the budget')
-        return
+        isolation.skip('no isolated view here, so this is the cost of the start without it: not compared with the budget')
     if cost > a.budget_ms:
         print(f'OVER BUDGET by {cost - a.budget_ms:.1f} ms' + (' (advisory: not failing)' if a.advisory else ''))
         if not a.advisory:
