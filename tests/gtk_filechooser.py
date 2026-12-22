@@ -114,12 +114,11 @@ def skip(why):
 
 
 def main():
-    try:
-        import gi
-        gi.require_version('Gtk', '4.0')
-        from gi.repository import Gtk  # noqa: F401
-    except Exception as e:  # missing module or typelib
-        skip(f'python3-gi with GTK 4 is not here ({e})')
+    # Looked at in a process with no bus: GTK 4.22 connects to the session bus as soon as it is loaded, and the runner fails a test that does.
+    look = subprocess.run([sys.executable, '-c', "import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gtk"], capture_output=True, text=True, timeout=60,
+                          env={'PATH': os.environ['PATH'], 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent/no-bus', 'XDG_RUNTIME_DIR': '/nonexistent'})
+    if look.returncode != 0:  # missing module or typelib
+        skip(f'python3-gi with GTK 4 is not here ({look.stderr.strip()[-300:]})')
     sway, bus = shutil.which('sway'), shutil.which('dbus-daemon')
     if not sway or not bus:
         skip('sway or dbus-daemon is not installed')
