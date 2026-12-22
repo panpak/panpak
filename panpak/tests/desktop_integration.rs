@@ -17,8 +17,8 @@ fn work(name: &str) -> PathBuf {
     d
 }
 
-/// Runs the CLI with `HOME` and `XDG_DATA_HOME` inside `dir` and `PATH` limited
-/// to `path_dir`, so the host's `update-mime-database` is never used.
+/// Runs the CLI with `HOME` and `XDG_DATA_HOME` inside `dir` and its tools taken from `path_dir` (`PANPAK_TEST_TOOLS_DIR`, read by a build
+/// for the tests only), so the host's `update-mime-database` is never used.
 fn cli(dir: &Path, path_dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_panpak"))
         .env(
@@ -30,7 +30,7 @@ fn cli(dir: &Path, path_dir: &Path, args: &[&str]) -> Output {
         .env("XDG_CONFIG_HOME", dir.join(".config"))
         .env("XDG_CACHE_HOME", dir.join(".cache"))
         .env("XDG_DATA_HOME", dir.join("data"))
-        .env("PATH", path_dir)
+        .env("PANPAK_TEST_TOOLS_DIR", path_dir)
         .output()
         .unwrap()
 }
@@ -43,10 +43,22 @@ fn text(o: &Output) -> String {
     )
 }
 
+/// The tests that need a stand-in tool need a build that reads `PANPAK_TEST_TOOLS_DIR` (the feature `test-fake-programs`, which
+/// `cargo test` turns on through the dev-dependencies of this crate). Without it a real tool would run on the desktop of whoever runs them.
+macro_rules! only_with_fake_tools {
+    () => {
+        assert!(
+            panpak_core::hostprog::READS_FAKE_PROGRAMS,
+            "this build does not read PANPAK_TEST_TOOLS_DIR (the feature test-fake-programs)"
+        );
+    };
+}
+
 /// A stand-in `update-mime-database` that appends its arguments to `calls`.
 fn fake_update(dir: &Path, exit: i32) -> PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
     let script = bin.join("update-mime-database");
     fs::write(
         &script,
@@ -62,6 +74,7 @@ fn fake_update(dir: &Path, exit: i32) -> PathBuf {
 
 #[test]
 fn install_and_remove_are_idempotent() {
+    only_with_fake_tools!();
     let dir = work("idem");
     let bin = fake_update(&dir, 0);
     let xml = dir.join("data/mime/packages/panpak.xml");
@@ -97,9 +110,11 @@ fn install_and_remove_are_idempotent() {
 
 #[test]
 fn missing_update_mime_database_only_warns() {
+    only_with_fake_tools!();
     let dir = work("nodb");
     let empty = dir.join("empty-path");
     fs::create_dir_all(&empty).unwrap();
+    fs::set_permissions(&empty, fs::Permissions::from_mode(0o755)).unwrap();
     let o = cli(&dir, &empty, &["desktop-integration", "install"]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(
@@ -114,6 +129,7 @@ fn missing_update_mime_database_only_warns() {
 
 #[test]
 fn failing_update_mime_database_is_an_error() {
+    only_with_fake_tools!();
     let dir = work("faildb");
     let bin = fake_update(&dir, 1);
     let o = cli(&dir, &bin, &["desktop-integration", "install"]);
@@ -144,6 +160,7 @@ fn remove_leaves_a_file_it_did_not_install() {
 
 #[test]
 fn nothing_is_written_outside_the_user_data_dir() {
+    only_with_fake_tools!();
     let dir = work("scope");
     let bin = fake_update(&dir, 0);
     assert!(cli(&dir, &bin, &["desktop-integration", "install"])
@@ -178,6 +195,7 @@ fn usage_errors_are_coded() {
     let dir = work("usage");
     let empty = dir.join("p");
     fs::create_dir_all(&empty).unwrap();
+    fs::set_permissions(&empty, fs::Permissions::from_mode(0o755)).unwrap();
     for (args, code) in [
         (vec!["desktop-integration"], "PANPAK-E5002"),
         (vec!["desktop-integration", "enable"], "PANPAK-E5001"),

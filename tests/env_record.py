@@ -29,6 +29,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -132,6 +133,7 @@ def make_app(tmp, env, key, name, apprun, extra=None):
     (src / f'{name}.desktop').write_text(f'[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun\nIcon={name}\n')
     image = tmp / f'{name}.squashfs'
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(image)
     pkg = tmp / f'{name}.panpak'
     app_id = f'org.example.envrec{name}'
     run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
@@ -160,7 +162,9 @@ def check(tmp, runtime):
     run([BIN / 'panpak', 'keygen', '-o', key], env)
     app = make_app(tmp, env, key, 'main', APPRUN)
     store = home / '.local/share/panpak'
-    tree = next(t for t in (store / 'trees').iterdir() if t.is_dir())
+    real_tree = next(t for t in (store / 'trees').iterdir() if t.is_dir())
+    # The store is in the home: the view shows the tree below `/panpak/home` (PANPAK-FORMAT.md §9.2), and the script and the record name it so.
+    tree = Path('/panpak/home') / real_tree.resolve().relative_to(home.resolve())
     ran = store / 'userdata' / app / '.local/share/apprun-ran'
     launcher = home / '.local/bin' / app
 
@@ -198,8 +202,19 @@ def check(tmp, runtime):
     out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
     assert 'Fast start is not available' not in out, 'doctor says no fast start for an app that has one'
 
-    # Two apps whose script cannot be recorded: they start the normal way, and doctor says so.
-    for name, script, reason in (('twice', TWICE, '2 programs'), ('outside', OUTSIDE, 'GIO_MODULE_DIR')):
+    # A script that sets one value with a path outside the tree: only that variable is left out, the rest of the record is taken, and every start
+    # says what was left out (PANPAK-FORMAT.md §7.5).
+    app2 = make_app(tmp, env, key, 'outside', OUTSIDE)
+    for n in (1, 2):
+        p = run([home / '.local/bin' / app2], env)
+        assert 'was not recorded' not in p.stderr, p.stderr
+        assert 'the start script set GIO_MODULE_DIR with a path outside the tree (/usr/lib/gio/modules); not taken' in p.stderr, (n, p.stderr)
+        assert envmap(p.stdout).get('GIO_MODULE_DIR') != '/usr/lib/gio/modules', p.stdout
+    out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
+    assert not any('outside' in l and 'Fast start' in l for l in out.splitlines()), out
+    print('  outside: the variable with a path outside the tree is left out, the rest is recorded, each start says it')
+    # An app whose script cannot be recorded: it starts the normal way, and doctor says so.
+    for name, script, reason in (('twice', TWICE, '2 programs'),):
         app2 = make_app(tmp, env, key, name, script)
         p = run([home / '.local/bin' / app2], env)
         assert 'MYAPP_WORD' not in p.stdout and 'PATH=' in p.stdout, p.stdout

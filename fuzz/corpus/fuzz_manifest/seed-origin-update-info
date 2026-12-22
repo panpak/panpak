@@ -1,0 +1,13 @@
+[app]
+id="org.example.app"
+name="App"
+version="1.0"
+entry="bin/app"
+[origin]
+converted_from="A.AppImage"
+version="1"
+sha256="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+signed_by_upstream=false
+update_info="gh-releases-zsync|o|r|latest|A-*.AppImage.zsync"
+[update]
+key="ed25519:0000000000000000000000000000000000000000000000000000000000000000"

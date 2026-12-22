@@ -11,12 +11,22 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn work(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("convert-icons-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(d.join("run")).unwrap();
-    fs::set_permissions(d.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&d));
+    fs::create_dir_all(&d).unwrap();
+    fs::create_dir_all(runtime_of(&d)).unwrap();
+    fs::set_permissions(runtime_of(&d), fs::Permissions::from_mode(0o700)).unwrap();
     d
 }
 
@@ -33,7 +43,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .stdin(std::process::Stdio::null())
         .output()
@@ -74,6 +84,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -105,7 +116,23 @@ enum Node<'a> {
 }
 
 /// An AppImage: some bytes of "runtime" and a squashfs with the given nodes (parents are made as needed).
-fn appimage(nodes: Vec<Node>) -> Vec<u8> {
+fn appimage(mut nodes: Vec<Node>) -> Vec<u8> {
+    // Every AppImage has an `AppRun` at its root, the start of a conversion (PANPAK-FORMAT.md §7.9): a test that does not give one gets a script
+    // that runs `bin/app`.
+    if !nodes
+        .iter()
+        .any(|n| matches!(n, Node::File("AppRun", _) | Node::Link("AppRun", _)))
+    {
+        nodes.push(Node::File(
+            "AppRun",
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+        ));
+    }
+    appimage_without_apprun(nodes)
+}
+
+/// The AppImage of exactly `nodes`.
+fn appimage_without_apprun(nodes: Vec<Node>) -> Vec<u8> {
     use backhand::{FilesystemWriter, NodeHeader};
     let h = NodeHeader::new(0o755, 0, 0, 0);
     let mut w = FilesystemWriter::default();
@@ -125,7 +152,13 @@ fn appimage(nodes: Vec<Node>) -> Vec<u8> {
             }
         }
     }
+    // The runtime: the smallest ELF64 header whose table of section headers (none) ends at 4096, where the image starts (PANPAK-FORMAT.md
+    // §7.9, "The image of the AppImage").
     let mut out = vec![0u8; 4096];
+    out[0..4].copy_from_slice(b"\x7fELF");
+    (out[4], out[5], out[6]) = (2, 1, 1);
+    out[0x28..0x30].copy_from_slice(&4096u64.to_le_bytes());
+    out[0x3a..0x3c].copy_from_slice(&64u16.to_le_bytes());
     let mut sq = Cursor::new(Vec::new());
     w.write(&mut sq).unwrap();
     out.extend_from_slice(&sq.into_inner());
@@ -369,19 +402,31 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
 }
 
 #[test]
-fn a_bin_link_to_a_folder_outside_the_tree_stops_the_wrapper_from_being_written() {
+fn a_bin_link_to_a_folder_outside_the_tree_is_not_taken_and_the_wrapper_is_never_written_through_it(
+) {
     let l = lab("bin-outside");
     let outside = l.home.join("outside-bin");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("app"), "#!/bin/sh\nexit 0\n").unwrap();
     let abs = outside.to_str().unwrap().to_string();
-    // The entry is a script (so convert wants a wrapper in `bin/`), and `bin` leads out of the tree.
+    // The start is the AppRun script (so convert writes a wrapper in `bin/`), and `bin` leads out of the tree: the link is not taken, and the
+    // wrapper goes into a folder `bin` of the tree.
     let image = appimage(vec![
         Node::File("app.desktop", desktop_file()),
         Node::Link("bin", &abs),
     ]);
-    let (o, _) = l.convert(&image, &[]);
-    assert!(!o.status.success(), "{}", text(&o));
+    let (o, pkg) = l.convert(&image, &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("1 symbolic link(s) point outside the AppImage and were not taken"),
+        "{}",
+        text(&o)
+    );
+    assert!(
+        l.manifest(&pkg).contains("entry = \"bin/.panpak-run\""),
+        "{}",
+        l.manifest(&pkg)
+    );
     let names: Vec<_> = fs::read_dir(&outside)
         .unwrap()
         .flatten()
@@ -483,14 +528,62 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
             && m.contains("name = \"pictures\""),
         "{m}"
     );
-    // Without the option the manifest has none of it.
+    // The file replaces the default permissions of a converted app: the personal folders that it does not name are not given.
+    assert!(
+        !m.contains("name = \"music\"") && !m.contains("printing"),
+        "{m}"
+    );
+    // Without the option the manifest has the default permissions (PANPAK-FORMAT.md §7.9): the five personal folders, the internet, sound,
+    // notifications, printing and X11, with Wayland first for Qt and SDL.
     let (o, plain) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success(), "{}", text(&o));
+    let m = l.manifest(&plain);
+    for want in [
+        "network = true",
+        "audio = true",
+        "notifications = true",
+        "printing = true",
+        "name = \"documents\"",
+        "name = \"pictures\"",
+        "name = \"music\"",
+        "name = \"videos\"",
+        "name = \"download\"",
+    ] {
+        assert!(m.contains(want), "{want} missing:\n{m}");
+    }
     assert!(
-        !l.manifest(&plain).contains("network"),
-        "{}",
-        l.manifest(&plain)
+        !m.contains("home_paths") && !m.contains("inner_sandbox"),
+        "{m}"
     );
+    assert!(
+        m.contains(
+            "[launch.env]\nQT_QPA_PLATFORM = \"wayland;xcb\"\nSDL_VIDEODRIVER = \"wayland,x11\"\n"
+        ),
+        "{m}"
+    );
+    // Exactly these, and nothing else under [permissions].
+    let block: Vec<&str> = m
+        .lines()
+        .skip_while(|l| *l != "[permissions]")
+        .take_while(|l| {
+            !l.starts_with('[') || l.starts_with("[permissions]") || l.starts_with("[[permissions.")
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut want = vec![
+        "[permissions]",
+        "x11 = true",
+        "network = true",
+        "audio = true",
+        "notifications = true",
+        "printing = true",
+    ];
+    for d in ["documents", "pictures", "music", "videos", "download"] {
+        want.push("[[permissions.xdg_dirs]]");
+        want.push(Box::leak(format!("name = \"{d}\"").into_boxed_str()));
+        want.push("access = \"rw\"");
+    }
+    assert_eq!(block, want, "{m}");
     // Another section in the file is not read: a converter gives permissions, not another table of the manifest.
     fs::write(
         &file,
@@ -599,6 +692,36 @@ fn the_wm_class_option_sets_the_window_class_that_the_desktop_groups_by() {
         "{}",
         text(&o)
     );
+}
+
+#[test]
+fn inspect_says_in_one_line_when_a_script_of_a_converted_app_sets_the_library_path() {
+    let l = lab("inspect-script");
+    let script = b"#!/bin/sh\nHERE=$(dirname \"$(readlink -f \"$0\")\")\nexport LD_LIBRARY_PATH=\"$HERE/lib\":$LD_LIBRARY_PATH\nexec \"$HERE/app\" \"$@\"\n".to_vec();
+    let quiet = b"#!/bin/sh\n# export LD_LIBRARY_PATH=$HERE/lib\nexec true\n".to_vec();
+    let inspect = |pkg: &Path| text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()]));
+    // A script that sets it: one line, with the path of the script.
+    let mut layout = real_layout();
+    layout.push(Node::File("bin/launcher", script));
+    let (o, pkg) = l.convert(&appimage(layout), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    let t = inspect(&pkg);
+    let lines: Vec<&str> = t
+        .lines()
+        .filter(|ln| ln.contains("LD_LIBRARY_PATH"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{t}");
+    assert!(
+        lines[0].contains("bin/launcher") && lines[0].contains("sets LD_LIBRARY_PATH"),
+        "{}",
+        lines[0]
+    );
+    // A script that only mentions it in a comment: nothing.
+    let mut layout = real_layout();
+    layout.push(Node::File("bin/launcher", quiet));
+    let (o, pkg) = l.convert(&appimage(layout), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!inspect(&pkg).contains("LD_LIBRARY_PATH"));
 }
 
 #[test]
@@ -711,6 +834,106 @@ fn a_conversion_can_name_where_it_is_updated_from_and_follow_an_earlier_one() {
     );
 }
 
+/// The AppImage with an ELF64 head in its runtime bytes whose section `.upd_info` holds `info` (as the runtime of an AppImage has it).
+fn with_update_section(mut image: Vec<u8>, info: &str) -> Vec<u8> {
+    let mut f = vec![0u8; 64];
+    f[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    let names = b"\0.shstrtab\0.upd_info\0";
+    let names_off = f.len();
+    f.extend_from_slice(names);
+    let upd_off = f.len();
+    let mut body = info.as_bytes().to_vec();
+    body.resize(info.len() + 64, 0);
+    f.extend_from_slice(&body);
+    // The table of section headers last, so that it ends where the image starts (PANPAK-FORMAT.md §7.9, "The image of the AppImage").
+    f.resize(4096 - 3 * 64, 0);
+    let shoff = f.len();
+    for (name, off, size) in [
+        (0u32, 0usize, 0usize),
+        (1, names_off, names.len()),
+        (11, upd_off, body.len()),
+    ] {
+        let mut e = vec![0u8; 64];
+        e[..4].copy_from_slice(&name.to_le_bytes());
+        e[0x18..0x20].copy_from_slice(&(off as u64).to_le_bytes());
+        e[0x20..0x28].copy_from_slice(&(size as u64).to_le_bytes());
+        f.extend_from_slice(&e);
+    }
+    f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
+    f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
+    f[0x3C..0x3E].copy_from_slice(&3u16.to_le_bytes());
+    f[0x3E..0x40].copy_from_slice(&1u16.to_le_bytes());
+    assert_eq!(f.len(), 4096);
+    image[..f.len()].copy_from_slice(&f);
+    image
+}
+
+#[test]
+fn a_conversion_keeps_where_the_author_publishes_the_updates_of_the_appimage() {
+    let l = lab("update-info");
+    // The section of the AppImage, when it follows the rules (PANPAK-FORMAT.md section 3.1.15), goes into the signed [origin], and inspect shows it.
+    let info = "gh-releases-zsync|example|app|latest|App-*-x86_64.AppImage.zsync";
+    let (o, pkg) = l.convert(&with_update_section(appimage(real_layout()), info), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg)
+            .contains(&format!("update_info = \"{info}\"")),
+        "{}",
+        l.manifest(&pkg)
+    );
+    let i = cli(&l.home, &["inspect", pkg.to_str().unwrap()]);
+    assert!(
+        i.status.success()
+            && text(&i).contains(&format!(
+                "updates of the original file (not followed by this panpak): {info}"
+            )),
+        "{}",
+        text(&i)
+    );
+    // A text out of the rules is left out, with a note; the conversion goes on.
+    let (o, pkg) = l.convert(&with_update_section(appimage(real_layout()), "guess"), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        !l.manifest(&pkg).contains("update_info"),
+        "{}",
+        l.manifest(&pkg)
+    );
+    assert!(
+        text(&o).contains("update information of the AppImage not kept"),
+        "{}",
+        text(&o)
+    );
+    // No section: no field.
+    let (o, pkg) = l.convert(&appimage(real_layout()), &[]);
+    assert!(
+        o.status.success() && !l.manifest(&pkg).contains("update_info"),
+        "{}",
+        text(&o)
+    );
+    // --update-info takes the place of the section, and follows the same rules.
+    let given = "zsync|https://example.org/App-x86_64.AppImage.zsync";
+    let (o, pkg) = l.convert(
+        &with_update_section(appimage(real_layout()), "guess"),
+        &["--update-info", given],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg)
+            .contains(&format!("update_info = \"{given}\"")),
+        "{}",
+        l.manifest(&pkg)
+    );
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--update-info", "zsync|http://example.org/A.zsync"],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("https://"),
+        "{}",
+        text(&o)
+    );
+}
+
 #[test]
 fn only_a_dir_icon_link_is_enough() {
     let l = lab("dir-icon");
@@ -801,7 +1024,7 @@ fn an_entry_that_is_a_link_outside_the_appimage_stops_the_conversion_with_a_clea
         Node::File("app.desktop", desktop_file()),
         Node::Link("usr/bin/app", "/opt/app/bin/app"),
     ]);
-    let (o, _) = l.convert(&image, &[]);
+    let (o, _) = l.convert(&image, &["--entry", "usr/bin/app"]);
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
     assert!(
@@ -906,7 +1129,7 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_CONFIG_HOME", l.home.join(".config"))
             .env("XDG_DATA_HOME", l.home.join(".local/share"))
-            .env("XDG_RUNTIME_DIR", l.home.join("run"))
+            .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
             .env_remove("PANPAK_SECRET_FILE")
             .stdin(std::process::Stdio::null())
             .output()
@@ -996,4 +1219,98 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
         text(&o)
     );
     assert_eq!(fs::read_to_string(&key).unwrap(), first);
+}
+
+/// The start of a conversion is always its `AppRun`, as the runtime of the AppImage starts it (PANPAK-FORMAT.md §7.9): also when it forces X11
+/// in a hook or runs the app through `systemd-run --user` (the view gives a `systemd-run` of its own), and every conversion gets `x11`. The arguments
+/// of `Exec=` are kept only when `Exec=` names the `AppRun`; an AppImage without an `AppRun` needs `--entry`.
+#[test]
+fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
+    let l = lab("apprun-start");
+    let with = |apprun: &'static [u8], exec: &str| {
+        let mut nodes = real_layout();
+        nodes[0] = Node::File("AppRun", apprun.to_vec());
+        nodes[1] = Node::File(
+            "app.desktop",
+            format!("[Desktop Entry]\nType=Application\nName=Converted\nExec={exec}\nIcon=app\n")
+                .into_bytes(),
+        );
+        appimage(nodes)
+    };
+    for apprun in [
+        &b"#!/bin/sh\nexport GDK_BACKEND=x11\nexec \"$APPDIR/bin/app\" \"$@\"\n"[..],
+        &b"#!/bin/bash\nexec systemd-run --user --scope --unit=app-x.scope \"$APPDIR/bin/app\" \"$@\"\n"[..],
+    ] {
+        let (o, pkg) = l.convert(&with(apprun, "app --flag %U"), &[]);
+        assert!(o.status.success(), "{}", text(&o));
+        assert!(
+            !text(&o).contains("convert: entry "),
+            "{}",
+            text(&o)
+        );
+        let m = l.manifest(&pkg);
+        // `Exec=` names another program: its arguments are not the AppRun's.
+        assert!(m.contains("entry = \"bin/.panpak-run\"") && m.contains("x11 = true"), "{m}");
+    }
+    // A Chromium browser (chrome-sandbox, no Electron app) runs its own sandbox: `--no-sandbox` of `Exec=` is dropped, so no argument is left and
+    // the start needs no wrapper of arguments.
+    let mut browser = real_layout();
+    browser[0] = Node::File(
+        "AppRun",
+        b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+    );
+    browser[1] = Node::File(
+        "app.desktop",
+        b"[Desktop Entry]\nType=Application\nName=Browser\nExec=AppRun --no-sandbox -no-sandbox=1 %U\nIcon=app\n"
+            .to_vec(),
+    );
+    browser.push(Node::File(
+        "opt/browser/chrome-sandbox",
+        b"\x7fELF".to_vec(),
+    ));
+    let (o, pkg) = l.convert(&appimage(browser), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("convert: NOTE: dropped --no-sandbox from Exec="),
+        "{}",
+        text(&o)
+    );
+    let m = l.manifest(&pkg);
+    assert!(
+        m.contains("inner_sandbox = \"chromium\"") && m.contains("entry = \"bin/.panpak-run\""),
+        "{m}"
+    );
+    // `Exec=` names the AppRun with a fixed argument (Heroic: `AppRun --no-sandbox %U`): the wrapper passes it.
+    let (o, pkg) = l.convert(
+        &with(
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n",
+            "AppRun --no-sandbox %U",
+        ),
+        &[],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg).contains("entry = \"bin/.panpak-exec\""),
+        "{}",
+        l.manifest(&pkg)
+    );
+    // No AppRun at the root: refused, and `--entry` names the program.
+    let image = appimage_without_apprun(vec![
+        Node::File("app.desktop", desktop_file()),
+        Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+    ]);
+    let (o, _) = l.convert(&image, &[]);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("the AppImage has no AppRun at its root (use --entry)"),
+        "{}",
+        text(&o)
+    );
+    let (o, pkg) = l.convert(&image, &["--entry", "bin/app"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg).contains("x11 = true"),
+        "{}",
+        l.manifest(&pkg)
+    );
 }

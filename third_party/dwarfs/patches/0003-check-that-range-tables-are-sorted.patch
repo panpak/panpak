@@ -1,0 +1,40 @@
+Subject: Check that the tables read as ranges are sorted
+
+Dir::entries() reads directories[i].first_entry..directories[i + 1].first_entry, File::as_chunks() reads
+chunk_table[i]..chunk_table[i + 1], and the classification of inodes takes the last value of an unpacked shared_files_table as its largest.
+An unpacked table out of order (a malformed image) gave a range whose start is after its end, whose length underflows, or an index past
+chunk_table. The three tables are now checked to be sorted, as the C++ reader does for shared_files_table
+(src/reader/internal/metadata_types.cpp: "unpacked shared_files_table is not sorted"). Packed tables are sorted by construction.
+
+---
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -509,6 +509,11 @@
+             let device_cnt = m.devices.as_ref().map_or(0, |t| t.len());
+             let inode_cnt = m.inodes.len();
+             let shared_cnt = m.shared_files_table.as_ref().map_or(0, |v| v.len());
++            // Panpak: the last index is taken as the largest below, and a file reads its chunks at that index (`File::as_chunks`).
++            m.shared_files_table
++                .as_ref()
++                .is_none_or(|v| v.is_sorted())
++                .or_context("shared_files_table is not sorted")?;
+             let shared_store_cnt = m
+                 .shared_files_table
+                 .as_ref()
+@@ -675,6 +680,16 @@
+                     .context("offset out of range in chunks")?;
+             }
+ 
++            // Panpak: a directory lists its entries from its `first_entry` to the next one's, and a file reads its chunks from its
++            // `chunk_table` value to the next one: both are ranges, so both tables are sorted.
++            m.directories
++                .windows(2)
++                .all(|w| w[0].first_entry <= w[1].first_entry)
++                .or_context("directories.first_entry is not sorted")?;
++            m.chunk_table
++                .is_sorted()
++                .or_context("chunk_table is not sorted")?;
++
+             let entries = dir_entries.len() as u32;
+             for d in &m.directories {
+                 check!(d.first_entry <= entries, "directories.first_entry");

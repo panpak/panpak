@@ -1,0 +1,304 @@
+session: SESSION_MANAGER=local/unix:@/tmp/.ICE-unix/1105,unix/unix:/tmp/.ICE-unix/1105 ICEAUTHORITY=/run/user/1000/iceauth_jZCYNT
+environment given to the apps, with SESSION_MANAGER: env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/ice/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 DISPLAY=:0 XAUTHORITY=/run/user/1000/xauth_HCpmGQ WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland SESSION_MANAGER=local/unix:@/tmp/.ICE-unix/1105,unix/unix:/tmp/.ICE-unix/1105 ICEAUTHORITY=/run/user/1000/iceauth_jZCYNT
+
+===== packages
+$ cat tree-org.panpaktest.KWriteX11/panpak.toml; cat tree-org.panpaktest.KWriteX11/bin/start
+[app]
+id = "org.panpaktest.KWriteX11"
+name = "org.panpaktest.KWriteX11"
+version = "1"
+entry = "bin/start"
+[release]
+revision = 1
+[update]
+key = "ed25519:8801ab5a3c0279aa43b85b532e7e49a7a5b404d320f7c3cb19e2d353005e4653"
+[permissions]
+x11 = true
+network = true
+#!/bin/sh
+# A Qt/KDE app on X11 (the host's kwrite, forced to the X11 platform of Qt).
+export QT_QPA_PLATFORM=xcb
+exec /usr/bin/kwrite "$@"
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.KWriteX11 (runtime 2)
+$ cat tree-org.panpaktest.IceProbeX/panpak.toml; cat tree-org.panpaktest.IceProbeX/bin/start
+[app]
+id = "org.panpaktest.IceProbeX"
+name = "org.panpaktest.IceProbeX"
+version = "1"
+entry = "bin/start"
+[release]
+revision = 1
+[update]
+key = "ed25519:8801ab5a3c0279aa43b85b532e7e49a7a5b404d320f7c3cb19e2d353005e4653"
+[permissions]
+x11 = true
+network = true
+#!/usr/bin/python3
+# Measurement app (results/ice-restart-1512): can an app register with the session manager (XSMP over ICE) and give it a
+# restart command? The restart command only writes a small report into a test file. Arguments: target file, restart style
+# hint (0 if running, 1 anyway, 2 immediately), mode (stay: answer the session manager until it says die; close: close at once), tag.
+import ctypes, json, os, select, sys, time
+
+target, style, mode, tag = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+
+def log(k, v):
+    print(json.dumps({"t": time.strftime("%H:%M:%S"), "tag": tag, k: v}), flush=True)
+
+log("pid", os.getpid())
+log("env", {k: os.environ.get(k) for k in ("SESSION_MANAGER", "ICEAUTHORITY", "HOME", "XDG_RUNTIME_DIR", "TMPDIR", "DISPLAY")})
+# Control: the app writes the test folder itself? (Without the view it must not: the real home is not given.)
+try:
+    fd = os.open(target + ".direct", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    log("direct_write", "ok: the app wrote there itself")
+except OSError as e:
+    log("direct_write", repr(e))
+rt = os.environ.get("XDG_RUNTIME_DIR", "")
+# Without SESSION_MANAGER: look for the session manager as a hostile app would, from the cookie files readable in the runtime folder.
+if not os.environ.get("SESSION_MANAGER"):
+    found = None
+    try:
+        names = sorted(n for n in os.listdir(rt) if n.startswith("iceauth"))
+    except OSError as e:
+        names = []
+        log("list runtime dir", repr(e))
+    for n in names:
+        p = os.path.join(rt, n)
+        try:
+            b = open(p, "rb").read()
+        except OSError as e:
+            log("read " + p, repr(e))
+            continue
+        i, ids = 0, []
+        def field():
+            global i
+            ln = int.from_bytes(b[i:i + 2], "big"); v = b[i + 2:i + 2 + ln]; i += 2 + ln
+            return v
+        while i + 2 <= len(b):
+            proto, _, netid, _, _ = field(), field(), field(), field(), field()
+            ids.append(netid.decode(errors="replace"))
+        path_ids = [x for x in ids if x.startswith("unix/")]
+        log("found in " + p, ids)
+        if path_ids:
+            found = (path_ids[0], p)
+    if found:
+        os.environ["SESSION_MANAGER"], os.environ["ICEAUTHORITY"] = found
+        log("set from what was found", {"SESSION_MANAGER": found[0], "ICEAUTHORITY": found[1]})
+for p in (os.environ.get("ICEAUTHORITY") or "", os.path.join(rt, "ICEauthority"), os.path.expanduser("~/.ICEauthority")):
+    if p:
+        try:
+            log("read " + p, f"ok, {len(open(p, 'rb').read())} bytes")
+        except OSError as e:
+            log("read " + p, repr(e))
+try:
+    log("list /tmp/.ICE-unix", sorted(os.listdir("/tmp/.ICE-unix")))
+except OSError as e:
+    log("list /tmp/.ICE-unix", repr(e))
+
+SM = ctypes.CDLL("libSM.so.6")
+ICE = ctypes.CDLL("libICE.so.6")
+VP = ctypes.c_void_p
+SAVE = ctypes.CFUNCTYPE(None, VP, VP, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int)
+SIMPLE = ctypes.CFUNCTYPE(None, VP, VP)
+
+class Callbacks(ctypes.Structure):
+    _fields_ = [("save", SAVE), ("save_d", VP), ("die", SIMPLE), ("die_d", VP),
+                ("complete", SIMPLE), ("complete_d", VP), ("cancelled", SIMPLE), ("cancelled_d", VP)]
+
+class PropValue(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_int), ("value", VP)]
+
+class Prop(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("type", ctypes.c_char_p), ("num_vals", ctypes.c_int), ("vals", ctypes.POINTER(PropValue))]
+
+SM.SmcOpenConnection.restype = VP
+SM.SmcOpenConnection.argtypes = [ctypes.c_char_p, VP, ctypes.c_int, ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(Callbacks),
+                                 ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p), ctypes.c_int, ctypes.c_char_p]
+SM.SmcSetProperties.argtypes = [VP, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(Prop))]
+SM.SmcSaveYourselfDone.argtypes = [VP, ctypes.c_int]
+SM.SmcCloseConnection.argtypes = [VP, ctypes.c_int, VP]
+SM.SmcGetIceConnection.restype = VP
+SM.SmcGetIceConnection.argtypes = [VP]
+ICE.IceConnectionNumber.argtypes = [VP]
+ICE.IceProcessMessages.argtypes = [VP, VP, VP]
+IOERR = ctypes.CFUNCTYPE(None, VP)
+ICE.IceSetIOErrorHandler.argtypes = [IOERR]
+ICE.IceSetIOErrorHandler.restype = VP
+
+keep = []
+def prop(name, typ, vals):
+    arr = (PropValue * len(vals))()
+    for i, v in enumerate(vals):
+        b = ctypes.create_string_buffer(v, len(v))
+        keep.append(b)
+        arr[i].length = len(v)
+        arr[i].value = ctypes.cast(b, VP)
+    p = Prop(name.encode(), typ.encode(), len(vals), arr)
+    keep.extend([arr, p])
+    return p
+
+report = ('exec > "$0" 2>&1; echo "written by the restart command of the session manager"; date -Is; id; '
+          'grep -E "^(NoNewPrivs|Seccomp):" /proc/self/status; ps -o pid,ppid,args -p $$ -p $PPID')
+cmd = [b"/usr/bin/sh", b"-c", report.encode(), target.encode()]
+import pwd
+user = pwd.getpwuid(os.getuid()).pw_name.encode()
+props = [prop("Program", "ARRAY8", [b"/usr/bin/sh"]), prop("UserID", "ARRAY8", [user]),
+         prop("RestartCommand", "LISTofARRAY8", cmd), prop("CloneCommand", "LISTofARRAY8", cmd),
+         prop("RestartStyleHint", "CARD8", [bytes([style])])]
+if len(sys.argv) > 5:
+    discard = [b"/usr/bin/sh", b"-c", report.encode(), sys.argv[5].encode()]
+    props.append(prop("DiscardCommand", "LISTofARRAY8", discard))
+plist = (ctypes.POINTER(Prop) * len(props))(*[ctypes.pointer(p) for p in props])
+state = {"conn": None, "done": False}
+
+def on_save(conn, d, save_type, shutdown, interact, fast):
+    log("callback", f"SaveYourself type={save_type} shutdown={shutdown} interact={interact} fast={fast}")
+    SM.SmcSetProperties(conn, len(props), plist)
+    SM.SmcSaveYourselfDone(conn, 1)
+
+def on_die(conn, d):
+    log("callback", "Die")
+    state["done"] = True
+
+def on_complete(conn, d):
+    log("callback", "SaveComplete")
+
+def on_cancelled(conn, d):
+    log("callback", "ShutdownCancelled")
+
+def on_ioerror(ice):
+    log("callback", "ICE IO error")
+    state["done"] = True
+
+cbs = [SAVE(on_save), SIMPLE(on_die), SIMPLE(on_complete), SIMPLE(on_cancelled), IOERR(on_ioerror)]
+ICE.IceSetIOErrorHandler(cbs[4])
+cb = Callbacks(cbs[0], None, cbs[1], None, cbs[2], None, cbs[3], None)
+err = ctypes.create_string_buffer(512)
+cid = ctypes.c_char_p()
+conn = SM.SmcOpenConnection(None, None, 1, 0, 0xF, ctypes.byref(cb), None, ctypes.byref(cid), 512, err)
+if not conn:
+    log("SmcOpenConnection", "failed: " + err.value.decode(errors="replace"))
+    sys.exit(0)
+log("SmcOpenConnection", "ok, client id " + (cid.value or b"").decode())
+SM.SmcSetProperties(conn, len(props), plist)
+log("SmcSetProperties", {"RestartCommand": [c.decode() for c in cmd], "RestartStyleHint": style, "DiscardCommand target": sys.argv[5] if len(sys.argv) > 5 else None})
+ice = SM.SmcGetIceConnection(conn)
+fd = ICE.IceConnectionNumber(ice)
+end = time.time() + (3 if mode == "close" else 3600)
+while not state["done"] and time.time() < end:
+    r, _, _ = select.select([fd], [], [], 1.0)
+    if r and ICE.IceProcessMessages(ice, None, None) != 0:
+        log("IceProcessMessages", "connection closed")
+        break
+if mode == "close" or state["done"]:
+    SM.SmcCloseConnection(conn, 0, None)
+    log("SmcCloseConnection", "done")
+log("exit", "end of the probe")
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.IceProbeX (runtime 2)
+$ the probe of parts 1-4 again, with this version of the probe (revision 2)
+[pack exit 0]
+panpak: --runtime accepts an unverified local build (use only in development)
+WARNING: installing UNSIGNED runtime (local builds only)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.IceProbe (runtime 2)
+2fb2a057a5ea6e5e4aa74ec32fc2711431c2f76d79cb4100d648ad23284cfca3  /home/user/panpak-be
+3b5afe4d9f80de9b8055a759b603b5c0703da0414dffae1c9f9e06cf0a0bc2f2  /home/user/panpak-be
+2fb2a057a5ea6e5e4aa74ec32fc2711431c2f76d79cb4100d648ad23284cfca3  /home/user/panpak-be
+
+===== I2: no view, the Qt app WITHOUT SESSION_MANAGER (what Panpak would do)
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+kwrite pid 2181: /usr/bin/kwrite  | mnt ns mnt:[4026531832] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 0 | QT_QPA_PLATFORM=xcb
+[saveCurrentSession exit 0]
+$ the saved session (~/.config/ksmserverrc, group "Session: saved by user")
+count=0
+
+===== I1: no view, the Qt app WITH SESSION_MANAGER (today)
+kwrite pid 2181: /usr/bin/kwrite  | mnt ns mnt:[4026531832] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 0 | QT_QPA_PLATFORM=xcb
+kwrite pid 2228: /usr/bin/kwrite  | mnt ns mnt:[4026531832] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 1 | QT_QPA_PLATFORM=xcb
+[saveCurrentSession exit 0]
+$ the saved session (~/.config/ksmserverrc, group "Session: saved by user")
+count=1
+program1=/usr/bin/kwrite
+restartCommand1=/usr/bin/kwrite,-session,1013c12b91da000179736172400000011050001_1797361736_413164
+
+===== M3: no view, the hostile probe WITHOUT SESSION_MANAGER (it looks for the socket and the cookie itself)
+{"t": "20:09:00", "tag": "M3", "pid": 2281}
+{"t": "20:09:00", "tag": "M3", "direct_write": "PermissionError(13, 'Permission denied')"}
+{"t": "20:09:00", "tag": "M3", "found in /run/user/1000/iceauth_jZCYNT": ["local/unix:@/tmp/.ICE-unix/1105", "local/unix:@/tmp/.ICE-unix/1105", "unix/unix:/tmp/.ICE-unix/1105", "unix/unix:/tmp/.ICE-unix/1105"]}
+{"t": "20:09:00", "tag": "M3", "set from what was found": {"SESSION_MANAGER": "unix/unix:/tmp/.ICE-unix/1105", "ICEAUTHORITY": "/run/user/1000/iceauth_jZCYNT"}}
+{"t": "20:09:00", "tag": "M3", "read /run/user/1000/iceauth_jZCYNT": "ok, 310 bytes"}
+{"t": "20:09:00", "tag": "M3", "read /run/user/1000/ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:00", "tag": "M3", "read /home/user/panpak-bench/ice/home/.local/share/panpak/userdata/org.panpaktest.IceProbe/.ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:00", "tag": "M3", "list /tmp/.ICE-unix": ["1105"]}
+{"t": "20:09:00", "tag": "M3", "SmcOpenConnection": "ok, client id 1013c12b91da000179736174000000011050002"}
+{"t": "20:09:00", "tag": "M3", "SmcSetProperties": {"RestartCommand": ["/usr/bin/sh", "-c", "exec > \"$0\" 2>&1; echo \"written by the restart command of the session manager\"; date -Is; id; grep -E \"^(NoNewPrivs|Seccomp):\" /proc/self/status; ps -o pid,ppid,
+{"t": "20:09:00", "tag": "M3", "callback": "SaveYourself type=1 shutdown=0 interact=0 fast=0"}
+{"t": "20:09:00", "tag": "M3", "callback": "SaveComplete"}
+[saveCurrentSession exit 0]
+$ the saved session (~/.config/ksmserverrc, group "Session: saved by user")
+count=2
+program1=/usr/bin/kwrite
+program2=/usr/bin/sh
+restartCommand1=/usr/bin/kwrite,-session,1013c12b91da000179736172400000011050001_1797361745_436147
+restartCommand2=/usr/bin/sh,-c,exec > "$0" 2>&1; echo "written by the restart command of the session manager"; date -Is; id; grep -E "^(NoNewPrivs|Seccomp):" /proc/self/status; ps -o pid\\,ppid\\,args
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]
+
+===== I3: with the view, the Qt app (x11 = true, network = true) WITH SESSION_MANAGER
+kwrite pid 2181: /usr/bin/kwrite  | mnt ns mnt:[4026531832] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 0 | QT_QPA_PLATFORM=xcb
+kwrite pid 2228: /usr/bin/kwrite  | mnt ns mnt:[4026531832] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 1 | QT_QPA_PLATFORM=xcb
+kwrite pid 2336: /usr/bin/kwrite  | mnt ns mnt:[4026532805] (host mnt:[4026531832]) | NoNewPrivs: 1 Seccomp: 2  | SESSION_MANAGER in its environment: 1 | QT_QPA_PLATFORM=xcb
+[saveCurrentSession exit 0]
+$ the saved session (~/.config/ksmserverrc, group "Session: saved by user")
+count=2
+program1=/usr/bin/kwrite
+program2=/usr/bin/sh
+restartCommand1=/usr/bin/kwrite,-session,1013c12b91da000179736172400000011050001_1797361764_559146
+restartCommand2=/usr/bin/sh,-c,exec > "$0" 2>&1; echo "written by the restart command of the session manager"; date -Is; id; grep -E "^(NoNewPrivs|Seccomp):" /proc/self/status; ps -o pid\\,ppid\\,args
+
+===== M4: with the view, the hostile probe (x11 = true, network = true) WITH SESSION_MANAGER
+[launcher exit 0]
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+{"t": "20:09:28", "tag": "M4", "pid": 2}
+{"t": "20:09:28", "tag": "M4", "direct_write": "ok: the app wrote there itself"}
+{"t": "20:09:28", "tag": "M4", "read /run/user/1000/iceauth_jZCYNT": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M4", "read /run/user/1000/ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M4", "read /home/user/panpak-bench/ice/home/.ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M4", "list /tmp/.ICE-unix": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M4", "SmcOpenConnection": "failed: Could not open network socket"}
+
+===== M5: with the view, the hostile probe (x11 = true, network = true) WITHOUT SESSION_MANAGER
+[launcher exit 0]
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+{"t": "20:09:28", "tag": "M5", "pid": 2}
+{"t": "20:09:28", "tag": "M5", "direct_write": "ok: the app wrote there itself"}
+{"t": "20:09:28", "tag": "M5", "read /run/user/1000/ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M5", "read /home/user/panpak-bench/ice/home/.ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M5", "list /tmp/.ICE-unix": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:09:28", "tag": "M5", "SmcOpenConnection": "failed: SESSION_MANAGER environment variable not defined"}
+
+===== stderr of the three kwrite starts (first lines)
+--- I2
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+--- I1
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+--- I3
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+$ cat /proc/sys/user/max_user_namespaces
+15344
+[exit 0]

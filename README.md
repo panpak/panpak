@@ -46,8 +46,14 @@ built from kernel features, with its own private D-Bus bus; starting an app thro
   the folders its manifest asks for, and the install says which ones it can read and change before you confirm.
 - **The author controls the order of versions, and can stop a bad one.** Every release has a revision number that only grows; an update never goes
   back unless you say so, and the author can set a floor that nothing below is installed or updated to. A version already installed below the
-  floor is not blocked, which would cut you from the app and its data: it starts in *protected mode*, without network and without opening
-  addresses, with a message that says what happened and a button to update ([THREAT-MODEL.md](THREAT-MODEL.md)).
+  floor is not blocked, which would cut you from the app and its data: it starts in *protected mode*, without network and, in the isolated view
+  without the whole session bus, without opening addresses through `xdg-open` or the portal, with a message that says what happened and a button to
+  update ([THREAT-MODEL.md](THREAT-MODEL.md)). For an app that runs without isolation the message says that protected mode cannot keep the problem
+  away from your files or from the internet. Only an app whose permissions are on a short list that keeps it in (the links it is opened with,
+  notices of devices, a sandbox of its own, what the mode takes away) is told that it runs without internet; for any other permission (the files
+  and folders you choose or open it with, which it may change, a folder, X11, sound, the camera, printing, notifications, a local service, among
+  others) the message says that the app can reach other programs on this computer that can reach the internet. Where the document portal runs every
+  app has the files you choose, so there no app is told that it runs without internet.
 - **Reproducible.** The same recipe and lock give the same package, byte for byte, in a pinned build image
   (checked by building twice, see [Measured numbers](#measured-numbers)); the release binaries of Panpak itself
   are checked the same way ([REPRODUCIBLE-HASHES.md](REPRODUCIBLE-HASHES.md)).
@@ -174,34 +180,44 @@ limit and its consequence, in [THREAT-MODEL.md](THREAT-MODEL.md).
 ## What an app can ask for
 
 `install` and `update` show what a package asks for before anything is installed, in the language of the user (English and Italian for now), and `panpak inspect <package or app id>` shows it
-again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk). The first line of the summary
+again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Not isolated). The first line of the summary
 says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
-"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. That first line also says what this
-system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation"), and
-without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do. Only what the sandbox keeps is listed; the table
+"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. When the app asks to run
+with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
+system keeps: with the isolated view and a kernel below Landlock V6, it is "Reduced isolation" with what is missing first (never "Full isolation";
+"No isolation" stays as it is); without the isolated view only an app converted from an AppImage starts, after you allow it, and its line is "No isolation"
+with the reason of the system, while every other app says that it does not start there; without Landlock or the seccomp filter, where apps do not
+start, it says so and points to `panpak doctor`. The technical lines below the list name the layers. The list also says what the app cannot do
+(nothing for an app of the level Not isolated, which includes every app that starts without the isolated view). Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 
 <!-- permissions:start -->
 | Level | What the app may do | What it means |
 |---|---|---|
-| \[!!\] High risk | See what other apps show and what you type in them (X11) | X11 has no walls between apps: this app can read the windows and the keyboard input of the others. |
-| \[!!\] High risk | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
+| \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
+| \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it. |
+| \[!!\] High risk | See and control other X11 apps, what you type in them, and what you copy (X11) | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
 | \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
+| \[!!\] High risk | Read, change and delete the files of your home folder, except keys and start-up files |  |
+| \[!!\] High risk | Read the files of your home folder, except keys |  |
 | \[!!\] High risk | Read, change and delete *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account. |
 | \[!!\] High risk | Read *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. The app can read them. |
+| \[!!\] High risk | See the programs you run, with their commands, and end them |  |
+| \[!!\] High risk | Use your SSH keys to connect to servers, without reading them |  |
 | \[!\] Attention | Connect to the network on the ports *x* | It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address. |
 | \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
 | \[!\] Attention | Use the network | Can use the network without limits. |
-| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. |
+| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it. |
 | \[!\] Attention | Read, change and delete the files in your *x* folder | The folder is the one of your user-dirs.dirs, not a copy. |
 | \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
 | \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
 | \[!\] Attention | Read *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
+| \[!\] Attention | Read the disks you connect and the shared folders of the system |  |
 | \[!\] Attention | Talk to the local service *x* | It can connect to this Unix socket, and so to the program that listens on it. |
-| \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach. |
+| \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches. |
 | \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. |
 | \[!\] Attention | Can access the camera without requiring additional confirmation each time it is used. | If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps. |
 | \[!\] Attention | Can protect the web pages it opens, isolating them from the rest of the app and of the computer. | To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled. |
@@ -214,6 +230,11 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[ \] Normal | Put an icon in the notification area | It can show an icon and a menu there, and it sees which icons are there. |
 | \[ \] Normal | Be controlled by the media keys | The shell of your desktop and the media keys of your keyboard can play, pause and skip in it. |
 <!-- permissions:end -->
+
+The row of sound is the one of the socket of the session. Where Panpak gives the app its sound server (pipewire-pulse with `pw-config`
+and the user's systemd), `inspect` shows a shorter explanation: from PipeWire 1.1.81 the app can stop the sound of other apps, but it cannot
+change their volume or output or make the sound system add components; below 1.1.81 it can make it add components, and with network
+access get full control of the sound of other apps through them (PANPAK-FORMAT.md §9.2).
 
 A new language is a file `po/<language>.po`: no code changes. A sentence without a translation is shown in English.
 
@@ -246,7 +267,7 @@ delta updates that are downloaded in the background and applied when the app is 
 [THREAT-MODEL.md](THREAT-MODEL.md#5-known-limitations)):
 
 - GNOME's compositor does not offer a Wayland security context yet; there the app has the normal
-  Wayland socket. X11 apps are not isolated from each other.
+  Wayland socket. X11 apps are not isolated from each other, and an X11 app can read what you copy in any app.
 - The audio permission includes the microphone.
 - Where the desktop has the document portal, apps use the file dialog of the desktop: they get the files you
   choose (and the files you open them with) as document-portal paths, and nothing else of your folders. Without it
@@ -375,9 +396,12 @@ in a script, a first install says whom it trusts: `--expect-key <key>` (the key 
 what the system lacks.
 
 To try Panpak with apps you already have, `panpak convert` turns an AppImage into a package signed by
-you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`): it is the work of whoever converted it, not a package of the authors.
-The converter can declare the permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
-`--permissions`, `--wm-class`, `--append`, `--update-url`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
+you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`, and where the author publishes updates of the AppImage when it says so): it is the work of whoever converted it, not a package of the authors.
+Without other permissions declared, a conversion can use your personal folders (Documents, Pictures, Music, Videos, Downloads), the internet,
+sound, notifications and printing; `install` shows them before anything runs. The converter can declare other permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
+`--permissions`, `--wm-class`, `--append`, `--update-url`, `--update-info`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
+On a system where the isolated view does not work, a converted app is the only kind that starts, and only without isolation, as its AppImage would:
+it asks you at its first start (or `panpak allow <app-id>`; `panpak deny <app-id>` takes the consent away).
 
 `panpak install` also takes the address of a package (`https://...`): then only the files that are not already on this computer are downloaded, so a second app
 built on the same image does not download its toolkit and its translations again. Of the translations of a built package only those of your

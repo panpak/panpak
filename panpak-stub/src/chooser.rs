@@ -22,6 +22,8 @@ use std::{
 const PER_MINUTE: usize = 5;
 
 type Runner = dyn Fn(&HostCtx, &Call) -> Outcome + Send + Sync;
+/// Where the dialog starts for a folder that the app names (`HostCtx::start_folder`); another one in the tests.
+type Start = dyn Fn(&HostCtx, &str) -> Option<String> + Send + Sync;
 type Writer = Arc<Mutex<UnixStream>>;
 
 struct Gate {
@@ -69,6 +71,7 @@ pub struct Actor {
     ctx: Arc<HostCtx>,
     gate: Arc<Gate>,
     runner: Arc<Runner>,
+    start: Arc<Start>,
 }
 
 impl Actor {
@@ -104,6 +107,7 @@ impl Actor {
                 recent: Mutex::new(VecDeque::new()),
             }),
             runner: Arc::new(runner),
+            start: Arc::new(|ctx: &HostCtx, p: &str| ctx.start_folder(p)),
         }
     }
 
@@ -128,12 +132,21 @@ impl Actor {
                 return;
             }
         };
-        let (ctx, runner) = (self.ctx.clone(), self.runner.clone());
+        let (ctx, runner, start, raw) = (
+            self.ctx.clone(),
+            self.runner.clone(),
+            self.start.clone(),
+            raw.to_vec(),
+        );
         let spawned = std::thread::Builder::new()
             .name("file-dialog".into())
             .spawn({
                 let writer = writer.clone();
                 move || {
+                    // The folder to start in is resolved on the host, which can wait on a network mount that does not answer: here, on the thread of
+                    // this dialog, not on the thread that reads the requests of the app (opening addresses goes on). The call was checked above.
+                    let call = filechooser::parse_call_with(&raw, &doc_prefix, &|p| start(&ctx, p))
+                        .unwrap_or(call);
                     let outcome = runner(&ctx, &call);
                     // The copy is free again before the answer is written: the router may send the dialog that waits as soon as it reads the answer.
                     drop(permit);
@@ -194,6 +207,8 @@ mod tests {
             app_id: "panpak.org.example.App".into(),
             runtime_dir: "/run/user/1000".into(),
             writable_roots: Arc::new(OnceLock::new()),
+            granted: Arc::new(OnceLock::new()),
+            view_home: None,
         }
     }
 
@@ -239,6 +254,63 @@ mod tests {
             assert!(n > 0, "the actor closed without an answer");
             buf.extend_from_slice(&chunk[..n]);
         }
+    }
+
+    #[test]
+    fn a_start_folder_that_waits_does_not_stop_the_reading_of_requests() {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let mut actor = Actor::with_runner(ctx(), |_, call| {
+            let folder = call.opts.iter().any(|(k, _)| k == "current_folder");
+            Outcome::Ended {
+                code: if folder { 1 } else { 2 },
+                log: String::new(),
+                user: None,
+            }
+        });
+        // A folder that hangs as a stuck network mount would, until released.
+        actor.start = Arc::new(move |_, _| {
+            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            Some("/home/user/Downloads".into())
+        });
+        let raw = call_bytes(
+            "SaveFile",
+            vec![entry(
+                "current_folder",
+                Value::Array(
+                    "y".into(),
+                    b"/home/user/Downloads\0"
+                        .iter()
+                        .map(|b| Value::Byte(*b))
+                        .collect(),
+                ),
+            )],
+        );
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let t0 = Instant::now();
+        actor.request(
+            &filechooser::request_payload(7, &raw),
+            Arc::new(Mutex::new(a)),
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(2),
+            "the request waited for the start folder: {:?}",
+            t0.elapsed()
+        );
+        release.send(()).unwrap();
+        b.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let (token, code, _) = loop {
+            if let Ok(Some((r, _))) = frames::parse_response(&buf) {
+                break filechooser::parse_response_text(&r.text).unwrap();
+            }
+            let n = b.read(&mut chunk).unwrap();
+            assert!(n > 0);
+            buf.extend_from_slice(&chunk[..n]);
+        };
+        // The dialog still got the folder, once it was resolved.
+        assert_eq!((token, code), (7, 1));
     }
 
     #[test]

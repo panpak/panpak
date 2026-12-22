@@ -3,6 +3,7 @@
 //!
 //! All numbers in the format are little-endian. See PANPAK-FORMAT.md.
 
+pub mod appimage;
 pub mod applock;
 pub mod bgstate;
 pub mod cachewipe;
@@ -20,6 +21,7 @@ pub mod failpoint;
 pub mod filechooser;
 pub mod frames;
 pub mod host;
+pub mod hostprog;
 pub mod i18n;
 pub mod iconcache;
 pub mod inner_sandbox;
@@ -31,6 +33,7 @@ pub mod messages;
 pub mod modules;
 mod openchan;
 mod openurl;
+pub mod outside;
 pub mod patch;
 pub mod pending;
 pub mod permissions;
@@ -43,6 +46,7 @@ pub mod removal;
 pub mod safefs;
 pub mod sbom;
 pub mod seccomp;
+pub mod soundserver;
 pub mod stalelocks;
 pub mod startfiles;
 pub mod starts;
@@ -54,21 +58,23 @@ mod testutil;
 pub mod treefs;
 pub mod trust;
 pub mod unitname;
+pub mod updinfo;
 mod userdirs;
 mod validate;
 mod view;
 pub mod wayland;
+pub mod xcbpath;
 pub use elfsym::{
-    elf_soname, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash,
-    version_number, ElfInfo, ElfSyms, Needed,
+    elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
+    sym_hash, version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
 };
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
     allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,
     fonts_conf, is_bus_socket, is_pipewire_socket, is_pulse_socket, is_system_bus_socket,
-    readonly_user_paths, socket_isolation, system_cache_paths, with_tree_share, xdg_search_dirs,
-    AppDirs, EnvLayers, IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING,
-    FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING, VIEW_TMP,
+    private_roots, readonly_user_paths, socket_isolation, system_cache_paths, with_tree_share,
+    xdg_search_dirs, AppDirs, EnvLayers, IsolationReport, SocketIsolation,
+    ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER, VIEW_TMP,
 };
 pub use openchan::{
     handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,
@@ -83,14 +89,15 @@ pub use userdirs::{
     resolve_xdg_dir, user_dirs_key, USER_DIRS_MARKER, XDG_DIR_NAMES,
 };
 pub use validate::{
-    validate_app_id, validate_manifest, BROAD_HOME_PATHS, FORBIDDEN_ENV, FORBIDDEN_ENV_PREFIXES,
-    FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
+    validate_app_id, validate_manifest, validate_manifest_to_sign, BROAD_HOME_PATHS, FORBIDDEN_ENV,
+    FORBIDDEN_ENV_PREFIXES, FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
 pub use view::{
-    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,
-    network_requested, open_o_path, open_socket_o_path, prepare_gvfsd_dir, pulse_server,
-    resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh,
-    GvfsFuse, ViewProblem, ViewStatus, BWRAP, GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
+    bwrap, bwrap_command, bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed,
+    implied_sockets, is_socket_path, network_requested, open_o_path, open_socket_o_path,
+    prepare_gvfsd_dir, pulse_server, resolv_conf_run_dir, unopenable_rule_paths, view_status,
+    view_status_at, view_status_fresh, GvfsFuse, ViewProblem, ViewStatus, GVFSD_DIR, GVFS_FUSE_DIR,
+    PULSE_SOCKET, SYSTEM_RULE_PATHS,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -475,6 +482,10 @@ pub struct Origin {
     pub sha256: String,
     /// Always false for converted packages: the upstream author did not sign.
     pub signed_by_upstream: bool,
+    /// Where the author of the original file publishes its updates, as the AppImage says it (`crate::updinfo`, PANPAK-FORMAT.md section
+    /// 3.1.15). Nothing follows it in this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_info: Option<String>,
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct App {
@@ -547,6 +558,18 @@ pub struct Permissions {
     pub dbus_own: Option<Vec<String>>,
     /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
     pub inner_sandbox: Option<String>,
+    /// Outside the isolation (PANPAK-FORMAT.md §3.1.14): `"never"` (the default) or `"always"`, the app asks to run with full access to the
+    /// computer, which the person grants or refuses at its first start. A string, not an enum, so that a value this panpak does not know is
+    /// refused with "update panpak" and not as a manifest that does not read.
+    pub host: Option<String>,
+    /// The whole home folder, `"ro"` or `"rw"`, with the places that run code at login read-only and the places of keys hidden (§3.1.14).
+    pub home: Option<String>,
+    /// The app sees the programs of the person, with their command lines, and can end them (§3.1.14). Default false.
+    pub processes: Option<bool>,
+    /// `"ro"`: the app reads the disks that the person connects and the shared folders of the system (§3.1.14). `"rw"` is reserved.
+    pub host_files: Option<String>,
+    /// The app may use the SSH agent of the person, without reading the keys (§3.1.14). Default false.
+    pub ssh_agent: Option<bool>,
 }
 
 impl Permissions {
@@ -940,6 +963,11 @@ const PERM_KEYS: &[&str] = &[
     "printing",
     "dbus_own",
     "inner_sandbox",
+    "host",
+    "home",
+    "processes",
+    "host_files",
+    "ssh_agent",
 ];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];
@@ -1273,7 +1301,13 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
     const XDG_DIR: &[&str] = &["name", "access"];
     const APP: &[&str] = &["id", "name", "version", "entry"];
     const HOME_PATH: &[&str] = &["path", "access"];
-    const ORIGIN: &[&str] = &["converted_from", "version", "sha256", "signed_by_upstream"];
+    const ORIGIN: &[&str] = &[
+        "converted_from",
+        "version",
+        "sha256",
+        "signed_by_upstream",
+        "update_info",
+    ];
     const UPDATE: &[&str] = &["url", "key"];
     fn keys<'a>(v: &'a toml::Value, path: &str) -> Result<Vec<&'a str>> {
         Ok(v.as_table()
@@ -4357,29 +4391,25 @@ pub mod abi {
         name.starts_with("ld-linux") || name == "ld.so"
     }
 
-    /// The output of `ldconfig -p`: from `PATH` first, then from the folders of the system tools,
-    /// which an ordinary user's `PATH` often lacks. In the C locale, as every output of another program that is read.
+    /// The output of `ldconfig -p`, from `ldconfig` of the system (`hostprog`, THREAT-MODEL.md §2.7; never `PATH`).
+    /// In the C locale, as every output of another program that is read.
     pub fn ldconfig_output() -> Option<String> {
         ldconfig_output_of(None)
     }
 
     /// `ldconfig_output` of the library cache `cache` (`ldconfig -p -C`), or of the system's when `None`. Only the cache file is read.
     fn ldconfig_output_of(cache: Option<&Path>) -> Option<String> {
-        ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
-            .iter()
-            .find_map(|c| {
-                let mut cmd = std::process::Command::new(c);
-                cmd.arg("-p");
-                if let Some(cache) = cache {
-                    cmd.arg("-C").arg(cache);
-                }
-                let out = cmd
-                    .env("LC_ALL", "C")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())?;
-                Some(String::from_utf8_lossy(&out.stdout).into_owned())
-            })
+        let mut cmd = crate::hostprog::command("ldconfig")?;
+        cmd.arg("-p");
+        if let Some(cache) = cache {
+            cmd.arg("-C").arg(cache);
+        }
+        let out = cmd
+            .env("LC_ALL", "C")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// Host map SONAME -> path: `ldconfig -p`, fallback to dir scan.
@@ -4816,20 +4846,17 @@ pub mod abi {
             fs::copy(m, lib.join("libm.so.6")).unwrap();
             fs::create_dir_all(r.join("etc")).unwrap();
             fs::write(d.join("empty.conf"), "").unwrap();
-            let made = ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
-                .iter()
-                .any(|c| {
-                    std::process::Command::new(c)
-                        // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
-                        .arg("-X")
-                        .arg("-C")
-                        .arg(r.join("etc/ld.so.cache"))
-                        .arg("-f")
-                        .arg(d.join("empty.conf"))
-                        .arg(&lib)
-                        .output()
-                        .is_ok_and(|o| o.status.success())
-                });
+            let made = crate::hostprog::command("ldconfig").is_some_and(|mut c| {
+                // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
+                c.arg("-X")
+                    .arg("-C")
+                    .arg(r.join("etc/ld.so.cache"))
+                    .arg("-f")
+                    .arg(d.join("empty.conf"))
+                    .arg(&lib)
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            });
             if !made {
                 let _ = fs::remove_dir_all(&d);
                 return; // No ldconfig here.
@@ -4994,6 +5021,375 @@ pub mod abi {
             }
         }
         map
+    }
+
+    /// The inventory of the tree for a start (PANPAK-FORMAT.md §7.9): `bundled_libs`, except for a converted package whose tree carries its own glibc
+    /// (an AppImage that carries one for older systems, as Cura's): its glibc family is left out, with every library of the tree that asks
+    /// `GLIBC_PRIVATE` (it belongs to the build of that glibc), when the glibc of the system is not older than the tree's, defines every
+    /// `GLIBC_x.y` that the entry and the other libraries of the tree ask, and no program of the tree names an interpreter inside the tree (GIMP
+    /// 3.2's do: they would run the tree's loader with the system's libc). Otherwise the tree keeps it (world B, §7).
+    pub fn bundled_for_start(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+    ) -> HashMap<String, PathBuf> {
+        bundled_for_start_with_bound(tree, man, host).0
+    }
+
+    /// `bundled_for_start`, and the bound of the check that was passed, if one was: then the tree keeps its glibc, as before the check existed,
+    /// and `doctor` says so. The bounds are counts, never a time, so the result does not depend on the speed of the disk.
+    pub fn bundled_for_start_with_bound(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+    ) -> (HashMap<String, PathBuf>, Option<String>) {
+        start_inventory(tree, man, host, GLIBC_CHECK_BOUNDS)
+    }
+
+    fn start_inventory(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bounds: GlibcBounds,
+    ) -> (HashMap<String, PathBuf>, Option<String>) {
+        let mut bundled = bundled_libs(tree);
+        if man.origin.is_none() || !bundled.contains_key("libc.so.6") {
+            return (bundled, None);
+        }
+        let numbers = |v: String| {
+            v.split('.')
+                .map(|p| p.parse::<u32>().ok())
+                .collect::<Option<Vec<u32>>>()
+        };
+        let system = host
+            .get("libc.so.6")
+            .and_then(|p| crate::host::glibc_of_file(p))
+            .and_then(numbers);
+        let carried = tree
+            .real_path(&bundled["libc.so.6"])
+            .ok()
+            .and_then(|r| crate::host::glibc_of_file(&tree.root().join(r)))
+            .and_then(numbers);
+        let (Some(system), Some(carried)) = (system, carried) else {
+            return (bundled, None);
+        };
+        if system < carried {
+            return (bundled, None);
+        }
+        match glibc_of_system_fits(tree, &man.app.entry, &bundled, &system, bounds) {
+            Fit::Yes(private) => {
+                bundled.retain(|n, _| !is_glibc_name(n) && !private.contains(n));
+                (bundled, None)
+            }
+            Fit::No => (bundled, None),
+            Fit::Bound(what) => (bundled, Some(what)),
+        }
+    }
+
+    /// The bounds of `glibc_of_system_fits`: files read, entries of folders seen (the version needs of one file are bounded by
+    /// `MAX_VERSION_NEEDS`). Past one the tree keeps its glibc.
+    #[derive(Clone, Copy)]
+    struct GlibcBounds {
+        files: usize,
+        entries: usize,
+    }
+    const GLIBC_CHECK_BOUNDS: GlibcBounds = GlibcBounds {
+        files: 8192,
+        entries: 200_000,
+    };
+
+    #[derive(Debug, PartialEq)]
+    enum Fit {
+        /// The system's glibc is enough; the names of the libraries that ask `GLIBC_PRIVATE`.
+        Yes(std::collections::HashSet<String>),
+        /// It is not, or a file cannot be read.
+        No,
+        /// A bound was passed; which one.
+        Bound(String),
+    }
+
+    /// Whether a tree that carries a glibc can run on the system's (`system`, the numbers of its highest `GLIBC_x.y`): no executable file of the
+    /// tree names an interpreter inside it, and `entry` and the libraries of the tree other than its glibc ask no higher version.
+    fn glibc_of_system_fits(
+        tree: &crate::treefs::Tree,
+        entry: &str,
+        bundled: &HashMap<String, PathBuf>,
+        system: &[u32],
+        bounds: GlibcBounds,
+    ) -> Fit {
+        match names_loader_in_tree(tree, bounds) {
+            Err(f) => return f,
+            Ok(true) => return Fit::No,
+            Ok(false) => {}
+        }
+        let mut files: Vec<(Option<&String>, PathBuf)> = bundled
+            .iter()
+            .filter(|(n, _)| !is_glibc_name(n))
+            .map(|(n, p)| (Some(n), p.clone()))
+            .collect();
+        files.push((None, PathBuf::from(entry)));
+        if files.len() > bounds.files {
+            return Fit::Bound(format!("more than {} libraries", bounds.files));
+        }
+        let mut private = std::collections::HashSet::new();
+        for (name, rel) in files {
+            // The real path of the file, with no link on the way (the tree is the runtime's, read-only to the app).
+            let Ok(real) = tree.real_path(&rel) else {
+                return Fit::No;
+            };
+            let (need, asks_private) = match crate::glibc_asks(&tree.root().join(real)) {
+                Ok(a) => a,
+                Err(e) if e.downcast_ref::<crate::TooManyVersionNeeds>().is_some() => {
+                    return Fit::Bound(format!(
+                        "{} asks more than {} versions",
+                        rel.display(),
+                        crate::MAX_VERSION_NEEDS
+                    ))
+                }
+                Err(_) => return Fit::No,
+            };
+            if need.is_some_and(|v| v.as_slice() > system) {
+                return Fit::No;
+            }
+            if asks_private {
+                let Some(name) = name else {
+                    return Fit::No;
+                };
+                private.insert(name.clone());
+            }
+        }
+        Fit::Yes(private)
+    }
+
+    /// Whether an interpreter path names a loader of the tree: `/t/...`; or a relative path (the kernel reads it from the working folder, and the
+    /// runtime starts programs without changing it) that, read from the root of the tree, leads to a file, or that holds `..`. A relative path that
+    /// leads to nothing there (Cura 5.14's `lib64/ld-linux-x86-64.so.2`: its `AppRun` changes to a folder of its runtime first) is not counted.
+    fn interpreter_in_tree(tree: &crate::treefs::Tree, path: &[u8]) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        // The entry `loader` of the farm is the loader of the glibc chosen for the tree, whichever it is (`apply`).
+        if path == FARM_LOADER.as_bytes() {
+            return false;
+        }
+        if crate::interp::in_tree(path) {
+            return true;
+        }
+        if path.starts_with(b"/") {
+            return false;
+        }
+        let rel = Path::new(std::ffi::OsStr::from_bytes(path));
+        if rel
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return true;
+        }
+        tree.real_path(rel)
+            .and_then(|r| tree.symlink_metadata(&r))
+            .is_ok_and(|m| m.is_file())
+    }
+
+    /// Whether an executable regular file of the tree names an interpreter of the tree (`interpreter_in_tree`): such a program runs the loader of
+    /// the tree. Only files with an execute bit are read (the kernel runs no other), without following links. `Err` with the result
+    /// to give past a bound or when a folder or a file cannot be read.
+    fn names_loader_in_tree(tree: &crate::treefs::Tree, bounds: GlibcBounds) -> Result<bool, Fit> {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut read, mut seen) = (0usize, 0usize);
+        let mut stack = vec![PathBuf::new()];
+        while let Some(dir) = stack.pop() {
+            for n in tree.read_dir(&dir).map_err(|_| Fit::No)? {
+                seen += 1;
+                if seen > bounds.entries {
+                    return Err(Fit::Bound(format!(
+                        "more than {} files and folders",
+                        bounds.entries
+                    )));
+                }
+                let rel = dir.join(&n);
+                let m = tree.symlink_metadata(&rel).map_err(|_| Fit::No)?;
+                if m.is_dir() {
+                    stack.push(rel);
+                    continue;
+                }
+                if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
+                    continue;
+                }
+                read += 1;
+                if read > bounds.files {
+                    return Err(Fit::Bound(format!(
+                        "more than {} executable files",
+                        bounds.files
+                    )));
+                }
+                let f = tree.open_regular_nofollow(&rel).map_err(|_| Fit::No)?;
+                if let Some(i) = crate::interp::read(&f).map_err(|_| Fit::No)? {
+                    if interpreter_in_tree(tree, &i.path) {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    #[cfg(test)]
+    mod start_glibc_tests {
+        use super::*;
+
+        fn man(origin: bool) -> crate::Manifest {
+            let o = if origin {
+                "[origin]\nconverted_from = \"X.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n"
+            } else {
+                ""
+            };
+            toml::from_str(&format!(
+                "[app]\nid = \"org.example.App\"\nname = \"App\"\nversion = \"1\"\nentry = \"bin/app\"\n{o}"
+            ))
+            .unwrap()
+        }
+
+        fn first_file(paths: &[&str]) -> Option<PathBuf> {
+            paths.iter().map(PathBuf::from).find(|p| p.is_file())
+        }
+
+        #[test]
+        fn a_converted_tree_leaves_its_glibc_out_only_when_the_system_one_is_enough() {
+            // The glibc of this machine stands for both: the tree's copy and the system's. A program of this machine asks no more than it defines.
+            let lib_dirs = ["/lib/x86_64-linux-gnu", "/lib64", "/usr/lib64", "/usr/lib"];
+            let find = |name: &str| {
+                first_file(
+                    &lib_dirs
+                        .map(|d| format!("{d}/{name}"))
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let Some(host_libc) = find("libc.so.6") else {
+                eprintln!("skipped: no libc.so.6 of glibc on this machine");
+                return;
+            };
+            let true_prog = first_file(&["/bin/true", "/usr/bin/true"]).expect("a true program");
+            let dir =
+                std::env::temp_dir().join(format!("panpak-startglibc-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("bin")).unwrap();
+            std::fs::create_dir_all(dir.join("lib")).unwrap();
+            std::fs::copy(&host_libc, dir.join("lib/libc.so.6")).unwrap();
+            std::fs::copy(&true_prog, dir.join("bin/app")).unwrap();
+            let tree = crate::treefs::Tree::open(&dir).unwrap();
+            assert!(bundled_libs(&tree).contains_key("libc.so.6"));
+            let host: HashMap<String, PathBuf> =
+                [("libc.so.6".to_string(), host_libc.clone())].into();
+            // Converted, the system's glibc is enough: the tree's is left out.
+            assert!(!bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+            // Not converted (a built package's included glibc follows §7): kept.
+            assert!(bundled_for_start(&tree, &man(false), &host).contains_key("libc.so.6"));
+            // The version of the system cannot be read (here: a file that defines no GLIBC_x.y): kept.
+            let unknown: HashMap<String, PathBuf> =
+                [("libc.so.6".to_string(), true_prog.clone())].into();
+            assert!(bundled_for_start(&tree, &man(true), &unknown).contains_key("libc.so.6"));
+            // No libc of the system in the inventory: kept.
+            assert!(bundled_for_start(&tree, &man(true), &HashMap::new()).contains_key("libc.so.6"));
+
+            let bundled = bundled_libs(&tree);
+            let wide = GLIBC_CHECK_BOUNDS;
+            let fits = |entry: &str, system: &[u32], bounds| {
+                glibc_of_system_fits(&tree, entry, &bundled, system, bounds)
+            };
+            // A system older than what the program asks: kept (the program of this machine asks at least GLIBC_2.2.5).
+            assert!(matches!(fits("bin/app", &[2, 50], wide), Fit::Yes(_)));
+            assert_eq!(fits("bin/app", &[2, 0], wide), Fit::No);
+            // An entry that cannot be read: kept, and no bound is said.
+            assert_eq!(fits("bin/missing", &[2, 50], wide), Fit::No);
+            // A bound passed: the tree keeps its glibc, as before the check, and the bound is said (doctor shows it). Counts only, never a time.
+            for bounds in [
+                GlibcBounds {
+                    files: 0,
+                    entries: 200_000,
+                },
+                GlibcBounds {
+                    files: 8192,
+                    entries: 0,
+                },
+            ] {
+                assert!(matches!(fits("bin/app", &[2, 50], bounds), Fit::Bound(_)));
+                let (start, said) = start_inventory(&tree, &man(true), &host, bounds);
+                assert!(start.contains_key("libc.so.6"), "{start:?}");
+                assert!(said.is_some());
+            }
+            let (start, said) = start_inventory(&tree, &man(true), &host, wide);
+            assert!(!start.contains_key("libc.so.6") && said.is_none());
+
+            // A library outside the family that asks GLIBC_PRIVATE belongs to the build of the tree's glibc: it goes with the family.
+            if let Some(private) = find("libc_malloc_debug.so.0") {
+                assert!(
+                    crate::glibc_asks(&private).unwrap().1,
+                    "{} asks GLIBC_PRIVATE",
+                    private.display()
+                );
+                std::fs::copy(&private, dir.join("lib/libc_malloc_debug.so.0")).unwrap();
+                let tree = crate::treefs::Tree::open(&dir).unwrap();
+                assert!(bundled_libs(&tree).contains_key("libc_malloc_debug.so.0"));
+                let start = bundled_for_start(&tree, &man(true), &host);
+                assert!(
+                    !start.contains_key("libc.so.6")
+                        && !start.contains_key("libc_malloc_debug.so.0"),
+                    "{start:?}"
+                );
+                let _ = std::fs::remove_file(dir.join("lib/libc_malloc_debug.so.0"));
+            } else {
+                eprintln!("part skipped: no libc_malloc_debug.so.0 on this machine");
+            }
+            // A program of the tree that names an interpreter inside it (`/t/...`, as GIMP 3.2's after convert): kept.
+            let mut prog = std::fs::read(&true_prog).unwrap();
+            let from: &[u8] = b"/lib64/ld-linux-x86-64.so.2\0";
+            if let Some(at) = prog.windows(from.len()).position(|w| w == from) {
+                prog[at..at + from.len()].copy_from_slice(b"/t/lib/ld-linux-x86-64.so.2\0");
+                std::fs::write(dir.join("bin/tool"), &prog).unwrap();
+                std::fs::set_permissions(
+                    dir.join("bin/tool"),
+                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                )
+                .unwrap();
+                let tree = crate::treefs::Tree::open(&dir).unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(true));
+                assert!(bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+                // Without its execute bit the kernel runs no such file: not counted.
+                std::fs::set_permissions(
+                    dir.join("bin/tool"),
+                    std::os::unix::fs::PermissionsExt::from_mode(0o644),
+                )
+                .unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(false));
+                // A relative interpreter counts only when it leads to a file from the root of the tree.
+                prog[at..at + from.len()].copy_from_slice(b"lib64/ld-linux-x86-64.so.2\0\0");
+                std::fs::write(dir.join("bin/tool"), &prog).unwrap();
+                std::fs::set_permissions(
+                    dir.join("bin/tool"),
+                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                )
+                .unwrap();
+                let tree = crate::treefs::Tree::open(&dir).unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(false));
+                assert!(!bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+                std::fs::create_dir_all(dir.join("lib64")).unwrap();
+                std::fs::write(dir.join("lib64/ld-linux-x86-64.so.2"), b"loader").unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(true));
+                assert!(bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+                // `..` in a relative interpreter: counted, without reading where it leads.
+                prog[at..at + from.len()].copy_from_slice(b"../x/ld-linux-x86-64.so.2\0\0\0");
+                std::fs::write(dir.join("bin/tool"), &prog).unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(true));
+                // The entry `loader` of the farm (a relative interpreter that `convert` rewrote): the loader of the chosen glibc, not counted.
+                prog[at..at + from.len()]
+                    .copy_from_slice(b"/t/.farm/loader\0\0\0\0\0\0\0\0\0\0\0\0\0");
+                std::fs::write(dir.join("bin/tool"), &prog).unwrap();
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(false));
+            } else {
+                eprintln!("part skipped: the true program has another interpreter");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// The same inventory as `bundled_libs`, from the entries of a package (its signed index) instead of a folder: for an app that has not been installed
@@ -5207,6 +5603,9 @@ pub mod abi {
         "libwayland-client.so.0",
         "libwayland-egl.so.1",
         "libwayland-cursor.so.0",
+        // The X11 client library: the runtime gives `DISPLAY` as the path of the socket where the system's copy reads that form (PANPAK-FORMAT.md §9),
+        // and decides from the system's copy; a copy of the app's (Cura 5.14 carries an older one) would read the display otherwise.
+        "libxcb.so.1",
     ];
 
     /// Libraries internal to Mesa that an app must not ask for: `libglapi` (absent on Fedora 45 and Ubuntu 26.04 by default; Mesa 25.2 and later
@@ -7347,9 +7746,91 @@ pub mod abi {
                 res.farm.push((GCONV_ENTRY.to_string(), dir));
             }
         }
+        if man.origin.is_some() {
+            let more = system_copies_of_unasked(&res.decisions, host, bundled);
+            res.decisions.extend(more);
+        }
+        res.inputs
+            .extend(res.decisions.iter().filter_map(|(_, s)| match s {
+                Source::Host(p) => Some(p.clone()),
+                Source::Bundled(_) => None,
+            }));
         res.inputs.sort();
         res.inputs.dedup();
         Ok(res)
+    }
+
+    /// For a conversion: the libraries of the graphics stack (`SYSTEM_ONLY`: `libdrm`, `libgbm`, Vulkan, the Wayland client) that the tree carries and
+    /// no program of it asks for, with the system's copy, when the system has one and the tree carries no glibc (PANPAK-FORMAT.md §7.9; a build
+    /// never copies them, §7 addition 1a). Such a copy is asked for by a
+    /// library of the system (Mesa, when the libglvnd family comes from the system): without this rule the farm would link the tree's copy, found
+    /// first (FreeCAD 26.3 carries a `libdrm.so.2` that its `AppRun` does not use; "Could not initialize GLX" is the expected effect, not measured).
+    fn system_copies_of_unasked(
+        decisions: &[(String, Source)],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+    ) -> Vec<(String, Source)> {
+        if bundled.keys().any(|n| n.starts_with("libc.so")) {
+            return Vec::new();
+        }
+        let decided: HashSet<&str> = decisions.iter().map(|(n, _)| n.as_str()).collect();
+        let mut out: Vec<(String, Source)> = bundled
+            .keys()
+            .filter(|n| !decided.contains(n.as_str()) && !is_glibc_name(n) && system_only(n))
+            .filter_map(|n| host.get(n).map(|hp| (n.clone(), Source::Host(hp.clone()))))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    #[cfg(test)]
+    mod unasked_tests {
+        use super::*;
+
+        #[test]
+        fn a_graphics_library_that_no_program_asks_comes_from_the_system_when_it_has_one() {
+            let map = |v: &[(&str, &str)]| -> HashMap<String, PathBuf> {
+                v.iter()
+                    .map(|(n, p)| (n.to_string(), PathBuf::from(p)))
+                    .collect()
+            };
+            let bundled = map(&[
+                (
+                    "libdrm.so.2",
+                    "usr/__clobbers__/sysroot/usr/lib64/libdrm.so.2",
+                ),
+                ("libgbm.so.1", "usr/lib/libgbm.so.1"),
+                ("libdrm_amdgpu.so.1", "usr/lib/libdrm_amdgpu.so.1"),
+                ("libfoo.so.1", "usr/lib/libfoo.so.1"),
+            ]);
+            let host = map(&[
+                ("libdrm.so.2", "/usr/lib64/libdrm.so.2"),
+                ("libgbm.so.1", "/usr/lib64/libgbm.so.1"),
+                ("libfoo.so.1", "/usr/lib64/libfoo.so.1"),
+            ]);
+            let got = system_copies_of_unasked(&[], &host, &bundled);
+            // The system's libdrm and libgbm; libdrm_amdgpu stays the tree's (the system has none), libfoo is not of the graphics stack.
+            assert_eq!(
+                got,
+                vec![
+                    (
+                        "libdrm.so.2".to_string(),
+                        Source::Host("/usr/lib64/libdrm.so.2".into())
+                    ),
+                    (
+                        "libgbm.so.1".to_string(),
+                        Source::Host("/usr/lib64/libgbm.so.1".into())
+                    ),
+                ]
+            );
+            // A name already decided keeps its decision.
+            let decided = vec![("libdrm.so.2".to_string(), Source::Bundled("x".into()))];
+            assert_eq!(system_copies_of_unasked(&decided, &host, &bundled).len(), 1);
+            // The tree carries its glibc (world B): the tree's copies, built together.
+            let mut b = bundled.clone();
+            b.insert("libc.so.6".into(), "lib/libc.so.6".into());
+            assert!(system_copies_of_unasked(&[], &host, &b).is_empty());
+        }
     }
 
     /// `resolve_tree` for a package that carries a family: one side for each family first, then the resolution with the members of the side
@@ -7839,6 +8320,19 @@ pub mod abi {
         // The farm holds a link for every decided name, and for every other library of the tree (a plug-in library, a module's own library): the list the
         // loader gets is the farm alone, so a library that is only in a folder of the tree must be in the farm to be found by name. The names that are not
         // decided are linked in name order, to the copy the inventory keeps. Programs and plug-in executables are not libraries and are not linked.
+        // Included loader? glibc in the bundle => use it for everything.
+        let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
+        // The loader by its real path, resolved through the tree: the start mounts and runs it by path, outside the tree's reads.
+        let loader = match has_libc.then(|| find_loader(tree_fs)).transpose()? {
+            Some(rel) => Some(
+                tree.join(
+                    tree_fs
+                        .real_path(&rel)
+                        .with_context(|| format!("the included loader {}", rel.display()))?,
+                ),
+            ),
+            None => None,
+        };
         let mut links: Vec<(&str, PathBuf)> = Vec::new();
         // The entries that are not libraries (`loader`, `gconv`, `Resolution::farm`) keep their names: a library of the tree with one of them is not linked.
         let decided: HashSet<&str> = decisions
@@ -7881,8 +8375,28 @@ pub mod abi {
         for (name, rel) in others {
             links.push((name.as_str(), tree.join(rel)));
         }
+        // With an included glibc (world B) the entry `loader` is the loader of this architecture in the folder of the tree's `libc.so.6` that the
+        // farm links (by its real path), so a program whose interpreter is `/t/.farm/loader` (a conversion, PANPAK-FORMAT.md §7.9) gets a loader and
+        // a libc of one build. With no such file next to it, the entry stays as the resolution chose it, never another loader of the tree.
+        let libc_loader = loader.as_ref().and_then(|_| {
+            let rel = bundled.get("libc.so.6")?;
+            let real = tree_fs.real_path(rel).ok()?;
+            // The loader of a glibc before 2.34 is a link to `ld-2.xx.so` next to it: followed inside the tree, and the file it leads to is taken.
+            let cand = tree_fs
+                .real_path(&real.parent()?.join(loader_name()))
+                .ok()?;
+            tree_fs
+                .symlink_metadata(&cand)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|_| tree.join(cand))
+        });
         for (name, target) in entries {
-            links.push((name.as_str(), target.clone()));
+            let target = match &libc_loader {
+                Some(l) if name == LOADER_ENTRY => l.clone(),
+                _ => target.clone(),
+            };
+            links.push((name.as_str(), target));
         }
         let wanted: HashSet<&str> = links.iter().map(|(n, _)| *n).collect();
         for entry in fs::read_dir(&farm)? {
@@ -7913,19 +8427,6 @@ pub mod abi {
         }
         // The library path is the farm alone: short, and the same at every start.
         let libdirs = vec![farm.clone()];
-        // Included loader? glibc in the bundle => use it for everything.
-        let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
-        // The loader by its real path, resolved through the tree: the start mounts and runs it by path, outside the tree's reads.
-        let loader = match has_libc.then(|| find_loader(tree_fs)).transpose()? {
-            Some(rel) => Some(
-                tree.join(
-                    tree_fs
-                        .real_path(&rel)
-                        .with_context(|| format!("the included loader {}", rel.display()))?,
-                ),
-            ),
-            None => None,
-        };
         // With an included loader the path is an argument of that loader (world B): it stays the farm alone.
         let own_folder_first = loader.is_none()
             && !program_dirs.is_empty()
@@ -8052,5 +8553,67 @@ pub mod abi {
             }
         }
         bail!("bundled glibc but loader (ld-linux) not found in tree")
+    }
+
+    #[cfg(test)]
+    mod farm_loader_tests {
+        use super::*;
+
+        #[test]
+        fn in_world_b_the_loader_of_the_farm_is_the_one_next_to_the_libc_of_the_tree() {
+            let dir =
+                std::env::temp_dir().join(format!("panpak-farmloader-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            let (store, tree) = (dir.join("store"), dir.join("store/trees/abc"));
+            fs::create_dir_all(tree.join("lib")).unwrap();
+            fs::write(tree.join("lib/libc.so.6"), b"libc").unwrap();
+            fs::write(tree.join("lib").join(loader_name()), b"loader").unwrap();
+            // Another copy of glibc with its own loader, and a 32-bit loader, that a walk of the tree could find first.
+            fs::create_dir_all(tree.join("a/other")).unwrap();
+            fs::write(tree.join("a/other").join(loader_name()), b"other build").unwrap();
+            fs::write(tree.join("a/ld-linux.so.2"), b"32-bit").unwrap();
+            let system = PathBuf::from(SYSTEM_LOADER);
+            let entries = vec![(LOADER_ENTRY.to_string(), system.clone())];
+            let loader_of = |bundled: &HashMap<String, PathBuf>| {
+                let tree_fs = crate::treefs::Tree::open(&tree).unwrap();
+                apply(&store, "abc", &tree_fs, &[], &entries, bundled, &[]).unwrap();
+                let link = store.join("farms/abc").join(LOADER_ENTRY);
+                let t = fs::read_link(&link).unwrap();
+                if t.is_absolute() {
+                    t
+                } else {
+                    fs::canonicalize(store.join("farms/abc").join(t)).unwrap()
+                }
+            };
+            // The tree carries its glibc (world B): the loader next to its libc, of the same build.
+            let mut bundled = HashMap::new();
+            bundled.insert("libc.so.6".to_string(), PathBuf::from("lib/libc.so.6"));
+            assert_eq!(
+                loader_of(&bundled),
+                fs::canonicalize(tree.join("lib").join(loader_name())).unwrap()
+            );
+            // The loader next to the libc is a link to the file of its build (glibc before 2.34: `ld-2.31.so`): that file.
+            fs::rename(
+                tree.join("lib").join(loader_name()),
+                tree.join("lib/ld-2.31.so"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink("ld-2.31.so", tree.join("lib").join(loader_name())).unwrap();
+            assert_eq!(
+                loader_of(&bundled),
+                fs::canonicalize(tree.join("lib/ld-2.31.so")).unwrap()
+            );
+            // No loader next to the libc: the entry stays the one the resolution chose, never another loader of the tree.
+            fs::remove_file(tree.join("lib").join(loader_name())).unwrap();
+            fs::rename(
+                tree.join("lib/ld-2.31.so"),
+                tree.join("a").join(loader_name()),
+            )
+            .unwrap();
+            assert_eq!(loader_of(&bundled), system);
+            // It carries none (the system's glibc): the system's loader, as the resolution chose.
+            assert_eq!(loader_of(&HashMap::new()), system);
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }

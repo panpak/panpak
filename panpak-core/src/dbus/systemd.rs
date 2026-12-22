@@ -157,6 +157,184 @@ pub fn start_scope(
     Err(last.context("StartTransientUnit failed")?)
 }
 
+/// The properties of the service `unit` (interface `org.freedesktop.systemd1.Service`), with their values out of the variants. The unit is
+/// loaded when it is not; nothing is started.
+pub fn service_properties(conn: &mut Connection, unit: &str) -> Result<Vec<(String, Value)>> {
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "LoadUnit",
+        vec![Value::str(unit)],
+        vec![],
+    )?;
+    let Some(Value::Path(path)) = r.body.first() else {
+        bail!("LoadUnit: unexpected reply");
+    };
+    let path = path.clone();
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        &path,
+        "org.freedesktop.DBus.Properties",
+        "GetAll",
+        vec![Value::str("org.freedesktop.systemd1.Service")],
+        vec![],
+    )?;
+    let Some(Value::Array(_, entries)) = r.body.first() else {
+        bail!("GetAll: unexpected reply");
+    };
+    Ok(entries
+        .iter()
+        .filter_map(|e| match e {
+            Value::Entry(k, v) => match (k.as_ref(), v.as_ref()) {
+                (Value::Str(k), Value::Variant(v)) => Some((k.clone(), v.as_ref().clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect())
+}
+
+/// The name systemd gives the error of a transient unit whose name is taken.
+pub const UNIT_EXISTS: &str = "org.freedesktop.systemd1.UnitExists";
+
+/// Start the transient service `unit` that runs `exec` with `argv` and the variables `env`, restarted by systemd when it ends with an error, at most
+/// five times a minute (then the unit fails and is collected, so a later start may make it again), with the properties `more` after the
+/// others, in their order. Returns when systemd has taken the job; the caller waits for what the service makes. A unit of the same name that
+/// is there already is the error `UNIT_EXISTS`.
+pub fn start_service(
+    conn: &mut Connection,
+    unit: &str,
+    description: &str,
+    exec: &str,
+    argv: &[&str],
+    env: &[String],
+    more: &[(String, Value)],
+) -> Result<()> {
+    let prop = |k: &str, v: Value| Value::Struct(vec![Value::str(k), Value::variant(v)]);
+    let strings = |l: &[&str]| Value::Array("s".into(), l.iter().map(|a| Value::str(a)).collect());
+    let props = vec![
+        prop("Description", Value::str(description)),
+        prop(
+            "ExecStart",
+            Value::Array(
+                "(sasb)".into(),
+                vec![Value::Struct(vec![
+                    Value::str(exec),
+                    strings(argv),
+                    Value::Bool(false),
+                ])],
+            ),
+        ),
+        prop(
+            "Environment",
+            Value::Array("s".into(), env.iter().map(|e| Value::str(e)).collect()),
+        ),
+        // `exec`: the job fails when the program cannot be started, instead of a unit that ends at once.
+        prop("Type", Value::str("exec")),
+        prop("Restart", Value::str("on-failure")),
+        prop("RestartUSec", Value::U64(500_000)),
+        prop("StartLimitBurst", Value::U32(5)),
+        prop("StartLimitIntervalUSec", Value::U64(60_000_000)),
+        prop("CollectMode", Value::str("inactive-or-failed")),
+    ]
+    .into_iter()
+    .chain(more.iter().map(|(k, v)| prop(k, v.clone())))
+    .collect();
+    conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "StartTransientUnit",
+        vec![
+            Value::str(unit),
+            Value::str("fail"),
+            Value::Array("(sv)".into(), props),
+            Value::Array("(sa(sv))".into(), vec![]),
+        ],
+        vec![],
+    )
+    .with_context(|| format!("systemd did not start {unit}"))?;
+    Ok(())
+}
+
+/// Is the user's systemd on this bus (`NameHasOwner` of `org.freedesktop.systemd1`, which the bus daemon itself answers)? A bus that a system
+/// without systemd starts has none.
+pub fn manager_on_bus(conn: &mut Connection) -> Result<bool> {
+    let r = conn.call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        vec![Value::str("org.freedesktop.systemd1")],
+        vec![],
+    )?;
+    match r.body.first() {
+        Some(Value::Bool(b)) => Ok(*b),
+        _ => bail!("NameHasOwner: unexpected reply"),
+    }
+}
+
+/// For tests: take the name of the user's systemd on a bus, as a stand-in that never answers its calls.
+#[cfg(test)]
+pub fn own_manager_name(conn: &mut Connection) -> Result<()> {
+    conn.call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        vec![Value::str("org.freedesktop.systemd1"), Value::U32(0)],
+        vec![],
+    )?;
+    Ok(())
+}
+
+/// The name systemd gives the error of a unit that is not loaded.
+pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+
+/// The `ActiveState` of the loaded unit `unit` ("active", "inactive", "failed", ...); None when no unit of that name is loaded.
+pub fn unit_active_state(conn: &mut Connection, unit: &str) -> Result<Option<String>> {
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "GetUnit",
+        vec![Value::str(unit)],
+        vec![],
+    );
+    let path = match r {
+        Ok(r) => match r.body.first() {
+            Some(Value::Path(p)) => p.clone(),
+            _ => bail!("GetUnit: unexpected reply"),
+        },
+        Err(e)
+            if e.downcast_ref::<super::DbusError>()
+                .is_some_and(|d| d.name == NO_SUCH_UNIT) =>
+        {
+            return Ok(None)
+        }
+        Err(e) => return Err(e),
+    };
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        &path,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        vec![
+            Value::str("org.freedesktop.systemd1.Unit"),
+            Value::str("ActiveState"),
+        ],
+        vec![],
+    )?;
+    match r.body.first() {
+        Some(Value::Variant(v)) => match v.as_ref() {
+            Value::Str(s) => Ok(Some(s.clone())),
+            _ => bail!("ActiveState: unexpected type"),
+        },
+        _ => bail!("ActiveState: unexpected reply"),
+    }
+}
+
 /// Move the processes `pids` into the cgroup of the active unit `unit` (`AttachProcessesToUnit`; an older manager answers that the method is unknown). The
 /// user's systemd accepts it only for a unit with `Delegate=yes` and processes of the same user.
 pub fn attach_processes(conn: &mut Connection, unit: &str, pids: &[u32]) -> Result<()> {

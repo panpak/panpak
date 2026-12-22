@@ -395,6 +395,21 @@ def main():
     bad_devices("invalid-devices-empty.panpak", "[]", "devices")
     bad_devices("invalid-devices-repeat.panpak", '["gamepad", "gamepad"]', "devices")
 
+    # ---- outside the isolation: permissions.host, home, processes, host_files, ssh_agent (section 3.1.14) ----
+    def outside(name, body, ok, err=None, code=None):
+        put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\n{body}\n"), blobs=std_index()[2]), ok, [err] if err else [])
+        if code:
+            EXPECTED[name]["code"] = code
+
+    outside("valid-outside-always.panpak", 'host = "always"\nhome = "rw"\nprocesses = true\nhost_files = "ro"\nssh_agent = true', True)
+    outside("valid-outside-never.panpak", 'host = "never"\nhome = "ro"', True)
+    outside("invalid-host-unknown.panpak", 'host = "ask"', False, "update panpak", "PANPAK-E0002")
+    outside("invalid-host-malformed.panpak", 'host = "Always"', False, "permissions.host", "PANPAK-E0007")
+    outside("invalid-home-value.panpak", 'home = "all"', False, "permissions.home", "PANPAK-E0007")
+    outside("invalid-host-files-reserved.panpak", 'host_files = "rw"', False, "update panpak", "PANPAK-E0002")
+    outside("invalid-host-files-value.panpak", 'host_files = "yes"', False, "permissions.host_files", "PANPAK-E0007")
+    outside("invalid-processes-not-boolean.panpak", 'processes = "yes"', False, "processes")
+
     # ---- permissions.inner_sandbox, a closed list of profiles (section 3.1.13) ----
     def inner(name, value, ok, err=None):
         put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\ninner_sandbox = {value}\n"), blobs=std_index()[2]), ok, [err] if err else [])
@@ -487,6 +502,19 @@ def main():
     bad_manifest("invalid-entry-dotdot.panpak", manifest(entry="../../bin/sh"), "app.entry", code="PANPAK-E0007")
     bad_manifest("invalid-entry-abs.panpak", manifest(entry="/bin/sh"), "app.entry", code="PANPAK-E0007")
     bad_manifest("invalid-abi-name.panpak", manifest(extra='[abi]\nneeds = ["../../x"]\n'), "abi.needs", code="PANPAK-E0007")
+    # where the original AppImage is updated (section 3.1.15)
+    def origin(info):
+        return ('[origin]\nconverted_from = "A.AppImage"\nversion = "1"\nsha256 = "' + "a" * 64 + '"\nsigned_by_upstream = false\n'
+                f'update_info = "{info}"\n')
+    for fname, info in [("gh", "gh-releases-zsync|o|r|latest|A-*.AppImage.zsync"), ("zsync", "zsync|https://example.org/A.zsync"),
+                        ("other-type", "pling-v1-zsync|1234|A*.AppImage")]:
+        put(f"valid-origin-update-info-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=origin(info)), blobs=std_index()[2]), True)
+    for fname, info in [("tag-dot", "gh-releases-zsync|o|r|..|A.zsync"), ("http", "zsync|http://example.org/A.zsync"),
+                        ("port", "zsync|https://example.org:8443/A.zsync"), ("ip", "zsync|https://127.0.0.1/A.zsync"),
+                        ("hex-ip", "zsync|https://127.0x1/A.zsync"), ("final-dot", "zsync|https://example.org./A.zsync"),
+                        ("one-field", "guess")]:
+        # a Reader keeps the package and ignores the field (only a Writer refuses such a text)
+        put(f"valid-origin-update-info-ignored-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=origin(info)), blobs=std_index()[2]), True)
     # launch fields and home paths (PANPAK-FORMAT.md section 3.1.2)
     put("valid-launch-home.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=(
         '[permissions]\naudio = true\nnetwork = true\nnetwork_allow_tcp = [2658]\nnetwork_bind_tcp = [2658]\n'

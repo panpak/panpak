@@ -93,7 +93,7 @@ pub fn of_tree(tree: &Path, man: &panpak_core::Manifest) -> Families {
         return from_manifest(man);
     }
     let host = abi::host_libs();
-    let bundled = abi::bundled_libs(&tree_fs);
+    let bundled = abi::bundled_for_start(&tree_fs, man, &host);
     match abi::resolve_tree(
         &mut abi::InfoCache::for_tree(tree_fs.clone()),
         Path::new("/"),

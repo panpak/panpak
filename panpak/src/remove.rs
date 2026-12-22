@@ -28,6 +28,42 @@ fn os(s: &str) -> OsString {
     OsString::from(s)
 }
 
+/// Remove the folder `id` below `/dev/shm/panpak-<uid>-tmp` and `/dev/shm/panpak-<uid>` (the shared `/tmp` and `/dev/shm` of the copies
+/// of an app in the view), and what was moved aside for it after a partial removal (`.left-<pid>-<id>`). A top folder that is missing, a
+/// link, not ours or open to others is left alone. Returns the problems.
+fn remove_in_system_shm(id: &str) -> Vec<String> {
+    // SAFETY: geteuid(2) cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let Ok(shm) = Dir::open_path(std::path::Path::new("/dev/shm")) else {
+        return Vec::new();
+    };
+    let mut problems = Vec::new();
+    for top in [format!("panpak-{uid}-tmp"), format!("panpak-{uid}")] {
+        let Ok(Some(d)) = shm.open_dir_opt(OsStr::new(&top)) else {
+            continue;
+        };
+        if !d.fstat().is_ok_and(|s| s.uid == uid && s.mode & 0o077 == 0) {
+            continue;
+        }
+        let left = d
+            .list()
+            .map(|l| {
+                l.into_iter()
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for name in std::iter::once(OsString::from(id)).chain(left) {
+            match d.remove_all(&name) {
+                Ok(r) if r.failed == 0 => {}
+                Ok(r) => problems.extend(r.failures),
+                Err(e) => problems.push(format!("/dev/shm/{top}/{}: {e}", name.to_string_lossy())),
+            }
+        }
+    }
+    problems
+}
+
 /// The store folder, or `None` while nothing was ever installed.
 struct Store {
     root: Dir,
@@ -492,14 +528,15 @@ pub fn cmd_list(json: bool) -> Result<()> {
             } else {
                 format!("{}: {}", f.status(), f.problems.join(", "))
             };
+            // Only what protected mode keeps away from this app on this system (`protected::Reach`), read only for an app in protected mode.
             if let Some(back_on) = f.protected {
+                let reach = crate::protected::appdir_of(&f.id)
+                    .map_or(crate::protected::Reach::NotIsolated, |d| {
+                        crate::protected::reach_of(&d)
+                    });
                 status.push_str(&format!(
                     " ({})",
-                    tr(if back_on {
-                        m::PROTECTED_LIST_NET
-                    } else {
-                        m::PROTECTED_LIST
-                    })
+                    crate::protected::list_text(reach, back_on)
                 ));
             }
             if f.menu_hidden {
@@ -971,14 +1008,23 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
+    let running = || {
+        coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))
+    };
     match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => Ok(f),
+        // A copy that a runtime before the short folder name started holds only the lock of that time.
+        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, id) {
+            Ok(false) => Ok(f),
+            Ok(true) => Err(running()),
+            Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e:#}"))),
+        },
         Ok(None) => Err(coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))),
         Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e}"))),
     }
@@ -1031,24 +1077,35 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
-    let _lock = match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => f,
-        Ok(None) => {
-            return Err(coded(
-                ErrorCode::E2002,
-                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
-            ))
-        }
+    let lock = match rt_app.lock_file(OsStr::new("lock")) {
+        Ok(f) => f,
         Err(e) => {
             return Err(coded(
                 ErrorCode::E2002,
                 format!("cannot take the lock of {id}: {e}"),
+            ))
+        }
+    };
+    // A copy that a runtime before the short folder name started holds only the lock of that time (`old_copy_alive`).
+    let old = panpak_core::stalelocks::old_copy_alive(&runtime, id).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot take the lock of {id}: {e:#}"),
+        )
+    })?;
+    let _lock = match lock {
+        Some(f) if !old => f,
+        _ => {
+            return Err(coded(
+                ErrorCode::E2002,
+                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
             ))
         }
     };
@@ -1260,11 +1317,42 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
     }
 
-    // 4. The shared /tmp and /dev/shm of the app in the runtime folder (no copy is alive: we hold the lock).
-    match rt_panpak.remove_all(OsStr::new(id)) {
+    // 4. The folder of the app in the runtime folder (no copy is alive: we hold the lock).
+    match rt_panpak.remove_all(OsStr::new(&rt_name)) {
         Ok(r) if r.failed == 0 => {}
         Ok(r) => problems.extend(r.failures),
         Err(e) => problems.push(e.to_string()),
+    }
+    // 5. Its shared /tmp and /dev/shm in the system's /dev/shm, which a copy that was killed did not empty: only below a top folder that
+    // is ours and private, as the stub makes it.
+    problems.extend(remove_in_system_shm(id));
+    // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5), with what was moved aside for
+    // it (`.left-<pid>-<id>`, §9.4): only temporary files, so they go with the app.
+    if let Some(tmp) = ctx
+        .cache
+        .as_ref()
+        .and_then(|c| c.open_dir_opt(OsStr::new(".tmp")).ok().flatten())
+    {
+        let left = tmp
+            .list()
+            .map(|l| {
+                l.into_iter()
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for name in std::iter::once(OsString::from(id)).chain(left) {
+            if let Ok(Some(_)) = tmp.lstat(&name) {
+                let shown = dirs.view_tmp.with_file_name(&name);
+                match tmp.remove_all(&name) {
+                    Ok(r) if r.failed == 0 => {}
+                    Ok(r) => {
+                        problems.push(format!("{}: {}", shown.display(), r.failures.join("; ")))
+                    }
+                    Err(e) => problems.push(format!("{}: {e}", shown.display())),
+                }
+            }
+        }
     }
 
     let ver = facts
@@ -1300,23 +1388,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     Ok(())
 }
 
-/// Where the dialog and notification tools are looked for: fixed folders, never `PATH`.
-fn tool_dirs() -> Vec<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(d) = std::env::var_os("PANPAK_TEST_TOOLS_DIR") {
-        return vec![PathBuf::from(d)];
-    }
-    ["/usr/bin", "/bin", "/run/current-system/sw/bin"]
-        .iter()
-        .map(PathBuf::from)
-        .collect()
-}
-
+/// A dialog or notification tool of the system (`hostprog`, THREAT-MODEL.md §2.7): never `PATH`. A build for the tests may be given a
+/// folder of fake tools instead, and then a tool that is not there is not used at all.
 pub(crate) fn find_tool(name: &str) -> Option<PathBuf> {
-    tool_dirs()
-        .into_iter()
-        .map(|d| d.join(name))
-        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+    panpak_core::hostprog::find_only_fake_when_set(name)
 }
 
 /// Text for a dialog that reads markup: the characters that start markup are written as entities.

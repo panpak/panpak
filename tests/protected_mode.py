@@ -3,7 +3,7 @@
 """End-to-end test of protected mode (PANPAK-FORMAT.md 3.1.10): an installed version below the floor its author set.
 
 Usage: python3 tests/protected_mode.py [work-directory]
-Build release first (cargo build --release --target x86_64-unknown-linux-musl).
+Build the release for the tests first, with the feature that reads fake programs (`fake_programs.RELEASE_BUILD`).
 Everything runs in an isolated HOME inside the work directory (see tests/isolation.py). The app asks for the network (a TCP port where this script
 listens, and one of its own to listen on) and for `exec_written`. It reports what it can do (TCP to the host, a server on its own loopback, a program it
 wrote), and it sends a UDP datagram, a DNS query and an IPv6 datagram to sockets of this script, and asks to open an address (a fake `xdg-open` records it):
@@ -13,9 +13,9 @@ the script says whether each one arrived.
   2. a package of another channel with floor 2 is refused (and the floor is seen): the app is marked and the next start is in protected mode: no host TCP,
      no UDP, no DNS, no IPv6, no address opened, the loopback inside the app works, no written program is run; a start with nobody to ask writes one line
      with no instruction; `protected --json` says the state and the actions;
-     The same two starts again with no isolated view (bubblewrap masked): the network is taken away by a filter of the system calls, so that no IP socket
-     is made at all (and no datagram, query or connection leaves), and the programs that the app wrote are still not run. (Without a view the app
-     can run the `xdg-open` of the system itself: the addresses are not stopped there, and the test does not say they are.)
+     The same two starts again with no isolated view (bubblewrap masked): a package made here does not start there (PANPAK-FORMAT.md §9.2). The
+     filter of the system calls that takes the network away without the view is kept for a converted package, which `convert` makes without the
+     floor of a release: this script does not reach it.
   3. a program of the terminal started from an interactive terminal asks its question with one key, and the answer is acted on; a graphical app (a window
      class in `[desktop]`) is not asked in the terminal, whatever the terminal is;
   4. `allow-internet --yes` (for scripts): the network is back (TCP, UDP, DNS, addresses), written programs still are not; `--undo` takes it away again;
@@ -30,9 +30,11 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
 import isolation  # noqa: E402
+# The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open.
+BIN = fake_programs.require(fake_programs.RELEASE)
 
 ID = 'org.example.protected'
 VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
@@ -92,14 +94,16 @@ class Lab:
         self.home = work / 'home'
         isolation.require_isolated_home(self.home, work)
         self.home.mkdir(parents=True)
-        self.runtime = isolation.owned_mkdtemp('prot-rt-')
-        # A fake `xdg-open` that the outer stub finds in its PATH: it records the address it is given.
+        # Not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the /tmp of the view, which
+        # then keeps a /tmp of its own and says so on stderr (tests/app_dirs.py does the same).
+        self.runtime = isolation.short_runtime_dir('r')
+        # A fake `xdg-open` that the outer stub takes from the folder of fake programs: it records the address it is given.
         self.opened = work / 'opened.txt'
-        fake = work / 'fakebin'
-        fake.mkdir()
-        (fake / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
-        (fake / 'xdg-open').chmod(0o755)
-        self.env = {'PATH': f'{fake}:{os.environ["PATH"]}', 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C'}
+        fake = fake_programs.folder(work / 'fakebin')
+        fake_programs.program(fake / 'xdg-open', f'#!/bin/sh\necho "$1" >> {self.opened}\n')
+        self.env = {'PATH': os.environ['PATH'], 'PANPAK_TEST_TOOLS_DIR': str(fake), 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C',
+                    # No work after a start ends: a later start must not see that work holding the lock of the copies.
+                    'PANPAK_NO_BACKGROUND': '1'}
         self.key = work / 'secret.key'
         out = self.cli('keygen', '-o', str(self.key)).stdout
         self.pub = next(l.split()[-1] for l in out.splitlines() if l.startswith('key:'))
@@ -233,12 +237,17 @@ def main():
     if not VIEW:
         print('skipped: protected mode keeps the loopback of the app only in the isolated view (bubblewrap with user namespaces)')
         return
-    work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/protected-mode'
+    # A short name: the runtime folder is in it, and its sockets have at most 107 bytes.
+    work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/pm'
     if work.exists():
         isolation.require_inside(work, work.parent, 'work')
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
     lab = Lab(work)
+    # The socket of the opener of addresses is made in the runtime folder; a path too long for a Unix socket turns the opener off, and the
+    # refused address that this test checks would then not be said. Said here, not as a later unexpected result.
+    opener = f'{isolation.app_runtime_dir(lab.runtime, ID)}/open.{2 ** 22}.sock'
+    assert len(opener.encode()) < 108, f'the runtime folder {lab.runtime} is too long for the sockets made in it'
     try:
         everything = sorted(n for n, s in lab.udp.items() if s)
         # 1. Not in protected mode: everything the package asked for works, and every datagram arrives.
@@ -247,9 +256,9 @@ def main():
         everything_opened = ['https://example.org/?data=secret']
         expect(rep, host='ok', loop='ok', written='ok', arrived=everything, opened=everything_opened)
         assert 'protected mode' not in err and 'links do not open' not in err, err
-        # The same with no view: Landlock filters the TCP ports and nothing filters UDP, so the datagrams arrive.
+        # With no view a package made here does not start (PANPAK-FORMAT.md §9.2): nothing of it runs.
         rep, err = lab.start(masked=True)
-        expect(rep, host='ok', loop='ok', written='ok', arrived=everything)
+        assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
         assert lab.cli('protected', '--json', ID).stdout.strip() == '{"protected":false}'
         p = lab.cli('allow-internet', '--yes', ID, check=False)
         assert p.returncode != 0 and 'not in protected mode' in p.stdout + p.stderr, p.stdout + p.stderr
@@ -261,24 +270,27 @@ def main():
         assert isolation.read_floor(lab.appdir) == 2 and (lab.appdir / 'protected').is_file()
         rep, err = lab.start()
         expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[], open='deny')
-        assert 'protected mode' in err and 'Your files are safe' in err, err
+        assert 'protected mode: no internet.' in err and 'files are safe' not in err, err
         # The app tried to open an address: it is told to the person, in one line with no instruction (the program of the terminal has no window).
         assert 'is in protected mode: links do not open until you update' in err, err
         assert 'panpak update' not in err and 'allow-internet' not in err, f'an instruction in the line: {err}'
         assert len([l for l in err.splitlines() if l.strip()]) <= 2, f'the line of the start, and the one of the refused address, are the most that is said: {err!r}'
         listing = lab.cli('list').stdout
-        assert 'protected mode: no internet' in listing, listing
+        assert 'protected mode until updated: no internet' in listing, listing
         assert '"protected":{"internet_back_on":false}' in lab.cli('list', '--json').stdout
         assert f'({ID}) is in protected mode' in lab.cli('doctor', check=False).stdout
         import json
         state = json.loads(lab.cli('protected', '--json', ID).stdout)
         assert state['protected'] and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
         assert state['update'] is None and state['actions'] == ['internet_on'] and 'protected mode' in state['texts']['title'] and 'serious problem' in state['texts']['body'], state
+        # In the view, with no permission that reaches other programs: protected mode keeps the internet away, and the texts say so.
+        assert state['reach'] == 'kept' and 'runs without internet' in state['texts']['body'], state
         assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)] == [ID]
-        # With no view: no IP socket at all.
+        # With no view it does not start in protected mode either (PANPAK-E2009), and the line of protected mode says only what the author reported:
+        # not that it runs without isolation, nor that it is kept off the internet (PANPAK-FORMAT.md §3.1.10).
         rep, err = lab.start(masked=True)
-        expect(rep, host='deny', loop='deny', written='deny', udp='deny', dns='deny', arrived=[])
-        assert 'protected mode' in err, err
+        assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
+        assert 'reported a serious problem in this version.' in err and 'without isolation' not in err and 'no internet' not in err, err
         print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
 
         # 3. A program of the terminal, started from an interactive terminal: the question, one key, no Enter.
@@ -289,7 +301,7 @@ def main():
         # Asked once: after a no, the next starts have the short line only (no question, no key waits).
         rep, text = lab.start(stdin='tty', stderr='tty', keys=[])
         expect(rep, host='deny', arrived=[])
-        assert '[y/N]' not in text and 'protected mode: no internet. Your files are safe.' in text and 'downloaded' not in text, text
+        assert '[y/N]' not in text and 'protected mode: no internet.' in text and 'files are safe' not in text and 'downloaded' not in text, text
         # A new version asks again (here the record of the question is taken away, as a new floor or a new update would make it stale; protected_ui.py
         # raises the floor).
         (lab.appdir / 'protected-asked').unlink()
@@ -318,7 +330,8 @@ def main():
         rep, _ = lab.start()
         expect(rep, host='ok', loop='ok', written='deny', arrived=everything, open='ok')
         assert 'turned the internet back on' in lab.cli('list').stdout
-        assert json.loads(lab.cli('protected', '--json', ID).stdout)['actions'] == ['internet_off']
+        on = json.loads(lab.cli('protected', '--json', ID).stdout)
+        assert on['actions'] == ['internet_off'] and 'without internet' not in on['texts']['body'], on
         lab.cli('allow-internet', '--undo', ID)
         rep, _ = lab.start()
         expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[])
@@ -351,7 +364,7 @@ def main():
         print('protected mode PASS')
     finally:
         lab.listener.close()
-        isolation.remove_owned(lab.runtime, work)
+        isolation.remove_owned(lab.runtime, Path(lab.runtime).parent)
 
 
 if __name__ == '__main__':

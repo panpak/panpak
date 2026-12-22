@@ -45,7 +45,8 @@ GUEST = '~/panpak-power'   # on the disk of the guest
 WORKLOAD = r"""#!/bin/sh
 cd "$HOME/panpak-power" || exit 1
 export HOME="$HOME/panpak-power/h" XDG_DATA_HOME="$HOME/panpak-power/h/data" XDG_CACHE_HOME="$HOME/panpak-power/h/cache" XDG_CONFIG_HOME="$HOME/panpak-power/h/config"
-export XDG_RUNTIME_DIR="$HOME/panpak-power/h/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+# The runtime folder beside the home, as a session has it outside the home (the isolated view does not make one in the home).
+export XDG_RUNTIME_DIR="$HOME.run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 B="$HOME/../bin"
 n=0
 while :; do
@@ -64,7 +65,8 @@ done
 # The check, in the guest, after a restart. Prints `OK`, or `REPAIRABLE <command>`, or `FAIL <why>`.
 CHECK = r"""#!/bin/sh
 export HOME="$HOME/panpak-power/h" XDG_DATA_HOME="$HOME/panpak-power/h/data" XDG_CACHE_HOME="$HOME/panpak-power/h/cache" XDG_CONFIG_HOME="$HOME/panpak-power/h/config"
-export XDG_RUNTIME_DIR="$HOME/panpak-power/h/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+# The runtime folder beside the home, as a session has it outside the home (the isolated view does not make one in the home).
+export XDG_RUNTIME_DIR="$HOME.run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 B="$HOME/../bin"; ID=org.example.incremental
 store="$XDG_DATA_HOME/panpak"
 if [ ! -e "$store/apps/$ID/current" ] && [ ! -L "$store/apps/$ID/current" ]; then echo "OK not installed"; exit 0; fi
@@ -191,7 +193,7 @@ def main():
             verdict = 'ok'
         elif line.startswith('REPAIRABLE '):
             cmd = line[len('REPAIRABLE '):]
-            fix = ssh(a.ssh, f'cd {GUEST} && HOME={GUEST}/h XDG_DATA_HOME={GUEST}/h/data XDG_CACHE_HOME={GUEST}/h/cache XDG_RUNTIME_DIR={GUEST}/h/run {GUEST}/bin/{cmd} --allow-insecure-http 2>&1')
+            fix = ssh(a.ssh, f'cd {GUEST} && HOME={GUEST}/h XDG_DATA_HOME={GUEST}/h/data XDG_CACHE_HOME={GUEST}/h/cache XDG_RUNTIME_DIR={GUEST}/h.run {GUEST}/bin/{cmd} --allow-insecure-http 2>&1')
             again = ssh(a.ssh, f'sh {GUEST}/check.sh')
             if again.stdout.strip().endswith('OK') or again.stdout.strip().splitlines()[-1].startswith('OK'):
                 repaired += 1

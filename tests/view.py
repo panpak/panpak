@@ -10,6 +10,7 @@ and the Landlock rules. Every check is made twice: in the view and, in a copy of
 /usr/bin/bwrap is not usable, as before the view existed.
 """
 import atexit
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -19,10 +20,12 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 import app_dirs  # noqa: E402
+import fake_programs  # noqa: E402
 import isolation  # noqa: E402
 
 PROBE = r'''#!/usr/bin/python3
@@ -75,7 +78,9 @@ fake = [a for a in sys.argv[1:] if a.startswith('/var/tmp/')]
 if fake:
     out['sock_outside_run'] = conn(fake[0])
 disp = os.environ.get('DISPLAY', '')
-out['sock_x11'] = conn('/tmp/.X11-unix/X' + disp[1:].split('.')[0]) if disp.startswith(':') else 'nodisplay'
+# DISPLAY is :N, or the path of the socket when the system's libxcb reads that form (PANPAK-FORMAT.md §9).
+out['sock_x11'] = conn('/tmp/.X11-unix/X' + disp[1:].split('.')[0]) if disp.startswith(':') else conn(disp) if disp.startswith('/tmp/.X11-unix/') else 'nodisplay'
+out['env_DISPLAY'] = disp
 # The real home of the user: in the view it is HOME; without the view HOME is the private home of the app.
 home = os.environ.get('PANPAK_TEST_REAL_HOME') or os.path.expanduser('~')
 out['sock_ssh_cm'] = conn(home + '/.ssh/cm-test')
@@ -150,9 +155,24 @@ try:
 except Exception as e:
     out['gio_https'] = 'nogi'
 out['args'] = ' '.join(sys.argv[1:])
-out['x11_dir'] = 'present' if os.path.isdir('/tmp/.X11-unix') else 'absent'
+out['x11_dir'] = ('present' if os.listdir('/tmp/.X11-unix') else 'empty') if os.path.isdir('/tmp/.X11-unix') else 'absent'
+# In the view the X11 folder of the shared /tmp is a mount point of this copy: the app can neither remove it nor move it away (so it cannot
+# put a link at that name for a later start). Only tried where it is a mount point (the view): without the view the folder is the machine's.
+def refused(fn):
+    try:
+        fn()
+        return 'ok'
+    except OSError as e:
+        return f'refused{e.errno}'
+if os.path.isdir('/tmp/.X11-unix') and os.path.ismount('/tmp/.X11-unix'):
+    out['x11_dir_rmdir'] = refused(lambda: os.rmdir('/tmp/.X11-unix'))
+    out['x11_dir_rename'] = refused(lambda: os.rename('/tmp/.X11-unix', '/tmp/.X11-unix-moved'))
 out['run_entries'] = ','.join(sorted(os.listdir('/run')))
-out['rt_entries'] = ','.join(sorted(os.listdir(rt))) if os.path.isdir(rt) else 'none'
+# Without the view Landlock lets the app list the runtime folder only when it is below a folder that the app may read (it used to be in /tmp).
+try:
+    out['rt_entries'] = ','.join(sorted(os.listdir(rt))) if os.path.isdir(rt) else 'none'
+except OSError as e:
+    out['rt_entries'] = f'err{e.errno}'
 
 # /tmp: a file the harness made in the real /tmp (its name is the first argument).
 marker = [a for a in sys.argv[1:] if a.startswith('/tmp/')]
@@ -163,12 +183,14 @@ if '--hold' in sys.argv:
     import time as _t
     open(os.environ['TMPDIR'] + '/copy-held', 'w').write('x')
     open('/dev/shm/copy-shm', 'w').write('x')
+    open('/tmp/copy-tmp', 'w').write('x')
     for _ in range(300):
         if os.path.exists(os.environ['TMPDIR'] + '/copy-release'):
             break
         _t.sleep(0.1)
 out['tmp_copy'] = ','.join(sorted(n for n in os.listdir(os.environ['TMPDIR']) if n.startswith('copy-')))
 out['shm_copy'] = ','.join(sorted(n for n in os.listdir('/dev/shm') if n.startswith('copy-')))
+out['tmp_shared'] = ','.join(sorted(n for n in os.listdir('/tmp') if n.startswith('copy-')))
 out['tmp_entries'] = len(os.listdir('/tmp'))
 out['env_TMPDIR'] = os.environ.get('TMPDIR', 'UNSET')
 out['env_PULSE_SERVER'] = os.environ.get('PULSE_SERVER', 'UNSET')
@@ -217,6 +239,8 @@ try:
     out['dns'] = 'ok'
 except OSError as e:
     out['dns'] = 'fail'
+# The socket of systemd-resolved, which looks names up for whoever connects: only its presence is looked at.
+out['resolver_socket'] = 'present' if os.path.lexists('/run/systemd/resolve/io.systemd.Resolve') else 'absent'
 
 # The FUSE tree of GVfs: is `$XDG_RUNTIME_DIR/gvfs` a mount of its own (another device than the runtime folder), and can the app list it (Landlock lets it)?
 try:
@@ -295,13 +319,29 @@ class Fake:
                                             'gnupg/S.gpg-agent.ssh', 'ssh-agent']]
         # Sockets in the home folder: SSH ControlMaster and a gpg-agent outside /run.
         paths += [Path(home) / '.ssh/cm-test', Path(home) / '.gnupg/S.gpg-agent']
+        self.by_path = {}
         for p in paths:
             p.parent.mkdir(parents=True, exist_ok=True)
-            s = socket.socket(socket.AF_UNIX)
-            s.bind(str(p))
-            s.listen(16)
-            self.socks.append(s)
-            threading.Thread(target=self.accept, args=(s,), daemon=True).start()
+            self.listen(p)
+
+    def listen(self, p):
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(str(p))
+        s.listen(16)
+        self.socks.append(s)
+        self.by_path[str(p)] = s
+        threading.Thread(target=self.accept, args=(s,), daemon=True).start()
+
+    @contextlib.contextmanager
+    def without(self, p):
+        """The socket `p` taken away for a while, then listening again."""
+        s = self.by_path.pop(str(p))
+        s.close()
+        os.unlink(p)
+        try:
+            yield
+        finally:
+            self.listen(p)
 
     @staticmethod
     def accept(s):
@@ -347,6 +387,41 @@ def masked(lab, *cmd):
               '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
     return subprocess.run(prefix + [str(c) for c in cmd], env=lab.env, capture_output=True, text=True,
                           timeout=120, stdin=subprocess.DEVNULL)
+
+
+def start_on_terminal(lab, answer, program=None):
+    """Start the app (its launcher, or `program`) on a pseudo terminal where /usr/bin/bwrap cannot be used, and type `answer` when the question of
+    the consent ends with its choices. Returns the status and what was written on the terminal."""
+    import select
+    master, slave = os.openpty()
+    prefix = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
+              '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
+    p = subprocess.Popen(prefix + [str(program or lab.home / '.local/bin' / app_dirs.ID)], env=lab.env, stdin=slave,
+                         stdout=subprocess.DEVNULL, stderr=slave)
+    os.close(slave)
+    buf, sent, end = b'', False, time.time() + 90
+    while time.time() < end and p.poll() is None:
+        r, _, _ = select.select([master], [], [], 0.3)
+        if not r:
+            continue
+        try:
+            buf += os.read(master, 4096)
+        except OSError:
+            break
+        if not sent and buf.rstrip().endswith(b']'):
+            os.write(master, answer.encode())
+            sent = True
+    p.wait(timeout=90)
+    while select.select([master], [], [], 0.2)[0]:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        buf += data
+    os.close(master)
+    return p.returncode, buf.decode(errors='replace')
 
 
 def run_report(lab, launcher_args, mask):
@@ -428,6 +503,19 @@ def check(rep, **want):
     app_dirs.expect(rep, **want)
 
 
+def libxcb_reads_path():
+    """The sign of panpak_core::xcbpath: the string unix: alone in the file of the system's libxcb.so.1 (from ldconfig -p)."""
+    out = subprocess.run(['ldconfig', '-p'], capture_output=True, text=True, env={'LC_ALL': 'C', 'PATH': '/usr/sbin:/sbin:/usr/bin:/bin'}).stdout
+    paths = [line.split(' => ')[-1].strip() for line in out.splitlines() if line.strip().startswith('libxcb.so.1 ') and 'x86-64' in line]
+    if not paths:
+        return False
+    try:
+        data = Path(paths[0]).read_bytes()
+    except OSError:
+        return False
+    return len(data) <= 16 << 20 and b'\0unix:\0' in data
+
+
 def main():
     work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/view-test'
     if work.exists():
@@ -436,7 +524,14 @@ def main():
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
     app_dirs.PROBE = PROBE
-    lab = app_dirs.Lab(work)
+    # The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open (6c, 6f).
+    app_dirs.BIN = fake_programs.require(fake_programs.RELEASE)
+    lab = app_dirs.Lab(work, runtime_beside=True)
+    # The socket of the opener of addresses is made in the runtime folder (its name has the process number); a path too long for a Unix socket
+    # turns the opener off, and the app then has no `mimeapps.list` of its own, which this test checks. Said here, not as a later unexpected
+    # result.
+    opener = f'{isolation.app_runtime_dir(lab.runtime, app_dirs.ID)}/open.{2 ** 22}.sock'
+    assert len(opener.encode()) < 108, f'the runtime folder {lab.runtime} is too long for the sockets made in it'
     # The runtime folder goes away on every way out: normal end, a failed check, an error before the try below.
     atexit.register(teardown, lab)
     h = lab.home
@@ -508,7 +603,11 @@ def main():
         if view_here:
             assert 'isolated view (bubblewrap)' in layers, layers
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=False)
-        assert p.returncode == 0, p.stderr
+        if view_here:
+            assert p.returncode == 0, p.stderr
+        else:
+            # Without the view a package made here does not start (PANPAK-FORMAT.md §9.2); part 2 tests the start without it.
+            assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr, p.stderr
         gone = dict(sock_ssh_cm='absent', sock_gpg_home='absent', home_ssh_dir='absent', home_gnupg_dir='absent', home_secret='absent',
                     home_xauthority='absent', store_packages='absent', store_blobs='absent', store_apps='absent',
                     store_abi_cache='absent', store_userdata_org_other_app='absent', store_trees='present',
@@ -519,7 +618,8 @@ def main():
                     sock_pipewire='absent', sock_pulse='absent', sock_wayland='ok', sock_journal='ok', sock_journal_devlog='ok', sock_journal_sendto='ok',
                     sock_docker='absent', sock_docker_var='absent', sock_containerd='absent', sock_podman='absent',
                     sock_snapd='absent', sock_libvirt='absent',
-                    x11_dir='absent', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
+                    # The shared /tmp has the empty X11 folder of each copy, a mount point, so that no copy puts a link at that name.
+                    x11_dir='empty', x11_dir_rmdir='refused16', x11_dir_rename='refused16', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
                     write_tmpdir='ok', write_data='ok', write_runtime='ok',
                     uid=str(os.getuid()), uid_map=f'{os.getuid()} 0 1')
         if view_here:
@@ -549,43 +649,184 @@ def main():
             print('sockets of containers, snap and LXD, and one in /var/tmp: not reachable')
             print('view, plain app: ok (', rep['run_entries'], '| runtime:', rep['rt_entries'], ')')
             assert rep['dns'] == 'fail', 'name resolution works for an app with no network'
+            # The folder of systemd-resolved is not in the view of an app with no network: its socket would look names up for the app.
+            assert rep['resolver_socket'] == 'absent', 'the socket of the resolver is in the view of an app with no network'
             print('no network: no interface but lo, no datagram or connection reached the host, no name resolution')
+            # THREAT-MODEL.md, "Mount points of the view": nothing is mounted inside the private home, and a link left at the place of a mount is
+            # never followed. The link leads to a folder of the test inside the private home of the app (inside the work folder of the test).
+            data = h / '.local/share/panpak/userdata' / app_dirs.ID
+            plant = data / 'plant'
+            plant.mkdir()
+            stubs = sorted((data / '.local/share/panpak/runtimes').glob('*/panpak-stub'))
+            assert stubs and all(os.readlink(s).startswith('/panpak/home/') for s in stubs), stubs
+            for s in stubs:
+                s.unlink()
+                s.symlink_to('../../../../../plant/stub')
+            p, rep = run_report(lab, [], mask=False)
+            assert p.returncode == 0, p.stderr
+            check(rep, store_runtime='present', read_gtk='ok')
+            assert not any(plant.iterdir()), f'a mount point was made through a link of the private home: {list(plant.iterdir())}'
+            assert all(os.readlink(s).startswith('/panpak/home/') for s in stubs), [os.readlink(s) for s in stubs]
+            plant.rmdir()
+            print('a link at the place of a mount of the home: not followed')
 
-        # 2. The same app where bubblewrap cannot be used: as before the view existed.
+        # 2. Where bubblewrap cannot be used only a package converted from an AppImage starts, without isolation and after the person allowed
+        # it (PANPAK-FORMAT.md §7.9, §9.2). A package made here is installed with a warning and does not start.
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
                    '--runtime', lab.stub, lab.pack(''))
         assert p.returncode == 0, p.stdout + p.stderr
+        assert 'it cannot start on this computer yet' in p.stderr, p.stderr
+        assert 'session bus: not filtered (no isolated view)' in p.stdout, p.stdout
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID)
+        assert "Does not start on this system: it needs Panpak's protection" in i.stdout, i.stdout
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
+        print('no bubblewrap: a package made here does not start (PANPAK-E2009)')
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert())
+        assert p.returncode == 0, p.stdout + p.stderr
         installed = p.stdout
+        assert 'WARNING' not in installed and 'it cannot start on this computer yet' not in p.stderr, p.stdout + p.stderr
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert 'No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer' in i, i
+        assert 'Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.' in i, i
+        assert 'like the AppImage it comes from. You will be asked at its first start.' in i, i
+        assert 'What it cannot do:' not in i, i
         assert 'isolation layers: Landlock abstract-socket scope (V6)' in installed or 'Landlock path sockets' in installed, installed
-        assert 'NOTE: no isolated view: /usr/bin/bwrap is missing or cannot be run' in installed, installed
+        assert 'NOTE: no isolated view: bubblewrap (bwrap) is not installed as a system program, or cannot be run' in installed, installed
+        assert 'session bus: not filtered (no isolated view)' in installed, installed
+        # No terminal and no consent: refused, with what to do; nothing of the app ran.
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr and f'panpak allow {app_dirs.ID}' in p.stderr and not rep, p.stderr
+        # On a terminal the start asks. Only a whole line that says yes is a yes, and the yes is kept for the app.
+        outside_file = h / f'.local/share/panpak/apps/{app_dirs.ID}/outside'
+        rc, out = start_on_terminal(lab, 'n\n')
+        assert rc != 0 and 'PANPAK-E2011' in out and 'Allow it always, on this system? [y/N]' in out, out
+        assert 'Nobody confirms who made this package: it was converted from an AppImage.' in out, out
+        assert not outside_file.exists()
+        rc, out = start_on_terminal(lab, 'y\n')
+        assert rc == 0 and 'Dirs: without isolation while this system lacks' in out and outside_file.is_file(), out
+        lab.cli('deny', app_dirs.ID)
+        print('no bubblewrap: the question on a terminal, no and yes: ok')
+        d = masked(lab, BIN_PANPAK(), 'doctor')
+        assert 'NOTE Dirs: without isolation on this system, to be asked at its first start' in d.stdout, d.stdout
+        lab.cli('allow', app_dirs.ID)
+        d = masked(lab, BIN_PANPAK(), 'doctor')
+        assert 'NOTE Dirs: without isolation on this system (allowed by you on ' in d.stdout, d.stdout
+        # Once allowed, the row no longer says that the question will come.
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert 'like the AppImage it comes from.' in i and 'You will be asked' not in i, i
+        assert 'NOTE local sockets: not filtered (no isolated view)' in d.stdout, d.stdout
         net_got.clear()
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=True)
         assert p.returncode == 0, p.stdout + p.stderr
-        # Without the view, Landlock stops TCP only: a datagram still reaches the host (documented limit).
+        # What Landlock still does without the view is a fact, not a promise (THREAT-MODEL.md KL-4): it stops TCP only, and a datagram reaches
+        # the host.
         time.sleep(0.3)
         assert net_got == ['udp'], f'without the view: {net_got}'
         assert rep['tcp_loopback'] != 'ok'
         assert rep['tcp_self'] != 'ok', 'without the view the TCP filter of Landlock stays on'
-        print('without the view: TCP is refused and UDP gets through (known limit, THREAT-MODEL.md)')
+        print('without the view: TCP is refused and UDP gets through (THREAT-MODEL.md KL-4)')
         check(rep, tmp_marker='visible', sid=str(os.getsid(0)))
-        # Control: without the view the socket in /var/tmp is reachable, except where Landlock V9 closes path sockets.
         if 'Landlock path sockets (V9)' in installed:
             assert rep['sock_outside_run'] == 'deny', rep['sock_outside_run']
-            print('control: without the view the socket in /var/tmp is closed by Landlock V9')
         else:
             assert rep['sock_outside_run'] == 'ok'
-            print('control: without the view the socket in /var/tmp is reachable')
         assert rep['env_TMPDIR'] != '/tmp', rep['env_TMPDIR']
         assert rep['sock_bus'] in ('ok', 'deny'), 'the session bus should exist outside the view'
         assert rep['home_ssh_dir'] == 'present' and rep['home_gnupg_dir'] == 'present'
-        assert rep['sock_ssh_cm'] in ('ok', 'deny') and rep['sock_gpg_home'] in ('ok', 'deny'), 'without the view the home sockets exist'
-        print('no bubblewrap: starts as before (bus socket:', rep['sock_bus'], ')')
-        warn = 'this app is only partially isolated'
-        landlock_v9 = 'Landlock path sockets (V9)' in installed
-        assert (warn in installed) != landlock_v9, installed
+        print('no bubblewrap: a converted package starts after `panpak allow` (bus socket:', rep['sock_bus'], ')')
+        # `deny` takes the consent away: the next start is refused again.
+        q = lab.cli('deny', app_dirs.ID)
+        assert 'Dirs: no longer allowed without isolation.' in q.stdout, q.stdout
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr and not rep, p.stderr
+        q = lab.cli('deny', app_dirs.ID)
+        assert 'nothing to undo' in q.stdout, q.stdout
+        # `allow` counts the programs under /t in the installed tree: a tree that is not complete in the store allows nothing.
+        # The trees are read-only in the store: the test opens each one for the time of the rename.
+        marks = sorted((h / '.local/share/panpak/trees').glob('*/.complete'))
+        assert marks
+        modes = {m: m.parent.stat().st_mode & 0o7777 for m in marks}
+        for m in marks:
+            m.parent.chmod(0o700)
+            m.rename(m.with_name('.complete-kept'))
+        try:
+            q = lab.cli('allow', app_dirs.ID, check=False)
+        finally:
+            for m in marks:
+                m.with_name('.complete-kept').rename(m)
+                m.parent.chmod(modes[m])
+        assert q.returncode != 0 and 'PANPAK-E2007' in q.stderr and f'panpak repair {app_dirs.ID}' in q.stderr, q.stderr
+        assert not outside_file.exists()
+        # `remove` takes the consent away with the app. Then a package that is not converted cannot be allowed (it is installed after the
+        # removal: it does not continue the history of the converted one).
+        lab.cli('allow', app_dirs.ID)
+        lab.cli('remove', '--yes', app_dirs.ID)
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        p = lab.install('')
+        assert p.returncode == 0, p.stdout + p.stderr
+        q = lab.cli('allow', app_dirs.ID, check=False)
+        assert q.returncode != 0 and 'PANPAK-E2011' in q.stderr and 'does not come from an AppImage' in q.stderr, q.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        print('allow and deny: ok')
+        # A converted package run from its own file keeps no consent, wherever the file is: a file `outside` next to it, in a folder shaped as
+        # the store (apps/<id>/), is not one. It asks on a terminal and keeps nothing; with no terminal it is refused.
+        planted = lab.work / 'planted/apps' / app_dirs.ID
+        planted.mkdir(parents=True, exist_ok=True)
+        direct = planted / 'app.panpak'
+        shutil.copy(lab.convert(), direct)
+        direct.chmod(0o755)
+        (planted / 'outside').write_text('1\n')
+        p = masked(lab, direct)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr, p.stdout + p.stderr
+        rc, out = start_on_terminal(lab, 'n\n', direct)
+        assert rc != 0 and 'Allow it always, on this system? [y/N]' in out and 'PANPAK-E2011' in out, out
+        assert (planted / 'outside').read_text() == '1\n'
+        print('a package run from its file: a file `outside` next to it is no consent, it asks: ok')
+        # The same file started as an installed start (`panpak-stub run <file>`), signed with the key pinned for the installed app: the consent
+        # is the one of the store (none here), never the file next to it.
+        lab.cli('remove', '--yes', app_dirs.ID)
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert())
+        assert p.returncode == 0, p.stdout + p.stderr
+        p = masked(lab, lab.stub, 'run', direct)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr, p.stdout + p.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        assert (planted / 'outside').read_text() == '1\n'
+        print('the same file as an installed start: the consent of the store only: ok')
+        # A converted package that keeps a sandbox of its own does not start without the view either (the stub refuses it before it asks):
+        # install warns, inspect and doctor say that it does not start, and it cannot be allowed.
+        lab.cli('remove', '--yes', app_dirs.ID)
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert('[permissions]\ninner_sandbox = "chromium"\n'))
+        assert p.returncode == 0, p.stdout + p.stderr
+        assert 'it cannot start on this computer yet' in p.stderr, p.stderr
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert "Does not start on this system: it needs Panpak's protection" in i and 'You will be asked' not in i, i
+        j = masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout
+        assert '"isolation":"unavailable"' in j, j
+        d = masked(lab, BIN_PANPAK(), 'doctor').stdout
+        assert 'Dirs cannot start: it needs Panpak' in d and 'to be asked at its first start' not in d, d
+        q = lab.cli('allow', app_dirs.ID, check=False)
+        assert q.returncode != 0 and 'PANPAK-E2011' in q.stderr and "Dirs starts only with Panpak's protection" in q.stderr, q.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
+        lab.cli('remove', '--yes', app_dirs.ID)
+        assert lab.install('').returncode == 0
+        print('a converted package with a sandbox of its own: does not start without the view, cannot be allowed: ok')
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.
+        # These two steps play a system without a user systemd on purpose (the fake systemd/private is taken away, and the bus of the lab
+        # has no systemd): there the app gets the socket of the session by design (PANPAK-FORMAT.md §9.2), on any machine. With the
+        # fake systemd/private and a pipewire-pulse running on the machine, the server of Panpak would be expected and not ready, so the
+        # result would depend on the machine. That case, a server that is expected and not ready never gives the socket of the session, is
+        # covered by the unit tests of panpak-core/src/soundserver.rs (a_systemd_or_a_bus_that_does_not_answer_never_gives_the_socket_of_the_session,
+        # a_session_bus_without_systemd_gives_the_socket_of_the_session) and by the measures L2-L4 on the VMs.
+        no_systemd = fake.without(Path(lab.runtime) / 'systemd/private')
+        no_systemd.__enter__()
         p = lab.install('[permissions]\naudio = true\n')
         assert 'Play sound and use the microphone' in p.stdout, p.stdout
         if view_here:
@@ -600,6 +841,7 @@ def main():
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
             print('the native PipeWire socket with its own line: ok')
+        no_systemd.__exit__(None, None, None)
 
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'
@@ -615,7 +857,8 @@ def main():
 
         # 4. A listed bus socket is the one thing from the session that appears.
         p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/bus"]\n')
-        assert 'Use the message bus of your whole desktop' in p.stdout and 'High risk' in p.stdout, p.stdout
+        # The whole bus weighs as running outside the isolation (PANPAK-FORMAT.md §3.1.14).
+        assert 'Use the message bus of your whole desktop' in p.stdout and 'Not isolated' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_bus='ok', sock_pipewire='absent', sock_ssh_agent='absent', sock_systemd_private='absent')
@@ -634,11 +877,16 @@ def main():
             lab.env['DISPLAY'] = ':97'
             p = lab.install('')
             _, rep = run_report(lab, [], mask=False)
-            check(rep, x11_dir='absent', sock_x11='absent', home_xauthority='absent')
+            check(rep, x11_dir='empty', sock_x11='absent', home_xauthority='absent')
             p = lab.install('[permissions]\nx11 = true\n')
-            assert 'X11 access' in p.stdout and 'abstract Unix sockets stay open' in p.stdout, p.stdout
+            # The scope of abstract sockets stays on when the system's libxcb reads DISPLAY as a path (libxcb 1.16 and later, PANPAK-FORMAT.md §9).
+            reads_path = libxcb_reads_path()
+            assert 'WARNING X11' in p.stdout, p.stdout
+            assert ('Abstract-socket isolation will be disabled' in p.stdout) != reads_path, (reads_path, p.stdout)
+            assert ('abstract Unix sockets stay open' in p.stdout) != reads_path, (reads_path, p.stdout)
             _, rep = run_report(lab, [], mask=False)
-            check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present', read_xauthority='ok')
+            check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present', read_xauthority='ok',
+                  env_DISPLAY='/tmp/.X11-unix/X97' if reads_path else ':97')
             assert rep['ns_ipc'] == host_ns['ipc'], 'IPC namespace must be shared with X11'
             assert rep['ns_pid'] != host_ns['pid']
             print('X11 only with the permission: ok')
@@ -660,6 +908,17 @@ def main():
             assert (rep['open_write'] == 'ok') == (want == 'ok'), (flag, rep['open_write'])
         assert doc.read_text() == 'hello\nmore\n', doc.read_text()
         print('panpak open: read-only with --read-only, writable by default: ok')
+        if view_here:
+            # A file that the view would mount below /var/tmp, which the app writes in its view: refused by the check of the start on the path
+            # that is mounted, before the view is made (the check of the plan would refuse it too, with another reason).
+            fd, vt = tempfile.mkstemp(prefix='panpak-view-test-', dir='/var/tmp')
+            os.close(fd)
+            try:
+                q = lab.cli('open', app_dirs.ID, vt, check=False)
+            finally:
+                os.unlink(vt)
+            assert q.returncode != 0 and 'which the app writes in its view' in q.stdout + q.stderr, q.stdout + q.stderr
+            print('panpak open of a file below /var/tmp: refused at the start: ok')
 
         # 6b. User folders (xdg_dirs): the folder of user-dirs.dirs comes back into the empty home, nothing else.
         for rel in ('Music', 'Documents', 'Pictures'):
@@ -676,21 +935,36 @@ def main():
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, list_music='1', write_music='ok', list_docs='0', write_docs='err30', list_pics='err2', write_pics='err2')
-            # The home is the private home of the app: the granted folders are in it, the other user folders are not. Empty
-            # mount points of earlier grants stay (Notes, Docs): the app sees empty folders there, never the real ones.
+            # The home is the private home of the app: the granted folders are in it, the other user folders are not. The links of
+            # earlier grants stay (Notes, Docs): they lead to no mount, so the app finds nothing there, never the real ones.
             entries = rep['home_entries'].split(',')
             assert {'Documents', 'Music', '.config', '.local', '.cache'} <= set(entries) and not {'Pictures', 'Videos', 'Downloads', '.ssh'} & set(entries), entries
             assert 'XDG_MUSIC_DIR="$HOME/Music"|' in rep['user_dirs_file'] and 'XDG_PICTURES_DIR="$HOME/"|' in rep['user_dirs_file'], rep['user_dirs_file']
             assert (h / 'Music/w.txt').read_text() == 'x', 'the write in the music folder did not reach the real folder'
             print('xdg_dirs (rw and ro) in the view: ok')
+            # A granted folder that holds the runtime folder would cover what the view makes there (the bus, the opener): the start is refused
+            # by the check of the plan, before the links of the home and the view are made. The first refusal named is the socket of the opener
+            # inside the grant when the stub could make it (a short path), else the runtime folder itself.
+            rt = h / 'Music/rt'
+            rt.mkdir(mode=0o700)
+            saved = lab.env['XDG_RUNTIME_DIR']
+            lab.env['XDG_RUNTIME_DIR'] = str(rt)
+            try:
+                code, rep, err = lab.run()
+            finally:
+                lab.env['XDG_RUNTIME_DIR'] = saved
+            assert code != 0 and not rep and ('which the view makes of its own' in err or 'inside a folder that the app may write' in err), (code, rep, err[-400:])
+            shutil.rmtree(rt)
+            print('a granted folder that holds the runtime folder: the start is refused: ok')
         # A folder that changed since install is refused at the start, with a warning.
         (h / '.config/user-dirs.dirs').write_text('XDG_MUSIC_DIR="$HOME/Pictures"\nXDG_DOCUMENTS_DIR="$HOME/Documents"\n')
         _, rep, err = lab.run()
         assert 'the music folder changed since install' in err, err
         if view_here:
-            # Not granted any more: the folder of the old grant is an empty folder of the private home (its mount point), the
-            # real one with song.txt is not there, and a write goes to the private home.
-            check(rep, list_music='0', list_pics='err2')
+            # Not granted any more: the place of the old grant is a link of Panpak that leads to no mount (THREAT-MODEL.md, "Mount
+            # points of the view"), the real folder with song.txt is not there, and a write there fails.
+            check(rep, list_music='err2', write_music='err2', list_pics='err2')
+            assert os.readlink(h / '.local/share/panpak/userdata' / app_dirs.ID / 'Music') == '/panpak/home/Music'
             assert (h / 'Music/w.txt').read_text() == 'x' and not (h / 'Music/w2.txt').exists()
             check(rep, list_docs='0')
         # A folder that is now a link is refused too.
@@ -711,11 +985,9 @@ def main():
 
         # 6c. Addresses: xdg-open in the view reaches the real opener only for http, https and mailto.
         binlog = work / 'open.log'
-        fakebin = work / 'fakebin'
-        fakebin.mkdir()
-        (fakebin / 'xdg-open').write_text(f'#!/bin/sh\necho "$@" >> {binlog}\n')
-        (fakebin / 'xdg-open').chmod(0o755)
-        lab.env['PATH'] = f'{fakebin}:{lab.env["PATH"]}'
+        fakebin = fake_programs.folder(work / 'fakebin')
+        fake_programs.program(fakebin / 'xdg-open', f'#!/bin/sh\necho "$@" >> {binlog}\n')
+        lab.env['PANPAK_TEST_TOOLS_DIR'] = str(fakebin)
         lab.install('')
         if view_here:
             _, rep = run_report(lab, [], mask=False)
@@ -733,20 +1005,22 @@ def main():
                 time.sleep(0.5)
                 assert 'https://example.org/gio' in binlog.read_text(), binlog.read_text()
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
-        lab.env['PATH'] = lab.env['PATH'].split(':', 1)[1]
+        del lab.env['PANPAK_TEST_TOOLS_DIR']
 
-        # 6d. Copies of one app that run together share TMPDIR (a folder of the cache, on disk) and /dev/shm; /tmp is a tmpfs of each copy. A start with no copy alive begins empty, and the last copy to end empties TMPDIR.
+        # 6d. Copies of one app that run together share TMPDIR (a folder on disk, outside the cache of the app), /dev/shm and /tmp (folders of the
+        # system's /dev/shm). A start with no copy alive begins empty, and the last copy to end empties TMPDIR and /tmp.
         if view_here:
             lab.install('')
-            shared = Path(lab.runtime) / 'panpak' / app_dirs.ID
+            shared = isolation.app_runtime_dir(lab.runtime, app_dirs.ID)
             shm_dir = Path('/dev/shm') / f'panpak-{os.getuid()}' / app_dirs.ID   # the shared /dev/shm of the copies: in the system's own
-            disktmp = h / '.cache/panpak' / app_dirs.ID / 'tmp'   # TMPDIR of the copies: on disk, in the cache of the app
+            tmp_dir = Path('/dev/shm') / f'panpak-{os.getuid()}-tmp' / app_dirs.ID   # the shared /tmp of the copies, beside it
+            disktmp = h / '.cache/panpak/.tmp' / app_dirs.ID   # TMPDIR of the copies: on disk, outside the cache of the app
             launcher = str(h / '.local/bin' / app_dirs.ID)
             first_err = work / 'first.err'
             first = subprocess.Popen([launcher, '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=first_err.open('wb'))
             t0 = time.time()
             for _ in range(300):
-                if (disktmp / 'copy-held').exists() and (shm_dir / 'copy-shm').exists():
+                if (disktmp / 'copy-held').exists() and (shm_dir / 'copy-shm').exists() and (tmp_dir / 'copy-tmp').exists():
                     break
                 time.sleep(0.1)
             else:
@@ -758,16 +1032,18 @@ def main():
             print('outer stub while the app runs: VmRSS', rss['VmRSS'], 'kB, VmHWM', rss['VmHWM'], 'kB, threads', rss['Threads'])
             assert rss['VmRSS'] < 32 * 1024, rss
             _, rep = run_report(lab, [], mask=False)
-            check(rep, tmp_copy='copy-held', shm_copy='copy-shm')
+            check(rep, tmp_copy='copy-held', shm_copy='copy-shm', tmp_shared='copy-tmp')
+            assert oct(tmp_dir.stat().st_mode & 0o777) == '0o700' and oct(tmp_dir.parent.stat().st_mode & 0o777) == '0o700'
             (disktmp / 'copy-release').write_text('x')
             assert first.wait(timeout=60) == 0
             assert not (disktmp / 'copy-held').exists(), 'the last copy to end empties the folder for large temporary files'
+            assert tmp_dir.is_dir() and not list(tmp_dir.iterdir()), f'the last copy to end empties /tmp: {list(tmp_dir.iterdir())}'
             _, rep = run_report(lab, [], mask=False)
-            check(rep, tmp_copy='', shm_copy='')
+            check(rep, tmp_copy='', shm_copy='', tmp_shared='')
             assert not (disktmp / 'copy-held').exists() and not (shm_dir / 'copy-shm').exists()
             real_shm = [n for n in os.listdir('/dev/shm') if n.startswith('copy-')]
             assert not real_shm, f'the app wrote in the real /dev/shm: {real_shm}'
-            print('copies of one app share TMPDIR (on disk) and /dev/shm, the last one to end empties TMPDIR, a start with none alive begins empty: ok')
+            print('copies of one app share TMPDIR (on disk), /dev/shm and /tmp, the last one to end empties TMPDIR and /tmp, a start with none alive begins empty: ok')
 
             # 6e. Stale lock files with a process id: kept while a copy is alive, removed when none is, and never
             # a link's target or anything outside the private folders.
@@ -861,20 +1137,17 @@ def main():
         # inherited descriptors, and lives on when the app and the stub are gone.
         if view_here:
             lab.install('')
-            slow = work / 'slowbin'
-            slow.mkdir()
+            slow = fake_programs.folder(work / 'slowbin')
             pids = work / 'browser-pids'
             # The script starts a new shell with -c so that its own script descriptor is not in the list.
-            (slow / 'xdg-open').write_text(
+            fake_programs.program(slow / 'xdg-open',
                 '#!/bin/sh\nexec /bin/sh -c \'echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $(ls /proc/$$/fd | tr "\\n" ,) $1" >> '
                 + str(pids) + '; exec sleep 300\' sh "$1"\n')
-            (slow / 'xdg-open').chmod(0o755)
-            saved = lab.env['PATH']
-            lab.env['PATH'] = f'{slow}:{saved}'
+            lab.env['PANPAK_TEST_TOOLS_DIR'] = str(slow)
             t0 = time.monotonic()
             p, rep = run_report(lab, [], mask=False)
             took = time.monotonic() - t0
-            lab.env['PATH'] = saved
+            del lab.env['PANPAK_TEST_TOOLS_DIR']
             started = [l.split() for l in pids.read_text().splitlines()] if pids.exists() else []
             try:
                 assert p.returncode == 0, p.stderr
@@ -908,6 +1181,8 @@ def main():
             assert rep['tcp_loopback'] == 'ok', rep['tcp_loopback']
             assert 'tcp' in net_got, net_got
             # Names: the resolver socket is in the view for an app that asks for network.
+            if os.path.exists('/run/systemd/resolve/io.systemd.Resolve'):
+                assert rep['resolver_socket'] == 'present', 'the socket of the resolver is not in the view of an app with network'
             if subprocess.run(['getent', 'hosts', 'example.com'], capture_output=True).returncode == 0:
                 assert rep['dns'] == 'ok', 'name resolution fails for an app with network'
             print('network = true: same network namespace, a datagram and a TCP connection reach the host, names resolve')
@@ -1000,7 +1275,7 @@ def main():
         dm = masked(lab, BIN_PANPAK(), 'doctor').stdout
         if view_here:
             assert 'OK   isolated view:' in d, d
-        assert 'NOTE isolated view: not available, /usr/bin/bwrap is missing or cannot be run' in dm, dm
+        assert 'NOTE isolated view: not available, bubblewrap (bwrap) is not installed as a system program, or cannot be run' in dm, dm
         assert 'install the bubblewrap package' in dm, dm
         print('doctor: ok')
         print('all view tests passed')

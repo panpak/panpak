@@ -16,6 +16,9 @@ use std::{borrow::Cow, collections::HashMap, fs::File, os::unix::fs::FileExt, pa
 const MAX_SYMS: usize = 1 << 21;
 /// Most sections read from one file.
 const MAX_SECTIONS: usize = 4096;
+/// The most version needs (`Vernaux` entries) read from one file, over all its `.gnu.version_r` sections. Real files ask some tens; the entries of
+/// a crafted file can overlap, so its size does not bound their count. Past it the file is not read (an error).
+pub const MAX_VERSION_NEEDS: usize = 4096;
 /// Longest name kept.
 const MAX_NAME: usize = 512;
 /// Largest piece read from a file at once.
@@ -211,18 +214,32 @@ fn body<'a>(src: &'a (impl Source + ?Sized), s: &Section) -> Option<Cow<'a, [u8]
     src.read(s.off, s.size)
 }
 
+/// The error of a file with more than `MAX_VERSION_NEEDS` version needs: a bound of the reader, told apart from a file that cannot be read.
+#[derive(Debug)]
+pub struct TooManyVersionNeeds;
+
+impl std::fmt::Display for TooManyVersionNeeds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "more than {MAX_VERSION_NEEDS} version needs in one file")
+    }
+}
+
+impl std::error::Error for TooManyVersionNeeds {}
+
 /// Version index -> (file, name) for the versions a file needs.
 type NeedTable = HashMap<u16, (String, String)>;
 
+/// The version needs of one section; `budget` is what is left of `MAX_VERSION_NEEDS` for the file. An error when the entries go past it.
 fn read_verneed(
     src: &(impl Source + ?Sized),
     s: &Section,
     secs: &[Section],
-) -> (NeedTable, Vec<(String, String)>) {
+    budget: &mut usize,
+) -> Result<(NeedTable, Vec<(String, String)>)> {
     let (mut table, mut all) = (HashMap::new(), Vec::new());
     let (Some(data), Some(strs)) = (body(src, s), secs.get(s.link).and_then(|t| body(src, t)))
     else {
-        return (table, all);
+        return Ok((table, all));
     };
     let mut pos = 0usize;
     for _ in 0..(s.info as usize).min(MAX_SECTIONS) {
@@ -244,6 +261,10 @@ fn read_verneed(
             ) else {
                 break;
             };
+            if *budget == 0 {
+                return Err(TooManyVersionNeeds.into());
+            }
+            *budget -= 1;
             if let Some(name) = cstr(&strs, name as usize) {
                 table.insert(other & 0x7fff, (file.clone(), name.clone()));
                 all.push((file.clone(), name));
@@ -258,7 +279,7 @@ fn read_verneed(
         }
         pos = pos.saturating_add(next as usize);
     }
-    (table, all)
+    Ok((table, all))
 }
 
 fn read_verdef(
@@ -300,8 +321,9 @@ fn read_verdef(
 fn syms_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Result<ElfSyms> {
     let mut out = ElfSyms::default();
     let (mut needs, mut defs) = (NeedTable::new(), HashMap::new());
+    let mut budget = MAX_VERSION_NEEDS;
     for s in secs.iter().filter(|s| s.kind == SHT_VERNEED) {
-        let (t, all) = read_verneed(src, s, secs);
+        let (t, all) = read_verneed(src, s, secs, &mut budget)?;
         needs.extend(t);
         out.verneed.extend(all);
     }
@@ -582,17 +604,26 @@ pub fn glibc_version_number(name: &str) -> Option<Vec<u32>> {
 /// The highest `GLIBC_x.y` that an ELF file asks of the glibc libraries (`.gnu.version_r`), reading only that section.
 /// `None` when it asks for none (a script, a static file, a file that does not use glibc).
 pub fn glibc_needed(path: &Path) -> Result<Option<Vec<u32>>> {
+    Ok(glibc_asks(path)?.0)
+}
+
+/// What an ELF file asks of the glibc libraries (`.gnu.version_r`): the highest `GLIBC_x.y`, and whether it asks `GLIBC_PRIVATE` (the names
+/// that only the libraries of one build of glibc share: such a file belongs to that build). An error past `MAX_VERSION_NEEDS`.
+pub fn glibc_asks(path: &Path) -> Result<(Option<Vec<u32>>, bool)> {
     let src = FileSource::open(path)?;
     if !is_elf64(&src) {
-        return Ok(None);
+        return Ok((None, false));
     }
     let mut best: Option<Vec<u32>> = None;
+    let mut private = false;
     let secs = sections(&src)?;
+    let mut budget = MAX_VERSION_NEEDS;
     for s in secs.iter().filter(|s| s.kind == SHT_VERNEED) {
-        for (file, ver) in read_verneed(&src, s, &secs).1 {
+        for (file, ver) in read_verneed(&src, s, &secs, &mut budget)?.1 {
             if !GLIBC_FILES.contains(&file.as_str()) {
                 continue;
             }
+            private |= ver == "GLIBC_PRIVATE";
             if let Some(v) = glibc_version_number(&ver) {
                 if best.as_ref().is_none_or(|b| v > *b) {
                     best = Some(v);
@@ -600,7 +631,7 @@ pub fn glibc_needed(path: &Path) -> Result<Option<Vec<u32>>> {
             }
         }
     }
-    Ok(best)
+    Ok((best, private))
 }
 
 /// The numeric part of a `GLIBCXX_3.4.30`, `CXXABI_1.3.13` or `GCC_4.8.0` version, to compare them.
@@ -722,6 +753,49 @@ mod tests {
         let p = dir.join("big.so");
         std::fs::write(&p, &elf).unwrap();
         assert_eq!(read_elf_info(&p).unwrap().syms.defined.len(), MAX_SYMS - 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_with_more_version_needs_than_the_cap_is_not_read() {
+        // One `Verneed` of libc.so.6 with `n` `Vernaux` entries, each asking GLIBC_2.2.5. The glibc check and the families read files of a
+        // converted package with this reader in the outer stub, before the sandbox: the count of entries is bounded, not only the bytes.
+        let elf_of = |n: usize| {
+            let strtab = b"\0libc.so.6\0GLIBC_2.2.5\0".to_vec();
+            let mut vr = Vec::new();
+            vr.extend(1u16.to_le_bytes());
+            vr.extend((n as u16).to_le_bytes());
+            vr.extend(1u32.to_le_bytes());
+            vr.extend(16u32.to_le_bytes());
+            vr.extend(0u32.to_le_bytes());
+            for i in 0..n {
+                vr.extend(0u32.to_le_bytes());
+                vr.extend(0u16.to_le_bytes());
+                vr.extend(2u16.to_le_bytes());
+                vr.extend(11u32.to_le_bytes());
+                vr.extend((if i + 1 < n { 16u32 } else { 0 }).to_le_bytes());
+            }
+            let mut elf = elf_with_sections(&[(SHT_VERNEED, vr, 2), (3, strtab, 0)]);
+            // `sh_info` of the section: one `Verneed`.
+            let shoff = u64::from_le_bytes(elf[0x28..0x30].try_into().unwrap()) as usize;
+            elf[shoff + 64 + 0x2C..shoff + 64 + 0x30].copy_from_slice(&1u32.to_le_bytes());
+            elf
+        };
+        let dir = std::env::temp_dir().join(format!("panpak-maxneeds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("needs.so");
+        std::fs::write(&p, elf_of(MAX_VERSION_NEEDS)).unwrap();
+        assert_eq!(glibc_asks(&p).unwrap(), (Some(vec![2, 2, 5]), false));
+        assert_eq!(
+            read_elf_info(&p).unwrap().syms.verneed.len(),
+            MAX_VERSION_NEEDS
+        );
+        std::fs::write(&p, elf_of(MAX_VERSION_NEEDS + 1)).unwrap();
+        assert!(glibc_asks(&p)
+            .unwrap_err()
+            .downcast_ref::<TooManyVersionNeeds>()
+            .is_some());
+        assert!(read_elf_info(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

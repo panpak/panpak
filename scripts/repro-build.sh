@@ -132,6 +132,11 @@ for d in a b; do
     || { echo "BUILD FAILED in $d (see $work/$d.log; run again with PANPAK_REPRO_KEEP=1 to keep the folder and read it)"; tail -n 20 "$work/$d.log"; exit 1; }
 done
 
+# The reference is made only from builds that users run: never from one that reads a folder of fake programs (the feature test-fake-programs).
+"$SRC/scripts/check-no-fake-programs.sh" "$work"/a/target/x86_64-unknown-linux-musl/release/panpak \
+  "$work"/a/target/x86_64-unknown-linux-musl/release/panpak-stub "$work"/b/target/x86_64-unknown-linux-musl/release/panpak \
+  "$work"/b/target/x86_64-unknown-linux-musl/release/panpak-stub || { echo "a build for the tests cannot be the reproducible reference"; exit 1; }
+
 echo "== sha256 =="
 programs="panpak-stub panpak panpak-sandbox-helper"
 same=1

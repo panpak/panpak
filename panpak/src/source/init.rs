@@ -48,7 +48,7 @@ fn ini_value(text: &str, key: &str) -> Option<String> {
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new("git")
+    let o = panpak_core::hostprog::command("git")?
         .args(args)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())

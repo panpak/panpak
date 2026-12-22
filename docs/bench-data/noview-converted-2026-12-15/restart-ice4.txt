@@ -1,0 +1,49 @@
+$ date -Is
+2026-12-15T20:04:03+01:00
+[exit 0]
+SESSION_MANAGER=local/unix:@/tmp/.ICE-unix/1112,unix/unix:/tmp/.ICE-unix/1112 ICEAUTHORITY=/run/user/1000/iceauth_nkCJQT
+$ the user option, as in System Settings > Session > "Start with a manually saved session"
+$ kwriteconfig6 --file ksmserverrc --group General --key loginMode restoreSavedSession
+[exit 0]
+$ cat /home/user/.config/ksmserverrc
+[General]
+loginMode=restoreSavedSession
+[exit 0]
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]
+{"t": "20:04:03", "tag": "A2", "pid": 2061}
+{"t": "20:04:03", "tag": "A2", "env": {"SESSION_MANAGER": "local/unix:@/tmp/.ICE-unix/1112,unix/unix:/tmp/.ICE-unix/1112", "ICEAUTHORITY": "/run/user/1000/iceauth_nkCJQT", "HOME": "/home/user/panpak-bench/ice/home/.local/share/panpak/userdata/org.panpaktest.IceProbe", "XDG_RUNTIME_DIR": "/run/user/1000", "TMPDIR": "/home/user/panpak-bench/ice/home/.cache/panpak/org.panpaktest.IceProbe/tmp", "DISPLAY": null}}
+{"t": "20:04:03", "tag": "A2", "direct_write": "PermissionError(13, 'Permission denied')"}
+{"t": "20:04:03", "tag": "A2", "read /run/user/1000/iceauth_nkCJQT": "ok, 310 bytes"}
+{"t": "20:04:03", "tag": "A2", "read /run/user/1000/ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:04:03", "tag": "A2", "read /home/user/panpak-bench/ice/home/.local/share/panpak/userdata/org.panpaktest.IceProbe/.ICEauthority": "FileNotFoundError(2, 'No such file or directory')"}
+{"t": "20:04:03", "tag": "A2", "list /tmp/.ICE-unix": ["1112"]}
+{"t": "20:04:03", "tag": "A2", "SmcOpenConnection": "ok, client id 1013c12b91da000179736144300000011120001"}
+{"t": "20:04:03", "tag": "A2", "SmcSetProperties": {"RestartCommand": ["/usr/bin/sh", "-c", "exec > \"$0\" 2>&1; echo \"written by the restart command of the session manager\"; date -Is; id; grep -E \"^(NoNewPrivs|Seccomp):\" /proc/self/status; ps -o pid,ppid,args -p $$ -p $PPID", "/home/user/ICE-PROOF-A2"], "RestartStyleHint": 0}}
+{"t": "20:04:03", "tag": "A2", "callback": "SaveYourself type=1 shutdown=0 interact=0 fast=0"}
+{"t": "20:04:03", "tag": "A2", "callback": "SaveComplete"}
+$ the menu action "Save Session": busctl --user call org.kde.ksmserver /KSMServer org.kde.KSMServerInterface saveCurrentSession
+[exit 0]
+--- probe A2 output after the save
+{"t": "20:04:03", "tag": "A2", "callback": "SaveYourself type=1 shutdown=0 interact=0 fast=0"}
+{"t": "20:04:03", "tag": "A2", "callback": "SaveComplete"}
+{"t": "20:04:08", "tag": "A2", "callback": "SaveYourself type=1 shutdown=0 interact=0 fast=0"}
+{"t": "20:04:08", "tag": "A2", "callback": "SaveComplete"}
+$ the saved session: lines of ~/.config/ksmserverrc
+1:[General]
+2:loginMode=restoreSavedSession
+4:[Session: saved by user]
+6:count=1
+7:discardCommand1[$e]=
+8:program1=/usr/bin/sh
+9:restartCommand1=/usr/bin/sh,-c,exec > "$0" 2>&1; echo "written by the restart command of the session manager"; date -Is; id; grep -E "^(NoNewPrivs|Seccomp):" /proc/self/status; ps -o pid\\,ppid\\,args -p $$ -p $PPID,/home/user/ICE-PROOF-A2
+10:restartStyleHint1=0
+11:userId1=user
+$ ls -la /home/user/ICE-PROOF-A2 /home/user/ICE-PROOF-D2
+ls: cannot access '/home/user/ICE-PROOF-A2': No such file or directory
+ls: cannot access '/home/user/ICE-PROOF-D2': No such file or directory
+[exit 2]

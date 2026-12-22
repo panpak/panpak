@@ -198,7 +198,7 @@ Alternatives discarded: a private `dbus-daemon` with a per-name bridge (unique n
 the proxy keeps filtering).
 
 Life cycle. The first copy that starts the app starts the router; the router listens on a socket in
-`$XDG_RUNTIME_DIR/panpak/<id>/`. Each copy asks it (control socket) to listen on a socket of that copy and to use that copy's
+`$XDG_RUNTIME_DIR/panpak/<h>/` (the folder of the app in the runtime folder, PANPAK-FORMAT.md §9.2). Each copy asks it (control socket) to listen on a socket of that copy and to use that copy's
 proxy as upstream. A copy that ends closes its control connection and the router closes that socket. When no copy is left the
 router ends after a short grace time. The first start is chosen with a lock file, so two copies started together do not make
 two routers. This was run: the second copy of Text Editor was delivered to the first through the router (`DescribeAll`,
