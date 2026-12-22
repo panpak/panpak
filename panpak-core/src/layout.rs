@@ -2,7 +2,7 @@
 //! Private folders of an app, what the app may read of the user's own
 //! configuration, and how permissions are shown to the user.
 //! Layout and rules: PANPAK-FORMAT.md §9.1 and THREAT-MODEL.md §2.2.
-use crate::{coded, validate_app_id, ErrorCode, PLACEHOLDERS};
+use crate::{coded, ErrorCode, PLACEHOLDERS};
 use anyhow::{Context, Result};
 use std::{
     fs,
@@ -19,12 +19,12 @@ pub const VIEW_TMP: &str = "/var/tmp";
 /// The folders an app owns. `root` and `cache` are the only writable roots
 /// besides `/tmp` and the `home_paths` of the manifest.
 ///
-/// - `root`  = `$XDG_DATA_HOME/panpak/userdata/<id>`: the private home of the app, the only folder of its data. It holds
+/// - `root`  = `$XDG_DATA_HOME/panpak/userdata/<space>`: the private home of the app, the only folder of its data. It holds
 ///   `.config`, `.local/share` and `.local/state`. In the isolated view it is mounted at the path of the real home;
 ///   without the view it is the `HOME` of the app;
-/// - `cache` = `$XDG_CACHE_HOME/panpak/<id>`, mounted at `/panpak/cache` in the view (`~/.cache` is a link to it); `cache/tmp` is the folder for large
+/// - `cache` = `$XDG_CACHE_HOME/panpak/<space>`, mounted at `/panpak/cache` in the view (`~/.cache` is a link to it); `cache/tmp` is the folder for large
 ///   temporary files without the view;
-/// - `view_tmp` = `$XDG_CACHE_HOME/panpak/.tmp/<id>`, the folder for large temporary files in the view (`/var/tmp`). It is
+/// - `view_tmp` = `$XDG_CACHE_HOME/panpak/.tmp/<space>`, the folder for large temporary files in the view (`/var/tmp`). It is
 ///   outside the cache, in a folder that no app can see: bubblewrap opens it by path, and a name that the app can change
 ///   could be replaced by a link (THREAT-MODEL.md, "Mount points of the view").
 #[derive(Debug, Clone)]
@@ -38,19 +38,18 @@ pub struct AppDirs {
     pub view_tmp: PathBuf,
 }
 
-/// Paths of the app folders for `id`, from the XDG variables of the caller.
+/// Paths of the folders of `space`, from the XDG variables of the caller.
 /// Nothing is created.
-pub fn app_dirs(id: &str) -> Result<AppDirs> {
-    validate_app_id(id)?;
+pub fn app_dirs(space: &crate::space::Space) -> Result<AppDirs> {
     let root = dirs::data_dir()
         .context("no data dir")?
         .join("panpak")
         .join("userdata")
-        .join(id);
+        .join(space.name());
     let cache = dirs::cache_dir()
         .context("no cache dir")?
         .join("panpak")
-        .join(id);
+        .join(space.name());
     Ok(AppDirs::below(root, cache))
 }
 

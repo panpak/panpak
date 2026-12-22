@@ -8,6 +8,8 @@
 - An app that closes at once is told in simpler words, and a browser that Panpak closed when no window could be shown is told on the terminal.
 - `docs/PRINCIPLES.md`, point 7: a rule holds for every app made the same way, never for one app by name; if only an exception would make an app work, we say what its limit is. The CI looks for the names of known
   apps in the texts of the product code (`tests/no_app_names.py`).
+- Internal: every private folder and every name on the desktop of an app is made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no more from the id. Nothing changes for an app: the
+  first owner of an id has the names it always had. It prepares a space for each owner of an id.
 - **A change of the author's key that was stopped half way is completed** by the next command on the app, or beside its next start. Stopped at one point (the computer went off, for example), it left the key
   that was replaced accepted beside the new one until a later update. New cases in `tests/failpoints.py`.
 - **Panpak remembers which app its data belongs to after the app is removed** (PANPAK-FORMAT.md §6.11). The key of an app went away with it, so a package of another author with the same id was given the

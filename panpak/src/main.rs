@@ -37,6 +37,7 @@ use panpak_core::desktop::{
     self as dsk, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path, sh_quote,
 };
 use panpak_core::record::Look;
+use panpak_core::space::Space;
 use panpak_core::{bail_code, coded, ensure_code, ErrorCode};
 use panpak_core::{
     encode_footer, encode_index, parse_secret, Chunk, Entry, Footer, Kind, Manifest, CDC_AVG,
@@ -1076,7 +1077,9 @@ fn cmd_update(
             drop(store_guard);
             gc::after(&store, &[]);
             // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-            if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
+            if let Err(e) =
+                Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s))
+            {
                 eprintln!(
                     "panpak: the cache of {app_id} was not emptied: {}",
                     panpak_core::err_text(&e)
@@ -2023,7 +2026,7 @@ fn cmd_repair(
     let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     panpak_core::starts::clear_pending(&store.join("apps").join(app_id));
     // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-    if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
+    if let Err(e) = Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
             panpak_core::err_text(&e)
@@ -2293,7 +2296,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::starts::reset_failed(&appdir);
     drop(copies); // `after_change` looks at the same lock
                   // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-    if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
+    if let Err(e) = Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
             panpak_core::err_text(&e)
@@ -7392,8 +7395,10 @@ fn loader_lines(
 /// cleaned: the name of the app, the kind of error, the unit the part is in now and the stub's reason; None when the last start was one unit. A note that
 /// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
-    let raw =
-        read_note(&panpak_core::stalelocks::app_runtime_dir(runtime, id).join("scope-split"))?;
+    let raw = read_note(
+        &panpak_core::stalelocks::app_runtime_dir(runtime, &Space::first(id).ok()?)
+            .join("scope-split"),
+    )?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
     let (kind, unit, reason) = match f.as_slice() {
         [_made, now, kind, reason] => (kind.clone(), now.clone(), reason.clone()),
@@ -9307,7 +9312,7 @@ fn ask_for_data(app_id: &str, yes: bool) -> Result<()> {
     if yes {
         return Err(data_refused(app_id));
     }
-    let bytes = panpak_core::app_dirs(app_id)?
+    let bytes = panpak_core::app_dirs(&Space::first(app_id)?)?
         .roots()
         .iter()
         .map(|d| tree_bytes(d))
@@ -9429,7 +9434,7 @@ fn installed_manifest(appdir: &Path) -> Option<panpak_core::Manifest> {
 
 /// `panpak data path|clear <app-id>`: the private folders of an app.
 fn cmd_data(action: &str, app_id: &str, yes: bool) -> Result<()> {
-    let dirs = panpak_core::app_dirs(app_id)?;
+    let dirs = panpak_core::app_dirs(&Space::first(app_id)?)?;
     match action {
         "path" => {
             println!("data:  {}", dirs.root.display());
@@ -10891,7 +10896,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
             // Its last start had no sound: the sound server of Panpak did not start within a minute (PANPAK-FORMAT.md §9.2); the note goes when
             // the server answers.
-            let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &id)
+            let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &Space::first(&id)?)
                 .join(panpak_core::soundserver::LATE_NOTE);
             if let Some(why) = read_note(&sound) {
                 let name = background::installed_name_version(&store.join("apps").join(&id))
@@ -11166,7 +11171,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     }
                     host_report(&man, false, &facts, &mut line);
                 }
-                if let Ok(locks) = panpak_core::stalelocks::find_for_app(&man.app.id) {
+                if let Ok(locks) =
+                    panpak_core::stalelocks::find_for_app(&Space::first(&man.app.id)?)
+                {
                     if !locks.is_empty() {
                         println!("NOTE {} stale lock file(s) of {} (left by a copy that was killed; the app may refuse to start): run `panpak data unlock {}`", locks.len(), man.app.id, man.app.id);
                     }
@@ -12613,7 +12620,7 @@ fn real_main() -> Result<()> {
                 }
                 ["unlock", id] => {
                     ensure_code!(!yes, ErrorCode::E5001, "--yes only goes with `data clear`");
-                    let gone = panpak_core::stalelocks::unlock_app(id).map_err(|e| panpak_core::coded(ErrorCode::E2000, format!("{e:#}")))?;
+                    let gone = Space::first(id).and_then(|s| panpak_core::stalelocks::unlock_app(&s)).map_err(|e| panpak_core::coded(ErrorCode::E2000, format!("{e:#}")))?;
                     for g in &gone {
                         println!("removed {}", g.display());
                     }
@@ -12907,7 +12914,7 @@ fn real_main() -> Result<()> {
             let mut f = File::open(pkg)?;
             let ft = panpak_core::read_footer(&mut f)?;
             let (man, _) = panpak_core::verify(&mut f, &ft)?;
-            for a in panpak_core::dbus::proxy_args(&panpak_core::dbus::BusNeeds { app_id: &man.app.id, app_name: &man.app.name, entry: &man.app.entry, perms: man.permissions.as_ref() }) {
+            for a in panpak_core::dbus::proxy_args(&panpak_core::dbus::BusNeeds { app_id: &man.app.id, space: &Space::first(&man.app.id)?, app_name: &man.app.name, entry: &man.app.entry, perms: man.permissions.as_ref() }) {
                 println!("{a}");
             }
             Ok(())

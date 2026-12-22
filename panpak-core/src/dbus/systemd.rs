@@ -8,21 +8,15 @@ use anyhow::{bail, ensure, Context, Result};
 use std::os::fd::RawFd;
 use std::time::Duration;
 
-/// A systemd unit name for an app: `app-panpak.<id>-<n>.scope`, with `-` of the id written as
-/// `\x2d` (the portal reads it back with `cunescape`). `id` must already be a valid app id.
-pub fn scope_name(id: &str, n: &str) -> Result<String> {
+/// A systemd unit name for an app: `app-<desktop id>-<n>.scope` (`Space::desktop_id`, `panpak.<id>` for the first owner), with `-` written as
+/// `\x2d` (the portal reads it back with `cunescape`).
+pub fn scope_name(space: &crate::space::Space, n: &str) -> Result<String> {
     ensure!(
         !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric()),
         "the start token must be letters and digits"
     );
-    ensure!(
-        !id.is_empty()
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
-        "app id with a character a unit name cannot hold"
-    );
-    let esc: String = id
+    let esc: String = space
+        .desktop_id()
         .chars()
         .map(|c| {
             if c == '-' {
@@ -32,7 +26,7 @@ pub fn scope_name(id: &str, n: &str) -> Result<String> {
             }
         })
         .collect();
-    let name = format!("app-panpak.{esc}-{n}.scope");
+    let name = format!("app-{esc}-{n}.scope");
     ensure!(name.len() <= 200, "unit name too long");
     Ok(name)
 }
@@ -413,6 +407,11 @@ pub fn grant_document(conn: &mut Connection, fd: RawFd, g: &DocumentGrant<'_>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The tests below name the first owner of an id by the id.
+    fn scope_name(id: &str, n: &str) -> Result<String> {
+        super::scope_name(&crate::space::Space::first(id)?, n)
+    }
 
     #[test]
     fn unit_names_read_back_as_the_id_the_portal_will_use() {

@@ -282,7 +282,10 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
     // serves all the copies, and that copy may not be kept in. A lock file that no copy holds changes nothing.
     {
         use std::os::unix::io::AsRawFd;
-        let dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&l.home), ID);
+        let dir = panpak_core::stalelocks::app_runtime_dir(
+            &runtime_of(&l.home),
+            &panpak_core::space::Space::first(ID).unwrap(),
+        );
         fs::create_dir_all(&dir).unwrap();
         let running = fs::File::create(dir.join("lock")).unwrap();
         // SAFETY: plain flock(2) on a descriptor of this test.
@@ -302,7 +305,11 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
             "{start}"
         );
         // A copy that a runtime before the short folder name started holds only the lock of that time: it counts too.
-        let old = panpak_core::stalelocks::old_copies_lock_path(&runtime_of(&l.home), ID).unwrap();
+        let old = panpak_core::stalelocks::old_copies_lock_path(
+            &runtime_of(&l.home),
+            &panpak_core::space::Space::first(ID).unwrap(),
+        )
+        .unwrap();
         fs::create_dir_all(old.parent().unwrap()).unwrap();
         let older = fs::File::create(&old).unwrap();
         // SAFETY: plain flock(2) on a descriptor of this test.

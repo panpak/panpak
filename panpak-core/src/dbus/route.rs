@@ -148,9 +148,14 @@ pub struct Config {
     pub portal_open: std::collections::BTreeSet<String>,
 }
 
-/// `org.mpris.MediaPlayer2.panpak.<id>` with dots and dashes of the id turned into `_`.
-pub fn mpris_alias(app_id: &str) -> String {
-    format!("{MPRIS_PREFIX}panpak.{}", app_id.replace(['.', '-'], "_"))
+/// `org.mpris.MediaPlayer2.panpak.<id>` with dots and dashes of the id turned into `_`; `panpak_<digits>.<id>` for an owner that is not the first (as `Space::desktop_id`: no id
+/// of another app gives it).
+pub fn mpris_alias(space: &crate::space::Space) -> String {
+    let id = space.id().replace(['.', '-'], "_");
+    match space.tag() {
+        None => format!("{MPRIS_PREFIX}panpak.{id}"),
+        Some(t) => format!("{MPRIS_PREFIX}panpak_{t}.{id}"),
+    }
 }
 
 /// A message with the descriptors that belong to it.
@@ -2354,7 +2359,9 @@ mod tests {
     fn config() -> Config {
         Config {
             portal_id: Some("panpak.org.example.App".into()),
-            mpris_alias: Some(mpris_alias("org.example.App")),
+            mpris_alias: Some(mpris_alias(
+                &crate::space::Space::first("org.example.App").unwrap(),
+            )),
             open_uri: true,
             file_chooser: Some(4),
             portal_open: [PRINT_IFACE, SCREENCAST_IFACE]
@@ -2838,7 +2845,9 @@ mod tests {
     #[test]
     fn the_serial_of_register_stays_when_the_router_has_many_calls_out() {
         let mut r = R::new(Config {
-            mpris_alias: Some(mpris_alias("org.example.App")),
+            mpris_alias: Some(mpris_alias(
+                &crate::space::Space::first("org.example.App").unwrap(),
+            )),
             ..config()
         });
         let (c, reg) = hello_pending(&mut r, 5);

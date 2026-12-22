@@ -13,6 +13,7 @@
 use crate::view::Mount;
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::dbus::{self, BusNeeds, Connection};
+use panpak_core::space::Space;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::net::UnixListener;
@@ -111,6 +112,8 @@ impl std::error::Error for Quiet {}
 /// What the layer needs to know about the app.
 pub struct Request<'a> {
     pub man: &'a panpak_core::Manifest,
+    /// Whose folders and names the start uses.
+    pub space: &'a Space,
     pub runtime_dir: &'a Path,
     /// The folders the app can write on the host; the stub fills it in when it has worked them out, before the app starts (the file dialog uses it).
     pub writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>>,
@@ -139,8 +142,8 @@ pub use panpak_core::unitname::unit_gives_id;
 /// which is on `$XDG_RUNTIME_DIR/bus` (the session bus the proxy forwards to is another thing in a
 /// session that is not the user manager's). The scope has `Delegate=yes`, so that the stub can come back into it
 /// when the desktop moves it out (`watch_scope`). Returns the name of the scope and the path of its cgroup.
-fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, String)> {
-    let unit = dbus::scope_name(app_id, name)?;
+fn enter_scope(runtime_dir: &Path, space: &Space, name: &str) -> Result<(String, String)> {
+    let unit = dbus::scope_name(space, name)?;
     let bus = runtime_dir.join("bus");
     // No bus socket, or a bus without systemd on it: this system has no user manager. Not an error to shout about.
     if !bus.exists() {
@@ -153,7 +156,7 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, 
     let made = dbus::start_scope(
         &mut c,
         &unit,
-        &format!("Panpak: {app_id}"),
+        &format!("Panpak: {}", space.id()),
         std::process::id(),
         Some("app.slice"),
         true,
@@ -169,7 +172,7 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, 
             dbus::start_scope(
                 &mut c,
                 &unit,
-                &format!("Panpak: {app_id}"),
+                &format!("Panpak: {}", space.id()),
                 std::process::id(),
                 Some("app.slice"),
                 false,
@@ -197,7 +200,7 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, 
     let now = panpak_core::unitname::user_unit_of_cgroup(&cg).map(str::to_string);
     ensure!(
         now.as_deref()
-            .is_some_and(|u| u == unit || unit_gives_id(u, app_id)),
+            .is_some_and(|u| u == unit || unit_gives_id(u, space)),
         "the process is not in {unit} after the scope was made (it is in {})",
         now.as_deref().unwrap_or("no unit")
     );
@@ -255,12 +258,12 @@ pub enum Moved {
     Foreign,
 }
 
-pub fn after_move(made: &str, now: Option<&str>, app_id: &str, made_has_processes: bool) -> Moved {
+pub fn after_move(made: &str, now: Option<&str>, space: &Space, made_has_processes: bool) -> Moved {
     match now {
         None => Moved::Stays,
         Some(u) if u == made => Moved::Stays,
         Some(_) if !made_has_processes => Moved::Stays,
-        Some(u) if unit_gives_id(u, app_id) => Moved::Back,
+        Some(u) if unit_gives_id(u, space) => Moved::Back,
         Some(_) => Moved::Foreign,
     }
 }
@@ -268,8 +271,8 @@ pub fn after_move(made: &str, now: Option<&str>, app_id: &str, made_has_processe
 /// After the scope is made: for the first second of the start, read the cgroup of the stub every 5 ms; when the desktop moved it
 /// out (GNOME starts its own scope for the process it started, `app-gnome-<id>-<pid>.scope`), bring it, and whatever was born in the
 /// new scope, back into the scope that was made, so the app stays one unit. Never waited for: the app starts as before.
-fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: String) {
-    let state = panpak_core::stalelocks::app_runtime_dir(&runtime_dir, &app_id).join(SPLIT_FILE);
+fn watch_scope(runtime_dir: PathBuf, space: Space, made: String, made_cg: String) {
+    let state = panpak_core::stalelocks::app_runtime_dir(&runtime_dir, &space).join(SPLIT_FILE);
     let until = crate::started().unwrap_or_else(std::time::Instant::now) + WATCH_FOR;
     loop {
         let cg = current_cgroup();
@@ -279,7 +282,7 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
             .map(str::to_string);
         if now.as_deref() != Some(made.as_str()) {
             let has = cgroup_procs(&made_cg).is_some_and(|p| !p.is_empty());
-            let outcome = match after_move(&made, now.as_deref(), &app_id, has) {
+            let outcome = match after_move(&made, now.as_deref(), &space, has) {
                 Moved::Stays => Ok(()),
                 Moved::Back => bring_back(&runtime_dir, &made, cg.as_deref().unwrap_or_default()),
                 Moved::Foreign => Err(anyhow::anyhow!(
@@ -295,7 +298,7 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
                     // `<scope made>\t<unit now>\t<error>\t<reason>`: <error> is the D-Bus name of systemd's answer when there is one (doctor chooses
                     // its advice by it), `foreign` for a unit that is not the app's, `other` otherwise. Written only here, when the move failed.
                     let kind = if matches!(
-                        after_move(&made, now.as_deref(), &app_id, has),
+                        after_move(&made, now.as_deref(), &space, has),
                         Moved::Foreign
                     ) {
                         "foreign".to_string()
@@ -502,7 +505,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let man = req.man;
     // The note of a split is about the last start: removed first, whatever path this start takes (no bus, the desktop's scope, a failure).
     let _ = std::fs::remove_file(
-        panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id).join(SPLIT_FILE),
+        panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, req.space).join(SPLIT_FILE),
     );
     if panpak_core::allows_session_bus(man.permissions.as_ref()) {
         return Err(Quiet(
@@ -532,7 +535,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
     let n = token()?;
-    let app_dir = panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id);
+    let app_dir = panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, req.space);
     // `dir` is what the app sees (its sockets only); `proxy_dir` is the proxy's socket, which the app must not see.
     let dir = app_dir.join(format!("dbus-{n}"));
     let proxy_dir = app_dir.join(format!("proxy-{n}"));
@@ -551,15 +554,16 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     }
     let args = dbus::proxy_args(&BusNeeds {
         app_id: &man.app.id,
+        space: req.space,
         app_name: &man.app.name,
         entry: &man.app.entry,
         perms: man.permissions.as_ref(),
     });
-    let rc = dbus::router_config(&man.app.id, man.permissions.as_ref());
+    let rc = dbus::router_config(req.space, man.permissions.as_ref());
     // The file dialog needs the document portal: its FUSE folder of this app is mounted in the view only when it exists (see `by_app` below).
     let file_chooser = req.runtime_dir.join("doc/by-app").is_dir().then_some(4);
     let chooser_ctx = file_chooser.map(|_| panpak_core::chooserhost::HostCtx {
-        app_id: format!("panpak.{}", man.app.id),
+        app_id: req.space.desktop_id(),
         app_name: man.app.name.clone(),
         runtime_dir: req.runtime_dir.to_string_lossy().into_owned(),
         writable_roots: req.writable_roots.clone(),
@@ -583,28 +587,28 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     crate::stage("dbus: checks done");
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let (scope_tx, scope_rx) = std::sync::mpsc::channel::<bool>();
-    let (runtime_dir, app_id, work_dir, pdir, cups_dir) = (
+    let (runtime_dir, space, work_dir, pdir, cups_dir) = (
         req.runtime_dir.to_path_buf(),
-        man.app.id.clone(),
+        req.space.clone(),
         dir.clone(),
         proxy_dir.clone(),
         print_dir.clone(),
     );
     // When the desktop started the app in a scope that already gives it its identity, the stub stays in that scope: no
     // scope is made, the proxy and the app are in it.
-    let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &app_id));
+    let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &space));
     let worker = std::thread::Builder::new()
         .name("dbus".into())
         .spawn(move || {
             let scope = if own_scope {
                 Ok(())
             } else {
-                enter_scope(&runtime_dir, &app_id, &n).map(|(made, made_cg)| {
+                enter_scope(&runtime_dir, &space, &n).map(|(made, made_cg)| {
                     // The watch has a thread of its own: it must not delay the proxy, nor the app.
-                    let (rt, id) = (runtime_dir.clone(), app_id.clone());
+                    let (rt, of) = (runtime_dir.clone(), space.clone());
                     let _ = std::thread::Builder::new()
                         .name("scope-watch".into())
-                        .spawn(move || watch_scope(rt, id, made, made_cg));
+                        .spawn(move || watch_scope(rt, of, made, made_cg));
                 })
             };
             let _ = scope_tx.send(scope.is_ok());
@@ -743,7 +747,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let by_app = req.runtime_dir.join("doc/by-app");
     if by_app.is_dir() {
         mounts.push(Mount {
-            src: by_app.join(format!("panpak.{}", man.app.id)),
+            src: by_app.join(req.space.desktop_id()),
             dest: req.runtime_dir.join("doc"),
             rw: true,
         });
@@ -855,6 +859,11 @@ pub fn describe_status(s: &dbus::ProxyStatus) -> String {
 mod tests {
     use super::*;
 
+    // The tests below name the first owner of an id by the id.
+    fn after_move(made: &str, now: Option<&str>, id: &str, has: bool) -> Moved {
+        super::after_move(made, now, &Space::first(id).unwrap(), has)
+    }
+
     #[test]
     fn printing_goes_through_the_filter_unless_the_manifest_lists_the_socket_of_cupsd() {
         let p = |t: &str| toml::from_str::<panpak_core::Permissions>(t).unwrap();
@@ -943,6 +952,7 @@ mod tests {
         let m = man("[permissions]\nsockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]\n");
         let e = start(&Request {
             man: &m,
+            space: &Space::first("org.example.app").unwrap(),
             runtime_dir: Path::new("/nonexistent"),
             writable_roots: Default::default(),
             granted: Default::default(),

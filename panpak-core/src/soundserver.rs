@@ -1013,9 +1013,9 @@ fn take_locks(p: &SoundPaths, waiter: bool) -> Result<std::fs::File, NotUsed> {
         .ok_or(NotUsed::Waiting)
 }
 
-/// The note of `app_id` for doctor: its last start had no sound because the server of Panpak did not start.
-pub fn late_note(runtime_dir: &Path, app_id: &str) -> PathBuf {
-    crate::stalelocks::app_runtime_dir(runtime_dir, app_id).join(LATE_NOTE)
+/// The note of an app for doctor: its last start had no sound because the server of Panpak did not start.
+pub fn late_note(runtime_dir: &Path, space: &crate::space::Space) -> PathBuf {
+    crate::stalelocks::app_runtime_dir(runtime_dir, space).join(LATE_NOTE)
 }
 
 /// The server answers: the apps that started while it was not ready have it, so their list and their notes go (a later failure of the
@@ -1023,7 +1023,9 @@ pub fn late_note(runtime_dir: &Path, app_id: &str) -> PathBuf {
 fn clear_late(runtime_dir: &Path) {
     if sound_paths(runtime_dir).state_dir.join(LATE_APPS).exists() {
         for (id, _) in take_late_apps(runtime_dir) {
-            let _ = std::fs::remove_file(late_note(runtime_dir, &id));
+            if let Some(space) = crate::space::Space::parse(&id) {
+                let _ = std::fs::remove_file(late_note(runtime_dir, &space));
+            }
         }
     }
 }
@@ -2181,7 +2183,10 @@ mod tests {
         assert!(!file.exists());
         // The server answers: the list and the notes of its apps go, so that a later failure does not tell them.
         add_late_app(d.as_path(), "org.example.E", "E").unwrap();
-        let note = late_note(d.as_path(), "org.example.E");
+        let note = late_note(
+            d.as_path(),
+            &crate::space::Space::first("org.example.E").unwrap(),
+        );
         std::fs::create_dir_all(note.parent().unwrap()).unwrap();
         std::fs::write(&note, "old").unwrap();
         let p = sound_paths(d.as_path());

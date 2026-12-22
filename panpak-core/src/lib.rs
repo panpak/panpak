@@ -56,6 +56,7 @@ pub mod signed;
 #[path = "../../testsupport/skip.rs"]
 mod skip;
 pub mod soundserver;
+pub mod space;
 pub mod stalelocks;
 pub mod startfiles;
 pub mod starts;

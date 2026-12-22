@@ -9,6 +9,7 @@ use super::{
     refresh_desktop_database, store_dir,
 };
 use anyhow::{Context, Result};
+use panpak_core::space::Space;
 use panpak_core::{
     coded, ensure_code,
     i18n::{self, tr},
@@ -28,10 +29,10 @@ fn os(s: &str) -> OsString {
     OsString::from(s)
 }
 
-/// Remove the folder `id` below `/dev/shm/panpak-<uid>-tmp` and `/dev/shm/panpak-<uid>` (the shared `/tmp` and `/dev/shm` of the copies
+/// Remove the folder of `space` below `/dev/shm/panpak-<uid>-tmp` and `/dev/shm/panpak-<uid>` (the shared `/tmp` and `/dev/shm` of the copies
 /// of an app in the view), and what was moved aside for it after a partial removal (`.left-<pid>-<id>`). A top folder that is missing, a
 /// link, not ours or open to others is left alone. Returns the problems.
-fn remove_in_system_shm(id: &str) -> Vec<String> {
+fn remove_in_system_shm(space: &Space) -> Vec<String> {
     // SAFETY: geteuid(2) cannot fail.
     let uid = unsafe { libc::geteuid() };
     let Ok(shm) = Dir::open_path(std::path::Path::new("/dev/shm")) else {
@@ -49,11 +50,11 @@ fn remove_in_system_shm(id: &str) -> Vec<String> {
             .list()
             .map(|l| {
                 l.into_iter()
-                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(space.name())))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        for name in std::iter::once(OsString::from(id)).chain(left) {
+        for name in std::iter::once(OsString::from(space.name())).chain(left) {
             match d.remove_all(&name) {
                 Ok(r) if r.failed == 0 => {}
                 Ok(r) => problems.extend(r.failures),
@@ -494,10 +495,13 @@ impl Ctx {
                 }
             }
         }
+        // The folders of its space, never folders named by the id: they may be of another owner.
+        let space = Space::first(id).ok();
         let used = |d: &Dir| {
-            d.lstat(OsStr::new(id)).ok().flatten().map(|_| {
+            let name = OsStr::new(space.as_ref()?.name());
+            d.lstat(name).ok().flatten().map(|_| {
                 if sized {
-                    d.disk_usage(OsStr::new(id)).unwrap_or(0)
+                    d.disk_usage(name).unwrap_or(0)
                 } else {
                     0
                 }
@@ -1104,7 +1108,7 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_name = panpak_core::stalelocks::app_runtime_name(&Space::first(id)?);
     let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
@@ -1116,7 +1120,7 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
     };
     match rt_app.lock_file(OsStr::new("lock")) {
         // A copy that a runtime before the short folder name started holds only the lock of that time.
-        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, id) {
+        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, &Space::first(id)?) {
             Ok(false) => Ok(f),
             Ok(true) => Err(running()),
             Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e:#}"))),
@@ -1173,7 +1177,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_name = panpak_core::stalelocks::app_runtime_name(&Space::first(id)?);
     let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
@@ -1190,12 +1194,13 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
     };
     // A copy that a runtime before the short folder name started holds only the lock of that time (`old_copy_alive`).
-    let old = panpak_core::stalelocks::old_copy_alive(&runtime, id).map_err(|e| {
-        coded(
-            ErrorCode::E2002,
-            format!("cannot take the lock of {id}: {e:#}"),
-        )
-    })?;
+    let old =
+        panpak_core::stalelocks::old_copy_alive(&runtime, &Space::first(id)?).map_err(|e| {
+            coded(
+                ErrorCode::E2002,
+                format!("cannot take the lock of {id}: {e:#}"),
+            )
+        })?;
     let _lock = match lock {
         Some(f) if !old => f,
         _ => {
@@ -1253,7 +1258,8 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         freed += facts.data_bytes.unwrap_or(0) + facts.cache_bytes.unwrap_or(0);
     }
 
-    let dirs = panpak_core::app_dirs(id)?;
+    let space = Space::first(id)?;
+    let dirs = panpak_core::app_dirs(&space)?;
     if purge {
         println!("This deletes the settings, data and cache of {id}:");
         for (p, b) in [
@@ -1281,7 +1287,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
 
     // 0. The files the app was given through the file dialog: the first step, before anything is deleted, so that a failure stops the removal with
     // nothing changed and the command can be run again. The user's own files are never touched.
-    match revoke_documents(id, purge) {
+    match revoke_documents(&space, purge) {
         Ok(DocOutcome::Revoked(n)) if n > 0 => removed.push(format!(
             "{n} file grants of the document portal (your files are untouched)"
         )),
@@ -1402,12 +1408,12 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
             dirs.cache.clone()
         };
         if purge {
-            match base.lstat(OsStr::new(id)) {
+            match base.lstat(OsStr::new(space.name())) {
                 Ok(Some(st)) if st.kind != Kind::Dir => problems.push(format!(
                     "{} is a link or a file: not followed and not removed (remove it yourself)",
                     path.display()
                 )),
-                Ok(Some(_)) => match base.remove_all(OsStr::new(id)) {
+                Ok(Some(_)) => match base.remove_all(OsStr::new(space.name())) {
                     Ok(r) if r.failed == 0 => {
                         removed.push(format!("{label} {} ({})", path.display(), human(bytes)))
                     }
@@ -1460,7 +1466,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
     // 5. Its shared /tmp and /dev/shm in the system's /dev/shm, which a copy that was killed did not empty: only below a top folder that
     // is ours and private, as the stub makes it.
-    problems.extend(remove_in_system_shm(id));
+    problems.extend(remove_in_system_shm(&space));
     // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5), with what was moved aside for
     // it (`.left-<pid>-<id>`, §9.4): only temporary files, so they go with the app.
     if let Some(tmp) = ctx
@@ -1472,11 +1478,11 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
             .list()
             .map(|l| {
                 l.into_iter()
-                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(space.name())))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        for name in std::iter::once(OsString::from(id)).chain(left) {
+        for name in std::iter::once(OsString::from(space.name())).chain(left) {
             if let Ok(Some(_)) = tmp.lstat(&name) {
                 let shown = dirs.view_tmp.with_file_name(&name);
                 match tmp.remove_all(&name) {
@@ -1594,8 +1600,8 @@ enum DocOutcome {
 }
 
 /// Take away every permission the app holds in the document portal (with `purge`, delete the documents nobody else holds).
-fn revoke_documents(id: &str, purge: bool) -> Result<DocOutcome> {
-    let app = format!("panpak.{id}");
+fn revoke_documents(space: &Space, purge: bool) -> Result<DocOutcome> {
+    let app = space.desktop_id();
     let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(10))
     else {
         return Ok(DocOutcome::NoPortal("no session bus".into()));

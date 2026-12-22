@@ -54,13 +54,13 @@ pub fn at_start(cache: &Path, tree: &str) -> Result<usize> {
     Ok(n)
 }
 
-/// After an update, a repair or a rollback of `app_id`: empty its cache, unless a copy runs (`None`; the first copy that starts afterwards does it by the stamp).
-pub fn after_change(app_id: &str) -> Result<Option<usize>> {
-    let dirs = crate::app_dirs(app_id)?;
+/// After an update, a repair or a rollback of an app: empty the cache of its space, unless a copy runs (`None`; the first copy that starts afterwards does it by the stamp).
+pub fn after_change(space: &crate::space::Space) -> Result<Option<usize>> {
+    let dirs = crate::app_dirs(space)?;
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
         return Ok(None);
     };
-    if crate::stalelocks::copies_alive(&rt, app_id)? {
+    if crate::stalelocks::copies_alive(&rt, space)? {
         return Ok(None);
     }
     empty(&dirs.cache).map(Some)

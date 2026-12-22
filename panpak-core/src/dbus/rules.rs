@@ -131,18 +131,22 @@ pub fn check_dbus_own(names: &[String], app_id: &str, app_name: &str, entry: &st
 /// What the layer is for, from the manifest.
 pub struct BusNeeds<'a> {
     pub app_id: &'a str,
+    pub space: &'a crate::space::Space,
     pub app_name: &'a str,
     pub entry: &'a str,
     pub perms: Option<&'a Permissions>,
 }
 
 /// The name on the host bus that the app's media player name gets: `org.mpris.MediaPlayer2.panpak.<id>`.
-pub fn mpris_alias_for(app_id: &str) -> String {
-    super::route::mpris_alias(app_id)
+pub fn mpris_alias_for(space: &crate::space::Space) -> String {
+    super::route::mpris_alias(space)
 }
 
 /// What the router of the app is told about it (see `route`): the identity for the portal, the alias if the app may have one, and links.
-pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route::Config {
+pub fn router_config(
+    space: &crate::space::Space,
+    perms: Option<&Permissions>,
+) -> super::route::Config {
     // The portal interfaces whose properties the router forwards only with identity: `Print` and `ScreenCast` (open to every app, list 1) and, with the
     // permission, `Notification` and `Camera` (list 2). This stays in step with the `--call` rules of `proxy_args`.
     let mut portal_open = std::collections::BTreeSet::new();
@@ -155,10 +159,10 @@ pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route:
         portal_open.insert(crate::dbus::route::CAMERA_IFACE.to_string());
     }
     super::route::Config {
-        portal_id: Some(format!("panpak.{app_id}")),
+        portal_id: Some(space.desktop_id()),
         mpris_alias: perms
             .is_some_and(|p| p.mpris == Some(true))
-            .then(|| mpris_alias_for(app_id)),
+            .then(|| mpris_alias_for(space)),
         open_uri: true,
         file_chooser: None,
         portal_open,
@@ -335,7 +339,7 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     }
     // A media player: one alias that carries the id of the package, never a name of another player.
     if n.perms.is_some_and(|p| p.mpris == Some(true)) {
-        a.push(format!("--own={}", mpris_alias_for(n.app_id)));
+        a.push(format!("--own={}", mpris_alias_for(n.space)));
     }
     a
 }
@@ -496,6 +500,7 @@ mod tests {
         let p = perms(extra);
         proxy_args(&BusNeeds {
             app_id: "com.example.app",
+            space: &crate::space::Space::first("com.example.app").unwrap(),
             app_name: "App",
             entry: "bin/app",
             perms: Some(&p),
@@ -655,7 +660,10 @@ mod tests {
                     .all(|x| !x.contains("PipeWire") && !x.contains("pipewire")),
                 "{a:?}"
             );
-            let c = router_config("com.example.app", Some(&perms(extra)));
+            let c = router_config(
+                &crate::space::Space::first("com.example.app").unwrap(),
+                Some(&perms(extra)),
+            );
             assert_eq!(
                 c.portal_open.contains(crate::dbus::route::CAMERA_IFACE),
                 open,
@@ -700,21 +708,34 @@ mod tests {
     #[test]
     fn the_router_is_told_the_identity_and_the_alias() {
         let p = perms("mpris = true\n");
-        let c = router_config("com.example.app", Some(&p));
+        let c = router_config(
+            &crate::space::Space::first("com.example.app").unwrap(),
+            Some(&p),
+        );
         assert_eq!(c.portal_id.as_deref(), Some("panpak.com.example.app"));
         assert_eq!(
             c.mpris_alias.as_deref(),
             Some("org.mpris.MediaPlayer2.panpak.com_example_app")
         );
         assert!(c.open_uri);
-        assert_eq!(router_config("com.example.app", None).mpris_alias, None);
+        assert_eq!(
+            router_config(
+                &crate::space::Space::first("com.example.app").unwrap(),
+                None
+            )
+            .mpris_alias,
+            None
+        );
         // Print and ScreenCast are open to every app; Notification only with the permission.
         assert!(c.portal_open.contains(crate::dbus::route::PRINT_IFACE));
         assert!(c.portal_open.contains(crate::dbus::route::SCREENCAST_IFACE));
         assert!(!c
             .portal_open
             .contains(crate::dbus::route::NOTIFICATION_IFACE));
-        let with_notif = router_config("com.example.app", Some(&perms("notifications = true\n")));
+        let with_notif = router_config(
+            &crate::space::Space::first("com.example.app").unwrap(),
+            Some(&perms("notifications = true\n")),
+        );
         assert!(with_notif
             .portal_open
             .contains(crate::dbus::route::NOTIFICATION_IFACE));

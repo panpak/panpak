@@ -17,6 +17,8 @@
 //! written out in full (`app_id_from_unit`, `portal_reads_id`), but only a `.scope` unit lets the runtime skip its own scope
 //! (`unit_gives_id`): see there.
 
+use crate::space::Space;
+
 /// The user unit that `sd_pid_get_user_unit` returns for a cgroup path (the `0::` line of `/proc/<pid>/cgroup`):
 /// after `user@<uid>.service`, the first component that is not a slice. A process in a sub-cgroup of a service
 /// belongs to that service.
@@ -95,23 +97,31 @@ pub fn app_id_from_unit(unit: &str) -> Option<Vec<u8>> {
     raw_id(unit).map(unescape)
 }
 
-/// Does the portal take `unit` for the app `panpak.<app_id>`? This is the portal's rule alone, for any kind of unit.
-pub fn portal_reads_id(unit: &str, app_id: &str) -> bool {
-    app_id_from_unit(unit).is_some_and(|id| id == format!("panpak.{app_id}").as_bytes())
+/// Does the portal take `unit` for the app of `space` (`Space::desktop_id`)? This is the portal's rule alone, for any kind of unit.
+pub fn portal_reads_id(unit: &str, space: &Space) -> bool {
+    app_id_from_unit(unit).is_some_and(|id| id == space.desktop_id().as_bytes())
 }
 
 /// May the runtime skip the scope of its own because it already runs in `unit`? Only a scope that the portal reads as
-/// `panpak.<app_id>` qualifies. The portal of the version tested (1.21.1) reads services as well, but portals older than
+/// the id of the space qualifies. The portal of the version tested (1.21.1) reads services as well, but portals older than
 /// 1.21 may have only the expression for scopes; one of those would see an app in a service under the identity of the
 /// unit's launcher, which is the error the scope of the runtime exists to prevent. So a service, a slice or anything else
 /// gets a scope of the runtime's own, as a start from a terminal does.
-pub fn unit_gives_id(unit: &str, app_id: &str) -> bool {
-    unit.ends_with(".scope") && portal_reads_id(unit, app_id)
+pub fn unit_gives_id(unit: &str, space: &Space) -> bool {
+    unit.ends_with(".scope") && portal_reads_id(unit, space)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The tests below name the first owner of an id by the id.
+    fn unit_gives_id(unit: &str, id: &str) -> bool {
+        super::unit_gives_id(unit, &Space::first(id).unwrap())
+    }
+    fn portal_reads_id(unit: &str, id: &str) -> bool {
+        super::portal_reads_id(unit, &Space::first(id).unwrap())
+    }
 
     const ID: &str = "org.example.app";
 

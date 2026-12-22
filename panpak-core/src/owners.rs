@@ -7,7 +7,7 @@
 //!
 //! The file ends with a hash of what is above it. A file that does not pass (cut short, edited, copied from another space) means "the owner is not known":
 //! never "there is no owner", never a floor of 0, and nothing is deleted because of it.
-use crate::{trust, Manifest};
+use crate::{space::Space, trust, Manifest};
 use anyhow::{bail, ensure, Context, Result};
 use std::{
     fs,
@@ -255,17 +255,7 @@ fn signed_past(man: &Manifest, binding: bool) -> Vec<String> {
 
 /// The id of a space name: `<id>`, or `<id>@<16 hex digits>`.
 pub fn id_of_space(space: &str) -> Option<&str> {
-    let id = match space.split_once('@') {
-        Some((id, n)) => {
-            let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-            if n.len() != 16 || !n.bytes().all(hex) {
-                return None;
-            }
-            id
-        }
-        None => space,
-    };
-    crate::validate_app_id(id).is_ok().then_some(id)
+    Space::parse(space).map(|s| &space[..s.id().len()])
 }
 
 /// The folder of the private homes (`$XDG_DATA_HOME/panpak/userdata`), from the folder of the store.
@@ -961,8 +951,9 @@ pub fn not_known_now(id: &str, found: &Found) -> Option<anyhow::Error> {
 pub fn data_for(store: &Path, man: &Manifest) -> Result<Data> {
     let id = &man.app.id;
     // The home and the cache: both would be opened.
-    let data = has_files(&userdata(store).join(id))
-        || crate::app_dirs(id).is_ok_and(|d| has_files(&d.cache));
+    let space = Space::first(id)?;
+    let data = has_files(&userdata(store).join(space.name()))
+        || crate::app_dirs(&space).is_ok_and(|d| has_files(&d.cache));
     let found = read(store, id);
     if let Some(e) = not_known_now(id, &found) {
         return Err(e);

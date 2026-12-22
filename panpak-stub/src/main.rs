@@ -10,6 +10,7 @@ mod testtmp;
 use anyhow::{bail, ensure, Context, Result};
 #[cfg(test)]
 use panpak_core::read_footer;
+use panpak_core::space::Space;
 use panpak_core::{bail_code, coded, ensure_code, ErrorCode};
 use panpak_core::{hex, parse_index, verify, Chunk, ChunkDecoder, Entry, Kind};
 use std::{
@@ -1779,21 +1780,21 @@ enum SoundPlace {
     Off,
 }
 
-/// The sound server of Panpak for a start of `app_id` (`name` for the notification) in the view, started if it was not running
+/// The sound server of Panpak for a start in `space` (`name` for the notification) in the view, started if it was not running
 /// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
 /// socket comes when the server answers. The app is added to the apps that the process that waits tells; the start that did the wait starts
 /// that process, which keeps trying until `soundserver::LATE_WAIT` has passed since its start and since the last app
 /// that came, then tells them.
-fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
+fn sound_server(rt: &Path, space: &Space, name: &str) -> SoundPlace {
     use panpak_core::soundserver as ss;
-    let note = ss::late_note(rt, app_id);
+    let note = ss::late_note(rt, space);
     let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server_checked), || {
         ss::make_dirs(rt)
     });
     match (&place, late) {
         (SoundPlace::Ours(_), Some((why, waited))) => {
             eprintln!("panpak: Panpak's sound server is not ready ({why}); the app will get sound when the server starts");
-            if let Err(e) = ss::add_late_app(rt, app_id, name) {
+            if let Err(e) = ss::add_late_app(rt, space.name(), name) {
                 eprintln!("panpak: cannot add the app to the notification list: {e}");
             }
             if waited {
@@ -1975,7 +1976,9 @@ fn sound_wait_main(args: &[String]) -> Result<()> {
         // An app that came late gets its own minute: the end moves while apps keep coming.
         if std::time::Instant::now() >= until && !ss::late_app_added_within(rt, ss::LATE_WAIT) {
             for (id, name) in ss::take_late_apps(rt) {
-                sound_late(&ss::late_note(rt, &id), &why, &name);
+                if let Some(space) = Space::parse(&id) {
+                    sound_late(&ss::late_note(rt, &space), &why, &name);
+                }
             }
             return Ok(());
         }
@@ -2822,7 +2825,7 @@ fn documents_served(runtime_dir: Option<&Path>) -> bool {
 /// notification; the app starts with the others.
 fn share_start_files(
     args: Vec<String>,
-    app_id: &str,
+    space: &Space,
     runtime_dir: Option<&Path>,
     writable_roots: &[PathBuf],
     want_write: bool,
@@ -2836,7 +2839,7 @@ fn share_start_files(
     let shared = panpak_core::startfiles::share(
         &args,
         &cwd,
-        &format!("panpak.{app_id}"),
+        &space.desktop_id(),
         &rt.to_string_lossy(),
         writable_roots,
         want_write,
@@ -3478,7 +3481,7 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
     else {
         return Ok(None);
     };
-    let lock = sharedtmp::early_lock(&rt, &id).map_err(lock_busy)?;
+    let lock = sharedtmp::early_lock(&rt, &Space::first(&id)?).map_err(lock_busy)?;
     // `panpak remove` may have taken the app away while this start waited for the lock.
     match fs::symlink_metadata(apps.join(&id)) {
         Ok(m) if m.is_dir() => {}
@@ -3758,6 +3761,8 @@ fn real_main() -> Result<()> {
     );
     let (mut man, raw_index) = verify(&mut f, &ft)?;
     panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
+    // Every private folder and every name on the desktop of this start comes from here.
+    let space = Space::first(&man.app.id)?;
     let store = dirs::data_dir().context("no data dir")?.join("panpak");
     if is_record {
         panpak_core::record::ensure_in_store(&pkg, &store)?;
@@ -3785,7 +3790,7 @@ fn real_main() -> Result<()> {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
-            early = Some(sharedtmp::early_lock(&rt, &man.app.id).map_err(lock_busy)?);
+            early = Some(sharedtmp::early_lock(&rt, &space).map_err(lock_busy)?);
         }
     }
     // Read once and whole, before anything of the start is made: a record of the key that is damaged, or of a newer panpak, stops the start. It never counts as
@@ -3849,11 +3854,11 @@ fn real_main() -> Result<()> {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
-            panpak_core::stalelocks::claim_app_runtime_dir(&rt, &man.app.id)?;
+            panpak_core::stalelocks::claim_app_runtime_dir(&rt, &space)?;
             let wayland = std::env::var("WAYLAND_DISPLAY").ok();
             if let Some(longest) = longest_socket(&rt, man.permissions.as_ref(), wayland.as_deref())
             {
-                sockets_fit(&rt, &man.app.id, longest)?;
+                sockets_fit(&rt, &space, longest)?;
             }
         }
     }
@@ -3874,6 +3879,7 @@ fn real_main() -> Result<()> {
         .map(|rt| {
             dbus_layer::start(&dbus_layer::Request {
                 man: &man,
+                space: &space,
                 runtime_dir: &rt,
                 writable_roots: writable_roots.clone(),
                 granted: granted_dirs.clone(),
@@ -3956,7 +3962,7 @@ fn real_main() -> Result<()> {
 
     stage("libraries resolved");
     // Private folders (0700), created before the sandbox closes the rest of the disk.
-    let host_dirs = panpak_core::app_dirs(&man.app.id)?;
+    let host_dirs = panpak_core::app_dirs(&space)?;
     host_dirs.create()?;
     let namespace_check = panpak_core::converted_start::has_namespace_check(&man, &entries);
     if namespace_check {
@@ -4053,11 +4059,7 @@ fn real_main() -> Result<()> {
             .is_some_and(|p| p.audio == Some(true))
     {
         if let Some(rt) = runtime_dir.as_deref() {
-            set_sound(
-                &mut access,
-                rt,
-                sound_server(rt, &man.app.id, &man.app.name),
-            );
+            set_sound(&mut access, rt, sound_server(rt, &space, &man.app.name));
         }
     }
     let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
@@ -4182,7 +4184,7 @@ fn real_main() -> Result<()> {
     let app_args = if layer_ok && installed_mode {
         share_start_files(
             app_args,
-            &man.app.id,
+            &space,
             runtime_dir.as_deref(),
             roots_to_resolve(&access).as_slice(),
             open_file.as_ref().is_none_or(|(_, g)| g.write),
@@ -4320,6 +4322,7 @@ fn real_main() -> Result<()> {
         let ctx = ViewStart {
             tree: &tree,
             man: &man,
+            space: &space,
             access: &access,
             allow_unfiltered,
             open: open_file.as_ref(),
@@ -4958,6 +4961,8 @@ fn turn_off_namespace_check(cache: &Path) {
 struct ViewStart<'a> {
     tree: &'a Path,
     man: &'a panpak_core::Manifest,
+    /// Whose folders and names this start uses (PANPAK-FORMAT.md section 6.11).
+    space: &'a Space,
     access: &'a Access,
     allow_unfiltered: bool,
     open: Option<&'a (PathBuf, OpenGrant)>,
@@ -5131,7 +5136,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let home = view_home();
     // The private home of the app (its folders on the host), mounted at the real home. Without a home folder to mount
     // at, or without folders of the app, the view is the old one.
-    let app_dirs = match panpak_core::app_dirs(&ctx.man.app.id) {
+    let app_dirs = match panpak_core::app_dirs(ctx.space) {
         Ok(d) => Some(d),
         Err(e) => {
             eprintln!("panpak: WARNING: app folders unavailable ({}); no shared /tmp, no stale lock search", panpak_core::err_text(&e));
@@ -5302,17 +5307,17 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let shared = match ctx.runtime_dir.zip(app_dirs.as_ref()) {
         None => None,
         Some((rt, dirs)) => match sharedtmp::prepare(
-            &panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id),
+            &panpak_core::stalelocks::app_runtime_dir(rt, ctx.space),
             &dirs.view_tmp,
-            &sharedtmp::system_shm(&ctx.man.app.id).unwrap_or_else(|| {
-                panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id).join("shm")
+            &sharedtmp::system_shm(ctx.space).unwrap_or_else(|| {
+                panpak_core::stalelocks::app_runtime_dir(rt, ctx.space).join("shm")
             }),
-            sharedtmp::system_tmp(&ctx.man.app.id).as_deref(),
+            sharedtmp::system_tmp(ctx.space).as_deref(),
             &panpak_core::stalelocks::in_use_marker(dirs),
             ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
             // A copy that a runtime before the short folder name started (an update of Panpak while the app runs) uses the same /dev/shm,
             // lock files and mark "in use".
-            panpak_core::stalelocks::old_copies_lock_path(rt, &ctx.man.app.id)
+            panpak_core::stalelocks::old_copies_lock_path(rt, ctx.space)
                 .ok()
                 .as_deref(),
         ) {
@@ -5672,8 +5677,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
     {
         return None;
     }
-    let id = &ctx.man.app.id;
-    let dir = panpak_core::stalelocks::app_runtime_dir(rt, id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(rt, ctx.space);
     let made = (|| -> Result<(Listener, Outcome)> {
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
@@ -5690,7 +5694,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
         let path = dir.join(format!("wayland-{}", std::process::id()));
         let _ = fs::remove_file(&path);
         let listener = Listener::create(&path)?;
-        let app_id = format!("panpak.{id}");
+        let app_id = ctx.space.desktop_id();
         let out = register(
             &host,
             listener.socket.as_fd(),
@@ -5763,12 +5767,12 @@ fn longest_socket(
 
 /// `PANPAK-E3004` when the longest socket that the start makes (`longest_socket`) does not fit in the folder of the app in the runtime folder, whose
 /// name has a fixed length: only a long runtime folder can make it so.
-fn sockets_fit(runtime: &Path, id: &str, longest: usize) -> Result<()> {
+fn sockets_fit(runtime: &Path, space: &Space, longest: usize) -> Result<()> {
     use panpak_core::{
         i18n::{fill, tr},
         messages as m,
     };
-    if panpak_core::stalelocks::app_runtime_dir(runtime, id)
+    if panpak_core::stalelocks::app_runtime_dir(runtime, space)
         .as_os_str()
         .len()
         + longest
@@ -5858,7 +5862,7 @@ fn open_channel(
         );
         return none;
     };
-    let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), &ctx.man.app.id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), ctx.space);
     // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
     let server = match std::env::current_exe()
         .context("path of the stub")
@@ -5906,7 +5910,7 @@ fn open_channel(
     new.push(old);
     cmd.env("PATH", new)
         .env("BROWSER", format!("{bin}/xdg-open"));
-    if let Err(e) = write_opener_config(&ctx.man.app.id, &format!("{bin}/xdg-open")) {
+    if let Err(e) = write_opener_config(ctx.space, &format!("{bin}/xdg-open")) {
         eprintln!(
             "panpak: GIO opener setup failed: {}",
             panpak_core::err_text(&e)
@@ -5920,8 +5924,8 @@ const OPENER_MARKER: &str = "X-Panpak-Generated";
 /// The private `mimeapps.list` and `.desktop` file that make GIO (`g_app_info_launch_default_for_uri`,
 /// GTK, `gio open`) run the opener of the view for web and mail addresses instead of a browser of the
 /// system. A file without the marker is left alone.
-fn write_opener_config(app_id: &str, exec: &str) -> Result<()> {
-    write_opener_config_in(&panpak_core::app_dirs(app_id)?, exec)
+fn write_opener_config(space: &Space, exec: &str) -> Result<()> {
+    write_opener_config_in(&panpak_core::app_dirs(space)?, exec)
 }
 
 fn write_opener_config_in(dirs: &panpak_core::AppDirs, exec: &str) -> Result<()> {
@@ -6169,7 +6173,8 @@ mod tests {
         let long = std::path::PathBuf::from(format!("/run/{}", "r".repeat(90)));
         for e in [
             super::view::runtime_dir_refused(&long),
-            super::sockets_fit(&long, "org.example.App", 20).unwrap_err(),
+            super::sockets_fit(&long, &super::Space::first("org.example.App").unwrap(), 20)
+                .unwrap_err(),
         ] {
             assert!(super::names_no_file(&e), "{e:#}");
             let text = panpak_core::render(&e, panpak_core::ErrorCode::E2000);
@@ -10767,22 +10772,38 @@ mod tests {
     #[test]
     fn the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused() {
         // The folder of the app has a fixed length: the id does not count.
-        let long_id = format!("org.e.{}", "x".repeat(122));
-        let short = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), "a.b.c");
-        let long = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), &long_id);
+        let long_id = format!("org.{}.{}", "x".repeat(63), "x".repeat(60));
+        let short = panpak_core::stalelocks::app_runtime_dir(
+            Path::new("/run/user/1000"),
+            &Space::first("a.b.c").unwrap(),
+        );
+        let long = panpak_core::stalelocks::app_runtime_dir(
+            Path::new("/run/user/1000"),
+            &Space::first(&long_id).unwrap(),
+        );
         assert_eq!(short.as_os_str().len(), long.as_os_str().len());
         assert_eq!(short.as_os_str().len(), "/run/user/1000/panpak/".len() + 32);
         let cups = "/cups-00000000/.cups.sock".len();
-        assert!(sockets_fit(Path::new("/run/user/1000"), &long_id, cups).is_ok());
+        assert!(sockets_fit(
+            Path::new("/run/user/1000"),
+            &Space::first(&long_id).unwrap(),
+            cups
+        )
+        .is_ok());
         // A runtime folder of 42 bytes fits the longest socket; one more byte does not.
         let rt = |n: usize| PathBuf::from(format!("/{}", "r".repeat(n - 1)));
-        assert!(sockets_fit(&rt(42), &long_id, cups).is_ok());
-        let e = sockets_fit(&rt(43), "a.b.c", cups).unwrap_err();
+        assert!(sockets_fit(&rt(42), &Space::first(&long_id).unwrap(), cups).is_ok());
+        let e = sockets_fit(&rt(43), &Space::first("a.b.c").unwrap(), cups).unwrap_err();
         assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E3004);
         let text = panpak_core::err_text(&e);
         assert!(text.contains(&"r".repeat(42)), "{text}");
         assert!(!text.contains("id"), "{text}");
-        assert!(sockets_fit(&rt(47), "a.b.c", "/proxy-00000000/real".len()).is_ok());
+        assert!(sockets_fit(
+            &rt(47),
+            &Space::first("a.b.c").unwrap(),
+            "/proxy-00000000/real".len()
+        )
+        .is_ok());
         // The names that the start makes, at their longest, are not longer than the ones counted.
         let pid = "4194304";
         for name in [

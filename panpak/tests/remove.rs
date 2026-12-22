@@ -240,7 +240,10 @@ impl Env {
         .unwrap();
     }
     fn shared_tmp(&self, id: &str) {
-        let d = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&self.home), id);
+        let d = panpak_core::stalelocks::app_runtime_dir(
+            &runtime_of(&self.home),
+            &panpak_core::space::Space::first(id).unwrap(),
+        );
         fs::create_dir_all(d.join("tmp")).unwrap();
         fs::write(d.join("tmp/sock"), "").unwrap();
         // The folder for large temporary files of the view, outside the cache.
@@ -334,7 +337,11 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     );
     assert!(names(&e.store().join("removing")).is_empty());
     assert!(
-        !panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A).exists(),
+        !panpak_core::stalelocks::app_runtime_dir(
+            &runtime_of(&e.home),
+            &panpak_core::space::Space::first(A).unwrap()
+        )
+        .exists(),
         "the shared /tmp is gone"
     );
     assert!(
@@ -430,7 +437,10 @@ fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
     let e = env("alive");
     e.install(A, "1", "a");
     e.fake_data(A);
-    let lock_dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
+    let lock_dir = panpak_core::stalelocks::app_runtime_dir(
+        &runtime_of(&e.home),
+        &panpak_core::space::Space::first(A).unwrap(),
+    );
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.
@@ -463,7 +473,11 @@ fn a_copy_of_an_older_runtime_stops_the_removal() {
     let e = env("alive-old");
     e.install(A, "1", "a");
     // Runtimes before the short folder name put the lock of the copies in a folder named by the id.
-    let lock = panpak_core::stalelocks::old_copies_lock_path(&runtime_of(&e.home), A).unwrap();
+    let lock = panpak_core::stalelocks::old_copies_lock_path(
+        &runtime_of(&e.home),
+        &panpak_core::space::Space::first(A).unwrap(),
+    )
+    .unwrap();
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
     let lock = File::create(lock).unwrap();
     // SAFETY: flock on a descriptor of this test.
@@ -733,7 +747,7 @@ link_cases! {
     a_link_in_place_of_packages_never_deletes_outside: "packages" => |e| e.store().join("packages");
     a_link_in_place_of_trees_never_deletes_outside: "trees" => |e| e.store().join("trees");
     a_link_in_place_of_userdata_never_deletes_outside: "userdata" => |e| e.store().join("userdata");
-    a_link_in_place_of_run_panpak_id_never_deletes_outside: "run/panpak/<h>" => |e| panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
+    a_link_in_place_of_run_panpak_id_never_deletes_outside: "run/panpak/<h>" => |e| panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), &panpak_core::space::Space::first(A).unwrap());
     a_link_in_place_of_run_panpak_never_deletes_outside: "run/panpak" => |e| runtime_of(&e.home).join("panpak");
     a_link_in_place_of_removing_never_deletes_outside: "removing" => |e| e.store().join("removing");
     a_link_in_place_of_dot_cache_panpak_never_deletes_outside: ".cache/panpak" => |e| e.home.join(".cache/panpak");
@@ -1195,7 +1209,10 @@ fn ask_with_a_running_copy_or_a_wrong_id_removes_nothing_and_says_why() {
     only_with_fake_tools!();
     let e = env("ask-busy");
     e.install(A, "1", "a");
-    let lock_dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
+    let lock_dir = panpak_core::stalelocks::app_runtime_dir(
+        &runtime_of(&e.home),
+        &panpak_core::space::Space::first(A).unwrap(),
+    );
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.

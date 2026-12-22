@@ -10,6 +10,7 @@
 //! Rules: PANPAK-FORMAT.md §9.4.
 use anyhow::{Context, Result};
 use panpak_core::safefs::{is_left_of, Dir, Kind, LEFT};
+use panpak_core::space::Space;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions},
@@ -96,18 +97,18 @@ fn private_dir(p: &Path) -> Result<()> {
         .with_context(|| format!("create {}", p.display()))
 }
 
-/// The folder of this app in the system's `/dev/shm` for the `/dev/shm` of its view (`/dev/shm/panpak-<uid>/<app id>`), so
+/// The folder of this app in the system's `/dev/shm` for the `/dev/shm` of its view (`/dev/shm/panpak-<uid>/<space>`), so
 /// that the app sees the file system of the system with its size, and not a part of the runtime folder, which is small and
 /// holds the sockets of the session. None when `/dev/shm` is not there or the folder is not ours (another user made it first).
-pub fn system_shm(app_id: &str) -> Option<PathBuf> {
-    in_system_shm("", app_id)
+pub fn system_shm(space: &Space) -> Option<PathBuf> {
+    in_system_shm("", space.name())
 }
 
-/// The folder of this app in the system's `/dev/shm` for the `/tmp` of its view (`/dev/shm/panpak-<uid>-tmp/<app id>`): in
+/// The folder of this app in the system's `/dev/shm` for the `/tmp` of its view (`/dev/shm/panpak-<uid>-tmp/<space>`): in
 /// memory, as a tmpfs of the view would be, and beside the other folder, not inside it (inside, it would show at
 /// `/dev/shm/tmp` of the view too). None as for `system_shm`.
-pub fn system_tmp(app_id: &str) -> Option<PathBuf> {
-    in_system_shm("-tmp", app_id)
+pub fn system_tmp(space: &Space) -> Option<PathBuf> {
+    in_system_shm("-tmp", space.name())
 }
 
 fn in_system_shm(suffix: &str, app_id: &str) -> Option<PathBuf> {
@@ -214,8 +215,8 @@ fn above(p: &Path) -> Result<(Dir, &OsStr)> {
 /// holds the exclusive lock while it takes the app away: a start that comes in that moment waits here (at most `LOCK_WAIT`), and then
 /// finds (the caller checks) that the app is gone. The lock goes with the returned file and with the copies of its
 /// descriptor; `prepare` takes it over.
-pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
-    let base = panpak_core::stalelocks::app_runtime_dir(runtime_dir, app_id);
+pub fn early_lock(runtime_dir: &Path, space: &Space) -> Result<File> {
+    let base = panpak_core::stalelocks::app_runtime_dir(runtime_dir, space);
     private_dir(&base)?;
     let lock = OpenOptions::new()
         .create(true)

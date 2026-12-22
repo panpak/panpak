@@ -10,6 +10,7 @@
 //! `home_paths` or documents), to a limited depth, without following links: a link is removed itself
 //! and never its target, and every step is relative to the descriptor of the folder.
 //! Rules: PANPAK-FORMAT.md §9.4.
+use crate::space::Space;
 use anyhow::{bail, Context, Result};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
@@ -279,34 +280,34 @@ pub fn in_use_marker(d: &crate::AppDirs) -> PathBuf {
 }
 
 /// The folder of an app in the runtime folder of the session: `<runtime>/panpak/<name>`, the name being the first 128 bits of the SHA-256 of the
-/// app id, in hex (32 characters). It holds the sockets of the app's starts, its lock and its notes; its name has a fixed length, so that a socket
+/// name of its space, in hex (32 characters). It holds the sockets of the app's starts, its lock and its notes; its name has a fixed length, so that a socket
 /// below it fits in the 107 bytes of a socket path whatever the length of the id (PANPAK-FORMAT.md §9.2).
-pub fn app_runtime_dir(runtime_dir: &Path, app_id: &str) -> PathBuf {
-    runtime_dir.join("panpak").join(app_runtime_name(app_id))
+pub fn app_runtime_dir(runtime_dir: &Path, space: &Space) -> PathBuf {
+    runtime_dir.join("panpak").join(app_runtime_name(space))
 }
 
 /// The name of the folder of an app in `<runtime>/panpak` (`app_runtime_dir`), for the code that walks there by descriptors.
-pub fn app_runtime_name(app_id: &str) -> String {
+pub fn app_runtime_name(space: &Space) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     h.update(b"panpak app runtime folder\0");
-    h.update(app_id.as_bytes());
+    h.update(space.name().as_bytes());
     crate::hex(&h.finalize()[..16])
 }
 
 /// The lock file of the copies of an app in the runtime folder (see `sharedtmp` in the stub).
-pub fn copies_lock_path(runtime_dir: &Path, app_id: &str) -> PathBuf {
-    app_runtime_dir(runtime_dir, app_id).join("lock")
+pub fn copies_lock_path(runtime_dir: &Path, space: &Space) -> PathBuf {
+    app_runtime_dir(runtime_dir, space).join("lock")
 }
 
 /// Make the folder of an app in the runtime folder and write the id of the app in it (the file `id`), or check the one that is there. Two ids give
 /// the same short name only by a collision of 128 bits of SHA-256: about 2^128 work to match the id of another app, about 2^64 for two ids that one
 /// author chooses. A start whose id is not the one of the folder is refused, so two apps never share its router or its sockets (the lock of the copies, which a
 /// start takes before this check, can be shared).
-pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
+pub fn claim_app_runtime_dir(runtime_dir: &Path, space: &Space) -> Result<()> {
     use std::io::{Read, Write};
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let dir = app_runtime_dir(runtime_dir, app_id);
+    let dir = app_runtime_dir(runtime_dir, space);
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -319,7 +320,7 @@ pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(&file)?
-            .take(crate::MAX_APP_ID_LEN as u64 + 1)
+            .take((crate::MAX_APP_ID_LEN + 1 + crate::space::TAG_LEN) as u64 + 1)
             .read_to_end(&mut got)?;
         Ok(got)
     };
@@ -336,7 +337,7 @@ pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(&aside)
                 .with_context(|| format!("create {}", aside.display()))?;
-            f.write_all(app_id.as_bytes())?;
+            f.write_all(space.name().as_bytes())?;
             let linked = std::fs::hard_link(&aside, &file);
             let _ = std::fs::remove_file(&aside);
             match linked {
@@ -349,9 +350,10 @@ pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
         Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
     };
     anyhow::ensure!(
-        got == app_id.as_bytes(),
-        "the folder {} of {app_id} in the runtime folder belongs to another app (their ids give the same short name): the start is refused",
-        dir.display()
+        got == space.name().as_bytes(),
+        "the folder {} of {} in the runtime folder belongs to another app (their ids give the same short name): the start is refused",
+        dir.display(),
+        space.name()
     );
     Ok(())
 }
@@ -359,19 +361,18 @@ pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
 /// The lock of the copies where the runtimes before the short folder name put it: `<runtime>/panpak/<id>/lock`. A copy that such a runtime
 /// started holds only that lock until it ends, so the checks of a running copy look at it too: an update of Panpak while an app runs does not make
 /// its copy unseen. Transition only: it can go when no such runtime can still run.
-pub fn old_copy_alive(runtime_dir: &Path, app_id: &str) -> Result<bool> {
-    copy_alive(&old_copies_lock_path(runtime_dir, app_id)?)
+pub fn old_copy_alive(runtime_dir: &Path, space: &Space) -> Result<bool> {
+    copy_alive(&old_copies_lock_path(runtime_dir, space)?)
 }
 
 /// The path of the lock of the copies that runtimes before the short folder name used (see `old_copy_alive`).
-pub fn old_copies_lock_path(runtime_dir: &Path, app_id: &str) -> Result<PathBuf> {
-    crate::validate_app_id(app_id)?;
-    Ok(runtime_dir.join("panpak").join(app_id).join("lock"))
+pub fn old_copies_lock_path(runtime_dir: &Path, space: &Space) -> Result<PathBuf> {
+    Ok(runtime_dir.join("panpak").join(space.name()).join("lock"))
 }
 
 /// Whether a copy of the app is alive: its lock, or the lock where older runtimes put it (`old_copy_alive`).
-pub fn copies_alive(runtime_dir: &Path, app_id: &str) -> Result<bool> {
-    Ok(copy_alive(&copies_lock_path(runtime_dir, app_id))? || old_copy_alive(runtime_dir, app_id)?)
+pub fn copies_alive(runtime_dir: &Path, space: &Space) -> Result<bool> {
+    Ok(copy_alive(&copies_lock_path(runtime_dir, space))? || old_copy_alive(runtime_dir, space)?)
 }
 
 /// Whether a copy of the app is alive: another process holds its lock. The lock is opened without following a link and without
@@ -398,12 +399,12 @@ pub fn copy_alive(lock: &Path) -> Result<bool> {
 }
 
 /// The stale locks of an app, or none while a copy is alive (then they are not stale).
-pub fn find_for_app(app_id: &str) -> Result<Vec<PathBuf>> {
-    let dirs = crate::app_dirs(app_id)?;
+pub fn find_for_app(space: &Space) -> Result<Vec<PathBuf>> {
+    let dirs = crate::app_dirs(space)?;
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
         return Ok(Vec::new());
     };
-    if copies_alive(&rt, app_id)? {
+    if copies_alive(&rt, space)? {
         return Ok(Vec::new());
     }
     let roots = roots_of(&dirs);
@@ -413,13 +414,16 @@ pub fn find_for_app(app_id: &str) -> Result<Vec<PathBuf>> {
 }
 
 /// `panpak data unlock`: remove the stale locks of an app, and refuse while a copy is alive.
-pub fn unlock_app(app_id: &str) -> Result<Vec<PathBuf>> {
-    let dirs = crate::app_dirs(app_id)?;
+pub fn unlock_app(space: &Space) -> Result<Vec<PathBuf>> {
+    let dirs = crate::app_dirs(space)?;
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
-        bail!("XDG_RUNTIME_DIR is not set: cannot tell whether a copy of {app_id} is running");
+        bail!(
+            "XDG_RUNTIME_DIR is not set: cannot tell whether a copy of {} is running",
+            space.id()
+        );
     };
-    if copies_alive(&rt, app_id)? {
-        bail!("a copy of {app_id} is running: close it first");
+    if copies_alive(&rt, space)? {
+        bail!("a copy of {} is running: close it first", space.id());
     }
     let roots = roots_of(&dirs);
     Ok(remove(
@@ -431,6 +435,23 @@ pub fn unlock_app(app_id: &str) -> Result<Vec<PathBuf>> {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::symlink};
+
+    // The tests below name the first owner of an id by the id.
+    fn app_runtime_dir(rt: &Path, id: &str) -> PathBuf {
+        super::app_runtime_dir(rt, &Space::first(id).unwrap())
+    }
+    fn copies_lock_path(rt: &Path, id: &str) -> PathBuf {
+        super::copies_lock_path(rt, &Space::first(id).unwrap())
+    }
+    fn claim_app_runtime_dir(rt: &Path, id: &str) -> Result<()> {
+        super::claim_app_runtime_dir(rt, &Space::first(id).unwrap())
+    }
+    fn copies_alive(rt: &Path, id: &str) -> Result<bool> {
+        super::copies_alive(rt, &Space::first(id).unwrap())
+    }
+    fn old_copy_alive(rt: &Path, id: &str) -> Result<bool> {
+        super::old_copy_alive(rt, &Space::first(id).unwrap())
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("panpak-locks-{tag}-{}", std::process::id()));
@@ -587,7 +608,7 @@ mod tests {
             app_runtime_dir(rt, "org.example.kept"),
             Path::new("/run/user/1000/panpak/6d881b9e771c1214a8e5f664e8bb2bba")
         );
-        let long = format!("org.e.{}", "x".repeat(122));
+        let long = format!("org.{}.{}", "x".repeat(63), "x".repeat(60));
         assert_eq!(
             app_runtime_dir(rt, &long).as_os_str().len(),
             app_runtime_dir(rt, "a.b").as_os_str().len()
@@ -638,7 +659,7 @@ mod tests {
         assert!(copies_alive(&rt, "org.example.app").unwrap());
         drop(held);
         assert!(!copies_alive(&rt, "org.example.app").unwrap());
-        assert!(old_copy_alive(&rt, "../x").is_err());
+        assert!(Space::first("../x").is_err());
         // A FIFO in place of the lock does not block the check, and a link is not followed: both are errors.
         fs::remove_file(old.join("lock")).unwrap();
         let fifo =
