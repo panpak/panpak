@@ -6,6 +6,7 @@ that takes the same revision with other bytes; going back to an earlier version 
 """
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -184,19 +185,35 @@ def main():
             p = update(ok=False)
             assert 'PANPAK-E1005' in p.stderr and 'recovery commitment' in p.stderr, p.stderr
             assert state()['root'] == pub_b
-            thief = pack('v4thief', 't', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_a])
+            thief = pack('v4thief', 't', release='[release]\nrevision = 7\nfloor = 7\n', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_a])
             serving(thief)
             update()
             assert state()['root'] == pub_t and state()['recovery'] == rec_a
+            assert state()['floor'] == '7', state()
             print('a thief cannot change the recovery commitment; with the signing key he can move the pin (until the author recovers) PASS')
 
             # 5. The author uses the 24 words: a new root and a new commitment, accepted from a pin that the thief moved.
+            # First on a copy of this computer, with a package made without the thief's: its floor (7) is above the version of the author, and does not hold.
+            copy = tmp / 'copy'
+            (copy / '.local/bin').mkdir(parents=True)
+            shutil.copytree(tmp / 'data', copy / 'data', symlinks=True)
+            there = {**env, 'HOME': str(copy), 'XDG_DATA_HOME': str(copy / 'data'), 'XDG_CACHE_HOME': str(copy / 'cache'), 'XDG_CONFIG_HOME': str(copy / 'config')}
+            _, rec_d = new_key('d')
+            serving(pack('v5low', 'd', release='[release]\nrevision = 3\nfloor = 2\n', extra=['--recover-with', tmp / 'a.words', '--recovery', rec_d]))
+            run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], there)
+            low = dict(l.split('=', 1) for l in (copy / 'data/panpak/apps' / ID / 'trust').read_text().splitlines() if '=' in l)
+            assert low['floor'] == '2' and low['recovery'] == rec_d and low['seen_revision'] == '3', low
+            assert 'floor=2\n' in (copy / 'data/panpak/userdata/.owners' / ID).read_text()
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
             serving(back)
             p = update()
             assert 'took control of the app back' in p.stderr + p.stdout, p.stdout + p.stderr
             st = state()
             assert st['root'] == pub_c and st['recovery'] == rec_c, st
+            # The file of the owner beside the data follows the key: the ones before it, the thief's too, are kept in it, not as owners.
+            owner = (store / 'userdata/.owners' / ID).read_text()
+            assert f'\nkey={pub_c}\n' in owner, (st, owner)
+            assert sorted(l.split('=', 1)[1] for l in owner.splitlines() if l.startswith('earlier=')) == sorted([pub_a, pub_b, pub_t]), owner
             # The thief is out: his next package has no succession from c, and his old key is not the pin.
             serving(pack('v6thief', 't', extra=['--previous', back, '--recovery', rec_a]))
             p = update(ok=False)

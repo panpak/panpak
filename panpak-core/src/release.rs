@@ -273,26 +273,53 @@ fn check_history_hash(bytes: &[u8], want: &str) -> Result<()> {
 }
 
 /// The highest floor seen for an app, kept in its trust record (`<app folder>/trust`, the line `floor=`). A floor only grows: it is the highest `[release].floor` of
-/// any release of the app whose signature was verified here (an install, an update that was refused too, an apply).
+/// any release of the app whose signature was verified here (an install, an update that was refused too, an apply). 0 when the person set this floor aside
+/// (`panpak allow-unsafe-versions`); a higher one holds again.
 pub fn seen_floor(appdir: &std::path::Path) -> u64 {
-    crate::trust::read(appdir).map_or(0, |s| s.floor)
+    crate::trust::read(appdir).map_or(0, |s| crate::owners::effective(s.floor, s.waived_floor))
+}
+
+/// `floor`, which the installed version carries, unless the person set it aside.
+pub fn unless_waived(appdir: &std::path::Path, floor: u64) -> u64 {
+    crate::trust::read(appdir).map_or(floor, |s| crate::owners::effective(floor, s.waived_floor))
 }
 
 /// Remember a floor if it is higher than the one kept.
 pub fn note_floor(appdir: &std::path::Path, floor: u64) -> Result<()> {
-    note_release(appdir, floor, 0)
+    note_release(appdir, floor, 0, "")
 }
 
-/// Remember the floor and the revision of a release whose signature was verified here: both only grow.
-pub fn note_release(appdir: &std::path::Path, floor: u64, revision: u64) -> Result<()> {
+/// Remember the floor and the revision of a release whose signature was verified here: both only grow. `version` is kept with the floor when it is the version of the
+/// floor itself, for the text that a person reads.
+pub fn note_release(
+    appdir: &std::path::Path,
+    floor: u64,
+    revision: u64,
+    version: &str,
+) -> Result<()> {
     let have = crate::trust::read(appdir);
     if floor > have.as_ref().map_or(0, |s| s.floor)
         || revision > have.as_ref().map_or(0, |s| s.seen_revision)
     {
         crate::trust::modify(appdir, |s| {
-            s.floor = s.floor.max(floor);
+            if floor > s.floor {
+                s.floor = floor;
+                s.floor_version = (floor == revision).then(|| one_line(version));
+            }
             s.seen_revision = s.seen_revision.max(revision);
         })?;
+    }
+    Ok(())
+}
+
+fn one_line(v: &str) -> String {
+    v.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// A version that carries `floor` was installed: a floor that the person had set aside holds again, when this one is the same or higher.
+pub fn entered(appdir: &std::path::Path, floor: u64) -> Result<()> {
+    if crate::trust::read(appdir).is_some_and(|s| s.waived_floor > 0 && floor >= s.waived_floor) {
+        crate::trust::modify(appdir, |s| s.waived_floor = 0)?;
     }
     Ok(())
 }

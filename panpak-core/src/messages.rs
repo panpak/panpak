@@ -433,6 +433,25 @@ pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go 
 /// `panpak rollback` when no earlier version that is kept is signed by the key that the app pins now (PANPAK-E1004): the start would refuse it.
 pub const ROLLBACK_KEY_CHANGED: &str = "Cannot go back to version {old} of {name}: the author has changed the key that signs the app. Version {now} stays installed.";
 
+// `panpak allow-unsafe-versions` (PANPAK-FORMAT.md section 6.11): the floor of the author is set aside. The version is known only when the floor is its revision.
+pub const UNSAFE_ASK: &str = "The author of {name} reported a serious problem in the versions before {version}. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?";
+pub const UNSAFE_ASK_SOME: &str = "The author of {name} reported a serious problem in some versions. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?";
+pub const UNSAFE_DONE: &str = "The warning about {name} is removed. It comes back if the author reports another problem, or if you install a version that carries it.";
+pub const UNSAFE_NOTHING: &str = "There is no warning to remove for {id}.";
+/// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).
+pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
+// Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
+pub const DATA_ASK: &str = "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?";
+pub const DATA_REFUSED: &str = "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data";
+/// `panpak remove --purge-data` of an app with a warning of its author: what stays.
+pub const REMOVE_WARNING_KEPT: &str = "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake";
+// `panpak doctor`: the file that says whose the data of an app are could not be written, or is damaged.
+pub const DOCTOR_OWNER: &str = "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}";
+pub const OWNER_WHY_DAMAGED: &str = "the file is damaged";
+pub const OWNER_WHY_UNKNOWN: &str = "several attempts failed";
+pub const DOCTOR_OWNER_FIX: &str = "run panpak doctor --fix";
+pub const DOCTOR_OWNER_DISK: &str = "check that there is free disk space and that the folder {path} is yours, then run panpak doctor --fix";
+
 /// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
 /// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
 pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
@@ -648,6 +667,19 @@ pub const ALL: &[&str] = &[
     ROLLED_BACK,
     ROLLBACK_NOTHING,
     ROLLBACK_KEY_CHANGED,
+    UNSAFE_ASK,
+    UNSAFE_ASK_SOME,
+    UNSAFE_DONE,
+    UNSAFE_NOTHING,
+    UNSAFE_REFUSED,
+    DATA_ASK,
+    DATA_REFUSED,
+    REMOVE_WARNING_KEPT,
+    DOCTOR_OWNER,
+    OWNER_WHY_DAMAGED,
+    OWNER_WHY_UNKNOWN,
+    DOCTOR_OWNER_FIX,
+    DOCTOR_OWNER_DISK,
     NEEDS_NEWER_TITLE,
     NEEDS_NEWER_BODY,
     DOCTOR_NEEDS_NEWER,

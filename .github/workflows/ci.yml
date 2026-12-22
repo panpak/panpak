@@ -460,8 +460,10 @@ jobs:
         timeout-minutes: 2
         run: python3 tests/with_timeout.py 60 tests/bus_guard.py
       - name: Protected mode (below the floor, no host network and no written programs; the internet back on; the end of the mode)
-        timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/protected_mode.py
+        timeout-minutes: 5
+        run: |
+          python3 tests/with_timeout.py 120 tests/protected_mode.py
+          python3 tests/with_timeout.py 120 tests/data_owner.py
       - name: The folder that --write-rename opens (PP-07)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/open_rename.py

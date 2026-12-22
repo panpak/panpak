@@ -737,7 +737,7 @@ the numbers in `panpak.toml` (all optional there; `history` may not be given) an
 | key | type | meaning |
 |---|---|---|
 | `revision` | integer ≥ 1 | the number of the release in its channel. It grows with every release and it is **the only thing a client compares** to tell old from new: the version text is for people, a date depends on the clock, and a version has no order across apps. `pack --previous <package>` (and `convert` and `build`, from the installed version when it is of the same app and key) gives the revision after the earlier package; without an earlier package it is the number the input says, or 1 |
-| `floor` | integer, 0 to `revision` | a revision below which nothing enters: not an install, not an update, not a rollback. It only grows from one release to the next (`pack` keeps the highest of the input and the earlier package), and a client keeps the highest floor it has seen for the app (`apps/<id>/floor`) |
+| `floor` | integer, 0 to `revision` | a revision below which nothing enters: not an install, not an update, not a rollback. It only grows from one release to the next (`pack` keeps the highest of the input and the earlier package), and a client keeps the highest floor it has seen for the app, also after a removal (§6.11) |
 | `security` | integer, 0 to `revision` | the number of the latest revision that fixed a vulnerability. A version whose `security` is above the installed revision fixes something that the installed one still has: a number and not a yes or no, so that a user who skipped a version does not lose it. It never skips the question about new permissions |
 | `channel` | `a-z 0-9 -`, 1 to 32 | the line of releases (`stable`, `beta`). Fixed at install: a package of another channel is refused over an installed app unless the person says so (`--switch-channel`), and then it may have a lower revision and no common history with the installed one: the floor is the only check that stays. Revisions are per channel |
 | `history` | 64 lowercase hex | the BLAKE3 hash of the file `.panpak/history` of the tree, when the package has one |
@@ -767,8 +767,8 @@ Otherwise the package is not a continuation of the installed version (a fork or 
 downloaded record is taken away. Stable and beta are legitimate branches: each channel has its own history.
 
 **Protected mode.** A version that is installed and whose revision is below the floor that a client has seen for the app (from a package that
-entered, or was refused, or was staged) is not blocked: the person keeps the app and the data. The client MUST run it in protected mode, also
-when `panpak open` starts it with a file:
+entered, or was refused, or was staged) is not blocked: the person keeps the app and the data. The client MUST run it in protected mode, however
+it is started (the launcher, `panpak open`, the record of the store or the package file by its own path): the app is the one of the signed id and of the pinned key, not of the path:
 
 - **no network but the loopback of the app itself.** Not only TCP (Landlock covers nothing else): UDP, QUIC, name lookups and every other protocol
   too. In the isolated view this is the network namespace that an app with no network permission already has (only the loopback of the view); the
@@ -1019,7 +1019,8 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    commitment that the package names. No delay: a valid succession is accepted at once, and the client says so in one line. The pin changes atomically with the
    verified update (the record holds two `root` lines for the moment between the two links, and a start accepts either).
    A new root (a succession) is asked of the domain of the author too, before any of the new version is downloaded (§3.2.1).
-5. Without a valid chain a key change means that the person removes the app and installs it again.
+5. Without a valid chain a key change means that the person removes the app and installs it again. The data that stayed are then of the earlier key, and are given to the new one
+   only when the person says so (§6.11).
 
 ### 3.2.1 Confirmation of the domain [NORMATIVE]
 
@@ -1267,10 +1268,11 @@ Reference-implementation layout (paths under
   apps/<id>/previous -> ...   # a record again, for rollback
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, and reserved hold, confirmed (§3.2)
+  apps/<id>/trust           # `key=value` lines: root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11), and reserved hold, confirmed (§3.2)
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)
+  userdata/                 # the private homes of the apps, and whose they are (§6.11)
 ```
 
 Every link that the store writes is relative to its own folder: `current`, `previous` and `pending` (`../../packages/<record>`), `trees/<root>/.farm`, `bin/panpak-stub`, and the links of a farm to a library of the bundle (`../../trees/<root>/<path>`). The one exception is a link of a farm to a file of the system (a library, or the entries `loader` and `gconv` of §7 and §7.7), which is the absolute path of that file. A store therefore works after it is copied or moved to another path (`tests/store_move.py`). A link that is absolute is not read: it is a store of an earlier version, and the command says to reinstall the app. What cannot be relative, because it must be absolute where it is used, lies outside the store: the launcher in `~/.local/bin` (a shell script, not a link) and the menu entry. Every command that opens the store (`list`, `doctor`, `update`, `apply`, `rollback`, `repair`, `remove`, `install`, ...) reads the launcher of each installed app, and when it names another place for the store it writes the launcher and the entry again (only files that panpak wrote). The cache of the resolution is checked against the files and made again when they are not where it says.
@@ -1291,7 +1293,7 @@ from a release tarball, replaces `bin/panpak` with the `panpak` of the release; 
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
 at every command that changes the installation below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
 its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that the commands that change the installation
-(`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
+(`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
 from the sources, a package of the system) replaces the copy and installs its own runtime at its first such command, with the code and the
 lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. Every other command (those
 that only read, those of an author such as `pack`, `convert`, `build`, `resign`, `release`, `init`, `key` and `keygen`, and a command that is not known) MUST NOT
@@ -1561,6 +1563,50 @@ question. With no window tool, no notification service, no portal and no bus, th
 
 *Privacy.* The outcomes never leave the computer: they are a few numbers in a file of the store, read by the client and the runtime, and no client sends them anywhere. The file
 is not trusted for anything but this question: a damaged or edited file can make the question appear or not appear, and it changes no version.
+
+### 6.11 Whose the data of an app are [NORMATIVE for what is kept and what is asked; the names are INFORMATIVE]
+
+The pin of an app (§3.2) goes with the app, and its data can stay. A client MUST keep, beside the data and outside every view, whose they are:
+
+```
+~/.local/share/panpak/userdata/
+  <id>/                      # the private home of an app
+  .owners/<space>            # the owner of a set of private folders (a space); 0600, folder 0700
+  .floors/<hash of the id>   # the warnings of the author of an app that was removed; 0600, folder 0700
+```
+
+The space of the first owner of an id has the name `<id>`. The names `<id>@<16 lowercase hex digits>` are reserved for more owners of one id; the digits are drawn at random and MUST NOT be
+made from the key. The file has `key=value` lines: `format` (1), `space`, `id`, `kind` (`built` or `converted`), `key` and `recovery` (the pin), one `earlier` for each key before it, `floor`,
+`floor_version`, `waived_floor`, `seen_revision`, `package` (the signed hash, for a converted app), and last `check`, the BLAKE3 hash of everything above it. Lines that are not known are
+kept. The file `apps/<id>/trust` names the space of the installed app (`space`).
+
+*The owner* is the pinned key, or a key that a valid succession (§3.2) makes from it. Only forward: a key that was replaced is not the owner any more. An `earlier` key is a key that was the owner
+on this computer, or one that signed a step of the chain of a package (`from`) with every step after it signed too. A key that a step only names (`to`) MUST NOT be taken: it signed nothing.
+
+*When it is written.* After every change of the pin or of the floor, before the folder of the app goes away in a removal, and once for an app that was installed before this file existed: by the
+next command that changes the installation, or beside the next start of the app, which it never delays. No file of the app is read, copied, moved or changed for it, and no path of the app
+changes. A stop at any point leaves an app that starts and work that the next command does again. A client says so in `doctor`, with what to do, when
+it could not do it more than once, when the file is damaged, and when it cannot be written now; a start stops trying after 5 failures, a command does not.
+
+*A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
+nothing is deleted because of it. With the app installed the file is put aside (`<space>.unreadable`, never read again) and made again from the installed app. An older
+client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or has a higher `format`, is not
+written over.
+
+*Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
+says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an
+app that is not installed, started by itself where there are no data, is the owner of what it writes.
+
+*The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
+(`PANPAK-E4003`), and started from its file it runs in protected mode. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
+key (a hash of the id, and of the id with the key; who knows an id can check it). An author who never gave a floor leaves nothing.
+
+*Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor
+holds again, and so does this one when a version that carries it is installed; a check of the updates that sees the same floor again changes nothing. It is also the way out for a person
+whose author lost the key to a thief who set a floor above every version. When a succession by the recovery key is applied, the floors before it do not hold, the one that the installed version carries
+included: the one of the new package counts.
+
+*Known limits.* Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file that is started by itself still opens the data of its id when they are of another key (§6.1).
 
 ## 7. ABI resolution (`[abi]`) [NORMATIVE]
 
@@ -3212,7 +3258,7 @@ for both.
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
 5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), the folder for large temporary files (`$XDG_CACHE_HOME/panpak/.tmp/<id>`, §9.4), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported, and stays until a restart in `/dev/shm`) and the mark "in use";
-6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
+6. write the key and the floor of the app beside its data before step 3 (§6.11), and keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.
 

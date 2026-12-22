@@ -165,7 +165,7 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release.
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
   its version); it is written when it changes. The commands that change the installation read it
-  (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
+  (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
   as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
   those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
   that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime

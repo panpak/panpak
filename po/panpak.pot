@@ -457,6 +457,15 @@ msgstr ""
 msgid "The app was stopped by the system."
 msgstr ""
 
+msgid "The author of {name} reported a serious problem in some versions. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?"
+msgstr ""
+
+msgid "The author of {name} reported a serious problem in the versions before {version}. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?"
+msgstr ""
+
+msgid "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}"
+msgstr ""
+
 msgid "The author of {name} reported a serious problem in this version."
 msgstr ""
 
@@ -514,6 +523,9 @@ msgstr ""
 msgid "The update was not downloaded and the version you have stays."
 msgstr ""
 
+msgid "The warning about {name} is removed. It comes back if the author reports another problem, or if you install a version that carries it."
+msgstr ""
+
 msgid "The whole home folder is open to it for reading: your documents, settings and everything other programs keep there."
 msgstr ""
 
@@ -524,6 +536,9 @@ msgid "There is no dialog tool (zenity or kdialog) to ask you. To remove {name},
 msgstr ""
 
 msgid "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}"
+msgstr ""
+
+msgid "There is no warning to remove for {id}."
 msgstr ""
 
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
@@ -542,6 +557,12 @@ msgid "This Panpak ({mine}) is older than the one the background updates use ({h
 msgstr ""
 
 msgid "This app does not update itself: for a new version, download the file again from the author."
+msgstr ""
+
+msgid "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?"
+msgstr ""
+
+msgid "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data"
 msgstr ""
 
 msgid "This package asks for more than the version you have:"
@@ -700,6 +721,9 @@ msgstr ""
 msgid "a session bus and xdg-dbus-proxy (the filtered bus)"
 msgstr ""
 
+msgid "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake"
+msgstr ""
+
 msgid "a {arch} machine"
 msgstr ""
 
@@ -707,6 +731,9 @@ msgid "account {uid} (no longer exists)"
 msgstr ""
 
 msgid "cameras"
+msgstr ""
+
+msgid "check that there is free disk space and that the folder {path} is yours, then run panpak doctor --fix"
 msgstr ""
 
 msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
@@ -820,6 +847,12 @@ msgstr ""
 msgid "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error"
 msgstr ""
 
+msgid "run panpak doctor --fix"
+msgstr ""
+
+msgid "several attempts failed"
+msgstr ""
+
 msgid "start: {why}"
 msgstr ""
 
@@ -854,6 +887,9 @@ msgid "the document portal did not answer"
 msgstr ""
 
 msgid "the document portal of this system cannot pass folders"
+msgstr ""
+
+msgid "the file is damaged"
 msgstr ""
 
 msgid "the file no longer exists"
@@ -1133,6 +1169,9 @@ msgid "{name} works, but at its last start the system registered it as two apps:
 msgstr ""
 
 msgid "{name} {version} needs a newer Panpak"
+msgstr ""
+
+msgid "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}"
 msgstr ""
 
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."

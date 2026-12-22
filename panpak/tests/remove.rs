@@ -785,7 +785,11 @@ fn a_removal_killed_after_the_move_is_finished_by_the_next_command() {
         assert!(e.store().join("packages").join(rec_of(&e, A, "1")).exists());
         assert!(e.store().join("trees").join(&root).exists());
         assert_eq!(names(&e.store().join("removing")).len(), 1);
+        // As when the removal was one of a panpak from before the file of the owner: the key is only in the folder that waits in removing/.
+        let owner = e.store().join("userdata/.owners").join(A);
+        let _ = fs::remove_file(&owner);
         let o = cli(&e.home, next);
+        assert!(owner.is_file(), "the key of the app went with its folder");
         assert!(o.status.success(), "{}", text(&o));
         assert!(
             String::from_utf8_lossy(&o.stderr).contains("finished an interrupted removal"),

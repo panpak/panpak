@@ -131,6 +131,13 @@ class Lab:
         self.server = subprocess.Popen([sys.executable, ROOT / 'tests/range_server.py', self.serve, str(self.port), 'normal'], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(0.4)
 
+    def start_over(self):
+        """The app removed, and a computer that never saw a warning of its author (one that was seen stays after a removal, tests/data_owner.py)."""
+        self.cli('remove', '--yes', '--purge-data', ID, ok=None)
+        for d in ('.owners', '.floors'):
+            for f in (self.appdir.parents[1] / 'userdata' / d).glob('*'):
+                f.unlink()
+
     def cli(self, *args, ok=True, stdin=subprocess.DEVNULL):
         return run([BIN / 'panpak', *args], self.env, ok=ok, stdin=stdin)
 
@@ -291,7 +298,7 @@ def main_inner(lab, tmp):
     print('  Yes in the window updates, ends the mode (the mark goes) and says so in a notification: ok')
 
     # 3. A copy of the app is running: accepted, it waits, and the next start applies it with no question.
-    lab.cli('remove', '--yes', ID, ok=None)
+    lab.start_over()
     lab.nlog.unlink(missing_ok=True)
     lab.zlog.unlink(missing_ok=True)
     long_running = lab.pack('w1', '[release]\nrevision = 1\n', desktop=graphical, body='sleep 6')
@@ -312,7 +319,7 @@ def main_inner(lab, tmp):
     print('  with a copy running the update is accepted and waits; the next start applies it with no question: ok')
 
     # 4. The menu action: the window that explains the risk.
-    lab.cli('remove', '--yes', ID, ok=None)
+    lab.start_over()
     lab.zlog.unlink(missing_ok=True)
     lab.nlog.unlink(missing_ok=True)
     lab.cli('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', v1)
@@ -353,7 +360,7 @@ def main_inner(lab, tmp):
     print('  the menu action: the window explains the risk, No changes nothing, Yes turns it on, the same action turns it off; no tool, no change: ok')
 
     # 5. A program of the terminal from an interactive terminal: the permissions and the question for the update, then the internet.
-    lab.cli('remove', '--yes', ID, ok=None)
+    lab.start_over()
     t1 = lab.pack('t1', '[release]\nrevision = 1\n')
     t2 = lab.pack('t2', '[release]\nrevision = 2\nfloor = 2\n', permissions='[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n')
     lab.cli('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', t1)
@@ -386,7 +393,7 @@ def main_inner(lab, tmp):
     print('  the actions answer in JSON: ok')
 
     # 7. A link that a graphical app tries to open in protected mode: refused, and the person is told.
-    lab.cli('remove', '--yes', ID, ok=None)
+    lab.start_over()
     lab.opened.unlink(missing_ok=True)
     x1 = lab.pack('x1', '[release]\nrevision = 1\n', desktop=graphical, body='xdg-open "https://example.org/?data=secret" || true')
     lab.cli('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', x1)

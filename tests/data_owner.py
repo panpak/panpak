@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Whose the data of an app are, and the warnings of its author, after the app is gone (PANPAK-FORMAT.md 6.11), with real binaries.
+
+`userdata/.owners/<id>` keeps the key of an app beside its data. Checked here:
+
+  1. an app installed before the file existed: the next command writes it; no file of the app is read, moved or changed (inode, times, content), and doing it
+     again changes nothing; the start of the app does it too;
+  2. a file that is cut, edited, empty or another one's: with the app installed it is made again from the app, and the data stay with the app; with no app
+     installed an install asks and, with no answer, installs nothing and touches nothing; `--use-existing-data` gives the data; one that cannot be read,
+     or is of a newer panpak, is not written over;
+  3. an app removed with its data kept and installed again: no question; with another key: the question;
+  4. the floor of the author stays after a removal, with the data and without them; nothing is kept for an app that never had one;
+  5. `allow-unsafe-versions` removes the warning as it is now: a higher one, or a version that carries it, brings it back;
+  6. protected mode holds for the record by its own path and for the package file, with the installed runtime and by itself;
+  7. `data clear` waits for no copy of the app to run.
+"""
+import fcntl
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+
+import isolation
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from incremental import BIN  # noqa: E402
+
+ID = 'org.example.owner'
+APP = '''#!/bin/sh
+f="$HOME/.config/labels"
+mkdir -p "$HOME/.config"
+echo "LABEL finds: $(cat "$f" 2>/dev/null | tr '\\n' ' ')"
+echo LABEL >> "$f"
+/usr/bin/python3 -I -c 'import socket
+try:
+    socket.create_connection(("127.0.0.1", PORT), timeout=3); print("network open")
+except OSError: print("network closed")'
+'''
+
+
+class Lab:
+    def __init__(self, tmp, runtime):
+        self.tmp = tmp
+        self.env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'),
+                        XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_NO_BACKGROUND='1', PANPAK_TEST_REAL_HOME=str(tmp))
+        for gone in ('WAYLAND_DISPLAY', 'PANPAK_RECOVERY'):
+            self.env.pop(gone, None)
+        self.store = tmp / 'data/panpak'
+        self.app = self.store / 'apps' / ID
+        self.data = self.store / 'userdata' / ID
+        self.owner = self.store / 'userdata/.owners' / ID
+        self.floors = self.store / 'userdata/.floors'
+        self.listener = socket.socket()
+        self.listener.bind(('127.0.0.1', 0))
+        self.listener.listen(16)
+        self.port = self.listener.getsockname()[1]
+        for k in 'ab':
+            self.run(BIN / 'panpak', 'key', 'new', '-o', tmp / f'{k}.key')
+        self.n = 0
+
+    def run(self, *args, ok=True):
+        p = subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        assert (p.returncode == 0) is ok or ok is None, f'{args}: exit {p.returncode}\n{p.stdout}{p.stderr}'
+        return p
+
+    def cli(self, *args, ok=True):
+        return self.run(BIN / 'panpak', *args, ok=ok)
+
+    def pack(self, label, key, revision, floor=0, extra=(), channel=''):
+        self.n += 1
+        tree = self.tmp / f'tree{self.n}'
+        tree.mkdir()
+        (tree / 'hello').write_text(APP.replace('LABEL', label).replace('PORT', str(self.port)))
+        (tree / 'hello').chmod(0o755)
+        (tree / 'panpak.toml').write_text(
+            f'[app]\nid="{ID}"\nname="Owner"\nversion="{revision}.0"\nentry="hello"\n[release]\nrevision={revision}\nfloor={floor}\n{channel}'
+            f'[permissions]\nnetwork=true\nnetwork_allow_tcp=[{self.port}]\n')
+        out = self.tmp / f'{label}-{self.n}.panpak'
+        self.cli('pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', self.tmp / f'{key}.key', '-o', out, *extra)
+        return out
+
+    def install(self, pkg, *extra, ok=True):
+        return self.cli('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', *extra, pkg, ok=ok)
+
+    def start(self, ok=True):
+        return self.run(self.tmp / '.local/bin' / ID, ok=ok)
+
+    def as_before(self):
+        """The store as a panpak from before these files leaves it."""
+        t = self.app / 'trust'
+        t.write_text(''.join(l + '\n' for l in t.read_text().splitlines() if not l.startswith('space=')))
+        if self.owner.exists():
+            self.owner.unlink()
+
+    def picture(self):
+        """Every file of the app: where it is on the disk, its times, its rights and its content."""
+        out = {}
+        for base in (self.data, self.tmp / 'cache/panpak' / ID):
+            for p in sorted([base, *base.rglob('*')]):
+                m = p.lstat()
+                out[str(p)] = (m.st_ino, m.st_dev, m.st_mode, m.st_size, m.st_mtime_ns, m.st_ctime_ns, p.read_bytes() if p.is_file() else b'')
+        return out
+
+    def fields(self):
+        return dict(l.split('=', 1) for l in self.owner.read_text().splitlines() if '=' in l)
+
+
+def migration(lab):
+    a1 = lab.pack('A1', 'a', 1)
+    lab.install(a1)
+    lab.start()
+    pub = lab.fields()['key']
+    lab.as_before()
+    before, trust = lab.picture(), (lab.app / 'trust').read_text()
+    lab.cli('list')
+    assert not lab.owner.exists(), 'a command that only reads wrote the file'
+    lab.cli('hide', ID)
+    assert lab.fields()['key'] == pub and lab.fields()['space'] == ID and lab.owner.stat().st_mode & 0o777 == 0o600
+    assert f'space={ID}' in (lab.app / 'trust').read_text() and trust in (lab.app / 'trust').read_text().replace(f'space={ID}\n', '')
+    assert lab.picture() == before, 'the migration touched a file of the app'
+    first = lab.owner.read_bytes()
+    lab.cli('show', ID)
+    assert lab.owner.read_bytes() == first and lab.picture() == before
+    assert 'A1 finds: A1' in lab.start().stdout
+    print('  an app from before the file: written by the next command, no file of the app touched, the second time nothing changes PASS')
+    return a1, pub
+
+
+def damaged(lab, a1, pub):
+    good = lab.owner.read_text()
+    bad = {'cut': good[:len(good) // 2], 'empty': '', 'edited': good.replace('floor=0', 'floor=3'), 'zeros': '\0' * 300,
+           'of another app': good.replace(ID, 'org.example.other')}
+    for what, text in bad.items():
+        lab.owner.write_text(text)
+        p = lab.cli('doctor', ok=None)
+        assert 'the file is damaged' in p.stdout, (what, p.stdout, p.stderr)
+        before = lab.picture()
+        lab.cli('hide', ID)
+        lab.cli('show', ID)
+        assert lab.owner.read_text() == good, f'{what}: not made again from the installed app'
+        assert lab.owner.with_name(ID + '.unreadable').read_text() == text and lab.picture() == before
+        assert 'the file is damaged' not in lab.cli('doctor', ok=None).stdout
+    # Not written over: a newer format, and a file that is not a file.
+    lab.owner.write_text(good.replace('format=1', 'format=2'))
+    lab.cli('hide', ID)
+    assert 'format=2' in lab.owner.read_text()
+    lab.owner.unlink()
+    lab.owner.symlink_to(lab.tmp / 'a.key')
+    lab.cli('show', ID)
+    assert lab.owner.is_symlink() and 'cannot' not in lab.start().stderr
+    assert 'What to do: check that there is free disk space' in lab.cli('doctor', ok=None).stdout
+    lab.owner.unlink()
+    # A folder that cannot be written: nothing can be counted for sure, so `doctor` looks; the app works.
+    lab.as_before()
+    lab.owner.parent.chmod(0o500)
+    lab.cli('hide', ID)
+    assert not lab.owner.exists() and 'What to do: check that there is free disk space' in lab.cli('doctor', ok=None).stdout
+    assert 'finds:' in lab.start().stdout
+    lab.owner.parent.chmod(0o700)
+    lab.cli('doctor', '--fix', ok=None)
+    assert lab.owner.read_text() == good
+
+    # With no app installed the data are nobody's for sure: they stay closed until a person says so.
+    lab.cli('remove', '--yes', ID)
+    b1 = lab.pack('B1', 'b', 1)
+    lab.install(a1)
+    assert lab.fields()['key'] == pub
+    lab.cli('remove', '--yes', ID)
+    for what, text in {**bad, 'gone': None, 'newer': good.replace('format=1', 'format=2')}.items():
+        for f in lab.owner.parent.glob('*'):
+            f.unlink()
+        if text is not None:
+            lab.owner.write_text(text)
+        before = lab.picture()
+        for pkg in (a1, b1):
+            p = lab.install(pkg, ok=False)
+            assert 'PANPAK-E2013' in p.stderr, (what, p.stderr)
+            assert not (lab.app / 'current').exists() and not (lab.tmp / '.local/bin' / ID).exists() and lab.picture() == before, what
+    # Another author, and a file that is in order.
+    lab.owner.write_text(good)
+    assert 'PANPAK-E2013' in lab.install(b1, ok=False).stderr and lab.owner.read_text() == good
+    lab.owner.write_text(bad['cut'])
+    lab.install(a1, '--use-existing-data')
+    assert lab.fields()['key'] == pub
+    lab.cli('remove', '--yes', ID)
+    lab.install(b1, '--use-existing-data')
+    assert lab.fields()['key'] != pub and 'B1 finds: A1' in lab.start().stdout
+    # An older panpak removed A and installed B where the data of A were: the file is of A, the app is B. Nothing changes while B is there; once it is removed the
+    # data are of neither for sure.
+    lab.owner.write_text(good)
+    t = lab.app / 'trust'
+    t.write_text(''.join(l + '\n' for l in t.read_text().splitlines() if not l.startswith('space=')))
+    lab.cli('hide', ID)
+    lab.cli('show', ID)
+    assert lab.owner.read_text() == good and 'space=' not in t.read_text() and 'KO   Owner' not in lab.cli('doctor', ok=None).stdout
+    lab.cli('remove', '--yes', ID)
+    for pkg in (a1, b1):
+        assert 'PANPAK-E2013' in lab.install(pkg, ok=False).stderr, 'data that two authors used were given to one of them'
+    # The cache alone is data too.
+    cache = lab.tmp / 'cache/panpak' / ID
+    lab.cli('data', 'clear', '--yes', ID)
+    (cache / 'x').mkdir(parents=True)
+    (cache / 'x/file').write_text('of somebody')
+    assert 'PANPAK-E2013' in lab.install(a1, ok=False).stderr
+    # From scratch: the data go, and then nothing is asked.
+    lab.cli('data', 'clear', '--yes', ID)
+    assert not list(lab.owner.parent.iterdir()) and not lab.data.exists() and not lab.floors.exists(), 'something still names the app'
+    lab.install(a1)
+    assert 'finds: \n' in lab.start().stdout
+    print('  a damaged, missing or newer file: made again from the installed app; with no app nothing is installed, opened or deleted until a person says so PASS')
+
+
+def floors(lab, a1):
+    # A package of another channel shows the floor and does not enter: the installed version is below it.
+    fixed = lab.pack('A5', 'a', 5, floor=5)
+    seen = lab.pack('A5beta', 'a', 5, floor=5, channel='channel="beta"\n')
+    lab.install(seen, ok=False)
+    assert lab.fields()['floor'] == '5' and lab.fields()['floor_version'] == '5.0', lab.fields()
+    current = (lab.app / 'current').resolve()
+    for how, cmd in {'the launcher': [lab.tmp / '.local/bin' / ID], 'the record by its path': [BIN / 'panpak-stub', 'run', current],
+                     'the package with the installed runtime': [BIN / 'panpak-stub', 'run', a1], 'the package by itself': [a1]}.items():
+        p = lab.run(*cmd)
+        assert 'network closed' in p.stdout and 'protected mode' in p.stderr, (how, p.stdout, p.stderr)
+    # Removed, with the data and without them: the version of the warning does not come back.
+    for args in ([], ['--purge-data']):
+        p = lab.cli('remove', '--yes', *args, ID)
+        assert ('the author reported a serious problem' in p.stdout) is bool(args), p.stdout
+        p = lab.install(a1, ok=False)
+        assert 'PANPAK-E4003' in p.stderr and f'panpak allow-unsafe-versions {ID}' in p.stderr, p.stderr
+        assert 'network closed' in lab.run(a1).stdout, 'the package file by itself had the network'
+        assert not (lab.app / 'current').exists()
+        lab.install(fixed)
+        assert 'network open' in lab.start().stdout
+    # Another author is not bound by it, and does not see it.
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    kept = [p for p in lab.floors.iterdir()]
+    assert len(kept) == 1 and 'example' not in kept[0].name + kept[0].read_text(), 'the name of a removed app can be read'
+    lab.install(lab.pack('B2', 'b', 1))
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    # A damaged file of the kept floors is not "no warning".
+    text = kept[0].read_text()
+    kept[0].write_text(text.replace('=5,', '=1,'))
+    assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
+    kept[0].write_text(text)
+    print('  the warning of the author holds for every way to start, and after a removal with or without the data; nothing names the app PASS')
+
+    # Set aside, as it is now.
+    assert 'PANPAK-E5004' in lab.cli('allow-unsafe-versions', ID, ok=False).stderr
+    p = lab.cli('allow-unsafe-versions', '--yes', ID)
+    assert 'access to the internet' in p.stdout
+    assert 'no warning' in lab.cli('allow-unsafe-versions', '--yes', ID, ok=False).stderr
+    lab.install(a1)
+    assert 'network open' in lab.start().stdout
+    # The same floor seen again by a check of the updates changes nothing after it was set aside for the installed app.
+    lab.install(seen, ok=False)
+    assert 'network open' in lab.start().stdout and lab.fields()['waived_floor'] == '5', 'the same warning came back by itself'
+    # A higher one holds.
+    lab.install(lab.pack('A6beta', 'a', 6, floor=6, channel='channel="beta"\n'), ok=False)
+    assert 'network closed' in lab.start().stdout
+    p = lab.cli('allow-unsafe-versions', '--yes', ID)
+    assert 'before 6.0' in p.stdout, p.stdout
+    assert 'network open' in lab.start().stdout
+    # Removed and installed again, with the data and without them: what the person said stays said.
+    for args in ([], ['--purge-data']):
+        lab.cli('remove', '--yes', *args, ID)
+        lab.install(a1)
+        assert 'network open' in lab.start().stdout
+    # So does the same one once a version that carries it was installed.
+    six = lab.pack('A6', 'a', 6, floor=6)
+    lab.install(six)
+    assert 'waived_floor' not in lab.fields(), lab.fields()
+    assert 'PANPAK-E4003' in lab.install(a1, '--allow-downgrade', ok=False).stderr
+    lab.cli('allow-unsafe-versions', '--yes', ID)
+    lab.install(a1, '--allow-downgrade')
+    assert 'network open' in lab.start().stdout
+    print('  allow-unsafe-versions: only the warning of that moment; a higher one, or a version that carries it, brings it back PASS')
+
+
+def first_use(lab, a1):
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    for f in lab.owner.parent.glob('*'):
+        f.unlink()
+    lab.run(a1)
+    assert lab.fields()['key'] and lab.data.exists(), 'the first start of a package file did not say whose the data are'
+    lab.install(a1)
+    assert 'A1 finds: A1' in lab.start().stdout
+    # A copy that runs keeps `data clear` away.
+    with open(isolation.app_runtime_dir(lab.env['XDG_RUNTIME_DIR'], ID) / 'lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        p = lab.cli('data', 'clear', '--yes', ID, ok=False)
+        assert 'PANPAK-E2002' in p.stderr and (lab.data / '.config/labels').exists(), p.stderr
+    print('  data of a package file started by itself are found by the install; `data clear` does not run under a copy of the app PASS')
+
+
+
+def by_a_start(lab):
+    """Last: the work after a start goes on beside the test."""
+    # The start of the app does it too, beside itself: with the panpak of the store, and when the work after a start is not turned off.
+    pub = lab.fields()['key']
+    lab.as_before()
+    del lab.env['PANPAK_NO_BACKGROUND']
+    lab.start()
+    lab.env['PANPAK_NO_BACKGROUND'] = '1'
+    for _ in range(100):
+        if lab.owner.exists() and 'space=' in (lab.app / 'trust').read_text():
+            break
+        subprocess.run(['sleep', '0.1'], check=True)
+    assert lab.fields()['key'] == pub, 'the start did not write it'
+    print('  a start writes the file of an app that has none, beside itself PASS')
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='panpak-owner-') as tmp:
+        tmp = Path(tmp)
+        isolation.require_isolated_home(tmp, tmp)
+        runtime = isolation.runtime_dir('owner-rt-')
+        lab = Lab(tmp, runtime)
+        a1, pub = migration(lab)
+        damaged(lab, a1, pub)
+        floors(lab, a1)
+        first_use(lab, a1)
+        by_a_start(lab)
+    print('data owner PASS')
+
+
+if __name__ == '__main__':
+    main()

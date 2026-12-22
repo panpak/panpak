@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Panpak remembers which app its data belongs to after the app is removed** (PANPAK-FORMAT.md §6.11). The key of an app went away with it, so a package of another author with the same id was given the
+  data that had stayed. The key is now kept beside the data, in `userdata/.owners`. `panpak install` gives the data only to a package of the same key, or of one that continues it, or after a yes at the terminal or
+  `--use-existing-data`; otherwise nothing is installed (`PANPAK-E2013`). Apps that are installed already get the file by themselves: no data are read, copied or moved. A damaged file never opens
+  the data to another app and never deletes anything; `doctor` says when it could not be written. Known limit: a package file started by itself still opens the data of its id.
+- **The warning of an author about unsafe versions stays after the app is removed**, also with `--purge-data`: such a version is not installed again. New command `panpak allow-unsafe-versions`, which says
+  what it means, asks, and removes the warning as it is at that moment; a new warning, or a version that carries this one, brings it back.
+- **Protected mode is decided by the signed id and key of the app, not by how it is started**: the record of the store or the package file by its own path no longer run with the network. `panpak data
+  clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
+- **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
+  another test (1 of 240 starts in a trial, none with an id for each home).
 - **A screen reader that starts after an app can read it.** The two rules that let an app hear that a screen reader has started named the signal where the
   bus name of the sender goes, so the proxy of the accessibility bus dropped both signals. An app that was already open stayed silent in Orca until it was started again. A test
   now compares the whole text of the rules. Measured on Ubuntu 24.04 with Orca 46.1, three runs each, app first and Orca after: with a GTK 4 app and with a Qt 6

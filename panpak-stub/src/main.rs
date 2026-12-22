@@ -3266,10 +3266,14 @@ fn opens_writable(app_args: &[String]) -> bool {
 /// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
 /// never stops the start.
 fn protected_pre(pkg: &Path, app_args: &[String]) {
-    let Some((id, apps)) = installed_app_id(pkg) else {
-        return;
-    };
-    if !panpak_core::release::is_marked_protected(&apps.join(&id)) {
+    if let Some((id, apps)) = installed_app_id(pkg) {
+        ask_protected(&id, &apps, app_args);
+    }
+}
+
+/// The question and the message of protected mode for the app `id` of the folder `apps` of the store.
+fn ask_protected(id: &str, apps: &Path, app_args: &[String]) {
+    if !panpak_core::release::is_marked_protected(&apps.join(id)) {
         return;
     }
     let with_file = opens_writable(app_args);
@@ -3281,7 +3285,7 @@ fn protected_pre(pkg: &Path, app_args: &[String]) {
         return;
     };
     let mut cmd = Command::new(panpak);
-    cmd.args(["protected-start", &id]);
+    cmd.args(["protected-start", id]);
     if with_file {
         cmd.arg("--with-file");
     }
@@ -3292,10 +3296,30 @@ fn protected_pre(pkg: &Path, app_args: &[String]) {
 /// read in memory with no network (not a port) and no program that the app wrote, unless the person turned the internet back on (then the network the app
 /// asked for stays, the programs do not), and it may not open addresses (they are a way out for data) unless the person turned the internet back on.
 /// Nothing signed is touched. Returns `Some(internet_back_on)` when the app is in the mode. One small file is read at every start; the rest happens only here.
-fn protected_start(man: &mut panpak_core::Manifest, pkg: &Path) -> Option<bool> {
-    let (id, apps) = installed_app_id(pkg)?;
-    let appdir = apps.join(&id);
+/// The app is the one of the signed id, not of the path that was given: a record named by its own path, or a package file of the installed app, is held to the
+/// same floor as a start from the menu. Where the package is not of the installed app, the floor is the one kept for its key beside the data (`owners`): nobody can be
+/// asked there, so the internet stays off, also when what is kept cannot be read.
+fn protected_start(man: &mut panpak_core::Manifest, store: &Path) -> Option<bool> {
+    let appdir = store.join("apps").join(&man.app.id);
     let rev = man.release.as_ref().map(|r| r.revision)?;
+    if !panpak_core::trust::is_pinned_key(&appdir, man) {
+        let floor = panpak_core::owners::floor_without_app(store, man);
+        if floor.is_ok_and(|f| rev >= f) {
+            return None;
+        }
+        if let Some(p) = man.permissions.as_mut() {
+            panpak_core::release::protect(p, false);
+        }
+        let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+        eprintln!(
+            "panpak: {}",
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::PROTECTED_LINE),
+                &[("name", name)]
+            )
+        );
+        return Some(false);
+    }
     panpak_core::release::protected_floor(&appdir, rev)?;
     let back_on = panpak_core::release::internet_is_back_on(&appdir);
     if let Some(p) = man.permissions.as_mut() {
@@ -3622,7 +3646,7 @@ fn real_main() -> Result<()> {
     if installed_mode {
         background_work(&pkg);
     }
-    let early = if installed_mode {
+    let mut early = if installed_mode {
         start_lock(&pkg)?
     } else {
         None
@@ -3672,11 +3696,33 @@ fn real_main() -> Result<()> {
     let (mut man, raw_index) = verify(&mut f, &ft)?;
     panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
     // In protected mode: no network, no written programs, no addresses (see `protected_start`).
-    let protected = if installed_mode {
-        protected_start(&mut man, &pkg)
-    } else {
-        None
-    };
+    let data_store = dirs::data_dir().context("no data dir")?.join("panpak");
+    let by_path = installed_mode && installed_app_id(&pkg).is_some();
+    // A start that does not name the installed app by its path was not asked anything above.
+    if !by_path
+        && panpak_core::trust::is_pinned_key(&data_store.join("apps").join(&man.app.id), &man)
+    {
+        ask_protected(&man.app.id, &data_store.join("apps"), &app_args);
+    }
+    let protected = protected_start(&mut man, &data_store);
+    // A package file run by itself takes the lock of the copies here, before it makes or reads a folder of the app: `panpak remove` and `panpak data clear` hold it while
+    // they delete them. With no data and no owner, this package is the owner of what it will write.
+    if early.is_none() {
+        if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            early = Some(sharedtmp::early_lock(&rt, &man.app.id).map_err(lock_busy)?);
+        }
+    }
+    if !installed_mode {
+        let package = panpak_core::record::signed_hash_of(&pkg).map(|h| hex(&h))?;
+        if let Err(e) = panpak_core::owners::first_use(&data_store, &man, &package) {
+            if panpak_core::debug_enabled() {
+                eprintln!("panpak: the owner of the data of {}: {e:#}", man.app.id);
+            }
+        }
+    }
     {
         use panpak_core::{
             i18n::{fill, tr},
@@ -3760,6 +3806,15 @@ fn real_main() -> Result<()> {
         // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
         // the app was installed). An app installed with --force-host is not refused for them.
         start_host_check(&man, pinned.forced_host)?;
+        // An app from before the file of the owner (`owners`): written once, beside this start and never before it. Its data stay where they are.
+        let panpak = store.join("bin/panpak");
+        if pinned.space.is_none()
+            && std::env::var_os("PANPAK_NO_BACKGROUND").is_none()
+            && panpak.exists()
+            && panpak_core::owners::failures(&store, &man.app.id) < panpak_core::owners::TRIES
+        {
+            spawn_detached(&panpak, &["sync-owner", &man.app.id]);
+        }
     } else {
         start_host_check(&man, false)?;
         eprintln!(
@@ -6682,7 +6737,10 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let appdir = root.join("apps/org.example.hello");
         fs::create_dir_all(&appdir).unwrap();
-        let current = appdir.join("current");
+        let pinned = |key: &str| {
+            panpak_core::trust::modify(&appdir, |s| s.roots = vec![key.to_string()]).unwrap()
+        };
+        pinned("ed25519:AAAA");
         let manifest = || -> panpak_core::Manifest {
             let text = fake_toml(
                 "ed25519:AAAA",
@@ -6696,11 +6754,11 @@ mod tests {
         };
         let asked = (Some(true), Some(vec![443]), Some(true));
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &current), None);
+        assert_eq!(protected_start(&mut m, &root), None);
         assert_eq!(net(&m), asked, "no floor seen: left alone");
         panpak_core::release::note_floor(&appdir, 1).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &current), None);
+        assert_eq!(protected_start(&mut m, &root), None);
         assert_eq!(
             net(&m),
             asked,
@@ -6708,18 +6766,16 @@ mod tests {
         );
         panpak_core::release::note_floor(&appdir, 2).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &current), Some(false));
+        assert_eq!(protected_start(&mut m, &root), Some(false));
         assert_eq!(net(&m), (Some(false), None, Some(false)));
         panpak_core::release::set_internet_back_on(&appdir, true).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &current), Some(true));
+        assert_eq!(protected_start(&mut m, &root), Some(true));
         assert_eq!(net(&m), (Some(true), Some(vec![443]), Some(false)));
-        // A path that is not an installed app is not touched, whatever files lie around.
+        // The floor is that of the author who signed the installed app: a package of another key is not judged by it.
+        pinned("ed25519:BBBB");
         let mut m = manifest();
-        assert_eq!(
-            protected_start(&mut m, &root.join("somewhere/else.panpak")),
-            None
-        );
+        assert_eq!(protected_start(&mut m, &root), None);
         assert_eq!(net(&m), asked);
         let _ = fs::remove_dir_all(&root);
     }

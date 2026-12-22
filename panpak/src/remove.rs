@@ -107,7 +107,7 @@ pub(crate) fn clean(s: &str) -> String {
         .collect()
 }
 
-fn human(b: u64) -> String {
+pub(crate) fn human(b: u64) -> String {
     const U: [&str; 4] = ["KiB", "MiB", "GiB", "TiB"];
     if b < 1024 {
         return format!("{b} B");
@@ -325,7 +325,9 @@ impl Ctx {
             } else if let Ok(d) = apps.open_dir(OsStr::new(id)) {
                 let state = read_text(&d, OsStr::new(panpak_core::trust::FILE))
                     .map(|t| panpak_core::trust::State::parse(&t));
-                floor_seen = state.as_ref().map_or(0, |s| s.floor);
+                floor_seen = state.as_ref().map_or(0, |s| {
+                    panpak_core::owners::effective(s.floor, s.waived_floor)
+                });
                 if let Some(s) = &state {
                     f.updates_source = s.source.clone();
                 }
@@ -853,7 +855,13 @@ fn recover_removals(ctx: &Ctx) {
             }
         });
         let mut done = Vec::new();
-        let result = match journal.as_deref().map(Journal::parse) {
+        let journal = journal.as_deref().map(Journal::parse);
+        // The key and the floor of the app go with its folder and its record: beside its data first. A panpak from before those files may have been stopped here.
+        if let (Some(Ok(j)), true, Ok(s)) = (&journal, has_app, crate::store_dir()) {
+            let app = s.join("removing").join(&entry).join("app");
+            let _ = panpak_core::owners::before_removal(&s, &j.app_id, &app);
+        }
+        let result = match journal {
             Some(Ok(j)) => finish_journal(ctx, &j, &mut done).map(|()| Some(j.app_id)),
             Some(Err(e)) => Err(e),
             None => Ok(None),
@@ -1207,6 +1215,19 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
     }
 
+    // The key of the app and the warnings of its author, which go with the store folder: beside the data first. Trouble does not keep a person from removing an app.
+    let store_path = crate::store_dir()?;
+    if facts.in_apps {
+        let appdir = store_path.join("apps").join(id);
+        if let Err(e) = panpak_core::owners::before_removal(&store_path, id, &appdir) {
+            if appdir.join("current").exists() {
+                kept.push(format!(
+                    "Panpak could not write down which app this data belongs to ({e:#}): installing the app again will ask"
+                ));
+            }
+        }
+    }
+
     // 1. What the desktop knows of the app.
     remove_integration(id, &mut removed, &mut kept)?;
 
@@ -1314,6 +1335,15 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                     removed.push("the \"in use\" mark".to_string());
                 }
             }
+        }
+    }
+
+    if purge && problems.is_empty() {
+        if let Err(e) = panpak_core::owners::after_data_deleted(&store_path, id) {
+            problems.push(format!("{e:#}"));
+        }
+        if panpak_core::owners::any_kept_holds(&store_path, id) {
+            kept.push(tr(m::REMOVE_WARNING_KEPT).into_owned());
         }
     }
 

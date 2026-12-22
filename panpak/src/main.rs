@@ -47,8 +47,8 @@ use std::{
 fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
-  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -691,7 +691,8 @@ fn installed_release(
         channel: rel.channel.clone(),
         signed: panpak_core::record::signed_hash_of(record)?,
         history,
-        floor: panpak_core::release::seen_floor(appdir).max(rel.floor),
+        floor: panpak_core::release::seen_floor(appdir)
+            .max(panpak_core::release::unless_waived(appdir, rel.floor)),
     })
 }
 
@@ -764,7 +765,7 @@ fn cmd_update(
         .context("[trust] has no root")?
         .trim()
         .to_string();
-    let followed = panpak_core::trust::follow(app_id, &pin, new_trust)?;
+    let (followed, recovered) = panpak_core::trust::follow_steps(app_id, &pin, new_trust)?;
     ensure!(
         man.app.id == app_id,
         "remote id differs from the installed app"
@@ -804,7 +805,7 @@ fn cmd_update(
         .release
         .as_ref()
         .context("the remote manifest has no [release]")?;
-    panpak_core::release::note_release(&appdir, rel.floor, rel.revision)?;
+    panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
     // The floor may have put the installed version in protected mode (or taken it out): the mark and the menu follow.
     if panpak_core::release::sync_protected(
         &appdir,
@@ -813,8 +814,11 @@ fn cmd_update(
         refresh_menu_entry(app_id);
     }
     let standing = {
-        let installed =
+        let mut installed =
             installed_release(&store, &appdir, &current_pkg, &old_man, &old_ft.root, false)?;
+        if recovered {
+            installed.floor = rel.floor; // see `cmd_apply`
+        }
         let remote_signed =
             panpak_core::release::signed_hash(ft.version, ft.flags, &ft.root, &man_b);
         panpak_core::release::check_entering(&installed, rel, &remote_signed, allow)?
@@ -1185,7 +1189,7 @@ fn cmd_apply(
     // The key of the staged version is the pin or a succession that the pin signed: checked again here, not trusted from the staging.
     let pin = pinned(&appdir)?;
     let new_trust = panpak_core::trust::require(man)?;
-    let followed = panpak_core::trust::follow(app_id, &pin, new_trust)?;
+    let (followed, recovered) = panpak_core::trust::follow_steps(app_id, &pin, new_trust)?;
     // Set when the keys change: the root and the recovery commitment that the app pins from now on.
     let rotated_to: Option<(String, String)> = (followed > 0).then(|| {
         (
@@ -1205,14 +1209,14 @@ fn cmd_apply(
             .context("the staged record has no [release]")?;
         let checked = (|| -> Result<panpak_core::release::Standing> {
             was_protected = panpak_core::release::is_marked_protected(&appdir);
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision)?;
+            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
             if panpak_core::release::sync_protected(
                 &appdir,
                 old_man.release.as_ref().map_or(0, |r| r.revision),
             )? {
                 refresh_menu_entry(app_id);
             }
-            let installed = installed_release(
+            let mut installed = installed_release(
                 &store,
                 &appdir,
                 &current_rec,
@@ -1220,6 +1224,11 @@ fn cmd_apply(
                 &old.footer.root,
                 true,
             )?;
+            // The author took the app back with the recovery key: the floors before it may be of the thief (one above every version would close the app to its
+            // author), the one that the installed version carries too. The one of the new package counts, and it is the one kept below, with the new key.
+            if recovered {
+                installed.floor = rel.floor;
+            }
             let standing = panpak_core::release::check_entering(
                 &installed,
                 rel,
@@ -1311,6 +1320,10 @@ fn cmd_apply(
         panpak_core::trust::modify(&appdir, |st| st.roots = vec![pin.root.clone(), k.clone()])?;
         panpak_core::failpoint!("apply.pin_both");
     }
+    // Before the version is in place: a stop here leaves a warning that holds, never one that was set aside for a version that is gone.
+    if let Some(rel) = &man.release {
+        panpak_core::release::entered(&appdir, rel.floor)?;
+    }
     panpak_core::durable::replace_symlink(&current_rec, &appdir.join("previous"))?;
     panpak_core::failpoint!("apply.previous_linked");
     panpak_core::durable::replace_symlink(&staged, &current_link)?;
@@ -1324,6 +1337,11 @@ fn cmd_apply(
             st.roots = vec![k.clone()];
             st.recovery = Some(rec.clone());
             st.switch_note = switch_note.clone();
+            if let (true, Some(rel)) = (recovered, &man.release) {
+                (st.floor, st.seen_revision, st.waived_floor) = (rel.floor, rel.revision, 0);
+                st.floor_version =
+                    (rel.floor == rel.revision).then(|| remove::clean(&man.app.version));
+            }
         })?;
         let msg = if *rec != pin.recovery {
             panpak_core::messages::KEY_RECOVERED
@@ -2047,7 +2065,7 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         let installed_floor = panpak_core::record::open_verified(&cur_t)
             .ok()
             .and_then(|o| o.manifest.release.map(|r| r.floor))
-            .unwrap_or(0);
+            .map_or(0, |f| panpak_core::release::unless_waived(&appdir, f));
         panpak_core::release::check_rollback(
             panpak_core::release::seen_floor(&appdir).max(installed_floor),
             prev_rev,
@@ -8534,6 +8552,119 @@ fn accept_new_permissions(
     )
 }
 
+fn data_refused(app_id: &str) -> anyhow::Error {
+    use panpak_core::i18n::{fill, tr};
+    coded(
+        ErrorCode::E2013,
+        fill(
+            &tr(panpak_core::messages::DATA_REFUSED),
+            &[("id", app_id.to_string())],
+        ),
+    )
+}
+
+/// There are data of the id, and nothing says that they are of the package that is being installed: only a person at a terminal gives them to it (`--yes` is no
+/// answer to this, `--use-existing-data` is). A no installs nothing and touches nothing.
+fn ask_for_data(app_id: &str, yes: bool) -> Result<()> {
+    use panpak_core::i18n::{fill, tr};
+    if yes {
+        return Err(data_refused(app_id));
+    }
+    let bytes = panpak_core::app_dirs(app_id)?
+        .roots()
+        .iter()
+        .map(|d| tree_bytes(d))
+        .sum();
+    let question = fill(
+        &tr(panpak_core::messages::DATA_ASK),
+        &[("id", app_id.to_string()), ("size", remove::human(bytes))],
+    );
+    confirm(&question, false, ErrorCode::E2013, "the data").map_err(|_| data_refused(app_id))
+}
+
+fn tree_bytes(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => tree_bytes(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// `panpak allow-unsafe-versions [--yes] <app-id>`: set aside the floor that the author of the app gave, as it is now. A higher one holds again, and so does this
+/// one when a version that carries it is installed (`release::entered`). It is also the way out of a floor that a thief of the key set.
+fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m, owners, trust,
+    };
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
+    let _app_lock = panpak_core::applock::lock(&store, app_id)?;
+    let appdir = store.join("apps").join(app_id);
+    let man = installed_manifest(&appdir);
+    let mut owner = match owners::read(&store, app_id) {
+        owners::Found::Owner(o) => Some(o),
+        _ => None,
+    };
+    let (floor, version) = match (&man, &owner) {
+        (Some(_), _) => trust::read(&appdir).map_or((0, None), |s| {
+            (
+                owners::effective(s.floor, s.waived_floor),
+                s.floor_version.clone(),
+            )
+        }),
+        (None, Some(o)) => (
+            owners::effective(o.floor, o.waived_floor),
+            o.floor_version.clone(),
+        ),
+        (None, None) => (0, None),
+    };
+    if floor == 0 && !owners::any_kept_holds(&store, app_id) {
+        bail!(
+            "{}",
+            fill(&tr(m::UNSAFE_NOTHING), &[("id", app_id.to_string())])
+        );
+    }
+    let name = man
+        .as_ref()
+        .map_or_else(|| app_id.to_string(), |x| remove::clean(&x.app.name));
+    let question = match version.filter(|_| floor > 0) {
+        Some(v) => fill(
+            &tr(m::UNSAFE_ASK),
+            &[("name", name.clone()), ("version", v)],
+        ),
+        None => fill(&tr(m::UNSAFE_ASK_SOME), &[("name", name.clone())]),
+    };
+    if yes {
+        // What it means is said to a script too.
+        println!("{question}");
+    }
+    confirm(&question, yes, ErrorCode::E1003, "removal of the warning")?;
+    if let Some(x) = &man {
+        trust::modify(&appdir, |s| s.waived_floor = s.floor)?;
+        panpak_core::release::set_internet_back_on(&appdir, false)?;
+        panpak_core::release::sync_protected(
+            &appdir,
+            x.release.as_ref().map_or(0, |r| r.revision),
+        )?;
+        refresh_menu_entry(app_id);
+        // The word of the person is in the trust record: the file beside the data follows, now or at a later command.
+        let _ = owners::sync(&store, app_id);
+    } else if let Some(o) = owner.as_mut() {
+        o.waived_floor = o.floor;
+        owners::write(&store, o)?;
+    }
+    owners::waive_kept(&store, app_id)?;
+    println!("{}", fill(&tr(m::UNSAFE_DONE), &[("name", name)]));
+    Ok(())
+}
+
 /// The manifest of the version installed now, if there is one.
 fn installed_manifest(appdir: &Path) -> Option<panpak_core::Manifest> {
     let rec = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
@@ -8557,7 +8688,12 @@ fn cmd_data(action: &str, app_id: &str, yes: bool) -> Result<()> {
                 println!("  {}", root.display());
             }
             confirm("Delete them?", yes, ErrorCode::E1003, "deletion")?;
+            // The locks of a removal: no start makes the folders again while they go, and no copy of the app is using them.
+            let store = store_dir()?;
+            let _app_lock = panpak_core::applock::lock(&store, app_id)?;
+            let _copies = remove::lock_no_copies(app_id, "the deletion of its data")?;
             let removed = dirs.clear()?;
+            panpak_core::owners::after_data_deleted(&store, app_id)?;
             println!("deleted {} folder(s)", removed.len());
             Ok(())
         }
@@ -8671,6 +8807,8 @@ pub struct FirstKey<'a> {
     pub trust_first: bool,
     /// Show the key and its fingerprint even when the domain of the author confirms it.
     pub show_key: bool,
+    /// Give the data that are there to the app, also when nothing says that they are of it (`--use-existing-data`).
+    pub use_data: bool,
 }
 
 /// The host that updates come from, as the author wrote it in `[update].url`.
@@ -8962,6 +9100,8 @@ fn cmd_install(
     // The user folders the manifest asks for, found now in the real user-dirs.dirs.
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(&man);
     let mut new_pin = false;
+    // Whether a person gave the data that are there to the package.
+    let mut agreed = first.use_data;
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
@@ -8977,7 +9117,7 @@ fn cmd_install(
                 .as_ref()
                 .context("the package has no [release]")?;
             was_protected = panpak_core::release::is_marked_protected(&appdir);
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision)?;
+            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
             if panpak_core::release::sync_protected(
                 &appdir,
                 old.release.as_ref().map_or(0, |r| r.revision),
@@ -9034,6 +9174,24 @@ fn cmd_install(
             )?;
         }
     } else {
+        // What the author said of the versions of this app holds after a removal too, and nobody is asked anything for a version that does not enter.
+        let rel = man
+            .release
+            .as_ref()
+            .context("the package has no [release]")?;
+        if rel.revision < panpak_core::owners::floor_without_app(&store, &man)? {
+            return Err(coded(
+                ErrorCode::E4003,
+                fill(
+                    &tr(panpak_core::messages::UNSAFE_REFUSED),
+                    &[
+                        ("name", remove::clean(&man.app.name)),
+                        ("id", man.app.id.clone()),
+                    ],
+                ),
+            ));
+        }
+        let data_state = panpak_core::owners::data_for(&store, &man)?;
         println!("app: {} {} ({})", man.app.id, man.app.name, man.app.version);
         // Who stands behind the key is asked of the domain before anything else is shown or done: the answer leads the prompt.
         let domain = confirm_domain(&store, &man, key);
@@ -9139,6 +9297,11 @@ fn cmd_install(
                 "installation cancelled: key not trusted"
             );
         }
+        // The last question, once the key is trusted: nobody gives data to an app that is not installed in the end.
+        if data_state == panpak_core::owners::Data::Unproven && !agreed {
+            ask_for_data(&man.app.id, yes)?;
+            agreed = true;
+        }
         new_pin = true;
     }
     // The app is made ready now: the tree, the farm and the cache of the resolution (the first start has nothing left to make), with the
@@ -9180,14 +9343,40 @@ fn cmd_install(
             .release
             .as_ref()
             .context("the package has no [release]")?;
+        // The questions and the download took time: a package file started by itself may have written data meanwhile.
+        if !agreed
+            && panpak_core::owners::data_for(&store, &man)? == panpak_core::owners::Data::Unproven
+        {
+            return Err(data_refused(&man.app.id));
+        }
+        // What was known of this owner before the app was removed. The file of another owner goes now, before the pin: a stop here leaves data that nobody claims,
+        // and the next install asks.
+        let known = match panpak_core::owners::read(&store, &man.app.id) {
+            panpak_core::owners::Found::Owner(o) if o.is_owner(&man) => Some(o),
+            _ => None,
+        };
+        if known.is_none() {
+            panpak_core::owners::hand_over(&store, &man.app.id)?;
+        }
+        let kept = panpak_core::owners::kept_for(&store, &man)?;
+        panpak_core::failpoint!("install.owner_cleared");
         panpak_core::trust::modify(&appdir, |st| {
             st.roots = vec![key.trim().to_string()];
             st.recovery = Some(new_trust.recovery.clone());
             st.source = panpak_core::trust::SOURCE_AUTHOR.to_string();
-            st.floor = st.floor.max(rel.floor);
-            st.seen_revision = st.seen_revision.max(rel.revision);
+            if let Some(o) = known.as_ref().and_then(|o| o.warnings_for(&man)) {
+                st.floor = o.floor;
+                st.floor_version = o.floor_version.clone();
+                st.waived_floor = o.waived_floor;
+                st.seen_revision = st.seen_revision.max(o.seen_revision);
+            }
+            if kept.floor > st.floor {
+                (st.floor, st.floor_version) = (kept.floor, None);
+                st.waived_floor = kept.waived;
+            }
             st.forced_host = host_forced;
         })?;
+        panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
     } else {
         panpak_core::trust::modify(&appdir, |st| {
             st.switch_note = switch_note.clone();
@@ -9215,10 +9404,19 @@ fn cmd_install(
     icons::forget_legacy_told(&store, &man.app.id);
     // current -> record: launchers follow it, update/rollback move it.
     let current = appdir.join("current");
+    if let Some(rel) = &man.release {
+        panpak_core::release::entered(&appdir, rel.floor)?; // before the version is in place, as in `cmd_apply`
+    }
     panpak_core::durable::replace_symlink(&dest, &current)?;
     panpak_core::starts::reset_failed(&appdir);
     mark("record and current link written");
     panpak_core::failpoint!("install.current_linked");
+    // Whose the data are, from now on. A failure is not one of the install: every later command tries again, and `doctor` says it.
+    if let Err(e) = panpak_core::owners::sync(&store, &man.app.id) {
+        if panpak_core::debug_enabled() {
+            eprintln!("panpak: the owner of the data of {}: {e:#}", man.app.id);
+        }
+    }
     if let Some(apps) = appdir.parent() {
         panpak_core::durable::fsync_dir(apps)?;
     }
@@ -9835,6 +10033,52 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         Err(_) => {
             println!("NOTE no runtime is installed yet: the first `panpak install` installs it")
         }
+    }
+    // Whose the data of an app are: said when it cannot be written now, when the file is damaged, and when it was tried more than once. With `--fix` the work is done first.
+    for id in protected::installed_ids() {
+        use panpak_core::{
+            i18n::{fill, tr},
+            messages as m,
+            owners::{self, State},
+        };
+        if fix {
+            owners::sync_quietly(&store, &id);
+        }
+        let (why, how) = match owners::state(&store, &id) {
+            State::Good => continue,
+            State::Waiting(n) if n < 2 => {
+                if details {
+                    println!("NOTE {id}: Panpak has not written down yet which app this data belongs to; the next start of the app does it");
+                }
+                continue;
+            }
+            State::OfAnother => {
+                if details {
+                    println!("NOTE {id}: this data belonged to another app with the same id; an older Panpak installed this one in its place");
+                }
+                continue;
+            }
+            State::Waiting(_) => (
+                tr(m::OWNER_WHY_UNKNOWN).into_owned(),
+                tr(m::DOCTOR_OWNER_FIX),
+            ),
+            State::Damaged => (
+                tr(m::OWNER_WHY_DAMAGED).into_owned(),
+                tr(m::DOCTOR_OWNER_FIX),
+            ),
+            State::Blocked(e) => (e, tr(m::DOCTOR_OWNER_DISK)),
+        };
+        let name = installed_manifest(&store.join("apps").join(&id))
+            .map_or_else(|| id.clone(), |x| remove::clean(&x.app.name));
+        let path = owners::userdata(&store).join(owners::OWNERS);
+        let how = fill(&how, &[("path", path.display().to_string())]);
+        line(
+            false,
+            &fill(
+                &tr(m::DOCTOR_OWNER),
+                &[("name", name), ("why", why), ("how", how)],
+            ),
+        );
     }
     // The apps that are in protected mode (a floor above the installed version): a fixed state, said at every `doctor`, with the way out.
     for l in protected::doctor_lines() {
@@ -10735,7 +10979,19 @@ fn main() {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(floorcheck::main(&args));
     }
-    if let Err(e) = real_main() {
+    let done = real_main();
+    // Whatever the command changed of the key or of the floor of an app is written beside its data too, and an app from before these files gets its own. Apart from
+    // the result of the command, which it never changes.
+    if may_update_store(&std::env::args().collect::<Vec<_>>()) {
+        if let Ok(store) = store_dir() {
+            for id in protected::installed_ids() {
+                if panpak_core::owners::needs_sync(&store, &id) {
+                    panpak_core::owners::sync_quietly(&store, &id);
+                }
+            }
+        }
+    }
+    if let Err(e) = done {
         if panpak_core::is_storage_full(&e) {
             eprintln!("out of space: free disk space and retry");
         }
@@ -10765,6 +11021,7 @@ fn may_update_store(args: &[String]) -> bool {
             | "desktop-integration"
             | "keep-previous"
             | "allow-internet"
+            | "allow-unsafe-versions"
             | "protected-action"
             | "background",
         ) => true,
@@ -11401,6 +11658,24 @@ fn real_main() -> Result<()> {
                 background::cmd_background(id, force, after_start, at_exit, insecure)
             }
         }
+        Some("allow-unsafe-versions") => {
+            let (mut yes, mut id) = (false, None);
+            for a in &args[2..] {
+                match a.as_str() {
+                    "--yes" => yes = true,
+                    x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
+                    x => id = Some(x),
+                }
+            }
+            cmd_allow_unsafe(id.ok_or_else(|| coded(ErrorCode::E5002, "allow-unsafe-versions <app-id>"))?, yes)
+        }
+        // Started by the stub, detached, for an app that does not name its space yet (never by a person).
+        Some("sync-owner") => {
+            let id = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "sync-owner <app-id>"))?;
+            panpak_core::validate_app_id(id)?;
+            panpak_core::owners::sync_quietly(&store_dir()?, id);
+            Ok(())
+        }
         Some("allow-internet") => {
             let (mut undo, mut yes, mut ask, mut id) = (false, false, false, None);
             for a in &args[2..] {
@@ -11618,6 +11893,7 @@ fn real_main() -> Result<()> {
             let mut switch_channel = false;
             let mut expect_key: Option<&str> = None;
             let mut trust_first = false;
+            let mut use_data = false;
             let mut show_key = false;
             let mut runtime = None;
             let mut pkg = None;
@@ -11636,6 +11912,10 @@ fn real_main() -> Result<()> {
                     }
                     "--trust-first-key" => {
                         trust_first = true;
+                        i += 1;
+                    }
+                    "--use-existing-data" => {
+                        use_data = true;
                         i += 1;
                     }
                     "--show-key" => {
@@ -11699,7 +11979,7 @@ fn real_main() -> Result<()> {
                 accept_new,
                 runtime.map(Path::new),
                 panpak_core::release::Allow { downgrade: allow_down, switch_channel, force_host },
-                FirstKey { expect: expect_key, trust_first, show_key },
+                FirstKey { expect: expect_key, trust_first, show_key, use_data },
             )?;
             Ok(())
         }

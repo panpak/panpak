@@ -60,9 +60,15 @@ fn text(o: &Output) -> String {
     )
 }
 
+/// The tests of this file run one at a time: each has a home of its own, but the id of the app is the same, and the shared `/tmp` and `/dev/shm` of an app are named by
+/// the user and the id. The first copy of an app empties them, also while another test is mounting them.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Lab {
     home: PathBuf,
     key: PathBuf,
+    /// Last, so that the home is gone when the next test begins.
+    _turn: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Drop for Lab {
@@ -79,6 +85,7 @@ impl Drop for Lab {
 }
 
 fn lab(name: &str) -> Lab {
+    let turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let home =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("host-{name}-{}", std::process::id()));
     let _ = Command::new("chmod")
@@ -104,7 +111,11 @@ fn lab(name: &str) -> Lab {
     let stub = home.join("stub");
     fs::write(&stub, "#!/bin/sh\necho 1\n").unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    Lab { home, key }
+    Lab {
+        home,
+        key,
+        _turn: turn,
+    }
 }
 
 impl Lab {

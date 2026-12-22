@@ -223,9 +223,15 @@ fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
 /// before the first one that the pin can start are history and are ignored; a step of the root must start from the root that was, and keeps the commitment; a step
 /// of the recovery key reveals a key whose hash is the commitment that was, and sets the next one. Returns the steps that were followed (`0` when nothing changed).
 pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
+    Ok(follow_steps(app_id, pin, new)?.0)
+}
+
+/// `follow`, and whether one of the steps that were followed is of the recovery key: the key before it may have been in the hands of a thief, so what was signed
+/// with it (a floor above every version, for one) does not bind the versions after it.
+pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool)> {
     let new_root = new.root.first().context("[trust] has no root")?;
     if *new_root == pin.root && new.recovery == pin.recovery {
-        return Ok(0);
+        return Ok((0, false));
     }
     let err = |m: &str| coded(ErrorCode::E1005, m.to_string());
     if new.chain.is_empty() {
@@ -233,6 +239,7 @@ pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
     }
     let (mut root, mut recovery) = (pin.root.clone(), pin.recovery.clone());
     let mut followed = 0;
+    let mut recovered = false;
     for s in &new.chain {
         let from = crate::parse_pubkey(&s.from)?;
         let to = crate::parse_pubkey(&s.to)?;
@@ -267,6 +274,7 @@ pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
         .map_err(|_| err("invalid succession: bad signature"))?;
         root = s.to.clone();
         recovery = s.recovery.clone();
+        recovered |= by_recovery;
         followed += 1;
     }
     if followed == 0 {
@@ -277,7 +285,7 @@ pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
     if root != *new_root || recovery != new.recovery {
         return Err(err("the succession does not end at the key and the recovery commitment that the package names: refused"));
     }
-    Ok(followed)
+    Ok((followed, recovered))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -305,6 +313,12 @@ pub struct State {
     /// Set when the app was installed with `--force-host` although the system lacked what `[host]` needs: `doctor` keeps saying it, updates keep the choice, and the
     /// start does not refuse the display or the Landlock ABI that the package named.
     pub forced_host: bool,
+    /// The version whose revision is the floor, when it is known: the text that a person reads.
+    pub floor_version: Option<String>,
+    /// The floor that the person set aside with `panpak allow-unsafe-versions`: a floor up to this one does not hold (`release::seen_floor`).
+    pub waived_floor: u64,
+    /// The private folders of the app (`owners`): its name says that the file of their owner was written.
+    pub space: Option<String>,
     /// Reserved: a version the person holds back.
     pub hold: Option<String>,
     /// Reserved: the confirmation of the domain.
@@ -337,10 +351,14 @@ impl State {
                 "floor" => s.floor = v.parse().unwrap_or(0),
                 "seen_revision" => s.seen_revision = v.parse().unwrap_or(0),
                 "forced_host" => s.forced_host = v == "1",
+                "floor_version" if !v.is_empty() => s.floor_version = Some(v.to_string()),
+                "waived_floor" => s.waived_floor = v.parse().unwrap_or(0),
+                "space" if !v.is_empty() => s.space = Some(v.to_string()),
                 "switch_note" if !v.is_empty() => s.switch_note = Some(v.to_string()),
                 "hold" if !v.is_empty() => s.hold = Some(v.to_string()),
                 "confirmed" if !v.is_empty() => s.confirmed = Some(v.to_string()),
-                "root" | "recovery" | "source" | "switch_note" | "hold" | "confirmed" => {}
+                "root" | "recovery" | "source" | "switch_note" | "hold" | "confirmed"
+                | "floor_version" | "space" => {}
                 _ => s.extra.push(line.to_string()),
             }
         }
@@ -363,7 +381,12 @@ impl State {
         if self.forced_host {
             out.push_str("forced_host=1\n");
         }
+        if self.waived_floor > 0 {
+            out.push_str(&format!("waived_floor={}\n", self.waived_floor));
+        }
         for (k, v) in [
+            ("floor_version", &self.floor_version),
+            ("space", &self.space),
             ("switch_note", &self.switch_note),
             ("hold", &self.hold),
             ("confirmed", &self.confirmed),

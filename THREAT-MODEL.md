@@ -173,7 +173,7 @@ be a program (a script, a binary): the view does not stop it from being run (§3
 - `~/.config/gtk-3.0` and the theme folders of `~/.local/share/icons` can be read and not written, and the real files are unchanged; `gtk-3.0/bookmarks` is empty and `~/.local/share/icons/hicolor` (where the menu icons of earlier versions went) is not in the view;
 - `~/.config/gh` with a fake token file cannot be read, and `~/.config` lists only what is in the private home;
 - missing optional paths do not stop the start;
-- `panpak data clear` deletes only the two roots, follows no link and refuses a
+- `panpak data clear` deletes only the two roots and, with no app installed, the file that says whose they were; it follows no link and refuses a
   root that is a link.
 
 The user's folders are mounted as they are, read-only: there is no copy of them in the private home (it holds links to the
@@ -939,7 +939,10 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   the author withdrew for a serious problem does not come back this way. The outcome of the starts (counters in a file of the store) never leaves the computer. What is not solved: the
   data of the app (its settings) can have been changed by the newer version in a way the older one cannot read; the client says so (the line of `panpak rollback`, the documents) and does not
   try to undo it.
-- **A version below the floor of its author (protected mode, spec §3.1.10)**: it is not blocked. It runs, from the menu and with `panpak open`, with **no network but its own loopback**: in
+- **A version below the floor of its author (protected mode, spec §3.1.10)**: it is not blocked. The mode is decided by the signed id
+  and the pinned key, not by the path of the start (`tests/data_owner.py`). A package file that is run by itself runs the stub that it carries, so one made with an older stub does not know
+  the rule. The warning stays after the app is removed, with its data or without them (PANPAK-FORMAT.md §6.11), until the person sets it aside with
+  `panpak allow-unsafe-versions`. It runs with **no network but its own loopback**: in
   the isolated view this is the network namespace of an app with no network permission, so no TCP, UDP (DNS and QUIC too), IPv6 or other protocol
   leaves it (tested with datagrams that a socket of the test must not receive); **without the view** the filter of the system calls makes every IPv4 and
   IPv6 socket fail, the loopback of the app included (unit test of the filter; `tests/protected_mode.py` masks the view with a built package, which
@@ -1580,7 +1583,8 @@ Status of the project: pre-beta.
 - **KL-18 The local store is trusted.** The store is under the user's account, and a
   process of the same user outside the sandbox is out of the model. The tree is checked
   when it is built and not rehashed at every start, so a change between the check and the
-  start is possible. See §1 and §3.
+  start is possible. So is the file that says whose the data of an app are (`userdata/.owners`, PANPAK-FORMAT.md §6.11):
+  its hash finds damage, not a change made on purpose. See §1 and §3.
 - **KL-19 The theme is read outside the sandbox.** At start the stub runs `gsettings`
   (found only at `/usr/bin` or `/bin`, at most 200 ms) to set the dark theme. In practice:
   the app does not follow a later change of theme. See §3.

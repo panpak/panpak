@@ -3,7 +3,8 @@
 """Every command stopped at every named point (`panpak_core::failpoint!`, compiled only in a test build), and the store is whole afterwards.
 
 The points are read from the sources, so a point that is added is run without a change here. For each point and each command in which it can be hit
-(`install`, `update`, `gc`, `update --stage`, the start that applies a staged update, an update that replaces the key, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
+(`install`, `update`, `gc`, `update --stage`, the start that applies a staged update, an update that replaces the key, the first command after an app was
+installed by a panpak from before the file of the owner, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
 
 - the app is not installed, or `current` names a record whose tree is complete and whose app starts, and `previous` too if it exists
   (for `repair`: the tree is whole or the start says PANPAK-E2007 and `panpak repair`);
@@ -47,6 +48,7 @@ def commands_for(name):
         return ['rotate']
     return {'install': ['install'], 'update': ['update'], 'rollback': ['rollback'], 'repair': ['repair'],
             'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start'],
+            'owners': ['install', 'rotate', 'adopt'],
             'prepare': ['install', 'update', 'stage', 'repair'], 'durable': ['install', 'update', 'stage']}[kind]
 
 
@@ -268,6 +270,22 @@ def main():
                         assert whole(store, e, {'version 2'}) == 'version 2', f'{name}: the update that replaces the key did not finish'
                         pin = [l.split('=', 1)[1] for l in (store / 'apps' / ID / 'trust').read_text().split() if l.startswith('root=')]
                         assert pin == [f'ed25519:{pub2}'], pin
+                    elif cmd == 'adopt':
+                        lab.install_v1(e)
+                        run([stub, 'run', store / 'apps' / ID / 'current'], e)
+                        data, owner, trust = store / 'userdata' / ID, store / 'userdata/.owners' / ID, store / 'apps' / ID / 'trust'
+                        (data / '.config/settings').write_text('mine')
+                        owner.unlink()
+                        trust.write_text(''.join(l + '\n' for l in trust.read_text().splitlines() if not l.startswith('space=')))
+                        look = lambda: {str(q): (q.lstat().st_ino, q.lstat().st_mtime_ns, q.lstat().st_ctime_ns) for q in [data, *data.rglob('*')]}
+                        before = look()
+                        p = run([BIN / 'panpak', 'hide', ID], dict(e, **fp), ok=False)
+                        fired = f'failpoint {name}' in p.stderr
+                        assert look() == before, f'{name}: a stop in the middle touched the data'
+                        assert whole(store, e, {'version 1'}) == 'version 1', f'{name}: the app does not start after a stop in the middle'
+                        before = look()
+                        run([BIN / 'panpak', 'show', ID], e)
+                        assert look() == before and f'space={ID}' in trust.read_text() and 'check=' in owner.read_text(), f'{name}: the next command did not finish'
                     else:  # repair
                         (serve / 'remote.panpak').write_bytes(v1)
                         lab.install_v1(e)

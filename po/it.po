@@ -1204,3 +1204,42 @@ msgstr "I socket che Panpak crea per questa app non stanno in 107 byte: il perco
 
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr "Ora è {path}. Impostala su una cartella più corta che solo tu puoi aprire: sulla maggior parte dei sistemi è /run/user/{uid}, creata all'accesso. Cambiala dove viene impostata oggi (per esempio nel profilo della shell o in uno script della sessione), poi esci e rientra."
+
+msgid "The author of {name} reported a serious problem in the versions before {version}. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?"
+msgstr "L'autore di {name} ha segnalato un problema grave nelle versioni prima della {version}. Se togli l'avviso, Panpak ti lascerà installare e aprire quelle versioni con accesso a internet. Togliere l'avviso?"
+
+msgid "The author of {name} reported a serious problem in some versions. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?"
+msgstr "L'autore di {name} ha segnalato un problema grave in alcune versioni. Se togli l'avviso, Panpak ti lascerà installare e aprire quelle versioni con accesso a internet. Togliere l'avviso?"
+
+msgid "The warning about {name} is removed. It comes back if the author reports another problem, or if you install a version that carries it."
+msgstr "L'avviso su {name} è stato tolto. Torna se l'autore segnala un altro problema, o se installi una versione che lo contiene."
+
+msgid "There is no warning to remove for {id}."
+msgstr "Non c'è nessun avviso da togliere per {id}."
+
+msgid "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}"
+msgstr "L'autore di {name} ha segnalato un problema grave in questa versione, quindi non viene installata. Per installarla lo stesso: panpak allow-unsafe-versions {id}"
+
+msgid "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?"
+msgstr "Su questo computer ci sono già dati di {id} ({size}). Panpak non può confermare che siano di questa app. Vuoi darglieli?"
+
+msgid "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data"
+msgstr "Su questo computer ci sono già dati di {id}, e Panpak non può confermare che siano di questa app. Non è stato installato niente e i dati non sono stati toccati. Per partire da zero, eliminali: panpak data clear {id}. Per darli a questa app: --use-existing-data"
+
+msgid "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}"
+msgstr "{name}: Panpak non è riuscito a scrivere di chi sono i suoi dati ({why}). L'app funziona e i dati non sono toccati. Cosa fare: {how}"
+
+msgid "run panpak doctor --fix"
+msgstr "esegui panpak doctor --fix"
+
+msgid "check that there is free disk space and that the folder {path} is yours, then run panpak doctor --fix"
+msgstr "controlla che ci sia spazio libero sul disco e che la cartella {path} sia tua, poi esegui panpak doctor --fix"
+
+msgid "the file is damaged"
+msgstr "il file è rovinato"
+
+msgid "several attempts failed"
+msgstr "più tentativi non sono riusciti"
+
+msgid "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake"
+msgstr "un avviso: l'autore ha segnalato un problema grave in alcune versioni, e Panpak non le reinstallerà per errore"

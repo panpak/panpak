@@ -35,6 +35,7 @@ pub mod modules;
 mod openchan;
 mod openurl;
 pub mod outside;
+pub mod owners;
 pub mod patch;
 pub mod pending;
 pub mod permissions;
