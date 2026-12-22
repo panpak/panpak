@@ -71,11 +71,9 @@ def need(cond, msg):
 def main():
     sway = shutil.which('sway')
     if not sway:
-        print('SKIP: sway is not installed')
-        return
+        isolation.skip('sway is not installed')
     if subprocess.run(['/usr/bin/bwrap', '--unshare-all', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64', '/bin/true'], capture_output=True).returncode:
-        print('SKIP: bubblewrap cannot make the view here')
-        return
+        isolation.skip('bubblewrap cannot make the view here')
     for b in (REL / 'panpak', REL / 'panpak-stub'):
         need(b.exists(), f'{b} is missing: build first (see the top of this file)')
     work = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'target/wayland-sway'
@@ -105,8 +103,7 @@ def main():
                 break
             time.sleep(0.1)
         if sock is None:
-            print('SKIP: sway did not start here:', (comp.stdout.read() if comp.poll() is not None else '')[-300:])
-            return
+            isolation.skip('sway did not start here: ' + (comp.stdout.read() if comp.poll() is not None else '')[-300:])
         time.sleep(0.5)
         sys.path.insert(0, str(work))
         (work / 'wlclient.py').write_text(CLIENT)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // `panpak list` and `panpak remove`: what they take away, what they keep, what they refuse, and that
 // a link put in place of any folder they touch never makes them delete anything outside.
+#[path = "../../testsupport/skip.rs"]
+mod skip;
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use std::{
@@ -379,13 +381,16 @@ fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
         let top = PathBuf::from("/dev/shm").join(top);
         let _ = fs::DirBuilder::new().mode(0o700).create(&top);
         let Ok(m) = fs::symlink_metadata(&top) else {
-            eprintln!("skipped: no /dev/shm");
+            skip::skip(
+                "the_folders_of_the_app_in_the_system_shm_go_with_it",
+                "no /dev/shm",
+            );
             return;
         };
         if !m.is_dir() || m.uid() != uid || m.mode() & 0o077 != 0 {
-            eprintln!(
-                "skipped: {} is not a private folder of this user",
-                top.display()
+            skip::skip(
+                "the_folders_of_the_app_in_the_system_shm_go_with_it",
+                &format!("{} is not a private folder of this user", top.display()),
             );
             return;
         }

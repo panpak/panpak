@@ -15,8 +15,7 @@ transient systemd scope of each start, which ends with the process.
    the first by D-Bus (single instance), the document folder, what the app is told in its environment.
 3. The start of the input method clients (IBus and Fcitx): the calls they make to start cross the
    proxy, and the names stay closed around them. With `--input-methods` only this part runs (it
-   does not start the portal, though the lab still needs xdg-desktop-portal installed, so it is a
-   required step of the CI, where the portal is too old for the rest).
+   does not start the portal, though the lab still needs xdg-desktop-portal installed).
 """
 import fnmatch
 from pathlib import Path
@@ -32,6 +31,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import app_dirs  # noqa: E402
 import dbus_lab  # noqa: E402
 import isolation  # noqa: E402
+
+# The systemd of the user is outside the lab, as for a real start. Every test starts without the session of the person at the keyboard (tests/isolation.py), so only
+# the calls to systemd below get its runtime folder back.
+USER_MANAGER = dict(os.environ, XDG_RUNTIME_DIR=f'/run/user/{os.getuid()}', DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
 
 PROBE = r'''#!/usr/bin/python3
 import os, subprocess, sys, time
@@ -234,13 +237,15 @@ def closed_list(sess, lab, pkg, extra_allowed=()):
     walk(sess, 'org.freedesktop.portal.Desktop', '/', {'/'}, objects)
     objects = [o for o in objects if '/request/' not in o[0] and '/session/' not in o[0]]
     ifaces = sorted({i for _, i, _ in objects})
-    for want in ('org.freedesktop.portal.Settings', 'org.freedesktop.portal.Inhibit', 'org.freedesktop.portal.Notification', 'org.freedesktop.host.portal.Registry',
+    for want in ('org.freedesktop.portal.Settings', 'org.freedesktop.portal.Inhibit', 'org.freedesktop.portal.Notification',
                  'org.freedesktop.portal.Location', 'org.freedesktop.portal.Background', 'org.freedesktop.portal.Screenshot', 'org.freedesktop.portal.ScreenCast',
                  'org.freedesktop.portal.RemoteDesktop', 'org.freedesktop.portal.Secret', 'org.freedesktop.portal.FileChooser',
                  'org.freedesktop.portal.OpenURI', 'org.freedesktop.portal.Account'):
         need(want in ifaces, f'the portal of this machine does not export {want}: the test would not cover it (exports: {ifaces})')
     if 'org.freedesktop.portal.Camera' not in ifaces:
-        print('note: this portal does not export Camera here (no PipeWire camera support); Camera is not covered on this machine')
+        isolation.skip_part('dbus_filter: org.freedesktop.portal.Camera', 'this portal does not export it (no PipeWire camera support)')
+    if 'org.freedesktop.host.portal.Registry' not in ifaces:
+        isolation.skip_part('dbus_filter: org.freedesktop.host.portal.Registry', 'this portal does not have it (before 1.19.4)')
     bus = proxy_for(sess, rules, None, 'closed-' + str(abs(hash(tuple(rules))) % 10**6))
     allowed, denied, wrong = [], [], []
     for path, iface, method in objects:
@@ -337,14 +342,12 @@ def input_method_start(sess, lab, pkg):
 def main():
     why = dbus_lab.missing()
     if why:
-        print(f'skipped: {why}')
         if dbus_lab.required():
-            print('FAIL: the lab is required here (PANPAK_REQUIRE_LAB=1)')
+            print(f'FAIL: the lab is required here (PANPAK_REQUIRE_LAB=1): {why}')
             sys.exit(1)
-        return
+        isolation.skip(why)
     # `--input-methods`: only the start of the input method clients (input_method_start). It does not start the portal (the lab still
-    # needs it installed), so it also runs where the portal of the machine is too old for the rest of this test (the CI runners), and
-    # there it is a required step.
+    # needs it installed).
     only_im = '--input-methods' in sys.argv[1:]
     args = [a for a in sys.argv[1:] if a != '--input-methods']
     work = Path(args[0]).resolve() if args else ROOT / ('target/dbus-filter-im-test' if only_im else 'target/dbus-filter-test')
@@ -389,8 +392,9 @@ def fast_path(lab, sess):
     for unit, how, reused in shapes:
         report_file.unlink(missing_ok=True)
         sess.log.write_text('')
-        # systemd-run talks to the real user manager (the environment of this script); the launcher gets the lab's environment.
-        p = subprocess.run(['systemd-run', '--user', *how, '--quiet', f'--unit={unit}', 'env', '-i', *launcher], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        # systemd-run talks to the real user manager; the launcher gets the lab's environment.
+        p = subprocess.run(['systemd-run', '--user', *how, '--quiet', f'--unit={unit}', 'env', '-i', *launcher], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                           env=USER_MANAGER)
         need(p.returncode == 0, f'fast path start in {unit} failed: {p.stderr}')
         rep = dict(l.partition('=')[::2] for l in report_file.read_text().splitlines())
         cg = rep.get('cgroup', '')
@@ -460,10 +464,10 @@ def desktop_moves(lab, sess):
                 time.sleep(0.0005)
             need(own and own.startswith('app-panpak.'), f'{case}: the stub did not make its scope: {own}')
             p = subprocess.run(['busctl', '--user', 'call', 'org.freedesktop.systemd1', '/org/freedesktop/systemd1', 'org.freedesktop.systemd1.Manager', 'StartTransientUnit',
-                                'ssa(sv)a(sa(sv))', target_unit, 'fail', '1', 'PIDs', 'au', '1', str(stub), '0'], capture_output=True, text=True, timeout=10)
+                                'ssa(sv)a(sa(sv))', target_unit, 'fail', '1', 'PIDs', 'au', '1', str(stub), '0'], capture_output=True, text=True, timeout=10, env=USER_MANAGER)
             need(p.returncode == 0, f'{case}: the move by hand failed: {p.stderr}')
             # After the move, which must come within the first second of the start of the stub.
-            d = subprocess.run(['systemctl', '--user', 'show', '-p', 'Delegate', '--value', own], capture_output=True, text=True, timeout=10).stdout.strip()
+            d = subprocess.run(['systemctl', '--user', 'show', '-p', 'Delegate', '--value', own], capture_output=True, text=True, timeout=10, env=USER_MANAGER).stdout.strip()
             need(d == 'yes', f'{case}: the scope of the app is not delegated: Delegate={d!r}')
             time.sleep(1.2)
             units = {q: unit_of(q) for q in tree(stub)}
@@ -474,7 +478,7 @@ def desktop_moves(lab, sess):
         if case == 'gnome':
             need(set(units.values()) == {own}, f'gnome: the app is not one unit after the move: {units}')
             need(not split.exists(), f'gnome: the stub said the app is split: {split.read_text() if split.exists() else ""}')
-            gone = subprocess.run(['systemctl', '--user', 'is-active', target_unit], capture_output=True, text=True, timeout=10).stdout.strip()
+            gone = subprocess.run(['systemctl', '--user', 'is-active', target_unit], capture_output=True, text=True, timeout=10, env=USER_MANAGER).stdout.strip()
             need(gone != 'active', f'gnome: the scope of the desktop is still active: {gone}')
             print('  desktop move: the stub came back,', len(units), 'processes in', own, '; the scope of the desktop is', gone)
         else:
@@ -483,7 +487,7 @@ def desktop_moves(lab, sess):
             out = lab.cli('doctor', check=False).stdout
             need('registered it as two apps' in out, f'foreign: doctor does not say it: {out!r}')
             print('  move into another unit: not fought, written in', split.name, 'and said by doctor')
-            subprocess.run(['systemctl', '--user', 'stop', target_unit], capture_output=True, timeout=10)
+            subprocess.run(['systemctl', '--user', 'stop', target_unit], capture_output=True, timeout=10, env=USER_MANAGER)
 
 
 def report(lab, args=()):

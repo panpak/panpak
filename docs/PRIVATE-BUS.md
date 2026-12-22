@@ -754,5 +754,5 @@ Found by the CI, which runs the tests for real on Ubuntu 24.04 (xdg-dbus-proxy 0
 (the app had a bus that closed at once): the handshake (`AUTH`, `NEGOTIATE_UNIX_FD`, `BEGIN`) must come one line at a time, and the serials of the messages on a connection must grow
 ("Versions older than 0.1.6 required monotonically increasing serials", `flatpak-proxy.c`). The router's own messages (the identity, the owner of the portal) used a range of their own and so came
 between the app's. Now every message that goes to the host side is numbered by the router, in order, and a reply gets the number of its sender back; the fuzz target and a unit test check that the
-serials grow. On that runner all the scenarios of `tests/privbus.py` pass; the closed list of `tests/dbus_filter.py` does not run there (the 1.18 portal with the lab's fake backend exports no
-Settings).
+serials grow. On that runner all the scenarios of `tests/privbus.py` pass; `tests/dbus_filter.py` runs there since 2026-12-22 (before, the lab
+gave the 1.18 portal no configuration, so it exported no Settings and the test stopped at once).

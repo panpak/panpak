@@ -121,8 +121,7 @@ def main():
     for b in (REL / 'panpak', REL / 'panpak-stub'):
         need(b.exists(), f'{b} is missing: build first (see the top of this file)')
     if not Path('/usr/bin/less').exists():
-        print('SKIP: /usr/bin/less is not installed')
-        return
+        isolation.skip('/usr/bin/less is not installed')
     work = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'target/pty-test'
     isolation.safe_rmtree(work, work.parent)
     home = work / 'home'

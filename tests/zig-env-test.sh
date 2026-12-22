@@ -43,7 +43,11 @@ out=$(search "$tmp/wt" || true)
 if [ "${out#/}" = "$out" ]; then
   check "no venv: the message names the main working tree" "main working tree" "$out"
 else
-  echo "skip no venv: this machine has a Zig of its own ($out)"
+  if [ "${PANPAK_CI:-}" = 1 ]; then
+    echo "FAIL no venv: this machine has a Zig of its own ($out), so the case cannot run, and the CI skips nothing"; fail=1
+  else
+    echo "not run, no venv: this machine has a Zig of its own ($out)"
+  fi
 fi
 fake_venv "$main/target/zig-venv"
 check "a worktree finds the venv of the main working tree" "$main/target/zig-venv/zig/zig" "$(search "$tmp/wt")"

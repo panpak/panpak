@@ -477,8 +477,7 @@ def po_text(msgid):
 
 def main():
     if not shutil.which('gcc'):
-        print('floor_check: SKIP, no gcc')
-        return
+        isolation.skip('no gcc')
     real_libc = Path(run(['gcc', '-print-file-name=libc.so.6'], os.environ).stdout.strip()).resolve()
     real_loader = Path('/lib64/ld-linux-x86-64.so.2').resolve()
     assert real_libc.is_file() and real_loader.is_file(), (real_libc, real_loader)

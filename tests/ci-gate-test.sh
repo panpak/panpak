@@ -13,7 +13,7 @@ run() {
   local name="$1" want="$2" got=0
   shift 2
   # FUZZ, DISTRO_ON: the outputs of the changes job; by default as HEAVY (the full level). PB: the result of private-bus (default: the one of build-test).
-  EVENT="$1" MONDAY_RUN="$2" HEAVY="$3" FUZZ="${FZ:-$3}" DISTRO_ON="${DI:-$3}" FLOOR_ON="${FO:-$3}" REPRO="$4" R_MONDAY="$5" R_CHANGES="$6" R_BUILD_TEST="$7" R_PRIVATE_BUS="${PB:-$7}" R_RUST_TESTS="${RT:-$7}" R_FLOOR="${RF:-$7}" R_CLIPPY="$8" \
+  EVENT="$1" MONDAY_RUN="$2" HEAVY="$3" FUZZ="${FZ:-$3}" DISTRO_ON="${DI:-$3}" FLOOR_ON="${FO:-$3}" REPRO="$4" R_MONDAY="$5" R_CHANGES="$6" R_BUILD_TEST="$7" R_PRIVATE_BUS="${PB:-$7}" R_SWAY="${SW:-$7}" R_RUST_TESTS="${RT:-$7}" R_FLOOR="${RF:-$7}" R_CLIPPY="$8" \
     R_FUZZ_SMOKE="$9" R_REPRO_JOB="${10}" R_LICENSES="${11}" R_DISTRO="${12}" R_DCO="${13}" R_SECRETS="${14}" \
     "$here/scripts/ci-gate.sh" >/dev/null 2>&1 || got=$?
   if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: exit $got, expected $want"; fail=1; fi
@@ -30,6 +30,8 @@ run "PR docs only, heavy skipped"  0 pull_request "" false false $sk $ok $sk $ok
 run "PR full level, fuzz skipped"  1 pull_request "" true true  $sk $ok $ok $ok $sk $ok $ok $ok $ok $ok
 run "PR full level, distro skipped" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $sk $ok $ok
 PB=failure run "PR with code, private bus failed" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok
+SW=failure run "PR with code, sway failed" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok
+SW=skipped run "PR with code, sway skipped" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok
 PB=skipped run "PR with code, private bus skipped" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok
 RF=failure run "PR with code, the floor check failed" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok
 RF=skipped run "PR touching the floor check, floor skipped" 1 pull_request "" true true  $sk $ok $ok $ok $ok $ok $ok $ok $ok $ok

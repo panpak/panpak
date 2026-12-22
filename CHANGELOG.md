@@ -12,6 +12,10 @@
   clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
+- **The CI has no optional step any more, and no test is left out in silence.** The full run of `tests/dbus_filter.py` failed in every run that was looked at since it was added, in a step that was shown as passed: the
+  filter was right, the test was not (its lab gave the older portal of the runner no configuration, and the test hid the systemd that it needs). It is required now, with all the scenarios of
+  `tests/privbus.py`, the Sway job and the startup budget (measured once more when it is over the limit). What cannot run on a runner is in `tests/allowed-skips.txt` with its reason,
+  and a Rust test that returns early without saying so is refused (docs/CI.md).
 - Tests: `tests/hardening.py` looks only at the receiver of its own app (an app of Panpak that was open on the same computer could make it fail), and `tests/gtk_filechooser.py` looks for GTK 4 in a
   process with no bus (GTK 4.22 connects to it when it is loaded).
 - **A screen reader that starts after an app can read it.** The two rules that let an app hear that a screen reader has started named the signal where the

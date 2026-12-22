@@ -923,7 +923,7 @@ mod tests {
         }
         assert_eq!(alone, []);
         if found.is_empty() {
-            eprintln!("no isolated view here: only the process outside a view was checked");
+            crate::skip::here("no isolated view here: only the process outside a view was checked");
             return;
         }
         found.sort_by_key(|r| *r as u8);

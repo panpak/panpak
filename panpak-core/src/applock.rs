@@ -166,6 +166,7 @@ mod tests {
                 String::from_utf8_lossy(&out.stdout),
                 String::from_utf8_lossy(&out.stderr)
             );
+            // Not a skip: the process that ran the test has said how it ended.
             return;
         }
         let d = std::env::temp_dir().join(format!("panpak-storelock-{}", std::process::id()));

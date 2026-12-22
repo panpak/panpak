@@ -204,8 +204,7 @@ def expect(rep, **want):
 
 def main():
     if not VIEW:
-        print('skipped: the layered home needs bubblewrap with user namespaces (without it HOME is the private home)')
-        return
+        isolation.skip('the layered home needs bubblewrap with user namespaces (without it HOME is the private home)')
     work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/app-dirs'
     if work.exists():
         # Store trees are read-only: make them removable first (inside the work directory only).

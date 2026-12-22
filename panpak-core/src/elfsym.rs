@@ -907,9 +907,15 @@ pub(crate) mod glibc_tests {
         let script = dir.join("s");
         std::fs::write(&script, b"#!/bin/sh\n").unwrap();
         assert_eq!(glibc_needed(&script).unwrap(), None);
-        // The test binary itself is a glibc program on a glibc system (and a static one on musl: nothing to ask).
-        if let Some(v) = glibc_needed(&std::env::current_exe().unwrap()).unwrap() {
-            assert!(v.len() >= 2 && v[0] == 2, "{v:?}");
+        // A program of this system: this test itself may be a static one (the musl build), which asks no glibc.
+        if crate::abi::host_libs().contains_key("libc.so.6") {
+            let v = glibc_needed(std::path::Path::new("/usr/bin/env")).unwrap();
+            assert!(
+                v.as_ref().is_some_and(|v| v.len() >= 2 && v[0] == 2),
+                "{v:?}"
+            );
+        } else {
+            crate::skip::here("no glibc on this machine");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

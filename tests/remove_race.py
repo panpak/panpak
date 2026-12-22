@@ -100,7 +100,7 @@ def main():
     need(start.returncode != 0 and 'PANPAK-E2004' in e and 'removed' in e, f'the start ended wrongly ({start.returncode}): {o}{e}')
     need(not ran.exists(), 'the app ran although it was removed')
     need(time.time() - t0 >= 1.5, 'the start did not wait')
-    print(f'start during a removal: waited, then ended with PANPAK-E2004 ({e.strip()[:90]}); the app did not run: ok')
+    print(f'start during a removal: waited, then ended with PANPAK-E2004 ({e.strip()[:90]}); the app never started: ok')
 
     # --- 2. a running copy stops the removal
     p = run(REL / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', REL / 'panpak-stub', pkg)

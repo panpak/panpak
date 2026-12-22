@@ -1696,7 +1696,10 @@ mod tests {
     #[test]
     fn iconcache_matches_gtk_update_icon_cache() {
         if !Path::new(TOOL).exists() {
-            eprintln!("skipped: {TOOL} is not installed");
+            crate::skip::skip(
+                "iconcache_matches_gtk_update_icon_cache",
+                &format!("{TOOL} is not installed"),
+            );
             return;
         }
         let r = root();

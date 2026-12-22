@@ -184,7 +184,10 @@ def main():
     host_has_cache = Path('/var/cache/fontconfig').is_dir()
     need(res['fontcache_read'] == (True if host_has_cache else None), f'font cache: read {res["fontcache_read"]}, host has one: {host_has_cache}')
     need(res['fontcache_write'] is False, 'the system font cache is writable')
-    print('system font cache:', 'readable, not writable' if host_has_cache else 'absent on this host (not checked)')
+    if host_has_cache:
+        print('system font cache: readable, not writable')
+    else:
+        isolation.skip_part('hardening: the system font cache is readable', 'no /var/cache/fontconfig here')
     print('seccomp in the real launcher: filter mode with no_new_privs; ENOSYS for', ', '.join(k for k, v in WANT.items() if v == 'ENOSYS'))
     print('  EPERM for', ', '.join(k for k, v in WANT.items() if v == 'EPERM'))
     print('  EAFNOSUPPORT for', ', '.join(k for k, v in WANT.items() if v == 'EAFNOSUPPORT'), '(local, IPv4 and netlink-route sockets work)')

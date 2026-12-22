@@ -6,9 +6,10 @@ Status: format v1, runtime ABI 1. Where it was run, as measured on **2026-11-22*
 |---|---|---|---|
 | The development host (Ubuntu) | 7.0.0-43-generic | V8 (`panpak doctor`) | the whole test suite, the benchmarks of `docs/BENCHMARKS.md` (older ones were made on 7.0.0-38, written in each table) |
 | A Fedora Silverblue 45 virtual machine | 7.3.4-300.fc45 | **V9** (`panpak doctor`) | the sandbox tests of the stub, with **no known skip**: `sandbox_unix_allow_path` (path Unix sockets, which needs V9) and the other 8 sandbox tests pass; the comparison of step 9b |
-| The CI runner (Ubuntu 24.04 image) | its own | V8 | everything that does not need V9; `sandbox_unix_allow_path` is listed there as a known skip |
+| The CI runner (Ubuntu 24.04 image) | its own | V8 | everything that does not need V9; `sandbox_unix_allow_path` and the socket folder of the sound server are left out there |
 
-A protection that needs V9 is therefore proved on the Fedora machine and skipped in CI; the list of known skips is in the summary of the `build-test` job.
+A protection that needs V9 is therefore proved on the Fedora machine and skipped in CI; the list of what a runner leaves out, with the reasons, is
+`tests/allowed-skips.txt`, and each job of the CI compares it with what it skipped.
 **Start with `PANPAK-FORMAT.md` §0.1 (three things: the signed message, the signature block, the chain of keys with recovery) and `THREAT-MODEL.md` §1.1 (what each
 attacker of the trust layer can and cannot do).** The rest of this guide is older and describes the sandbox and the store; its line counts are approximate.
 This guide says WHERE to look, not what to conclude. Measured facts

@@ -12,6 +12,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import isolation  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -198,7 +201,7 @@ def main():
             return subprocess.run(['bash', '-c', '. scripts/zig-env.sh && zig_check && printf %s "$PANPAK_ZIG"', str(repo / 'scripts/x')],
                                   capture_output=True, text=True, cwd=repo, env=dict(bare, **(extra or {})), timeout=60)
         if subprocess.run(['python3', '-c', 'import ziglang'], env=bare, capture_output=True).returncode == 0 or shutil.which('zig', path=bare['PATH']):
-            print('skipped: the finder of Zig with fake venvs (this machine has a Zig on PATH or the ziglang wheel of python3, which come first)')
+            isolation.skip_part('ci_local_levels: the finder of Zig with fake venvs', 'this machine has a Zig on PATH or the ziglang wheel of python3, which come first')
         else:
             good, old = repo / 'zig-good', repo / 'zig-old'
             zig(good, pinned)

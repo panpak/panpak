@@ -1237,6 +1237,7 @@ mod tests {
             .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
             && matches!(fs::symlink_metadata(helper), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
         if !closed {
+            crate::skip::here("/root is not closed to this account");
             return;
         }
         assert_eq!(super::place_of(helper), crate::hostprog::Place::Hidden);

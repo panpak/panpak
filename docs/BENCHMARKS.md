@@ -283,8 +283,7 @@ What was done: the two `gsettings` queries start with the process and are read a
 D-Bus layer (scope and proxy) is built on another thread from the moment the package is verified, the proxy starts while
 systemd makes the scope, and the version of the proxy is remembered between starts instead of asking it at every start.
 What is left with D-Bus in the slow case is systemd's `StartTransientUnit` (10 to 20 ms), which must finish before bubblewrap starts so that the app is in the scope; the view itself costs about 15 ms (see above).
-`PANPAK_DEBUG=1` prints the time of each stage. The CI runs the script as an advisory step (budget 30 ms, 45 ms with D-Bus);
-the step moves into the gate after a week of numbers from the runners.
+`PANPAK_DEBUG=1` prints the time of each stage. The CI runs the script and fails when the cost is over the budget twice in a row (30 ms, 45 ms with D-Bus).
 
 ### The check of the menu entry
 
@@ -299,7 +298,7 @@ line, so the entry and the launcher are both rewritten with a temporary file and
 | Nothing to do | 0.04 ms | 0.05 ms |
 | Entry and launcher older, rewritten | 7.78 ms | 8.60 ms |
 
-The script fails when the first case is above 0.3 ms (it does not fail in the advisory CI step).
+The script fails when the first case is above 0.3 ms twice in a row.
 
 ## System font cache
 

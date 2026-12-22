@@ -293,7 +293,7 @@ def first_use(lab, a1):
         fcntl.flock(lock, fcntl.LOCK_SH)
         p = lab.cli('data', 'clear', '--yes', ID, ok=False)
         assert 'PANPAK-E2002' in p.stderr and (lab.data / '.config/labels').exists(), p.stderr
-    print('  data of a package file started by itself are found by the install; `data clear` does not run under a copy of the app PASS')
+    print('  data of a package file started by itself are found by the install; `data clear` is refused under a copy of the app PASS')
 
 
 def nothing_runs(lab):

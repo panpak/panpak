@@ -62,6 +62,8 @@ class Session:
             '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.fake\n'
             'Interfaces=' + ''.join(f'org.freedesktop.impl.portal.{i};' for i in IMPL) + '\n'
             'UseIn=panpaktest\n')
+        # Without this file the portal 1.18 finds no backend for Settings (it looks for them only in the configuration, never by `UseIn`) and does not export it.
+        (pdir / 'panpaktest-portals.conf').write_text('[preferred]\ndefault=fake\n')
         self.env['XDG_DESKTOP_PORTAL_DIR'] = str(pdir)
         self.daemon = self._spawn(['dbus-daemon', '--session', '--nofork', f'--address={self.addr}'])
         self._wait(self.rt / bus_rel)

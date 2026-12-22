@@ -237,8 +237,7 @@ def expect(rep, **want):
 
 def main():
     if not VIEW:
-        print('skipped: protected mode keeps the loopback of the app only in the isolated view (bubblewrap with user namespaces)')
-        return
+        isolation.skip('protected mode keeps the loopback of the app only in the isolated view (bubblewrap with user namespaces)')
     # A short name: the runtime folder is in it, and its sockets have at most 107 bytes.
     work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/pm'
     if work.exists():

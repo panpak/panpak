@@ -94,7 +94,7 @@ def main(big=True):
                 assert not (tmp / 'mem.panpak').exists()
             print('  a cache folder in memory is refused, nothing is written there')
         else:
-            print('  (no tmpfs at /dev/shm here: the cache-in-memory case is not run)')
+            isolation.skip_part('convert_workdir: the cache in memory', 'no tmpfs at /dev/shm here')
 
         # (3) The index is counted before anything is written.
         if big:

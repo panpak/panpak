@@ -755,7 +755,8 @@ def scenario_dialog(lab):
             break
         time.sleep(0.1)
     if not (rt / 'doc/by-app').is_dir():
-        return print('D   the document portal has no FUSE folder here: skipped')
+        isolation.skip_part('privbus D', 'the document portal has no FUSE folder here')
+        return None
     app = 'org.panpaktest.Files'
     lab.install(app)
     docs = lab.home / 'Docs'
@@ -935,7 +936,8 @@ def scenario_drag(lab):
             break
         time.sleep(0.1)
     if not (rt / 'doc/by-app').is_dir():
-        return print('G   the document portal has no FUSE folder here: skipped')
+        isolation.skip_part('privbus G', 'the document portal has no FUSE folder here')
+        return None
     app = 'org.panpaktest.Drop'
     lab.install(app)
     src = lab.home / 'Dragged'
@@ -1078,7 +1080,7 @@ def scenario_drag(lab):
     media = next((d for base in (Path('/run/media') / user, Path('/media') / user)
                   if base.is_dir() for d in sorted(base.iterdir()) if d.is_dir() and os.access(d, os.W_OK)), None)
     if media is None:
-        print('G   a file on a removable drive: skipped (no drive the user can write under /run/media or /media)')
+        isolation.skip_part('privbus G: a file on a removable drive', 'no drive the user can write under /run/media or /media')
     else:
         f = media / f'panpak-drag-test-{os.getpid()}.txt'
         f.write_text('on a removable drive\n')
@@ -1149,7 +1151,7 @@ def scenario_drag(lab):
         refused(socks, system, 'a folder of sockets in /tmp')
         sock.close()
     else:
-        print('G   a folder of sockets in /tmp: skipped (the home folder of the lab is not under /tmp)')
+        isolation.skip_part('privbus G: a folder of sockets in /tmp', 'the home folder of the lab is not under /tmp')
     # P1: a main folder that is a link to another disk: the sender opens it through the link, the portal gives the real path, the files pass and
     # the folder as a whole is refused as a main folder. A file swapped for a link after the sender offered it is refused.
     disk = lab.home / 'disk' / 'Music'
@@ -1246,7 +1248,7 @@ def scenario_drag(lab):
     p, key = drag(True, via_doc)
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
     if old_portal in lab.last_out:
-        print('G   a document of the portal: refused, this portal is older than 1.19 (the real path is not given)')
+        isolation.skip_part('privbus G: a document of the portal is given', 'this portal does not say which real file it is (before 1.19): the drag is refused, as it must be there')
         end(p)
     else:
         need(r.get('count') == 1 and r.get('content') == 'shared through the portal\n' and not r.get('wrote'), f'G: a document of a plain file: {r}; {lab.last_out[-400:]}')
@@ -1272,7 +1274,8 @@ def scenario_editor(lab):
             break
         time.sleep(0.1)
     if not (rt / 'doc/by-app').is_dir():
-        return print('T   the document portal has no FUSE folder here: skipped')
+        isolation.skip_part('privbus T', 'the document portal has no FUSE folder here')
+        return None
     app = 'org.panpaktest.Editor'
     lab.install(app)  # no xdg_dirs, no home_paths: the dialog is the only way to a file
     docs = lab.home / 'EditorDocs'
@@ -1437,7 +1440,7 @@ def scenario_printing(lab):
 def scenario_a11y(lab):
     r = lab.run('org.panpaktest.Portal', 'a11y', '-')
     if not r.get('addr'):
-        print('X   no accessibility bus on this machine: skipped')
+        isolation.skip_part('privbus X', 'no accessibility bus on this machine')
         return
     need(r['registered_events'] == 'ok', f'X: {r}')
     need(r['root_children'] == 'refused' and r['register_event'] == 'refused' and r['key_notify'] == 'refused', f'X: the app could do more than it should: {r}')
@@ -1447,10 +1450,10 @@ def scenario_a11y(lab):
 
 def skip(why):
     """The lab cannot run here: a message and success, unless the job requires it (PANPAK_REQUIRE_LAB=1)."""
-    print(f'skipped: {why}')
     if dbus_lab.required():
-        print('FAIL: the lab is required here (PANPAK_REQUIRE_LAB=1)')
+        print(f'FAIL: the lab is required here (PANPAK_REQUIRE_LAB=1): {why}')
         sys.exit(1)
+    isolation.skip(why)
 
 
 def load_1min():
@@ -1601,7 +1604,7 @@ def main():
             finally:
                 lab.sess.close()
         else:
-            print('X   at-spi-bus-launcher is not installed: skipped')
+            isolation.skip_part('privbus X', 'at-spi-bus-launcher is not installed')
     print('all private bus tests passed' if only is None else f'private bus tests passed: {",".join(sorted(only))}')
 
 
