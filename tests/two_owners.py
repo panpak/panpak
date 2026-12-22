@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Nothing that deletes for one owner of an app id touches what belongs to another owner of the same id (PANPAK-FORMAT.md 6.11), with real binaries.
+
+The space of another owner, `<id>@<16 digits>`, is put on the disk by hand, everywhere a space has a folder: the private home with its mark "in use" and a stale
+lock file, the cache, the temporary files, the two folders in /dev/shm, the folder in the runtime folder, the file of the owner. Then every command that deletes
+something runs for the first owner. Each time: what had to go is gone (else the case proves nothing), and every file of the other space is the same: content,
+place on the disk, rights, times. The spaces of an id that only looks alike are watched too.
+
+The other way round (the app of the second owner is removed, the data of the first stay) comes with the change that installs a second owner.
+"""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+import isolation
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+import data_owner  # noqa: E402
+from data_owner import BIN, ID, Lab  # noqa: E402
+
+OTHERS = [f'{ID}@0123456789abcdef', f'{ID}_0123456789abcdef', f'{ID}2', f'{ID}.x']
+SHM = [Path('/dev/shm') / f'panpak-{os.getuid()}{end}' for end in ('', '-tmp')]
+
+
+def runtime_name(space):
+    return hashlib.sha256(b'panpak app runtime folder\0' + space.encode()).hexdigest()[:32]
+
+
+class Two(Lab):
+    def folders(self, space):
+        cache = self.tmp / 'cache/panpak'
+        rt = Path(self.env['XDG_RUNTIME_DIR']) / 'panpak'
+        return {'home': self.store / 'userdata' / space, 'cache': cache / space, 'tmp': cache / '.tmp' / space, 'shm': SHM[0] / space, 'mem_tmp': SHM[1] / space,
+                'runtime': rt / runtime_name(space), 'old_runtime': rt / space}
+
+    def files(self, space):
+        """What is of a space and is not one of its folders."""
+        return [self.store / 'userdata' / f'{space}.in-use', self.store / 'userdata/.owners' / space, SHM[1] / f'.left-1-{space}/kept', self.tmp / 'cache/panpak/.tmp' / f'.left-1-{space}/kept']
+
+    def plant(self, space):
+        for name, d in self.folders(space).items():
+            d.mkdir(parents=True, exist_ok=True)
+            d.chmod(0o700)
+            (d / 'of-the-owner').write_text(f'{name} of {space}\n')
+        home = self.folders(space)['home']
+        (home / '.config').mkdir()
+        (home / '.config/SingletonLock').symlink_to('host-1')      # what a browser that was killed leaves
+        (home / 'read-only').write_text('kept')
+        (home / 'read-only').chmod(0o400)
+        (self.folders(space)['cache'] / '.panpak-cache-of').write_text('another tree\n')
+        for f in self.files(space):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f'{f.name}\n')
+
+    def look(self):
+        out = {}
+        for space in OTHERS:
+            for top in [*self.folders(space).values(), *self.files(space)]:
+                assert top.exists(), f'{top} is gone'
+                for p in [top, *(top.rglob('*') if top.is_dir() else [])]:
+                    m = p.lstat()
+                    out[str(p)] = (m.st_ino, m.st_mode, m.st_size, m.st_mtime_ns, m.st_ctime_ns, os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else b'')
+        return out
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='panpak-two-') as tmp:
+        tmp = Path(tmp)
+        isolation.require_isolated_home(tmp, tmp)
+        lab = Two(tmp, isolation.runtime_dir('two-rt-'))
+        # A name of its own for the shared memory of the system, which every home of this account has in common.
+        for top in SHM:
+            top.mkdir(mode=0o700, exist_ok=True)
+        try:
+            deletions(lab)
+        finally:
+            for space in [ID, *OTHERS]:
+                for top in SHM:
+                    for d in (top / space, top / f'.left-1-{space}'):
+                        isolation.safe_rmtree(d, top)
+    print('two owners PASS')
+
+
+def deletions(lab):
+    a1, a2 = lab.pack('A1', 'a', 1), None
+    a2 = lab.pack('A2', 'a', 2, extra=['--previous', a1])
+    lab.install(a1)
+    lab.start()
+    for space in OTHERS:
+        lab.plant(space)
+    before = lab.look()
+    mine = lab.folders(ID)
+    mark = lab.files(ID)[0]
+
+    def case(what, do, gone=(), stays=()):
+        do()
+        for p in gone:
+            assert not os.path.lexists(p), f'{what}: {p} is still there, so the case proves nothing'
+        for p in stays:
+            assert os.path.lexists(p), f'{what}: {p} is gone'
+        after = lab.look()
+        diff = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+        assert not diff, f'{what} touched what is of another owner: {diff[:5]}'
+        print(f'  {what}: every file of the other spaces is the same PASS')
+
+    def full():
+        """The first owner has something of each kind to lose."""
+        for d in (mine['cache'], mine['tmp'], mine['shm'], mine['mem_tmp'], mine['home'] / '.config'):
+            d.mkdir(parents=True, exist_ok=True)
+            d.chmod(0o700)
+            (d / 'mine').write_text('mine')
+        if not os.path.lexists(mine['home'] / '.config/SingletonLock'):
+            (mine['home'] / '.config/SingletonLock').symlink_to('host-1')
+
+    lock = mine['home'] / '.config/SingletonLock'
+    full()
+    case('data unlock', lambda: lab.cli('data', 'unlock', ID), [lock], [mine['cache'] / 'mine'])
+    full()
+    mark.write_text('')
+    case('a start after a run that was killed, and its end', lab.start, [lock, mine['mem_tmp'] / 'mine', mine['tmp'] / 'mine', mark], [mine['home'] / '.config/mine'])
+    full()
+    # For the rollback below: an install over the app keeps no version by itself, an update does.
+    lab.cli('keep-previous', ID)
+    (lab.app / 'previous').symlink_to(os.readlink(lab.app / 'current'))
+    case('an update, and the first start after it', lambda: (lab.install(a2), lab.start()), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
+    full()
+    case('a rollback', lambda: lab.cli('rollback', ID), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
+    full()
+    entry = next(p for p in (lab.store / 'trees').glob('*/hello') if 'A1 finds' in p.read_text())   # the version that the rollback brought back
+    entry.parent.chmod(0o755)
+    entry.chmod(0o644)
+    entry.write_text('damaged')
+    case('repair', lambda: lab.cli('repair', '--from', a1, ID), (), [mine['home'] / '.config/mine'])
+    case('gc', lambda: lab.cli('gc'), (), [mine['home'] / '.config/mine', mine['cache']])
+    case('doctor --fix', lambda: lab.cli('doctor', '--fix', ok=None), (), [mine['home'] / '.config/mine', mine['cache']])
+    case('hide and show', lambda: (lab.cli('hide', ID), lab.cli('show', ID)), (), [mine['home'] / '.config/mine'])
+    case('sync-owner (what a start launches)', lambda: lab.cli('sync-owner', ID), (), [mine['home'] / '.config/mine'])
+    full()
+    case('data clear', lambda: lab.cli('data', 'clear', '--yes', ID), [mine['home'], mine['cache']])
+    lab.start()
+    full()
+    mark.write_text('')
+    case('remove', lambda: lab.cli('remove', '--yes', ID), [lab.app, mark, lock, mine['shm'], mine['mem_tmp'], mine['tmp'], mine['runtime']], [mine['home'] / '.config/mine', mine['cache']])
+    lab.install(a1)
+    lab.start()
+    full()
+    case('remove --purge-data', lambda: lab.cli('remove', '--yes', '--purge-data', ID), [lab.app, mine['home'], mine['cache'], mine['shm'], mine['mem_tmp'], mine['tmp'], mine['runtime']])
+    lab.install(a1)
+    lab.start()
+    full()
+    # A removal that was stopped after the folder of the app was moved aside: the next command finishes it.
+    aside = lab.store / 'removing' / f'{ID}.1'
+    aside.mkdir(parents=True)
+    names = [p.name for p in (lab.store / 'packages').iterdir() if p.name.startswith(ID + '-')]
+    (aside / 'journal').write_text(f'panpak-removal 1\napp {ID}\n' + ''.join(f'package {n}\n' for n in names))
+    shutil.move(lab.app, aside / 'app')
+    case('a removal that was stopped, finished by the next command', lambda: lab.install(a1), [aside], [mine['home'] / '.config/mine'])
+
+
+if __name__ == '__main__':
+    main()

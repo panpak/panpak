@@ -476,6 +476,7 @@ jobs:
         run: |
           python3 tests/with_timeout.py 120 tests/protected_mode.py
           python3 tests/with_timeout.py 120 tests/data_owner.py
+          python3 tests/with_timeout.py 120 tests/two_owners.py
       - name: The folder that --write-rename opens (PP-07)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/open_rename.py
