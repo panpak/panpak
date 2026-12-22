@@ -237,6 +237,8 @@ step "the rules of the workflow, and every test in a level of the CI" python3 -I
 # The test of `build.sh --no-install` (a step of the job `licenses`): its fake cargo must write every binary that build.sh checks, so a binary
 # added to build.sh is caught before the push.
 step "build.sh --no-install leaves the installation alone (tests/build-no-install-test.sh)" ./tests/build-no-install-test.sh
+# The search of Zig from a git worktree (a step of the job `licenses` too): fake venvs, no download.
+step "scripts/zig-env.sh finds the venv of the main working tree from a worktree (tests/zig-env-test.sh)" ./tests/zig-env-test.sh
 if [ "$level" = round ]; then
 	skip "the date of REPRODUCIBLE-HASHES.md" "the hashes commit comes last: the full run checks it"
 else

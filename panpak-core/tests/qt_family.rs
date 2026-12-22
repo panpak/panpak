@@ -5,8 +5,9 @@
 //! `libQt6Gui.so.6` and a `libQt6Widgets.so.6`, a copy of each "on the system", and a tree that carries Core and Gui but not Widgets, which its
 //! program needs. A platform plug-in of the tree asks the private symbol; a module of the tree asks `libQt6Quick.so.6`, which only the system has.
 //! A library of the system, `libpop.so.1`, asks `libQt6Quick.so.6` too.
-//! Nothing is installed and nothing outside the temporary folder is touched. The test is skipped, with a message, when Zig cannot be run
-//! (set PANPAK_ZIG).
+//! Nothing is installed and nothing outside the temporary folder is touched.
+//! Zig is found by the search of `scripts/zig-env.sh` (also the venv of the main
+//! working tree from a git worktree); without it the test stops at once, saying where it looked and how to make it.
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use panpak_core::abi::{resolve_tree, InfoCache, Source};
@@ -18,8 +19,30 @@ use std::{
     process::Command,
 };
 
+/// Stops the test at once when the pinned Zig is not found, with what `scripts/zig-env.sh` says: where it looked and the command that
+/// makes it. The search is the one of every script (through `scripts/zig-cc`), asked once.
+fn zig_found(root: &Path) {
+    static FOUND: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    let found = FOUND.get_or_init(|| {
+        match Command::new(root.join("scripts/zig-cc"))
+            .arg("--version")
+            .output()
+        {
+            Ok(o) if o.status.success() => Ok(()),
+            Ok(o) => Err(String::from_utf8_lossy(&o.stderr).into_owned()),
+            Err(e) => Err(format!("scripts/zig-cc: {e}")),
+        }
+    });
+    if let Err(why) = found {
+        panic!(
+            "Zig is missing, so this test cannot run (this is not a defect of the code):\n{why}"
+        );
+    }
+}
+
 fn zig_cc(dir: &Path, args: &[&str]) -> bool {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    zig_found(&root);
     Command::new(root.join("scripts/zig-cc"))
         .env("PANPAK_ZIG_TARGET", "x86_64-linux-gnu.2.28")
         .current_dir(dir)

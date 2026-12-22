@@ -8,7 +8,8 @@
 #   2. `zig` on PATH;
 #   3. the ziglang wheel in the venv `.venv-zig` at the root of the repository;
 #   4. the ziglang wheel in the venv `target/zig-venv` at the root (the one build.sh makes);
-#   5. the ziglang wheel of `python3`.
+#   5. in a linked worktree (`git worktree add`), the same two venvs at the root of the main working tree;
+#   6. the ziglang wheel of `python3`.
 # The Zig found is exported as PANPAK_ZIG, so the programs that a script sourcing this file starts (cargo, scripts/zig-cc) do not look again;
 # a cargo started by hand runs this search at each call of scripts/zig-cc, and stops at the first place that holds the pinned version.
 # Its caches live inside the build tree: $ZIG_GLOBAL_CACHE_DIR and $ZIG_LOCAL_CACHE_DIR if set, else <repo>/target/zig-cache.
@@ -24,6 +25,14 @@ PANPAK_ZIG_MAKE="python3 -m venv .venv-zig && .venv-zig/bin/pip install --requir
 _panpak_zig_of_python() {
   [ -x "$1" ] || command -v "$1" >/dev/null 2>&1 || return 0
   "$1" -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))' 2>/dev/null || true
+}
+# The root of the main working tree when the root is a linked worktree (git is asked only here, and only when it is installed), or nothing.
+_panpak_main_root() {
+  _panpak_common="$(git -C "$PANPAK_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [ "${_panpak_common##*/}" = .git ] || return 0
+  _panpak_main="${_panpak_common%/.git}"
+  [ "$(cd "$_panpak_main" 2>/dev/null && pwd -P)" != "$(cd "$PANPAK_ROOT" && pwd -P)" ] || return 0
+  printf %s "$_panpak_main"
 }
 # Takes the zig `$1` when none is taken yet and it is the pinned version; notes what it saw, for zig_check.
 _panpak_zig_try() {
@@ -55,6 +64,13 @@ else
   [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(command -v zig 2>/dev/null || true)"
   [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/.venv-zig/bin/python")"
   [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/target/zig-venv/bin/python")"
+  if [ -z "$PANPAK_ZIG" ]; then
+    _panpak_m="$(_panpak_main_root)"
+    if [ -n "$_panpak_m" ]; then
+      _panpak_zig_try "$(_panpak_zig_of_python "$_panpak_m/.venv-zig/bin/python")"
+      [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python "$_panpak_m/target/zig-venv/bin/python")"
+    fi
+  fi
   [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python python3)"
 fi
 export PANPAK_ZIG
@@ -85,7 +101,7 @@ zig_check() {
   fi
   [ -n "$PANPAK_ZIG" ] && return 0
   if [ -z "$PANPAK_ZIG_SEEN" ]; then
-    echo "Zig was not found: looked at PANPAK_ZIG, PANPAK_ZIG_VENV, \`zig\` on PATH, the venvs .venv-zig and target/zig-venv at the root of the repository, and the ziglang wheel of python3." >&2
+    echo "Zig was not found: looked at PANPAK_ZIG, PANPAK_ZIG_VENV, \`zig\` on PATH, the venvs .venv-zig and target/zig-venv at the root of the repository (and at the root of its main working tree, from a git worktree), and the ziglang wheel of python3." >&2
   else
     echo "error: Zig ${PANPAK_ZIG_PINNED} is required (tools/requirements-zig.txt), found only other versions:${PANPAK_ZIG_SEEN}" >&2
   fi
