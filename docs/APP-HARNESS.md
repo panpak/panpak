@@ -64,7 +64,7 @@ kind = ["qt"]
 id = "org.example.MyApp"
 url = "https://example.invalid/MyApp-x86_64.AppImage"
 sha256 = "<64 hex digits>"          # the download must have this hash
-convert_opts = ["--version", "1.2.3", "--entry", "usr/bin/myapp"]   # --version when the AppImage has no X-AppImage-Version= (PANPAK-FORMAT.md §7.9)
+convert_opts = ["--version", "1.2.3", "--entry", "usr/bin/myapp"]   # --version when the version that convert finds is not the one you want (PANPAK-FORMAT.md §7.9)
 permissions = "[permissions]\nx11 = true\n"
 ```
 

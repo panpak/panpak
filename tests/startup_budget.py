@@ -235,7 +235,7 @@ def main():
     run(rel / 'panpak', 'remove', ID)
     if a.dbus:
         # The runtime folder is the real one: take away only the folder of this test app.
-        mine = Path(env['XDG_RUNTIME_DIR']) / 'panpak' / ID
+        mine = isolation.app_runtime_dir(env['XDG_RUNTIME_DIR'], ID)
         if mine.is_dir() and not mine.is_symlink():
             shutil.rmtree(mine, ignore_errors=True)
         isolation.remove_owned(runtime, work)

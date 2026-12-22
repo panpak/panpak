@@ -13,7 +13,7 @@ Everything happens in a scratch HOME.
   4. an entry that Panpak did not write is not replaced by `doctor --fix`;
   5. the start tells the person once: the mark `identity-told` is made at the first start that finds the problem, stays while it lasts, and goes when the entry
      is right again;
-  6. the question (a fake `zenity` in the debug build, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
+  6. the question (a fake `zenity`, which the debug build with the feature test-fake-programs runs, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
      entry back; a closed window, a tool that fails, no display and a display whose socket is gone write nothing; `inspect` and `doctor` still say what is wrong; nothing
      is asked when the entry is right, when there is no graphical session and no session bus, or when only the launcher is missing.
 """
@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 DEBUG = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+fake_programs.require(DEBUG)
 import isolation  # noqa: E402
 
 ID = 'org.example.menuhide'
@@ -58,10 +60,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-menu-hide-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(tmp / 'run'), LC_ALL='C')
+        runtime = isolation.runtime_dir('menuhide-rt-')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(runtime), LC_ALL='C')
         for k in ('WAYLAND_DISPLAY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP'):
             env.pop(k, None)
-        (tmp / 'run').mkdir(mode=0o700)
 
         def run(*args, ok=True, binary=BIN, extra=None):
             p = subprocess.run([str(binary / 'panpak'), *map(str, args)], env=dict(env, **(extra or {})), capture_output=True, text=True, timeout=120)
@@ -188,19 +190,18 @@ def main():
         need(not legacy.exists(), 'the entry under the old name is replaced')
         launcher.write_text(mine)
 
-        # 6. the question, with a fake window tool (a debug build looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
+        # 6. the question, with a fake window tool (a build for the tests looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
         # `--extra-button` labels, no OK and no Cancel; it prints the label of the button that PANPAK_FAKE_PRESS names ("first", "second") and nothing for a closed window.
         tools = tmp / 'tools'
-        tools.mkdir()
+        fake_programs.folder(tools)
         zen = tools / 'zenity'
         zen.write_text(FAKE_ZENITY)
         zen.chmod(0o755)
         log = tmp / 'zenity.log'
         # A Wayland socket that is really there (a window tool is used only with a display that can be reached).
         import socket
-        (tmp / 'run').mkdir(exist_ok=True)
         wsock = socket.socket(socket.AF_UNIX)
-        wsock.bind(str(tmp / 'run/wayland-fake'))
+        wsock.bind(str(runtime / 'wayland-fake'))
         asked = lambda press, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_PRESS': press}, **more))
         asked('first')
         need(not log.exists(), 'nothing is asked while the entry is right')

@@ -6,9 +6,11 @@
 - **The sandbox helper of Ubuntu is built, not used yet** (PANPAK-FORMAT.md §9.10, decision 0010). A new crate, `panpak-sandbox-helper`, makes
   the static program that root installs as `/usr/libexec/panpak/sandbox-helper`: it checks that it runs from that path, sets `no_new_privs`,
   installs a filter that returns `ENOSYS` for the eight calls of the new mount API (also with the x32 bit) and `EPERM` for a call of another
-  architecture, and executes `/usr/bin/bwrap`. The eight calls are one list in `panpak-core` (`seccomp::NEW_MOUNT_API`) for this filter and
+  architecture, and executes `/usr/bin/bwrap` once it passes the checks of every program of the system (`hostprog::at_fixed_path`: root's,
+  and only root can change it and the folders on its way). The eight calls are one list in `panpak-core` (`seccomp::NEW_MOUNT_API`) for this filter and
   the filter of every app. Its three AppArmor profiles are in `data/apparmor/panpak-sandbox-helper`, with the text of decision 0010; a test
-  compares the two, and another has `apparmor_parser` compile the file. `build.sh` and `scripts/repro-build.sh` build it, and
+  compares the two, and another has `apparmor_parser` compile the file. `build.sh` and `scripts/repro-build.sh` build it, check that it does
+  not read a folder of fake programs (as `ci-local` and the CI), and
   `REPRODUCIBLE-HASHES.md` has its hash. Nothing runs it yet: the use in the view, the dialogs and `doctor` come in the next pull request.
 - **The view of an app with its own sandbox goes through the sandbox helper where it is usable** (PANPAK-FORMAT.md §9.10). Where the file and
   its folder are owned by root and writable by no other account, the three profiles are loaded in enforce mode and this account may run the
@@ -18,6 +20,287 @@
   cannot use it, with the `setfacl` command that allows it, the mask kept at `--x`), and lists the accounts that the ACLs of the folder and of the file let through
   ("Sandbox helper, accounts that can use it: root, ..."; a deleted account by its number). The dialog that installs the files comes in the
   next pull request.
+- **Zig is found in one place, for every script.** `scripts/zig-env.sh` looks for it for `build.sh`, `scripts/ci-local.sh`,
+  `scripts/repro-build.sh`, `scripts/zig-cc` and `scripts/zig-ar`: `PANPAK_ZIG`, the venv `PANPAK_ZIG_VENV`, `zig` on `PATH`, the venvs
+  `.venv-zig` and `target/zig-venv` (the one `build.sh` makes) at the root, the `ziglang` wheel of `python3`, and it takes the first of the
+  pinned version. Before, `scripts/repro-build.sh` and `scripts/zig-cc` did not look in the venvs, and `scripts/ci-local.sh` did not look in
+  `target/zig-venv`, so a run stopped for a Zig that `build.sh` had installed. When none is found, the run says where it looked and the
+  command that makes it. `scripts/ci-local.sh` skips `tests/domain_confirm.py`, which needs the build with the test points, as it skips
+  `tests/failpoints.py`; the CI runs both. It builds the debug `panpak` that `tests/remove_race.py` needs, as the workflow does in the
+  step before it: in a new worktree the script failed for a missing `target/debug/panpak`. Test: `tests/ci_local_levels.py`.
+
+- **Programs run outside the sandbox come only from the system** (THREAT-MODEL.md §2.7). Panpak runs the programs of the system it needs
+  outside the sandbox only from `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin`, and only when the file, after its
+  links, and the folders on its way belong to root and only root can change them; never from `PATH` or from the program of a running
+  process. A program installed elsewhere (`/usr/local/bin`, Homebrew, `~/.nix-profile`) is no longer used. `pipewire` and `pw-config` were
+  taken from the running PipeWire daemon or from `PATH`, `bwrap`, `git`, `systemd-run` and `chmod` of the builds from source, `xdg-open` of the links, `ldconfig`, `lpstat`,
+  `update-mime-database` and the file picker of `panpak open` (`zenity`, `kdialog`) from `PATH`; `bwrap` of the view and
+  `xdg-dbus-proxy`, `gsettings`, `systemctl`, `update-desktop-database` and the dialogs of `remove` from fixed paths without a check of
+  their owner. When `xdg-dbus-proxy` is missing, `doctor` now says how to
+  install it, as for bubblewrap. A `bwrap` that others can change, or that does not belong to root, is no longer reported as failing its
+  quick test with the advice to run it: Panpak says that it does not run it, and to reinstall bubblewrap.
+- **Apps with `audio` get a sound server of Panpak** (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30). Where the sound server of the session is
+  pipewire-pulse, an app with `audio` in the view no longer has its socket: the first such app starts a second pipewire-pulse for the
+  session, as the transient service `panpak-sound.service` of the user's systemd (restarted after a failure, at most five times a minute).
+  It has the configuration of the user's pipewire-pulse, as `pw-config` merges it, so quantum, latency and rules are the same; only its
+  one socket, which gives its clients the access `restricted` as for a Flatpak app, its name on the bus and module loading (off from
+  PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. From PipeWire 1.1.81 the app can no
+  longer change the volume or the output of other programs or make the sound server load modules (with a tunnel, the server reached the
+  network for an app without network); below 1.1.81 module loading stays open, and an app with network access can take full control of
+  other apps' sound through a module. It can still stop the sound of other programs, as a Flatpak app can (measured on PipeWire 1.6.11).
+  Only the folder of its socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder.
+  Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
+  without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before, and so has a system without a user systemd: no
+  `$XDG_RUNTIME_DIR/systemd/private`, and no bus there or a bus where the bus daemon says that nobody has the name of systemd. With
+  `systemd/private` systemd is there, also at login before it is on its bus: the server is then expected.
+  - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
+    at a time waits for the server (a lock in its folder): about two seconds for the question to systemd, five for its bus, ten for
+    `pw-config` and five for the socket (each a limit on one step); after that the app starts with the folder of the socket in the view,
+    where the socket appears when the server answers, and one process of the runtime keeps starting it for about a minute after the last app that came. Once the first
+    start has made the folder of the server, a start while either is at work does not wait. If the server does not answer by then, each
+    app that started meanwhile gets a notification that it has no sound, and `doctor` shows it until a later start of the app gets sound; when the
+    server answers before that, their list and notes go.
+  - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
+    others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
+    `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.
+  - Every client of that server gets the access `restricted`, whatever it asks for: below PipeWire 1.6.12 pipewire-pulse took
+    `pipewire.client.access` from the properties a client sends, so a client could name its own access (measured on PipeWire 1.6.11).
+  - The runtime knew pipewire-pulse only by its running process, which on Fedora waits for its first client, so the first app after login
+    had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
+  - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
+    and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
+    for it (shown by `inspect`; `install` shows the rows without their explanations); with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
+    "It cannot use the internet or the network." is shown only where the server of Panpak turns module loading off, and "It cannot control
+    your other apps or the services of your desktop." never.
+  - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the
+    user's systemd, without `pw-config` (with the packages that hold it) or `pipewire` among the programs of the system, and for an app
+    whose last start had no sound because the server did not start.
+    The LADSPA note of CVE-2026-5674 stays only where module loading stays open.
+
+- **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
+  `permissions.x11` that ended up on X11 aborted (qBittorrent with `QT_QPA_PLATFORM=xcb`, 2026-12-19). With `x11` it now takes `libqxcb.so`
+  and its OpenGL integrations (`plugins/xcbglintegrations`) too, refuses a build that links Qt without it, and sets
+  `QT_QPA_PLATFORM=wayland;xcb`, as for converted apps. Without `x11` nothing changes (docs/SOURCE-BUILD.md).
+
+- **A conversion runs as its AppImage runs** (PANPAK-FORMAT.md §7.9, §9; THREAT-MODEL.md §3, KL-1).
+  - The start is always the `AppRun` of the AppImage, with the arguments of `Exec=` only when `Exec=` names the `AppRun`; an AppImage without
+    an `AppRun` needs `--entry`. The rules that chose another start (the program of `Exec=`, a script next to `<name>.bin`, an `AppRun` that runs
+    `systemd-run`) are gone. In the view of a conversion `systemd-run` is a small script of the runtime that runs the command in place.
+  - Every conversion gets `x11`, with `QT_QPA_PLATFORM=wayland;xcb` and `SDL_VIDEODRIVER=wayland,x11`: the toolkit chooses as outside Panpak.
+    Nothing of the tree is read to choose the toolkit any more.
+  - X11 keeps the isolation of abstract sockets when the system's libxcb reaches the display by its path (libxcb 1.16 and later): the runtime
+    gives `DISPLAY` as `/tmp/.X11-unix/X<n>`. With an older libxcb (Ubuntu 24.04) the isolation is off for apps with X11, as before; `install`,
+    `doctor <app>` and every start say which case holds. The farm gives the system's `libxcb.so.1`, but a start script can load the app's
+    copy first (Cura 5.14's does), so the copies of `libxcb.so.1` in the tree are read too: one without the sign turns the isolation off
+    for that app.
+  - The X11 texts add that the app can read what is copied in any app (measured on GNOME): the permission row says Wayland apps included,
+    at any time; `install` and `doctor <app>` say at any time; the warning at every start is shorter. Texts of `convert`, `doctor` and several errors
+    are reworded in plainer English.
+  - A static `AppRun` starts without `LD_LIBRARY_PATH` (bauh 0.10.7); an interpreter in a folder that the app writes (`/tmp`, `/dev/shm`, a
+    home) is rewritten to the loader of the farm.
+  - `convert` reads the image where the runtime ends, squashfs blocks up to 1 MiB (PrismLauncher), and DwarFS images compressed with zstd
+    (VSCodium, RPCS3), through a pinned copy of the crate `dwarfs` with five fixes and a limit of the bytes it unpacks (`third_party/dwarfs/`); a malformed image is an error,
+    never a crash. A squashfs image is read through a window that checks every position (an overflow in backhand, found by fuzzing).
+  - The version is the first of the file name, `X-AppImage-Version=` and the AppStream file (bauh said `089`); `convert` names the source.
+  - An AppImage that carries a Chromium browser (`chrome-sandbox` and no Electron app) gets `inner_sandbox = "chromium"` (Thorium), and
+    `convert` drops `--no-sandbox` (in each spelling that Chromium reads) from its `Exec=`; `panpak inspect` also counts `-no-sandbox` and
+    `--no-sandbox=...` as the switch that turns the browser's sandbox off.
+  - The list of a DwarFS image is bounded while it is made (entries, names and bytes of a path, bytes of all paths, chunks counted).
+  - An X11 app started where the session has no `DISPLAY` keeps the isolation of abstract sockets.
+  - `origin.update_info` knows `electron-builder|github|<owner>|<repository>` and `electron-builder|generic|<https address>` (named, not yet
+    read from the AppImage).
+  - The record of a start script takes a path with `..` when, normalized, it stays in the tree through folders (ScreenCloud).
+
+- **The X11 warnings say what X11 allows.** The install screen and the warning of `install` now say
+  that an app with `x11` can see and control the other X11 apps and what is typed in them, and that Wayland windows are not seen (before:
+  "other apps", without control); the summary and the warning at every start say it in a shorter form. Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
+  session bus, GVfs).
+
+- **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).
+  - The version is read from the AppImage (the order is in the entry above); with none, one made from the date of the conversion
+    (`0.YYYYMMDD.HHMMSS`), and `convert` no longer stops to ask for `--version`.
+  - Without `--permissions`, a conversion gets the personal folders (Documents, Pictures, Music, Videos, Downloads), the internet, sound,
+    notifications and printing (and `x11`, entry above). `doctor <app>` names the `x11` permission of any app.
+  - The wrapper of fixed `Exec=` arguments sets `APPDIR` too; an entry reached through a folder link (`usr -> .`) is named by its real path.
+  - The record of a start script leaves out a single variable with a path outside the tree (its value or an entry put in front), instead of
+    refusing the whole record, and says so at each start (record version 3: every record is made again once, at the next start).
+  - A converted tree that carries an old glibc runs on the system's glibc family when the system's is not older, is enough for the entry and the
+    libraries of the tree, and no program of the tree names the tree's loader (Cura 5.14; GIMP 3.2 keeps its own).
+    The check has count bounds; past one the tree keeps its glibc and `doctor` says so.
+    A relative interpreter that leads to a file from the root of the tree counts as the tree's loader; one that leads nowhere is rewritten to
+    `/t/.farm/loader` by `convert`, and with a tree that keeps its glibc that entry is the tree's own loader.
+  - The `AppRun` of the AppImage is the start (entry above); `doctor` says which is the start of a conversion.
+  - The graphics libraries that come only from the system (`libdrm`, `libgbm`, Vulkan, the Wayland client) come from it also when a conversion
+    with no glibc of its own carries them and no program of it asks for them.
+
+- **The row of `audio` and `panpak doctor` say that the sound server can load components outside the sandbox** (THREAT-MODEL.md KL-30).
+  The description of `audio` adds: "Through the sound system it can also add components that run outside the protection of Panpak."
+  `doctor` names the sound server (pipewire-pulse or PulseAudio) with a NOTE that an app with `audio` can load modules into it unless
+  module loading is turned off there; it does not read that setting. Below PipeWire 1.6.3 it adds that the LADSPA route of CVE-2026-5674
+  may be open.
+
+- **The threat model names the module loading of the PulseAudio socket** (THREAT-MODEL.md KL-30, PANPAK-FORMAT.md §9.9). An app with
+  `audio` can load modules into pipewire-pulse, outside the sandbox, as with the `pulseaudio` socket of Flatpak; it is public as
+  CVE-2026-5674; from PipeWire 1.6.3 the LADSPA modules open only libraries under their search path, and the other modules that take
+  client values stay loadable. The remedy is a setting of the host, `pulse.allow-module-loading = false`.
+  Documents only.
+
+- **A converted package keeps where the author of its AppImage publishes the updates** (PANPAK-FORMAT.md §3.1.15). `convert` reads the
+  `.upd_info` section of the runtime of the AppImage (`zsync|<https address>` or `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`) and
+  writes it as `origin.update_info` in the signed manifest; `--update-info` gives it when the AppImage does not, and takes its place. A text out
+  of the rules is left out with a note (as `guess`, or a `zsync` address without `https://`, which some AppImages have). `convert`, `pack` and `resign` never sign a malformed
+  known type; a Reader does not refuse a package for it, but ignores the field, and `inspect` and `doctor` say so (so a later version can widen
+  the rules); a type it does not know is kept. `inspect` and `doctor` show the field; nothing follows it yet. It is the place where a later version reads the updates of a converted app, fixed before the format freezes.
+
+- **In the isolated view the copies of one app share `/tmp`** (PANPAK-FORMAT.md §9.4, THREAT-MODEL.md KL-13). `/tmp` was a new tmpfs of
+  each copy, so a second start of LibreOffice did not find the pipe of the first in `/tmp` and opened a second LibreOffice on the same
+  profile; now the second start ends in about 2 s and the first copy takes it, and a document given to a later start goes to the first
+  copy too (measured on Fedora 45 KDE before and after, `docs/bench-data/app-tmp-2026-12-16/`). Now `/tmp` is the folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's `/dev/shm`
+  (private to the person), shared by the copies of the app and by no other app in the view, emptied by the first copy that starts with
+  none alive and by the last copy that ends, through descriptors and without following links (what cannot be removed is moved aside, never used
+  again as a shared folder and tried again at a later start; in the system's `/dev/shm` also by `panpak remove`, and kept until a restart if it
+  still cannot go; from the folder on disk it stays in `~/.cache/panpak/.tmp`, which no view shows, tried again at a later start, at the end of the last copy and by `panpak remove`,
+  and a tree deeper than 512 levels stays until the person removes it; after a partial removal with
+  four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy, each wait at most 10 seconds, then `PANPAK-E2012`). The view makes only one
+  mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
+  and a view that mounts anything else below `/tmp`, or at a place that the host reaches through a link into `/tmp`, keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
+  that way, and otherwise a tmpfs of the copy; that folder is bound by its path after the check, in `~/.cache/panpak/.tmp`, which no view shows
+  since the mount points of the view moved out of the trees that the app writes (KL-13). It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
+  used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view
+  (a converted app the person allowed) reaches it at its known path (KL-13). `panpak remove` now also takes away the folders of the app
+  in the system's `/dev/shm`. A file in the shared `/tmp` of an app, and a folder for renaming that holds one, is refused by `panpak open` and by the
+  stub, as in the other folders that Panpak keeps for the apps (`PANPAK-E5001`). The notice of a full `/tmp` gives the size of the file system, and it is translated. The comment of the stub
+  that said the copies share `/tmp` was wrong before and is true now. Known limits written in THREAT-MODEL.md: the programs of the person
+  outside the sandbox, and an app without isolation, reach the shared `/tmp` of the apps in the view (KL-13); an app with `x11` and the
+  network reaches the abstract sockets of the host also in the view, as with Flatpak and `--share=network`, and the session manager
+  refuses its registration without the cookie (§3, KL-1; measured, `docs/bench-data/x11-ice-2026-12-15/`).
+  Each wait of a start for the shared lock of its app ends after 10 seconds (a copy whose folders could not be emptied keeps it exclusive
+  for its life; `repair` and `remove --purge-data` can hold it longer); the start then ends with the new code `PANPAK-E2012`, and a start
+  from the desktop is told in a notification: "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close
+  the windows of the app or wait a few seconds, then try again." (translated; short enough for the 200 characters of the notification).
+  A waiting start now tries the lock every 50 ms instead of being woken by the kernel. Test: `a_start_gives_up_when_the_lock_stays_exclusive`.
+  A start that opens a file from the desktop is now told in a notification also when the runtime folder of the session cannot be used by the
+  view (`PANPAK-E3003`, `PANPAK-E3004`): the first lines of those texts name no file.
+
+- **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
+  and §9.2, THREAT-MODEL.md KL-4, decision 0013; it replaces the two warnings of the entry below). A package built or packed by hand,
+  and an app with `inner_sandbox`, refuse to start there (`PANPAK-E2009`), on every kernel, and so does a converted one with
+  `inner_sandbox` or with programs under `/t`: these are shown as apps that do not start (the programs under `/t` once the app is
+  installed: `install` warns after it), and `panpak allow` refuses them. A converted package starts without isolation, as its AppImage would, and only with the
+  consent of the person: a question on the terminal at its first start, with No as the default answer, or `panpak allow <app-id>`; the
+  consent is kept for the installed app and holds while the view is missing; `panpak deny <app-id>` takes it away, and `remove` with
+  the app; the runtime reads it only for a start of the installed app, from its folder in the store, and a package run from its own
+  file asks at every start. A start from the menu, or one that opens a file from the desktop, with no consent is refused
+  (`PANPAK-E2011`) with a notification that says what to do. `install`,
+  `update` and `inspect` show such an app at the level Not isolated: the first line "No isolation: on this system Panpak cannot keep
+  its apps in a space separate from the rest of the computer", the row "On this system it will run without isolation, like the
+  AppImage it comes from. You will be asked at its first start." (once the person allowed it, without the last sentence), and under it "Panpak still limits direct access to your home folder,
+  but the app can reach other programs on this computer." (measured, `docs/bench-data/noview-converted-2026-12-15/`); `inspect --json`
+  gives `isolation: "none"` for it and `"unavailable"` for the others, whose first line says that they do not start there. `pack` now
+  refuses a manifest with `[origin]` (`PANPAK-E0007`): only `convert` writes it. `doctor` names each converted app with its consent.
+  Fewer lines to keep: without the view the technical line is "session bus: not filtered (no isolated view)" on every kernel (the
+  reading of the bus address is gone), `doctor` says "local sockets: not filtered (no isolated view)", and the warnings "this app is
+  only partially isolated" and on the shared /tmp are gone, as the level says it. "Reduced isolation" is now only for the view on a
+  kernel below Landlock V6, with what is missing: "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the
+  app away from some services of your session". A converted package whose programs name the tree at `/t` (an interpreter relative to
+  the working folder, rewritten by `convert`) does not start without the view. Protected mode no longer says "Your files are safe"
+  (the app keeps the folders it was given), and its texts say only what it keeps away from that app on this system: for an app that
+  runs without isolation (a converted package without the view, or a permission of the level Not isolated in the view) "{name} runs
+  without isolation, so protected mode cannot keep the problem away from your files or from the internet", also after "The internet is
+  off again"; in the view, only an app whose permissions are all on a list that keeps it in (the addresses it is opened with, notices of
+  devices, a sandbox of its own, what the mode takes away) is told that it runs without internet, and any other permission, a new one too (the
+  files and folders chosen or given at the start, writable and kept, so that where the document portal runs, or may run because the runtime
+  folder is not set or not absolute, or the folder of the portal cannot be looked at, no app is told that, and a start that opens a file the app may change is not told it either (the
+  stub, like `panpak open`, now takes only a regular file for the file it opens directly), nor a start while another copy of the app runs (one
+  router serves all the copies); a
+  folder of the person or a path of the home, also read-only, X11, GVfs, a local service, sound and video, the camera, printing, the
+  notifications, the tray, the media keys, the permissions not given yet), gives "{name} can reach other programs on this computer that can reach the internet, so
+  protected mode cannot keep the problem away from the internet", also in the window of the risk; a test makes every permission have one of
+  the two decisions; the texts say that the program files it downloads cannot start, not that it runs no program it downloads (code in
+  memory or given to an interpreter still runs); with the internet turned back on, no text says that the app runs without it; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as
+  `reach`. `inspect` of a package file no longer uses the consent of the installed app (PANPAK-FORMAT.md §3.1.10).
+- **The file dialog starts in the folder that the app asks for, when the user gave the app that folder** (docs/FILE-CHOOSER.md). A browser that
+  asks where to save a download opened the dialog in the home, not in `Downloads`: the actor dropped every start folder that was not a document
+  path. Now a folder of the app's user folders or home paths, or a folder below one that the app cannot write, is kept, as the app names it (its path, or in the view its place below
+  `/panpak/home`), resolved on the host and only if it stays inside the given folder; in a folder that the app can write, the dialog starts at
+  the given folder itself, and the same below any folder that the app can write. Any other folder is still dropped. The folder is resolved on the
+  thread of the dialog, so a network mount that does not answer holds the dialogs of that copy, not the opening of addresses. Tests: `the_dialog_starts_in_a_given_folder_only`,
+  `a_link_never_takes_the_dialog_out_of_the_given_folder`, `a_folder_of_the_host_is_kept_only_as_the_rule_of_the_actor_maps_it`.
+
+- **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
+  "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to
+  start a program outside the sandbox; yet the list said "It cannot see your documents, photos or other personal files." and "It cannot
+  open TCP connections to the network." for an app without those permissions, and the technical line of `install`, `update` and `inspect`
+  said "session bus: none (no isolated view)" (`doctor`: "apps get no session bus"). The case is Ubuntu 24.04 as installed (the bubblewrap
+  profile is off) on any kernel before Linux 7.1. The first line still says "Reduced isolation", and the warning about local sockets stays.
+  Without the view on Landlock V9 the session bus, ssh-agent and the sound server under /run were out of reach in the measure, but the
+  shared /tmp is not: the X server there accepts the app (measured, `docs/bench-data/v9-bus-without-view-2026-12-15/`). So the list is
+  empty without the view on V9 too: an ssh-agent started by hand keeps its socket in /tmp, the session manager of Plasma runs at the next
+  login the restart commands its clients saved (from its source, not measured), and /run holds the GVfs mounts and the root of the
+  document portal (not measured). The sentence "It cannot open TCP connections to the network.", said only without the view, is gone.
+  `install`, `update`, `inspect` and `doctor` print "WARNING: without the isolated view the app shares /tmp with your other programs and
+  can connect to the sockets in it, such as the X server and the session manager" (`doctor`: NOTE instead of OK for local sockets).
+  On V9 the bus line stays "none (no isolated view)" only when `DBUS_SESSION_BUS_ADDRESS` is a single `unix:path=` that resolves to
+  the socket `$XDG_RUNTIME_DIR/bus` under /run/user, the bus of the measure; with any other address, or none, it says that the bus is not
+  blocked, and `doctor` follows (THREAT-MODEL.md KL-5): `dbus-launch` and `dbus-run-session` (dbus 1.15.2 or newer) put the socket in the
+  shared /tmp.
+
+- **The format of "outside the isolation", phase A: five new critical fields and a fourth level** (PANPAK-FORMAT.md §3.1.14, decision
+  0012). `permissions.host` (`"never"` or `"always"`), `home` (`"ro"` or `"rw"`), `processes`, `host_files` (`"ro"`) and `ssh_agent` are
+  read, checked and shown by `install`, `update` and `inspect`; the runtime does not give them yet, so a package that declares them starts
+  isolated, with less access, never with more. A well formed value of `host` that this panpak does not know, and `host_files = "rw"`, are
+  refused with "update panpak" (`PANPAK-E0002`). The new level Not isolated (`[!!!]`) holds `host = "always"` and the bus of the whole
+  desktop in `sockets_allow`, which was High risk; with it the summary says "No isolation", `inspect --json` gives `isolation: "none"`
+  (except where apps do not start, which is said as before), and the list of what the app cannot do is empty.
+  A package that goes from `home = "rw"` to `"ro"` is not counted as asking for more. A panpak older than this one refuses packages with these
+  fields with "update panpak".
+- **Nothing is mounted inside the private home of an app any more** (THREAT-MODEL.md §2.6 and KL-47, PANPAK-FORMAT.md §9.2 "Mount points"). The view
+  made the mount points of the home (the environment of the user, the grants, a file of `panpak open`, the store when it is in the home, the cache)
+  inside the private home, which the app can change: a link that the app left there was followed by bubblewrap 0.9.0 (Ubuntu 24.04) at the next start,
+  and a running copy could change the source of `/var/tmp` for a later start, also with bubblewrap 0.13.1. Now these mounts are made below
+  `/panpak/home` and `/panpak/cache`, in the read-only root of the view; the stub makes a link to each at its usual place in the private home, and never
+  goes through those links itself. The large temporary files of the view are in `~/.cache/panpak/.tmp/<id>`, outside the cache of the app, and
+  `remove` removes that folder with the app (it holds only temporary files). What the app had at the place of a mount is moved aside to `<name>.panpak-moved`; the empty mount points
+  left by earlier versions are removed; a link stays, and at a start without that mount it leads to nothing. Before it makes the links and the view
+  the stub refuses a start whose plan a copy of the app could turn (a mount that replaces the bus or the Wayland socket inside a writable grant, a
+  grant that covers `/tmp`, `/run` or the runtime folder, a mount below `/var/tmp` or `/dev/shm` of the view, a home below `/panpak`, a place whose
+  walk on the host, made as the kernel makes it, goes through the home or below `/var/tmp` or `/dev/shm` (a link directly in them too), passes more
+  than 40 links or 4096 steps, meets a folder that cannot be read or has `..` after an absent name, a place with a `..` that goes above `/`, a
+  place that is not walked (below the home or the runtime folder, or any place without a private home) with any `..`, and a
+  runtime folder in the home or below `/var/tmp` or `/dev/shm`, or reached the same way), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
+  folder for renaming that is in them or holds them, with or without the view, and in the view without the document portal it refuses a file, or the
+  folder for renaming, that the view would mount from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
+  of the manifest gets its Landlock rule only as the socket itself, never through a link or on a folder. The home is also known by the name that
+  `HOME` gives it. The probe of a start script and the compile of the Python files use the same paths as the app; the probe finds the programs of
+  the tree within its time limit. An app without network no longer has the folder of systemd-resolved in its view, only the file of
+  `/etc/resolv.conf`: that folder holds the socket of the resolver, which looks names up for whoever connects. Measured:
+  `docs/bench-data/view-mount-points-2026-12-16/`.
+  A session whose runtime folder (`XDG_RUNTIME_DIR`) is in the home, or below `/var/tmp` or `/dev/shm`, no longer starts apps in the view: the
+  start ends with the new code `PANPAK-E3003`, whose first line (what the notification shows) is "The runtime folder of your session
+  (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it." and whose
+  second line says where it is and how to set it to a folder outside the home (translated); `panpak doctor` names the case (known limit,
+  THREAT-MODEL.md KL-47 (7)). The tests that put the runtime folder in their home now put it beside it, as a session does.
+  The folder of an app in the runtime folder is now `$XDG_RUNTIME_DIR/panpak/<h>`, `<h>` being 32 hex digits of a SHA-256 of the app id, in place of
+  `$XDG_RUNTIME_DIR/panpak/<id>`: it holds the sockets of the app's starts, and a socket path has at most 107 bytes, so the length of the id
+  no longer counts. With the id in the path, the Wayland socket of the security context (`wayland-<pid>-<nanoseconds>`) did not fit with an id
+  of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
+  of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies): the
+  commands that need no copy to run (`remove`, `update`, `repair`, the collection, the checks in the background, the emptying of the cache, `data
+  unlock`) and a new start that would empty the shared `/var/tmp` and `/dev/shm` look at the lock of the older runtimes too, and so does the end of a copy, which removes the stale lock files of the private folders and the
+  mark "in use" only when it is the last; a copy holds the lock of the older runtimes too, when it is there, so that an older copy that ends does
+  not remove them, and a start of an older runtime does not empty the shared `/dev/shm` (the folder for large temporary files is not shared with
+  older runtimes). An update of Panpak while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
+  does not see that copy. The first start of an app in the view writes its id in the file `id` of its folder and a start of another id that gives the
+  same name is refused, so two apps never share the router or the sockets of the folder. A
+  runtime folder too long for the sockets that a start makes (more than 42 bytes with the sockets of the bus and `printing`, 47 with the
+  sockets of the bus without it, 51 with only the socket of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
+  makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long." and whose second
+  line says how to set a shorter one (translated). Before, such a start failed later, socket by socket. Tests:
+  `the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused`, `the_folder_of_an_app_in_the_runtime_folder_has_a_fixed_length_name`.
+  The variables that point into the tree of the app (`[env]` of the manifest and the folders of the tree in `XDG_DATA_DIRS`) name it below
+  `/panpak/home` in the view, as its program does; they named it by its path in the home, which in the view goes through a link that the app
+  can change. Found by `tests/pkgenv.py`; test: `a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view`.
+
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`inner_sandbox = "chromium"` is accepted: Chromium keeps its own sandbox in the view** (PANPAK-FORMAT.md §3.1.13 and §9.10, decision

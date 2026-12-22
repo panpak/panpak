@@ -1,0 +1,9 @@
+kernel: 7.0.0-48-generic | landlock ABI: 8
+package: libxcb1 1.17.0-2ubuntu1
+library: /usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0 -> /usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0, 170680 bytes, 'unix:' 1 time(s), 'unix:' NUL-ended 1 time(s)
+DISPLAY of the session: :0 | /tmp/.X11-unix: ['X0', 'X1']
+abstract X sockets listening: ['@/tmp/.X11-unix/X0', '@/tmp/.X11-unix/X1']
+DISPLAY=':0'                         without scope: connected                                     with scope: XCB_CONN_ERROR (socket)
+DISPLAY='unix:0'                     without scope: XCB_CONN_CLOSED_PARSE_ERR (display not parsed) with scope: XCB_CONN_CLOSED_PARSE_ERR (display not parsed)
+DISPLAY='/tmp/.X11-unix/X0'          without scope: connected                                     with scope: connected
+DISPLAY='unix:/tmp/.X11-unix/X0'     without scope: connected                                     with scope: connected

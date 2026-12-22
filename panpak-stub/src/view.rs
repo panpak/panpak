@@ -31,9 +31,16 @@ pub struct Job {
     /// The capture devices that the view mounts (category `camera`, PANPAK-FORMAT.md §3.1.5): Landlock gives them read, write and the device ioctl right.
     #[serde(default)]
     pub cameras: Vec<PathBuf>,
+    /// `DISPLAY` as a path for an X11 app whose system's libxcb reads it: the inner stub keeps the scope of abstract sockets (PANPAK-FORMAT.md §9).
+    #[serde(default)]
+    pub x11_path: Option<String>,
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).
     #[serde(default)]
     pub exec: Vec<PathBuf>,
+    /// The folder of the socket of the sound server of Panpak, as the view shows it (`$XDG_RUNTIME_DIR/pulse`, read-only): Landlock lets the app
+    /// connect to the sockets below it, so that a server that restarted, with a new socket, is reached again (PANPAK-FORMAT.md §9.1).
+    #[serde(default)]
+    pub sound_dir: Option<PathBuf>,
     pub open: Option<JobOpen>,
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -201,6 +208,62 @@ pub fn job_memfd(job: &Job) -> Result<i32> {
     }
 }
 
+/// Where `systemd-run` is, on the host and in the view.
+pub const SYSTEMD_RUN_PATH: &str = "/usr/bin/systemd-run";
+
+/// `systemd-run` in the view of a converted app (PANPAK-FORMAT.md §7.9): an AppRun may start its program through `systemd-run --user --scope`
+/// (KeePassXC 2.8). The app already runs in its own unit and the view has no user manager, so the command runs in place: the options are read and
+/// dropped, except `--setenv`/`-E` (exported) and `--working-directory` (the folder of the command). What `systemd-run` would add (limits, a unit
+/// name, properties) is not there; nothing of it is a confinement that the view needs.
+pub const SYSTEMD_RUN: &str = r#"#!/bin/sh
+# systemd-run in the isolated view of Panpak: the app is already in its own unit, the command runs in place.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    -E|--setenv) export "$2"; shift 2 ;;
+    --setenv=*) export "${1#--setenv=}"; shift ;;
+    --working-directory) cd "$2" || exit 1; shift 2 ;;
+    --working-directory=*) cd "${1#--working-directory=}" || exit 1; shift ;;
+    -p|--property|-u|--unit|--slice|--description|-H|--host|-M|--machine|--uid|--gid|--nice|--service-type|--on-active|--on-boot|--on-startup|--on-unit-active|--on-unit-inactive|--on-calendar|--on-clock-change|--on-timezone-change|--path-property|--socket-property|--timer-property)
+      shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "systemd-run (Panpak): no command" >&2; exit 1; }
+exec "$@"
+"#;
+
+/// The memfd of `systemd_run_memfd` for an app that gets the `systemd-run` of the view: only a converted app (`converted`, the manifest has `[origin]`),
+/// and only when the host has the program (a regular file, not a link); else none. The start and the probe of the first start both ask here, so a built
+/// package never gets the script (PANPAK-FORMAT.md §7.9).
+pub fn systemd_run_for(converted: bool) -> Result<Option<i32>> {
+    if !converted || !std::fs::symlink_metadata(SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file()) {
+        return Ok(None);
+    }
+    systemd_run_memfd().map(Some)
+}
+
+/// A sealed memfd with `SYSTEMD_RUN`, inherited by bubblewrap, which reads it into the view (`--ro-bind-data`).
+pub fn systemd_run_memfd() -> Result<i32> {
+    // SAFETY: plain system calls on a descriptor created here.
+    unsafe {
+        let fd = libc::memfd_create(c"panpak-systemd-run".as_ptr(), libc::MFD_ALLOW_SEALING);
+        ensure!(fd >= 0, "memfd_create: {}", std::io::Error::last_os_error());
+        let mut f = std::fs::File::from_raw_fd(fd);
+        f.write_all(SYSTEMD_RUN.as_bytes())?;
+        std::io::Seek::rewind(&mut f)?;
+        let seals =
+            libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+        ensure!(
+            libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0,
+            "cannot seal systemd-run for the view: {}",
+            std::io::Error::last_os_error()
+        );
+        Ok(std::os::unix::io::IntoRawFd::into_raw_fd(f))
+    }
+}
+
 /// The inner stub: read the job from `fd`. The descriptor must be a sealed memfd, which only a
 /// process of this program (the outer stub) makes, and it is closed before the app starts.
 pub fn read_job(fd: i32) -> Result<Job> {
@@ -278,10 +341,11 @@ pub fn merge_binds(binds: Vec<Bind>) -> Vec<Bind> {
 const SYSTEM_DIRS: &[&str] = &["usr", "etc", "sys", "nix/store", "gnu/store"];
 
 /// Names at the top of `/` that are never put into the view, even as symbolic links.
-/// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`), made by the view itself.
+/// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`) and `panpak` the folder of the mounts of the home (`HOME_MOUNTS`), both made
+/// by the view itself.
 const HIDDEN_TOP: &[&str] = &[
     "var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc",
-    "nix", "gnu", "t",
+    "nix", "gnu", "t", "panpak",
 ];
 
 /// The part of the host that is put into the view: what the app needs of the system, and nothing
@@ -369,6 +433,31 @@ pub struct Layers {
     pub hidden: Vec<PathBuf>,
 }
 
+/// The folder of the view where every mount that the app finds in its home is made: the user's folders of the manifest and the files of `panpak open`,
+/// the environment of the user, the tree and the stub, the sockets, at the same path below this folder as below the home. It is in the root of the
+/// view, a file system that bubblewrap makes new in the same call, so no app can have put a link on the way to one of these mount points; nothing is
+/// mounted inside the private home or the cache of the app. The app reaches each mount through a link at its usual place, which the stub makes
+/// (`ViewPlan::home_links`); the stub, bubblewrap and the inner stub never go through those links (THREAT-MODEL.md, "Mount points of the view").
+pub const HOME_MOUNTS: &str = "/panpak/home";
+
+/// The cache of the app in the view. `~/.cache` in the private home is a link to it.
+pub const CACHE_MOUNT: &str = "/panpak/cache";
+
+/// A link that the stub makes in a private folder of the app, so that the app finds a mount of the view at its usual place in the home.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeLink {
+    /// In the cache of the app (`true`), or in its private home.
+    pub in_cache: bool,
+    /// The place of the link below that folder.
+    pub rel: PathBuf,
+    /// Where the link leads: a mount of the view.
+    pub target: PathBuf,
+    /// The place of a layer of the environment of the user (fonts, themes, settings). There, as at every place, the layer wins at each start;
+    /// what the app wrote there (Qt and KDE save `kdeglobals` by a rename, which replaces the link) is set aside quietly, to one name that keeps
+    /// only the last copy, as the writes of the app to a layer never stayed. At any other place, what the app left is moved aside and said.
+    pub env: bool,
+}
+
 /// The size cap of `/tmp` in the view, in bytes (memory; the measurement is in docs/COMPATIBILITY.md).
 pub const TMP_SIZE: u64 = 256 * 1024 * 1024;
 
@@ -383,15 +472,18 @@ pub struct ViewPlan {
     pub runtime_dir: Option<PathBuf>,
     /// Sockets that exist and are allowed: the manifest's, the implied ones. Each is mounted at its own path.
     pub sockets: Vec<PathBuf>,
-    /// Folders in `/run` mounted read-only (name resolution).
+    /// Folders in `/run` mounted read-only for name resolution; for an app without network only the file of `/etc/resolv.conf`.
     pub ro_run_dirs: Vec<PathBuf>,
     /// X11 sockets (`/tmp/.X11-unix/X<n>`): present only when the manifest asks for X11.
     pub x11: Vec<PathBuf>,
     /// The home folder (canonical). It becomes the private home of the app (`private_home`), or an empty tmpfs made read-only after the binds.
     /// None: the home folder is left as `/` shows it (no home, or the home is `/`).
     pub home: Option<PathBuf>,
-    /// The private home of the app and its cache, mounted at `home` and `home/.cache` instead of the empty
-    /// tmpfs. Needs `home`. None: the old shape, an empty home that is sealed read-only.
+    /// The home folder as the environment names it, when that is not its canonical path (`/home/u` where `/home` is a link to `var/home`): a path
+    /// that begins with it is taken as the same path below `home` (`home_alias`). None: the two are the same.
+    pub home_alias: Option<PathBuf>,
+    /// The private home of the app and its cache: the home is mounted at `home` instead of the empty tmpfs, the cache at `CACHE_MOUNT` (and
+    /// `~/.cache` is a link to it). Needs `home`. None: the old shape, an empty home that is sealed read-only.
     pub private_home: Option<PrivateHome>,
     /// The environment of the user inside the private home. Only with `private_home`.
     pub layers: Layers,
@@ -401,15 +493,18 @@ pub struct ViewPlan {
     pub mounts: Vec<Mount>,
     /// Symbolic links made in the view: (target, link).
     pub symlinks: Vec<(PathBuf, PathBuf)>,
-    /// `/tmp` is a new tmpfs of the view (never shared with another copy) with this size cap, in bytes: what an app writes there is memory.
-    /// Large temporary files go to `TMPDIR`, on disk (`~/.cache/tmp`).
+    /// When `shared_tmp` is None, `/tmp` is a new tmpfs of the view with this size cap, in bytes: what an app writes there is memory.
+    /// Large temporary files go to `TMPDIR`, on disk (`/var/tmp` in the view).
     pub tmp_size: u64,
-    /// The folder on disk for large temporary files (`~/.cache/tmp` of the host), mounted as `/var/tmp`: a path that is short whatever the home is
-    /// (the single-instance socket of Chromium is made in `TMPDIR`, and a Unix socket path holds 107 bytes). None: `/var/tmp` stays empty.
+    /// A folder of the system's `/dev/shm` mounted as `/tmp`, shared by the copies of one app (their single-instance pipes and
+    /// sockets meet there). None: a tmpfs of this copy with the cap `tmp_size`.
+    pub shared_tmp: Option<PathBuf>,
+    /// The folder on disk for large temporary files (`AppDirs::view_tmp`, outside the cache of the app), mounted as `/var/tmp`: a path that is short whatever the home is
+    /// (the single-instance socket of Chromium is made in `TMPDIR`, and a Unix socket path holds 107 bytes). None: `/var/tmp` is a tmpfs of this copy.
     pub var_tmp: Option<PathBuf>,
     /// The name of the app to name in the notice when its `/tmp` is full; None: nobody watches.
     pub watch_tmp: Option<String>,
-    /// A folder of the host mounted as `/dev/shm`, shared by the copies of one app. None: the host's `/dev/shm`.
+    /// A folder of the host mounted as `/dev/shm`, shared by the copies of one app. None: the `/dev/shm` that bubblewrap makes in its own `/dev`.
     pub shared_shm: Option<PathBuf>,
     /// The manifest asks for X11: the IPC namespace stays shared (MIT-SHM).
     pub x11_access: bool,
@@ -427,17 +522,611 @@ pub struct ViewPlan {
     pub bwrap: &'static str,
     pub stub: PathBuf,
     pub fd: i32,
+    /// A sealed memfd with `SYSTEMD_RUN`, mounted read-only on `/usr/bin/systemd-run` (a converted app, when the host has the program; PANPAK-FORMAT.md
+    /// §7.9). `None` for the others.
+    pub systemd_run: Option<i32>,
+}
+
+/// The place below `HOME_MOUNTS` of `p`, a path strictly below the home `h`: only its plain names are kept, whatever the path held.
+pub fn home_place(h: &Path, p: &Path) -> Option<PathBuf> {
+    let rel = p.strip_prefix(h).ok()?;
+    let out = below(HOME_MOUNTS, rel);
+    (out != Path::new(HOME_MOUNTS)).then_some(out)
+}
+
+/// `base` followed by the plain names of `rel` only.
+fn below(base: &str, rel: &Path) -> PathBuf {
+    let mut out = PathBuf::from(base);
+    out.extend(rel.components().filter_map(|c| match c {
+        std::path::Component::Normal(n) => Some(n),
+        _ => None,
+    }));
+    out
+}
+
+/// Where the view of an app shows `p`, a folder or file of the store that it mounts (the tree, the farm, the loader): below `HOME_MOUNTS` when it
+/// is in the home, else at its own path. `home` is the canonical home and `alias` the name the environment gives it (`home_alias`); the same place
+/// as `ViewPlan::place` gives at a start of the app.
+pub fn store_place(home: Option<&Path>, alias: Option<&Path>, p: &Path) -> PathBuf {
+    let Some(h) = home else {
+        return p.to_path_buf();
+    };
+    let n = match alias.map(|a| p.strip_prefix(a)) {
+        Some(Ok(rest)) if !p.starts_with(h) => h.join(rest),
+        _ => p.to_path_buf(),
+    };
+    home_place(h, &n).unwrap_or(n)
+}
+
+/// The home folder as the environment names it (`$HOME`), when it is not the canonical `h`.
+pub fn home_alias(h: &Path) -> Option<PathBuf> {
+    dirs::home_dir().filter(|a| a != h)
+}
+
+/// The places that the view makes of its own (new file systems, and the folders of its mounts). A folder given to the app that is one of them, or
+/// holds one, would cover it with the folder of the host: the sockets and links that the view puts there (the bus, Wayland) would be the host's.
+const VIEW_PLACES: &[&str] = &[
+    "/", "/tmp", "/run", "/var", "/var/tmp", "/dev", "/dev/shm", "/proc", "/panpak", "/t",
+];
+
+/// The folders of the view that are folders of the host that the app writes (its temporary files on disk, its shared memory): a mount point
+/// strictly below one of them would be made by its path in a folder that a copy of the app can change.
+pub const APP_WRITTEN: &[&str] = &["/var/tmp", "/dev/shm"];
+
+/// Why a file given to the app on its own (`panpak open`, and its folder with `--write-rename`), which the view mounts by its path, cannot be
+/// mounted: it is in, or holds, the folders that Panpak keeps for the apps (`roots`), it is or holds a place that the view makes of its own, or it
+/// is below a folder of the view that the app writes. `bound` is the canonical path that the view mounts.
+pub fn open_mount_refusal(
+    bound: &Path,
+    roots: &[PathBuf],
+    runtime_dir: Option<&Path>,
+) -> Option<String> {
+    if let Some(r) = roots
+        .iter()
+        .find(|r| bound.starts_with(r) || r.starts_with(bound))
+    {
+        return Some(format!(
+            "{} is in, or holds, the folders that Panpak keeps for the apps ({}); copy the file to another folder first",
+            bound.display(),
+            r.display()
+        ));
+    }
+    let runtime = runtime_dir
+        .into_iter()
+        .flat_map(|r| [Some(r.to_path_buf()), fs::canonicalize(r).ok()])
+        .flatten();
+    if let Some(p) = VIEW_PLACES
+        .iter()
+        .map(PathBuf::from)
+        .chain(runtime)
+        .find(|p| p.starts_with(bound))
+    {
+        return Some(format!(
+            "{} would cover {}, which the view makes of its own; copy the file to a folder of its own first",
+            bound.display(),
+            p.display()
+        ));
+    }
+    APP_WRITTEN
+        .iter()
+        .find(|w| bound != Path::new(w) && bound.starts_with(w))
+        .map(|w| format!("{} is below {w}, which the app writes in its view; copy the file to another folder first", bound.display()))
+}
+
+/// The names of `p` in order, `..` kept as a name, `.` and `/` left out.
+fn names(p: &Path) -> Vec<std::ffi::OsString> {
+    p.components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_os_string()),
+            std::path::Component::ParentDir => Some("..".into()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The most entries of a walk of `host_reach`: past it the walk is refused, so that links of the host cannot make the list large (a real path
+/// has a few dozen names).
+const MAX_WALK: usize = 4096;
+
+/// True when a `..` of `p` goes above `/` (for the kernel it stays at `/`).
+fn above_root(p: &Path) -> bool {
+    let mut depth = 0usize;
+    for n in names(p) {
+        if n == ".." {
+            if depth == 0 {
+                return true;
+            }
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    false
+}
+
+/// Every folder that the host goes through to reach the absolute path `p`, and every link on the way, walked as the kernel walks it: one name
+/// at a time from `/`, a link replaced by its text, read from the folder the link is in (so a `..` after a link goes above its target), at
+/// most 40 links. The last entry is where `p` leads; a name that is not there ends the walk, with the rest of the names after it. None, so
+/// that the caller refuses: past 40 links, past `MAX_WALK` entries, on any error other than a missing name, and for a `..` after a missing
+/// name.
+fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
+    if !p.is_absolute() {
+        return None;
+    }
+    let mut todo: std::collections::VecDeque<_> = names(p).into();
+    let mut done = PathBuf::from("/");
+    let mut seen = Vec::new();
+    let mut links = 0;
+    while let Some(n) = todo.pop_front() {
+        if seen.len() >= MAX_WALK {
+            return None;
+        }
+        if n == ".." {
+            done.pop();
+            seen.push(done.clone());
+            continue;
+        }
+        let next = done.join(&n);
+        match fs::symlink_metadata(&next) {
+            Ok(m) if m.file_type().is_symlink() => {
+                links += 1;
+                if links > 40 {
+                    return None;
+                }
+                // The link itself is on the way too: a link directly in a folder that the app writes in its view is the app's in the view.
+                seen.push(next.clone());
+                let t = fs::read_link(&next).ok()?;
+                if t.is_absolute() {
+                    done = PathBuf::from("/");
+                }
+                for c in names(&t).into_iter().rev() {
+                    todo.push_front(c);
+                }
+            }
+            Ok(_) => {
+                done = next;
+                seen.push(done.clone());
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ENOTDIR)) => {
+                let mut end = next;
+                for c in todo {
+                    if c == ".." {
+                        return None;
+                    }
+                    end.push(c);
+                }
+                seen.push(end);
+                return Some(seen);
+            }
+            Err(_) => return None,
+        }
+    }
+    seen.push(done);
+    Some(seen)
+}
+
+/// The runtime folder of the session is in the home (the private home in the view), below a folder that the app writes, or reached through
+/// either: the view cannot make it there, and the person is told why and what to do (`PANPAK-E3003`; `panpak doctor` names the case too).
+pub(crate) fn runtime_dir_refused(r: &Path) -> anyhow::Error {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let path: String = r
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    // The first line is what a notification shows; the second says how to move the folder.
+    panpak_core::coded(
+        panpak_core::ErrorCode::E3003,
+        format!(
+            "{}\n{}",
+            tr(m::RUNTIME_DIR_NOT_FOR_VIEW),
+            fill(
+                &tr(m::RUNTIME_DIR_HOW),
+                &[("path", path), ("uid", uid.to_string())]
+            )
+        ),
+    )
+}
+
+impl ViewPlan {
+    /// `p` with the name of the home that the environment gives replaced by the canonical home (`home_alias`).
+    fn norm(&self, p: &Path) -> PathBuf {
+        if let (Some(a), Some(h)) = (&self.home_alias, &self.home) {
+            if !p.starts_with(h) {
+                if let Ok(rest) = p.strip_prefix(a) {
+                    return h.join(rest);
+                }
+            }
+        }
+        p.to_path_buf()
+    }
+
+    /// Whether a walk of `host_reach` goes strictly below a folder that the app writes in its view (`APP_WRITTEN`): there, in the view, are the
+    /// app's own names and links.
+    fn below_app_written(&self, walk: &[PathBuf]) -> bool {
+        walk.iter().any(|r| {
+            let r = self.norm(r);
+            APP_WRITTEN
+                .iter()
+                .any(|w| r != Path::new(w) && r.starts_with(w))
+        })
+    }
+
+    /// What the view refuses to make, before bubblewrap runs: the start ends with the reason.
+    /// - The home may not be below `/panpak` (the folder of the mounts of the home would be inside it).
+    /// - A mount or link that hides what the host has at a place (the bus, the proxy folder, the Wayland socket, the opener) may not be inside a
+    ///   folder that the app may write by a grant: there it would be left out, and the app would get the host's object (`inside_writable`).
+    /// - A folder given to the app may not be, or hold, a place that the view makes of its own (`VIEW_PLACES`, the runtime folder).
+    /// - No place of a mount may reach the home through a link of the host, unless it names the home as the view does (`home`, `home_alias`):
+    ///   such a place would not be moved below `HOME_MOUNTS`, and would be made through the private home of the app.
+    pub fn check(&self) -> Result<()> {
+        if let Some(h) = &self.home {
+            ensure!(
+                !h.starts_with("/panpak"),
+                "the home folder {} is below /panpak, where the view puts the mounts of the home",
+                h.display()
+            );
+        }
+        for d in self
+            .mounts
+            .iter()
+            .map(|m| &m.dest)
+            .chain(self.symlinks.iter().map(|(_, l)| l))
+        {
+            ensure!(
+                !self.inside_writable(d),
+                "{} would be inside a folder that the app may write, where the view cannot put what it puts there",
+                d.display()
+            );
+        }
+        // The runtime folder by the name that the environment gives and by its real path: a grant is named by its real path.
+        let runtime: Vec<PathBuf> = unique(
+            self.runtime_dir
+                .iter()
+                .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
+                .flatten()
+                .collect(),
+        );
+        let places = VIEW_PLACES
+            .iter()
+            .map(PathBuf::from)
+            .chain(runtime.iter().cloned());
+        for p in places {
+            if let Some(b) = self
+                .binds
+                .iter()
+                .find(|b| p.starts_with(self.norm(&b.path)))
+            {
+                bail!(
+                    "{} cannot be given to the app: it would cover {}, which the view makes of its own",
+                    b.path.display(),
+                    p.display()
+                );
+            }
+        }
+        // The places walked on the host below: those outside the home and the runtime folder, when the view has a private home. The
+        // runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by programs of
+        // the session that may not answer: nothing below it is looked up on the host (the folder itself is, below).
+        let private = self.private_root();
+        let walked = |d: &Path| {
+            private.is_some_and(|h| !d.starts_with(h) && !runtime.iter().any(|r| d.starts_with(r)))
+        };
+        for d in self.destinations() {
+            let d = self.norm(&d);
+            if let Some(w) = APP_WRITTEN
+                .iter()
+                .find(|w| d != Path::new(w) && d.starts_with(w))
+            {
+                bail!("{} is below {w}, a folder that the app writes: the view does not make a mount there", d.display());
+            }
+            // A `..` that goes above `/`: older bubblewrap (before 0.12) resolves the place from its own temporary root, where `..` above the
+            // new root leads to the host, not as the kernel walks the host (read in its code, not measured).
+            ensure!(
+                !above_root(&d),
+                "{} goes above `/` with `..`: the view does not make a mount there",
+                d.display()
+            );
+            // A place that is not walked is taken by its names, which a `..` makes wrong: `/run/user/1000/../../var/tmp/x` is not below the
+            // runtime folder. Package paths have no `..`; a relative `WAYLAND_DISPLAY` can have one.
+            ensure!(
+                walked(&d) || !names(&d).iter().any(|n| n == ".."),
+                "{} has `..` in a place that the view does not look up on the host: the view does not make a mount there",
+                d.display()
+            );
+        }
+        for r in &runtime {
+            ensure!(
+                !above_root(r),
+                "the runtime folder {} goes above `/` with `..`: the view does not make it there",
+                r.display()
+            );
+            // Without a private home the runtime folder is not walked either: it is taken by its names, as the places are.
+            ensure!(
+                private.is_some() || !names(r).iter().any(|n| n == ".."),
+                "the runtime folder {} has `..`: the view does not make it there",
+                r.display()
+            );
+            if private.is_none() && APP_WRITTEN.iter().any(|w| r.starts_with(w)) {
+                return Err(runtime_dir_refused(r));
+            }
+        }
+        if let Some(h) = private {
+            for d in self.destinations() {
+                let d = self.norm(&d);
+                if !walked(&d) {
+                    continue;
+                }
+                // How the host leads to the place: the root of the view copies the links at the top of `/`, and the folders of the system are
+                // the host's. A walk that goes through the home, even to leave it again, is refused: in the view that is the private home, whose
+                // links the app makes. A link that leads nowhere on the host is followed by its text: in the view its target may be there.
+                let Some(walk) = host_reach(&d) else {
+                    bail!(
+                        "{} cannot be followed on this system (too many links, or a folder that cannot be read): the view does not make a mount there",
+                        d.display()
+                    );
+                };
+                ensure!(
+                    !walk.iter().any(|r| self.norm(r).starts_with(h)),
+                    "{} leads into the home folder through a link: the view does not make a mount there",
+                    d.display()
+                );
+                // The same for the folders that the app writes in its view (`/var/tmp`, `/dev/shm`): a link of the host that leads below them.
+                ensure!(
+                    !self.below_app_written(&walk),
+                    "{} leads below a folder that the app writes through a link: the view does not make a mount there",
+                    d.display()
+                );
+            }
+            // The runtime folder of the view is made at its path: never in the home, which is the private home in the view, nor below a folder
+            // that the app writes.
+            for r in &runtime {
+                let Some(w) = host_reach(r) else {
+                    bail!(
+                        "the runtime folder {} cannot be followed on this system (too many links, or a folder that cannot be read): the view does not make it there",
+                        r.display()
+                    );
+                };
+                if w.iter().any(|x| self.norm(x).starts_with(h)) || self.below_app_written(&w) {
+                    return Err(runtime_dir_refused(r));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every place where the view mounts something or makes a link, as the plan names it.
+    fn destinations(&self) -> Vec<PathBuf> {
+        self.layers
+            .dirs
+            .iter()
+            .chain(&self.layers.files)
+            .map(|m| m.dest.clone())
+            .chain(self.layers.hidden.iter().cloned())
+            .chain(self.sockets.iter().cloned())
+            .chain(self.x11.iter().cloned())
+            .chain(self.binds.iter().map(|b| b.path.clone()))
+            .chain(self.mounts.iter().map(|m| m.dest.clone()))
+            .chain(self.symlinks.iter().map(|(_, l)| l.clone()))
+            .chain(std::iter::once(self.stub.clone()))
+            .chain(self.tree_link.clone())
+            .collect()
+    }
+
+    /// Whether the view mounts what the plan puts at `d`: not when it would be strictly inside a folder that the app may write by a grant.
+    pub fn mounted(&self, d: &Path) -> bool {
+        !self.inside_writable(d)
+    }
+
+    /// The home folder, when the view mounts the private home of the app at it.
+    fn private_root(&self) -> Option<&Path> {
+        match (&self.home, &self.private_home) {
+            (Some(h), Some(_)) => Some(h.as_path()),
+            _ => None,
+        }
+    }
+
+    /// A place strictly inside a folder that the app may write by a grant (an `rw` bind, at its own path): what is there is shown by that bind, and a
+    /// mount point there would be a name that the app can change. Such a mount is left out.
+    fn inside_writable(&self, dest: &Path) -> bool {
+        let dest = self.norm(dest);
+        self.binds.iter().filter(|b| b.rw).any(|b| {
+            let b = self.norm(&b.path);
+            b != dest && dest.starts_with(&b)
+        })
+    }
+
+    /// The places of the mounts that belong in the private home: every mount whose place is strictly below the home, except the cache and what a
+    /// writable grant already shows. Each is made below `HOME_MOUNTS`. The second value says whether it is part of the environment of the user.
+    fn home_items(&self) -> Vec<(PathBuf, bool)> {
+        let Some(h) = self.private_root() else {
+            return Vec::new();
+        };
+        let env = self
+            .layers
+            .dirs
+            .iter()
+            .chain(&self.layers.files)
+            .map(|m| (m.dest.clone(), true));
+        let other = self
+            .layers
+            .hidden
+            .iter()
+            .chain(&self.sockets)
+            .chain(&self.x11)
+            .chain(self.binds.iter().map(|b| &b.path))
+            .chain(self.mounts.iter().map(|m| &m.dest))
+            .chain(self.symlinks.iter().map(|(_, l)| l))
+            .map(|d| (d.clone(), false));
+        env.chain(other)
+            .map(|(d, e)| (self.norm(&d), e))
+            .filter(|(d, _)| d != h && d.starts_with(h) && d != &h.join(".cache"))
+            .filter(|(d, _)| !self.inside_writable(d))
+            .collect()
+    }
+
+    /// Where the view makes the mount whose place is `p`, and where the stub and the inner stub find it: below `HOME_MOUNTS` for a mount of the
+    /// home, `CACHE_MOUNT` for the cache and what is in it. Any other path is its own place.
+    pub fn place(&self, p: &Path) -> PathBuf {
+        let Some(h) = self.private_root() else {
+            return p.to_path_buf();
+        };
+        let n = self.norm(p);
+        let Ok(rel) = n.strip_prefix(h) else {
+            return p.to_path_buf();
+        };
+        if rel.as_os_str().is_empty() {
+            n
+        } else if self.home_items().iter().any(|(d, _)| n.starts_with(d)) {
+            home_place(h, &n).unwrap_or(n)
+        } else if let Ok(r) = rel.strip_prefix(".cache") {
+            below(CACHE_MOUNT, r)
+        } else {
+            n
+        }
+    }
+
+    /// Where the stub and the inner stub find `p` in the view (the paths of the job: the Landlock rules, the program, the opened file), or None when `p`
+    /// is inside a private folder of the app (below the root of the home or of the cache) and is not a mount: such a path is made of names that the app
+    /// can change, and the stub never goes through it. The roots themselves are rules of their own.
+    pub fn seen(&self, p: &Path) -> Option<PathBuf> {
+        let Some(h) = self.private_root() else {
+            return Some(p.to_path_buf());
+        };
+        let n = self.norm(p);
+        if !n.starts_with(h) || n == h {
+            return Some(n);
+        }
+        if n == h.join(".cache") {
+            return Some(PathBuf::from(CACHE_MOUNT));
+        }
+        self.home_items()
+            .iter()
+            .any(|(d, _)| n.starts_with(d))
+            .then(|| self.place(&n))
+    }
+
+    /// The links that put the mounts of the home at their usual places: one for the cache, one for each mount that is not inside another one.
+    pub fn home_links(&self) -> Vec<HomeLink> {
+        let Some(h) = self.private_root() else {
+            return Vec::new();
+        };
+        let items = self.home_items();
+        let mut out = vec![HomeLink {
+            in_cache: false,
+            rel: PathBuf::from(".cache"),
+            target: PathBuf::from(CACHE_MOUNT),
+            env: false,
+        }];
+        for (d, env) in &items {
+            if items.iter().any(|(o, _)| o != d && d.starts_with(o)) {
+                continue;
+            }
+            let Ok(rel) = d.strip_prefix(h) else { continue };
+            let (in_cache, rel) = match rel.strip_prefix(".cache") {
+                Ok(r) => (true, r.to_path_buf()),
+                Err(_) => (false, rel.to_path_buf()),
+            };
+            let target = self.place(d);
+            match out
+                .iter_mut()
+                .find(|l| l.in_cache == in_cache && l.rel == rel)
+            {
+                Some(l) => l.env &= env,
+                None => out.push(HomeLink {
+                    in_cache,
+                    rel,
+                    target,
+                    env: *env,
+                }),
+            }
+        }
+        out
+    }
 }
 
 fn os(s: &str) -> OsString {
     OsString::from(s)
 }
 
+/// The folder of the local X11 sockets, and the size of the tmpfs a copy gets there when `/tmp` is shared (room for the mount points only).
+pub const X11_DIR: &str = "/tmp/.X11-unix";
+const X11_DIR_SIZE: u64 = 64 * 1024;
+
+/// Whether bubblewrap would make a mount point or a link below `/tmp` for this plan, other than the X11 sockets in `/tmp/.X11-unix`.
+/// With a shared `/tmp` such a point would be made in a folder that the running copies of the app can change, and bubblewrap
+/// follows a link there: then `/tmp` must not be shared. A path with `..` counts as below `/tmp`, and so does a place that the host reaches
+/// through a link that leads into `/tmp` (`reaches_tmp`).
+pub fn makes_points_in_tmp(plan: &ViewPlan) -> bool {
+    let under = |p: &Path| {
+        p.starts_with("/tmp")
+            || p.components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    let x11_ok = |p: &Path| {
+        p.parent() == Some(Path::new(X11_DIR))
+            && !p
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    plan.sockets.iter().any(|p| under(p))
+        || plan.x11.iter().any(|p| !x11_ok(p))
+        || plan.binds.iter().any(|b| under(&b.path))
+        || plan.mounts.iter().any(|m| under(&m.dest))
+        || plan.symlinks.iter().any(|(_, l)| under(l))
+        || plan.ro_run_dirs.iter().any(|p| under(p))
+        || plan.hidden.iter().any(|p| under(p))
+        || plan
+            .layers
+            .dirs
+            .iter()
+            .chain(&plan.layers.files)
+            .any(|m| under(&m.dest))
+        || plan.layers.hidden.iter().any(|p| under(p))
+        || plan.cameras.iter().any(|p| under(p))
+        || plan.home.as_deref().is_some_and(under)
+        || plan.runtime_dir.as_deref().is_some_and(under)
+        || plan.tree_link.as_deref().is_some_and(under)
+        || reaches_tmp(plan, &x11_ok)
+}
+
+/// Whether a place of the view that is not below `/tmp` by its names is reached on the host through a link that leads into `/tmp`: bubblewrap
+/// follows the link and would make the point in the shared `/tmp`. The places below the private home and below the runtime folder are made in
+/// mounts of the view (the folder of the mounts of the home, the runtime folder) and are not walked; the home and the runtime folder themselves
+/// are. A place that cannot be followed counts as reaching `/tmp`. The same walk as `ViewPlan::check` (`host_reach`), done again only when
+/// `/tmp` would be shared.
+fn reaches_tmp(plan: &ViewPlan, x11_ok: &dyn Fn(&Path) -> bool) -> bool {
+    let runtime: Vec<PathBuf> = plan
+        .runtime_dir
+        .iter()
+        .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
+        .flatten()
+        .collect();
+    let home = plan.private_root().map(Path::to_path_buf);
+    let inside = |d: &Path, top: &Path| d != top && d.starts_with(top);
+    plan.destinations()
+        .into_iter()
+        .chain(plan.home.clone())
+        .chain(plan.runtime_dir.clone())
+        .map(|d| plan.norm(&d))
+        .filter(|d| !x11_ok(d))
+        .filter(|d| {
+            !home.as_deref().is_some_and(|h| inside(d, h)) && !runtime.iter().any(|r| inside(d, r))
+        })
+        .any(|d| host_reach(&d).is_none_or(|w| w.iter().any(|r| plan.norm(r).starts_with("/tmp"))))
+}
+
 /// The arguments of `bwrap`. Pure: the same plan gives the same arguments.
 pub fn bwrap_args(plan: &ViewPlan) -> Vec<OsString> {
     let mut a = view_args(plan);
     a.push(os("--"));
-    a.push(plan.stub.as_os_str().into());
+    // The stub as the view shows it (below `HOME_MOUNTS` when the store is in the home): never a path through the private home of the app.
+    a.push(plan.place(&plan.stub).into_os_string());
     a.push(os("--panpak-inner"));
     a.push(plan.fd.to_string().into());
     a
@@ -495,7 +1184,7 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     if let Some(t) = &plan.tree_link {
         a.extend([
             os("--symlink"),
-            t.as_os_str().into(),
+            plan.place(t).into_os_string(),
             os(panpak_core::interp::TREE_LINK),
         ]);
     }
@@ -512,8 +1201,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
         ]
         .map(os),
     );
-    if let Some(t) = &plan.var_tmp {
-        a.extend([os("--bind"), t.as_os_str().into(), os("/var/tmp")]);
+    match &plan.var_tmp {
+        Some(t) => a.extend([os("--bind"), t.as_os_str().into(), os("/var/tmp")]),
+        // No folder that the preparation made or checked: a tmpfs of this copy, with the cap of a private `/tmp`.
+        None => a.extend([
+            os("--size"),
+            plan.tmp_size.to_string().into(),
+            os("--tmpfs"),
+            os("/var/tmp"),
+        ]),
     }
     // `/dev` is bubblewrap's own minimal one (null, zero, full, random, urandom, tty, shm, and a devpts of its own with
     // `ptmx`), not the host's: a terminal emulator or an IDE opens a pty, and it must get one that belongs to the view, never
@@ -542,48 +1238,64 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             node.as_os_str().into(),
         ]);
     }
-    a.extend([
-        os("--size"),
-        plan.tmp_size.to_string().into(),
-        os("--tmpfs"),
-        os("/tmp"),
-    ]);
+    match &plan.shared_tmp {
+        // The running copies can change the shared folder, and bubblewrap follows links when it makes a mount point: no point is made
+        // in it. The X11 sockets go in a small tmpfs of this copy at `/tmp/.X11-unix`, made at every start, so that in the view of each
+        // copy that name is a mount point, which the app can neither rename nor remove (`makes_points_in_tmp`).
+        Some(dir) => a.extend([
+            os("--bind"),
+            dir.as_os_str().into(),
+            os("/tmp"),
+            os("--size"),
+            X11_DIR_SIZE.to_string().into(),
+            os("--tmpfs"),
+            os(X11_DIR),
+        ]),
+        None => a.extend([
+            os("--size"),
+            plan.tmp_size.to_string().into(),
+            os("--tmpfs"),
+            os("/tmp"),
+        ]),
+    }
     a.extend(["--tmpfs", "/run"].map(os));
     if let Some(shm) = &plan.shared_shm {
         a.extend([os("--bind"), shm.as_os_str().into(), os("/dev/shm")]);
     }
     // The home folder is empty; the binds below put back only what the app needs. It comes after
     // /tmp and /run so that a home below them is not hidden again.
+    // A mount that would be strictly inside a folder the app may write by a grant is left out: the grant shows that place already.
+    let shown = |d: &Path| !plan.inside_writable(d);
     match (&plan.home, &plan.private_home) {
-        // The home is the private folder of the app, the cache is `~/.cache`, and the environment of the user comes in as
-        // read-only mounts. Every mount below creates its mount point in the private folder (an empty folder or file).
+        // The home is the private folder of the app, and nothing else is mounted inside it: the cache, the environment of the user and every other
+        // mount of the home are made below `/panpak` (`place`), and the links that lead there are made by the stub (`home_links`).
         (Some(h), Some(p)) => {
             a.extend([
                 os("--bind"),
                 p.data.as_os_str().into(),
                 h.as_os_str().into(),
             ]);
-            a.extend([
-                os("--bind"),
-                p.cache.as_os_str().into(),
-                h.join(".cache").into_os_string(),
-            ]);
-            for m in &plan.layers.dirs {
+            a.extend([os("--bind"), p.cache.as_os_str().into(), os(CACHE_MOUNT)]);
+            for m in plan.layers.dirs.iter().filter(|m| shown(&m.dest)) {
                 a.extend([
                     os("--ro-bind"),
                     m.src.as_os_str().into(),
-                    m.dest.as_os_str().into(),
+                    plan.place(&m.dest).into_os_string(),
                 ]);
             }
-            for f in &plan.layers.files {
+            for f in plan.layers.files.iter().filter(|m| shown(&m.dest)) {
                 a.extend([
                     os("--ro-bind"),
                     f.src.as_os_str().into(),
-                    f.dest.as_os_str().into(),
+                    plan.place(&f.dest).into_os_string(),
                 ]);
             }
-            for f in &plan.layers.hidden {
-                a.extend([os("--ro-bind"), os("/dev/null"), f.as_os_str().into()]);
+            for f in plan.layers.hidden.iter().filter(|d| shown(d)) {
+                a.extend([
+                    os("--ro-bind"),
+                    os("/dev/null"),
+                    plan.place(f).into_os_string(),
+                ]);
             }
         }
         (Some(h), None) => a.extend([
@@ -605,28 +1317,43 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             rt.as_os_str().into(),
         ]);
     }
-    for s in plan.sockets.iter().chain(&plan.x11) {
-        a.extend([os("--bind"), s.as_os_str().into(), s.as_os_str().into()]);
+    for s in plan.sockets.iter().chain(&plan.x11).filter(|s| shown(s)) {
+        a.extend([
+            os("--bind"),
+            s.as_os_str().into(),
+            plan.place(s).into_os_string(),
+        ]);
     }
-    for b in &plan.binds {
+    for b in plan.binds.iter().filter(|b| shown(&b.path)) {
         a.extend([
             os(if b.rw { "--bind" } else { "--ro-bind" }),
             b.path.as_os_str().into(),
-            b.path.as_os_str().into(),
+            plan.place(&b.path).into_os_string(),
         ]);
     }
-    for m in &plan.mounts {
+    for m in plan.mounts.iter().filter(|m| shown(&m.dest)) {
         a.extend([
             os(if m.rw { "--bind" } else { "--ro-bind" }),
             m.src.as_os_str().into(),
-            m.dest.as_os_str().into(),
+            plan.place(&m.dest).into_os_string(),
         ]);
     }
-    for (target, link) in &plan.symlinks {
+    for (target, link) in plan.symlinks.iter().filter(|(_, l)| shown(l)) {
         a.extend([
             os("--symlink"),
             target.as_os_str().into(),
-            link.as_os_str().into(),
+            plan.place(link).into_os_string(),
+        ]);
+    }
+    // `systemd-run` of a converted app: the app is in its own unit already, and the view has no user manager to start another one; the command
+    // runs in place (PANPAK-FORMAT.md §7.9). bwrap reads the memfd into a file of its own and mounts that read-only.
+    if let Some(fd) = plan.systemd_run {
+        a.extend([
+            os("--perms"),
+            os("0755"),
+            os("--ro-bind-data"),
+            OsString::from(fd.to_string()),
+            os(SYSTEMD_RUN_PATH),
         ]);
     }
     // Nothing can be created in an empty home folder any more, outside the binds. The private home stays writable.
@@ -655,11 +1382,11 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = Command::new(plan.bwrap)
+    let err = panpak_core::bwrap_command()?
         .args(&args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .exec();
-    bail!("cannot run {}: {err}", plan.bwrap)
+    bail!("cannot run bwrap: {err}")
 }
 
 static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -705,14 +1432,12 @@ pub fn run_bwrap<K>(
     // The standard error of the app goes through a pipe to this process only when `capture` is asked and it is not a terminal (an app that writes to a terminal keeps its
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
-    let mut cmd = Command::new(plan.bwrap);
+    let mut cmd = panpak_core::bwrap_command()?;
     cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("cannot run {}", plan.bwrap))?;
+    let mut child = cmd.spawn().context("cannot run bwrap")?;
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {
@@ -739,7 +1464,7 @@ pub fn run_bwrap<K>(
         })
     });
     if let Some(app) = &plan.watch_tmp {
-        watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
+        watch_tmp(child.id() as i32, app.clone(), plan.shared_tmp.is_some());
     }
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
         // SAFETY: the handler only calls kill.
@@ -949,9 +1674,25 @@ pub fn tmp_is_full(blocks: u64, free: u64) -> bool {
     blocks > 0 && free.saturating_mul(50) < blocks
 }
 
-/// What the user is told when the `/tmp` of an app is full.
-pub fn tmp_full_message(app: &str, size: u64) -> String {
-    format!("{app}: its temporary folder /tmp is full ({} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.", size / (1024 * 1024))
+/// What the user is told when the `/tmp` of an app is full: a tmpfs of its own with a cap, or the memory of the system's
+/// `/dev/shm`, which other programs use too.
+pub fn tmp_full_message(app: &str, size: u64, shared: bool) -> String {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    let id = if shared {
+        m::TMP_FULL_SHARED
+    } else {
+        m::TMP_FULL_OWN
+    };
+    fill(
+        &tr(id),
+        &[
+            ("app", app.to_string()),
+            ("mib", (size / (1024 * 1024)).to_string()),
+        ],
+    )
 }
 
 /// One process inside the view that started as `child` (bubblewrap's first child): its root is not the host's.
@@ -982,7 +1723,7 @@ fn process_in_view(child: i32) -> Option<i32> {
 
 /// While the app runs: when its `/tmp` is full, say it once, in the log and in a notification. A failed write
 /// to a full `/tmp` is otherwise only the app's own error, if it shows one.
-fn watch_tmp(child: i32, app: String, size: u64) {
+fn watch_tmp(child: i32, app: String, shared: bool) {
     std::thread::spawn(move || {
         let mut told = false;
         let mut watched = None;
@@ -1008,7 +1749,8 @@ fn watch_tmp(child: i32, app: String, size: u64) {
             }
             let full = tmp_is_full(st.f_blocks as u64, st.f_bavail as u64);
             if full && !told {
-                let msg = tmp_full_message(&app, size);
+                let size = (st.f_blocks as u64).saturating_mul(st.f_frsize as u64);
+                let msg = tmp_full_message(&app, size, shared);
                 eprintln!("panpak: {msg}");
                 panpak_core::chooserhost::notify("Panpak", &msg);
             }
@@ -1144,6 +1886,7 @@ mod tests {
             ro_run_dirs: vec!["/run/systemd/resolve".into()],
             x11: vec![],
             home: Some("/home/u".into()),
+            home_alias: None,
             private_home: Some(PrivateHome {
                 data: "/home/u/.local/share/panpak/userdata/org.example.app".into(),
                 cache: "/home/u/.cache/panpak/org.example.app".into(),
@@ -1174,10 +1917,15 @@ mod tests {
                     path: "/home/u/Documents".into(),
                     rw: true,
                 },
+                Bind {
+                    path: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
+                    rw: false,
+                },
             ]),
             mounts: vec![],
             symlinks: vec![],
             tmp_size: TMP_SIZE,
+            shared_tmp: None,
             watch_tmp: None,
             var_tmp: None,
             shared_shm: None,
@@ -1189,6 +1937,7 @@ mod tests {
             bwrap: panpak_core::BWRAP,
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
+            systemd_run: None,
         }
     }
 
@@ -1204,6 +1953,576 @@ mod tests {
             .position(|w| w.iter().zip(seq).all(|(x, y)| x == y))
     }
 
+    /// The places where bubblewrap makes a mount point or a link, in the order of the arguments.
+    fn mount_points(a: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < a.len() && a[i] != "--" {
+            match a[i].as_str() {
+                "--bind" | "--ro-bind" | "--dev-bind" | "--dev-bind-try" | "--bind-try"
+                | "--ro-bind-try" | "--symlink" => {
+                    out.push(a[i + 2].clone());
+                    i += 3;
+                }
+                "--tmpfs" | "--dev" | "--proc" | "--mqueue" => {
+                    out.push(a[i + 1].clone());
+                    i += 2;
+                }
+                "--ro-bind-data" => {
+                    out.push(a[i + 2].clone());
+                    i += 3;
+                }
+                "--remount-ro" | "--size" | "--perms" | "--chdir" => i += 2,
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn nothing_is_mounted_inside_the_private_home_or_the_cache() {
+        // THREAT-MODEL.md, "Mount points of the view": bubblewrap makes no mount point below the home (the private home of the app is mounted
+        // there) nor in the cache, and never goes through them to start the inner stub or to link the tree.
+        let mut p = plan();
+        p.sockets.push("/home/u/.local/share/app/socket".into());
+        p.mounts.push(Mount::ro(
+            "/home/u/.Xauthority".into(),
+            "/home/u/.Xauthority".into(),
+        ));
+        p.symlinks.push((
+            "/run/user/1000/bus".into(),
+            "/home/u/.local/share/app/bus".into(),
+        ));
+        p.binds.push(Bind {
+            path: "/home/u/.cache/thumbnails".into(),
+            rw: false,
+        });
+        p.binds.push(Bind {
+            path: "/home/u/Documents/sub/file.txt".into(),
+            rw: false,
+        });
+        let a = strings(&p);
+        let points = mount_points(&a);
+        assert!(points.contains(&"/home/u".to_string()), "{points:?}");
+        for d in &points {
+            assert!(
+                !d.starts_with("/home/u/"),
+                "a mount point inside the private home: {d}\n{a:?}"
+            );
+        }
+        assert!(points.contains(&CACHE_MOUNT.to_string()));
+        assert!(points.contains(&"/panpak/home/.config/gtk-3.0".to_string()));
+        assert!(points.contains(&"/panpak/home/.cache/thumbnails".to_string()));
+        assert!(
+            !points.contains(&"/panpak/home/Documents/sub/file.txt".to_string()),
+            "a file inside a writable grant is shown by the grant, not mounted again"
+        );
+        let cmd = &a[a.iter().position(|x| x == "--").unwrap() + 1];
+        assert_eq!(
+            cmd,
+            "/panpak/home/.local/share/panpak/runtimes/1/panpak-stub"
+        );
+        assert!(
+            pos(
+                &a,
+                &[
+                    "--symlink",
+                    "/panpak/home/.local/share/panpak/trees/abc",
+                    "/t"
+                ]
+            )
+            .is_some(),
+            "{a:?}"
+        );
+        // The sources: only the two private folders themselves come from the folders of the app.
+        let data = "/home/u/.local/share/panpak/userdata/org.example.app";
+        let cache = "/home/u/.cache/panpak/org.example.app";
+        assert_eq!(a.iter().filter(|x| x.starts_with(data)).count(), 1);
+        assert_eq!(a.iter().filter(|x| x.starts_with(cache)).count(), 1);
+    }
+
+    #[test]
+    fn a_home_named_through_a_link_is_placed_as_the_canonical_one() {
+        // `/home` a link to `var/home`: the plan names the home by its canonical path, the paths of the user come with the name that `HOME`
+        // gives. No mount point is made below either name but the home itself.
+        let mut p = plan();
+        p.home = Some("/var/home/u".into());
+        p.home_alias = Some("/home/u".into());
+        p.private_home = Some(PrivateHome {
+            data: "/var/home/u/.local/share/panpak/userdata/org.example.app".into(),
+            cache: "/var/home/u/.cache/panpak/org.example.app".into(),
+        });
+        p.mounts.push(Mount::ro(
+            "/home/u/.Xauthority".into(),
+            "/home/u/.Xauthority".into(),
+        ));
+        assert!(p.check().is_ok(), "{:?}", p.check());
+        let a = strings(&p);
+        let points = mount_points(&a);
+        assert!(points.contains(&"/var/home/u".to_string()), "{points:?}");
+        for d in &points {
+            assert!(
+                !d.starts_with("/home/u/") && !d.starts_with("/var/home/u/"),
+                "a mount point inside the private home: {d}\n{a:?}"
+            );
+        }
+        assert!(points.contains(&"/panpak/home/.config/gtk-3.0".to_string()));
+        assert!(points.contains(&"/panpak/home/.Xauthority".to_string()));
+        assert_eq!(
+            p.place(Path::new("/home/u/.local/share/panpak/trees/abc")),
+            Path::new("/panpak/home/.local/share/panpak/trees/abc")
+        );
+        assert_eq!(
+            p.seen(Path::new("/home/u/.cache")),
+            Some(PathBuf::from(CACHE_MOUNT))
+        );
+        // A mount of the proxy inside the writable grant, named by either name: refused.
+        p.mounts
+            .push(Mount::ro("/run/x".into(), "/home/u/Documents/bus".into()));
+        assert!(p.check().is_err());
+    }
+
+    #[test]
+    fn the_plan_refuses_what_the_view_cannot_make_safely() {
+        assert!(plan().check().is_ok(), "{:?}", plan().check());
+        // The home below the folder of the mounts of the home.
+        let mut p = plan();
+        p.home = Some("/panpak/u".into());
+        p.private_home = None;
+        assert!(p.check().is_err());
+        // A mount or link that hides what the host has, inside a folder the app may write: left out it would give the host's object.
+        let mut p = plan();
+        p.symlinks
+            .push(("/run/user/1000/bus".into(), "/home/u/Documents/bus".into()));
+        assert!(p.check().is_err());
+        let mut p = plan();
+        p.mounts.push(Mount::ro(
+            "/run/x/proxy".into(),
+            "/home/u/Documents/proxy".into(),
+        ));
+        assert!(p.check().is_err());
+        // A grant that is or holds a place that the view makes itself.
+        for g in [
+            "/",
+            "/tmp",
+            "/run",
+            "/run/user",
+            "/run/user/1000",
+            "/var",
+            "/proc",
+            "/panpak",
+        ] {
+            let mut p = plan();
+            p.binds.push(Bind {
+                path: g.into(),
+                rw: false,
+            });
+            assert!(p.check().is_err(), "{g}");
+        }
+        // A file below such a place is not one of them.
+        let mut p = plan();
+        p.binds.push(Bind {
+            path: "/tmp/notes.txt".into(),
+            rw: true,
+        });
+        assert!(p.check().is_ok(), "{:?}", p.check());
+    }
+
+    #[test]
+    fn a_file_given_on_its_own_is_never_mounted_from_a_private_folder_or_below_what_the_app_writes()
+    {
+        let roots = [
+            PathBuf::from("/home/u/.local/share/panpak/userdata"),
+            PathBuf::from("/home/u/.cache/panpak"),
+            PathBuf::from("/dev/shm/panpak-1000"),
+        ];
+        let rt = Some(Path::new("/run/user/1000"));
+        let refused = |p: &str| open_mount_refusal(Path::new(p), &roots, rt).is_some();
+        assert!(refused(
+            "/home/u/.local/share/panpak/userdata/org.example.app/a.txt"
+        ));
+        assert!(refused("/home/u/.cache/panpak/.tmp/org.example.app/b"));
+        assert!(refused("/dev/shm/panpak-1000/org.example.app/c"));
+        assert!(
+            refused("/var/tmp/notes.txt"),
+            "below the temporary files of the app"
+        );
+        assert!(refused("/dev/shm/x"));
+        assert!(refused("/dev/shm"), "the shared memory of the view itself");
+        assert!(
+            refused("/home/u/.cache"),
+            "a folder for renaming that holds the caches of the apps"
+        );
+        assert!(
+            refused("/home/u/.local/share/panpak"),
+            "a folder for renaming that holds the homes of the apps"
+        );
+        assert!(
+            refused("/tmp"),
+            "a folder for renaming that is a place of the view"
+        );
+        assert!(refused("/run/user"), "holds the runtime folder");
+        assert!(!refused("/home/u/Documents/a.txt"));
+        assert!(
+            !refused("/tmp/notes.txt"),
+            "the view makes /tmp new: a file there is mounted in that new tree"
+        );
+        assert!(!refused("/home/u/.local/share/panpak-notes.txt"));
+        // The plan refuses the same places, whoever puts them there.
+        for b in ["/var/tmp/notes.txt", "/dev/shm/x"] {
+            let mut p = plan();
+            p.binds.push(Bind {
+                path: b.into(),
+                rw: false,
+            });
+            assert!(p.check().is_err(), "{b}");
+        }
+    }
+
+    #[test]
+    fn the_place_of_a_store_file_is_the_one_the_app_sees() {
+        let h = Some(Path::new("/var/home/u"));
+        let a = Some(Path::new("/home/u"));
+        let t = "/panpak/home/.local/share/panpak/trees/abc";
+        assert_eq!(
+            store_place(h, a, Path::new("/var/home/u/.local/share/panpak/trees/abc")),
+            Path::new(t)
+        );
+        assert_eq!(
+            store_place(h, a, Path::new("/home/u/.local/share/panpak/trees/abc")),
+            Path::new(t)
+        );
+        assert_eq!(
+            store_place(h, a, Path::new("/opt/panpak/trees/abc")),
+            Path::new("/opt/panpak/trees/abc")
+        );
+        assert_eq!(
+            store_place(None, None, Path::new("/home/u/x")),
+            Path::new("/home/u/x")
+        );
+    }
+
+    #[test]
+    fn a_walk_longer_than_the_bound_is_refused() {
+        // Four links, each with 800 steps `x/..` before the next: 6400 entries with 4 links, refused by the bound and not by the cap of 40
+        // links; one link alone (1600 entries) is walked.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-walk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("x")).unwrap();
+        let d = fs::canonicalize(&d).unwrap();
+        let steps = "x/../".repeat(800);
+        for (from, to) in [("a", "b"), ("b", "c"), ("c", "e"), ("e", "end")] {
+            std::os::unix::fs::symlink(format!("{steps}{to}"), d.join(from)).unwrap();
+        }
+        let long = host_reach(&d.join("a"));
+        let short = host_reach(&d.join("e"));
+        let _ = fs::remove_dir_all(&d);
+        assert!(long.is_none(), "more than MAX_WALK entries are refused");
+        let short = short.expect("one link is walked");
+        assert!(short.len() < MAX_WALK && short.last() == Some(&d.join("end")));
+    }
+
+    #[test]
+    fn without_a_private_home_the_names_are_checked() {
+        // Nothing is walked on the host then: a place or the runtime folder with a `..`, or below a folder that the app writes, is refused by
+        // its names. The sockets of the plan are left out, as their places move with the runtime folder.
+        let base = || {
+            let mut p = plan();
+            p.private_home = None;
+            p.sockets.clear();
+            p
+        };
+        assert!(base().check().is_ok(), "{:?}", base().check());
+        let refusal = |p: ViewPlan| format!("{:#}", p.check().unwrap_err());
+        for (place, reason) in [
+            ("/opt/a/../b", "has `..` in a place"),
+            ("/home/u/Documents/../x", "has `..` in a place"),
+            ("/opt/../../etc", "goes above `/`"),
+        ] {
+            let mut p = base();
+            p.binds[0].path = place.into();
+            let r = refusal(p);
+            assert!(r.contains(reason), "{place}: {r}");
+        }
+        for (runtime, reason) in [
+            ("/run/user/1000/../1000", "has `..`"),
+            ("/../run/user/1000", "goes above `/`"),
+        ] {
+            let mut p = base();
+            p.runtime_dir = Some(runtime.into());
+            let r = refusal(p);
+            assert!(r.contains(reason), "{runtime}: {r}");
+        }
+        // Below a folder that the app writes: the refusal that says why and what to do.
+        let mut p = base();
+        p.runtime_dir = Some("/var/tmp/rt".into());
+        let e = p.check().unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&e, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{e:#}"
+        );
+        assert!(format!("{e:#}").contains("/var/tmp/rt"), "{e:#}");
+    }
+
+    #[test]
+    fn a_place_that_reaches_the_home_through_a_link_of_the_host_is_refused() {
+        // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only; `dangling` leads to a name of the home
+        // that is not there, `elsewhere` to a name outside it.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-alias-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("home/Documents")).unwrap();
+        // By its real path: the folder of the test must have no `..` of its own, which would make every place below it refused for that.
+        let d = fs::canonicalize(&d).unwrap();
+        std::os::unix::fs::symlink(d.join("home"), d.join("alias")).unwrap();
+        let home = fs::canonicalize(d.join("home")).unwrap();
+        let mut p = plan();
+        p.home = Some(home.clone());
+        p.private_home = Some(PrivateHome {
+            data: home.join(".local/share/panpak/userdata/org.example.app"),
+            cache: home.join(".cache/panpak/org.example.app"),
+        });
+        p.layers = Layers::default();
+        p.binds = vec![Bind {
+            path: d.join("alias/Documents"),
+            rw: true,
+        }];
+        p.tree_link = None;
+        p.stub = "/usr/libexec/panpak-stub".into();
+        let refused = p.check();
+        // The same folder named as the plan names the home is made below the folder of the mounts.
+        p.binds[0].path = home.join("Documents");
+        let named = p.check();
+        std::os::unix::fs::symlink(home.join("missing"), d.join("dangling")).unwrap();
+        p.binds[0].path = d.join("dangling/Documents");
+        let dangling = p.check();
+        // A chain of two links that lead nowhere, the second by a relative name with `..`, into the home.
+        fs::create_dir_all(d.join("x")).unwrap();
+        std::os::unix::fs::symlink("../home/missing2", d.join("x/second")).unwrap();
+        std::os::unix::fs::symlink(d.join("x/second/deeper"), d.join("first")).unwrap();
+        p.binds[0].path = d.join("first/Documents");
+        let chain = p.check();
+        std::os::unix::fs::symlink(d.join("nowhere"), d.join("elsewhere")).unwrap();
+        p.binds[0].path = d.join("elsewhere/Documents");
+        let elsewhere = p.check();
+        // A link of the host that leads into the home, and from there a link that leads out again, to a folder that exists: the walk
+        // went through the private home of the view.
+        fs::create_dir_all(d.join("outside/Documents")).unwrap();
+        std::os::unix::fs::symlink(d.join("outside"), home.join("out")).unwrap();
+        std::os::unix::fs::symlink(home.join("out"), d.join("in")).unwrap();
+        p.binds[0].path = d.join("in/Documents");
+        let in_and_out = p.check();
+        // `..` after a link goes above its target, not above the link: `up` leads to `x/y`, so `up/back`, whose text is
+        // `../../home/missing3`, is read from `x/y` and leads to `<d>/home/missing3`, in the home; by the names alone it would be
+        // `<d>/up/../../home/missing3`, outside it.
+        fs::create_dir_all(d.join("x/y")).unwrap();
+        std::os::unix::fs::symlink(d.join("x/y"), d.join("up")).unwrap();
+        std::os::unix::fs::symlink("../../home/missing3", d.join("x/y/back")).unwrap();
+        p.binds[0].path = d.join("up/back/Documents");
+        let dotdot = p.check();
+        // More than 40 links: refused, never taken for a place outside the home.
+        for i in 0..41 {
+            std::os::unix::fs::symlink(d.join(format!("l{}", i + 1)), d.join(format!("l{i}")))
+                .unwrap();
+        }
+        p.binds[0].path = d.join("l0/Documents");
+        let too_many = p.check();
+        // A folder that cannot be read: refused, not taken for a missing one.
+        fs::create_dir_all(d.join("locked/inner")).unwrap();
+        fs::set_permissions(
+            d.join("locked"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o000),
+        )
+        .unwrap();
+        p.binds[0].path = d.join("locked/inner/Documents");
+        let locked = p.check();
+        fs::set_permissions(
+            d.join("locked"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
+        // A `..` that goes above `/`; one that stays below it is the kernel's to walk.
+        p.binds[0].path = Path::new("/..")
+            .join(d.strip_prefix("/").unwrap())
+            .join("outside/Documents");
+        let dots = p.check();
+        p.binds[0].path = d.join("outside/../outside/Documents");
+        let dots_below = p.check();
+        // A link of the host that leads below a folder that the app writes in its view (`/var/tmp`), to a name that is not there.
+        std::os::unix::fs::symlink(
+            format!("/var/tmp/panpak-walk-test-{}/x", std::process::id()),
+            d.join("tovar"),
+        )
+        .unwrap();
+        p.binds[0].path = d.join("tovar/Documents");
+        let to_var_tmp = p.check();
+        // A link of the host directly in `/var/tmp`, on the way to a folder outside it: the link is the app's in the view.
+        let in_var = PathBuf::from(format!("/var/tmp/panpak-walk-link-{}", std::process::id()));
+        let _ = fs::remove_file(&in_var);
+        std::os::unix::fs::symlink(d.join("outside"), &in_var).unwrap();
+        std::os::unix::fs::symlink(&in_var, d.join("viavar")).unwrap();
+        p.binds[0].path = d.join("viavar/Documents");
+        let via_var_tmp = p.check();
+        fs::remove_file(&in_var).unwrap();
+        // A place below the runtime folder with a `..` that goes above `/` (a relative `WAYLAND_DISPLAY` is joined to it as it is), and one
+        // whose `..` leaves the runtime folder without going above `/`. The sockets of the plan are left out here: with the runtime folder
+        // moved, `/run/user/1000/wayland-0` would be walked on the host, where it may belong to another user.
+        p.sockets.clear();
+        p.runtime_dir = Some(d.join("rt"));
+        p.binds[0].path = d.join("rt/x");
+        let below_runtime = p.check();
+        p.binds[0].path = d.join("rt/../../var/tmp/x");
+        let leaves_runtime = p.check();
+        p.binds[0].path = d
+            .join("rt")
+            .join("../".repeat(d.components().count() + 1))
+            .join("x");
+        let dots_in_runtime = p.check();
+        p.runtime_dir = None;
+        // A runtime folder in the home: its tmpfs would be made inside the private home.
+        p.binds.clear();
+        p.runtime_dir = Some(home.join("rt"));
+        let runtime_in_home = p.check();
+        // A runtime folder with a `..` above `/`, and one that a link leads below `/var/tmp`.
+        p.runtime_dir = Some(
+            Path::new("/..")
+                .join(d.strip_prefix("/").unwrap())
+                .join("rt"),
+        );
+        let runtime_dots = p.check();
+        std::os::unix::fs::symlink(
+            format!("/var/tmp/panpak-walk-test-{}/rt", std::process::id()),
+            d.join("rtvar"),
+        )
+        .unwrap();
+        p.runtime_dir = Some(d.join("rtvar"));
+        let runtime_var_tmp = p.check();
+        let _ = fs::remove_dir_all(&d);
+        assert!(in_and_out.is_err(), "a walk through the home is refused");
+        assert!(dotdot.is_err(), "`..` after a link is read from its target");
+        let dots = format!("{:#}", dots.unwrap_err());
+        assert!(dots.contains("goes above `/`"), "{dots}");
+        assert!(dots_below.is_ok(), "{dots_below:?}");
+        let via_var_tmp = format!("{:#}", via_var_tmp.unwrap_err());
+        assert!(
+            via_var_tmp.contains("below a folder that the app writes"),
+            "{via_var_tmp}"
+        );
+        assert!(below_runtime.is_ok(), "{below_runtime:?}");
+        let leaves_runtime = format!("{:#}", leaves_runtime.unwrap_err());
+        assert!(
+            leaves_runtime.contains("has `..` in a place"),
+            "{leaves_runtime}"
+        );
+        let dots_in_runtime = format!("{:#}", dots_in_runtime.unwrap_err());
+        assert!(
+            dots_in_runtime.contains("goes above `/`"),
+            "{dots_in_runtime}"
+        );
+        let runtime_dots = format!("{:#}", runtime_dots.unwrap_err());
+        assert!(runtime_dots.contains("goes above `/`"), "{runtime_dots}");
+        let runtime_var_tmp = runtime_var_tmp.unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&runtime_var_tmp, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{runtime_var_tmp:#}"
+        );
+        let to_var_tmp = format!("{:#}", to_var_tmp.unwrap_err());
+        assert!(
+            to_var_tmp.contains("below a folder that the app writes"),
+            "{to_var_tmp}"
+        );
+        let too_many = format!("{:#}", too_many.unwrap_err());
+        assert!(too_many.contains("cannot be followed"), "{too_many}");
+        // As root the folder can be read anyway.
+        if unsafe { libc::geteuid() } != 0 {
+            let locked = format!("{:#}", locked.unwrap_err());
+            assert!(locked.contains("cannot be followed"), "{locked}");
+        }
+        assert!(
+            chain.is_err(),
+            "a chain of links that lead nowhere, through `..`, into the home is refused"
+        );
+        let runtime_in_home = runtime_in_home.unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&runtime_in_home, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{runtime_in_home:#}"
+        );
+        assert!(refused.is_err());
+        assert!(named.is_ok(), "{named:?}");
+        assert!(
+            dangling.is_err(),
+            "a link that leads nowhere on the host but into the home is refused"
+        );
+        assert!(elsewhere.is_ok(), "{elsewhere:?}");
+    }
+
+    #[test]
+    fn the_links_of_the_home_lead_to_the_mounts() {
+        let mut p = plan();
+        p.binds.push(Bind {
+            path: "/home/u/.cache/thumbnails".into(),
+            rw: false,
+        });
+        p.sockets.push("/home/u/Documents/sock".into());
+        let links = p.home_links();
+        let find = |cache: bool, rel: &str| {
+            links
+                .iter()
+                .find(|l| l.in_cache == cache && l.rel == Path::new(rel))
+        };
+        let l = find(false, ".cache").unwrap();
+        assert_eq!((l.target.as_path(), l.env), (Path::new(CACHE_MOUNT), false));
+        let l = find(false, ".config/gtk-3.0").unwrap();
+        assert_eq!(
+            (l.target.as_path(), l.env),
+            (Path::new("/panpak/home/.config/gtk-3.0"), true)
+        );
+        assert!(find(false, ".config/kdeglobals").unwrap().env);
+        let l = find(false, "Documents").unwrap();
+        assert_eq!(
+            (l.target.as_path(), l.env),
+            (Path::new("/panpak/home/Documents"), false)
+        );
+        assert!(find(false, ".local/share/panpak/trees/abc").is_some());
+        let l = find(true, "thumbnails").unwrap();
+        assert_eq!(l.target, Path::new("/panpak/home/.cache/thumbnails"));
+        // Inside another mount, or inside a writable grant: no link of its own.
+        assert!(find(false, ".config/gtk-3.0/bookmarks").is_none());
+        assert!(find(false, "Documents/sock").is_none());
+        // Where the stub and the inner stub find things: the mounts, never the links of the home.
+        assert_eq!(
+            p.place(Path::new("/home/u/Documents/a.txt")),
+            Path::new("/panpak/home/Documents/a.txt")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.cache/x")),
+            Path::new("/panpak/cache/x")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.cache/thumbnails/t.png")),
+            Path::new("/panpak/home/.cache/thumbnails/t.png")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.config/app.conf")),
+            Path::new("/home/u/.config/app.conf")
+        );
+        assert_eq!(p.place(Path::new("/home/u")), Path::new("/home/u"));
+        assert_eq!(p.place(Path::new("/usr/bin/x")), Path::new("/usr/bin/x"));
+        // Without a private home (the old shape, an empty home of the view) nothing moves.
+        p.private_home = None;
+        assert!(p.home_links().is_empty());
+        assert_eq!(
+            p.place(Path::new("/home/u/Documents")),
+            Path::new("/home/u/Documents")
+        );
+    }
+
     #[test]
     fn a_full_tmp_is_noticed_and_said_in_plain_words() {
         assert!(!tmp_is_full(65536, 40000), "a tmp that is far from full");
@@ -1211,12 +2530,23 @@ mod tests {
         assert!(tmp_is_full(65536, 1000), "under 2 percent free is full");
         assert!(tmp_is_full(65536, 0));
         assert!(!tmp_is_full(0, 0), "no size known: nothing to say");
-        let m = tmp_full_message("Audacity", TMP_SIZE);
+        // In the language of the session: the name and the size are filled in, the folder the app is told of is named.
+        let m = tmp_full_message("Audacity", TMP_SIZE, false);
         assert!(
-            m.contains("Audacity") && m.contains("256 MiB") && m.contains("TMPDIR"),
+            m.contains("Audacity")
+                && m.contains("256 MiB")
+                && m.contains("TMPDIR")
+                && !m.contains('{'),
             "{m}"
         );
         assert!(!m.contains("ENOSPC"), "plain words: {m}");
+        let m = tmp_full_message("Audacity", 8 * 1024 * 1024 * 1024, true);
+        assert!(
+            m.contains("8192 MiB") && m.contains("/dev/shm") && !m.contains('{'),
+            "{m}"
+        );
+        // The shared /tmp has no cap of its own: its text is not the one of the cap.
+        assert!(!panpak_core::messages::TMP_FULL_SHARED.contains("the most one app"));
     }
 
     #[test]
@@ -1275,6 +2605,14 @@ mod tests {
             ]
         )
         .is_none());
+        // Without a prepared folder `/var/tmp` is a tmpfs of the copy (Landlock and `TMPDIR` name it), after the tmpfs of `/var`.
+        let a = strings(&plan());
+        let t = pos(
+            &a,
+            &["--size", &TMP_SIZE.to_string(), "--tmpfs", "/var/tmp"],
+        )
+        .unwrap();
+        assert!(pos(&a, &["--tmpfs", "/var"]).unwrap() < t);
     }
 
     #[test]
@@ -1410,19 +2748,19 @@ mod tests {
             &[
                 "--bind",
                 "/home/u/.cache/panpak/org.example.app",
-                "/home/u/.cache",
+                CACHE_MOUNT,
             ],
         )
         .unwrap();
         assert!(home < cache);
-        // The environment of the user: each folder read-only at its own path, then the private files hidden, all inside the
-        // private home, with whatever bubblewrap there is (no overlay option is ever used).
+        // The environment of the user: each folder read-only, below the folder of the mounts of the home at its own path there, then the
+        // private files hidden, with whatever bubblewrap there is (no overlay option is ever used).
         let gtk = pos(
             &a,
             &[
                 "--ro-bind",
                 "/home/u/.config/gtk-3.0",
-                "/home/u/.config/gtk-3.0",
+                "/panpak/home/.config/gtk-3.0",
             ],
         )
         .unwrap();
@@ -1431,7 +2769,7 @@ mod tests {
             &[
                 "--ro-bind",
                 "/home/u/.local/share/icons/Adwaita",
-                "/home/u/.local/share/icons/Adwaita",
+                "/panpak/home/.local/share/icons/Adwaita",
             ],
         )
         .unwrap();
@@ -1441,7 +2779,7 @@ mod tests {
             &[
                 "--ro-bind",
                 "/dev/null",
-                "/home/u/.config/gtk-3.0/bookmarks",
+                "/panpak/home/.config/gtk-3.0/bookmarks",
             ],
         )
         .unwrap();
@@ -1452,7 +2790,7 @@ mod tests {
                 &[
                     "--ro-bind",
                     "/home/u/.config/kdeglobals",
-                    "/home/u/.config/kdeglobals"
+                    "/panpak/home/.config/kdeglobals"
                 ]
             )
             .unwrap()
@@ -1468,17 +2806,21 @@ mod tests {
             &[
                 "--ro-bind",
                 "/home/u/.local/share/panpak/trees/abc",
-                "/home/u/.local/share/panpak/trees/abc",
+                "/panpak/home/.local/share/panpak/trees/abc",
             ],
         )
         .unwrap();
-        let docs = pos(&a, &["--bind", "/home/u/Documents", "/home/u/Documents"]).unwrap();
+        let docs = pos(
+            &a,
+            &["--bind", "/home/u/Documents", "/panpak/home/Documents"],
+        )
+        .unwrap();
         assert!(home < tree && home < docs);
         assert_eq!(
             &a[a.len() - 4..],
             [
                 "--",
-                "/home/u/.local/share/panpak/runtimes/1/panpak-stub",
+                "/panpak/home/.local/share/panpak/runtimes/1/panpak-stub",
                 "--panpak-inner",
                 "7"
             ]
@@ -1581,7 +2923,11 @@ mod tests {
         let a = strings(&plan());
         let t = pos(
             &a,
-            &["--symlink", "/home/u/.local/share/panpak/trees/abc", "/t"],
+            &[
+                "--symlink",
+                "/panpak/home/.local/share/panpak/trees/abc",
+                "/t",
+            ],
         )
         .expect("the link to the tree");
         assert_eq!(a.iter().filter(|s| *s == "/t").count(), 1, "one /t only");
@@ -1688,7 +3034,8 @@ mod tests {
     }
 
     fn sockets_in(bwrap_args: Vec<OsString>, roots: &[&str]) -> Vec<String> {
-        let out = Command::new(panpak_core::BWRAP)
+        let out = panpak_core::bwrap_command()
+            .unwrap()
             .args(bwrap_args)
             .args([
                 "--",
@@ -1912,6 +3259,26 @@ mod tests {
             )],
             hidden: vec!["/home/lh/.config/gtk-3.0/bookmarks".into()],
         };
+        // A file mounted at a place of Panpak in the home, as the stub is when the store is in the home.
+        p.mounts = vec![Mount::ro(
+            env.join("kdeglobals"),
+            "/home/lh/.local/share/panpak/runtimes/1/panpak-stub".into(),
+        )];
+        // THREAT-MODEL.md, "Mount points of the view": a link left at that place, leading to a folder of the test inside the private home, is never
+        // followed. An older view made its mount point through the link (an empty file in that folder), or failed to start with a bubblewrap that
+        // refuses a link there.
+        let plant = data.join("plant");
+        std::fs::create_dir_all(&plant).unwrap();
+        std::fs::create_dir_all(data.join(".local/share/panpak/runtimes/1")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../../../../plant/stub",
+            data.join(".local/share/panpak/runtimes/1/panpak-stub"),
+        )
+        .unwrap();
+        for l in p.home_links() {
+            let base = if l.in_cache { &cache } else { &data };
+            crate::homelinks::make(base, &l).unwrap();
+        }
         // The last check waits for the user to change a theme setting on the host: the running app must see it.
         let script = "set -e\n\
             cd /home/lh\n\
@@ -1923,10 +3290,12 @@ mod tests {
             test \"$(cat .local/share/icons/Adwaita/theme)\" = adwaita\n\
             test ! -e .local/share/icons/hicolor\n\
             test \"$(ls .local/share/icons)\" = Adwaita\n\
+            test \"$(cat .local/share/panpak/runtimes/1/panpak-stub)\" = old\n\
             echo ready\n\
             for i in $(seq 100); do if grep -q 'gtk-theme-name=Dark' .config/gtk-3.0/settings.ini && test -f .config/gtk-3.0/new.ini; then test \"$(cat .config/kdeglobals)\" = old; echo seen; exit 0; fi; sleep 0.1; done\n\
             exit 4\n";
-        let mut child = Command::new(panpak_core::BWRAP)
+        let mut child = panpak_core::bwrap_command()
+            .unwrap()
             .args(view_args(&p))
             .args(["--", "/usr/bin/sh", "-c", script])
             .stdout(std::process::Stdio::piped())
@@ -1979,11 +3348,20 @@ mod tests {
             std::fs::read_to_string(env.join("icons/hicolor/menu")).unwrap(),
             "menu"
         );
-        assert!(std::fs::read_dir(data.join(".config/gtk-3.0"))
-            .unwrap()
-            .next()
-            .is_none());
-        assert!(!data.join(".config/gtk-3.0/settings.ini").exists());
+        // In the private home the mounts are links to the folder of the mounts, and nothing was made through the link that was left there.
+        assert_eq!(
+            std::fs::read_link(data.join(".config/gtk-3.0")).unwrap(),
+            Path::new("/panpak/home/.config/gtk-3.0")
+        );
+        assert_eq!(
+            std::fs::read_link(data.join(".local/share/panpak/runtimes/1/panpak-stub")).unwrap(),
+            Path::new("/panpak/home/.local/share/panpak/runtimes/1/panpak-stub")
+        );
+        assert_eq!(
+            std::fs::read_dir(&plant).unwrap().count(),
+            0,
+            "bubblewrap made a mount point through a link of the private home"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -2029,8 +3407,112 @@ mod tests {
             dev < tmp && dev < shm,
             "the mounts come after the device tree they cover"
         );
-        // No folder of the host is /tmp any more: a copy never sees the /tmp of another one.
+        // Without a shared folder no folder of the host is /tmp: the copy keeps a tmpfs of its own.
         assert!(!a.windows(3).any(|w| w[0] == "--bind" && w[2] == "/tmp"));
+    }
+
+    #[test]
+    fn tmp_is_the_shared_folder_of_the_app_when_there_is_one() {
+        let mut p = plan();
+        p.x11 = vec!["/tmp/.X11-unix/X0".into()];
+        p.shared_tmp = Some("/dev/shm/panpak-1000-tmp/org.example.app".into());
+        let a = strings(&p);
+        let dev = pos(&a, &["--dev", "/dev"]).unwrap();
+        let tmp = pos(
+            &a,
+            &["--bind", "/dev/shm/panpak-1000-tmp/org.example.app", "/tmp"],
+        )
+        .unwrap();
+        assert!(
+            !a.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/tmp"),
+            "no tmpfs over the shared folder"
+        );
+        assert!(dev < tmp, "after the device tree");
+        // No mount point in the shared folder: the socket of X11 goes in a tmpfs of this copy, mounted right after it.
+        let x11_dir = pos(&a, &["--size", "65536", "--tmpfs", "/tmp/.X11-unix"]).unwrap();
+        assert_eq!(
+            x11_dir,
+            tmp + 3,
+            "the tmpfs of the X11 sockets comes right after /tmp"
+        );
+        assert!(
+            x11_dir < pos(&a, &["--bind", "/tmp/.X11-unix/X0", "/tmp/.X11-unix/X0"]).unwrap(),
+            "the socket of X11 is mounted in it, not under it"
+        );
+        // Also without X11: the name stays a mount point in the view, for the copies that have it.
+        p.x11.clear();
+        assert!(pos(&strings(&p), &["--tmpfs", "/tmp/.X11-unix"]).is_some());
+    }
+
+    #[test]
+    fn only_the_x11_sockets_may_be_put_below_a_shared_tmp() {
+        let base = || {
+            let mut p = plan();
+            p.x11 = vec!["/tmp/.X11-unix/X0".into(), "/tmp/.X11-unix/X12".into()];
+            p
+        };
+        assert!(!makes_points_in_tmp(&plan()));
+        assert!(
+            !makes_points_in_tmp(&base()),
+            "the X11 sockets go in their own tmpfs"
+        );
+        for bad in ["/tmp/.X11-unix/../x", "/tmp/other/X0", "/run/X0"] {
+            let mut q = base();
+            q.x11 = vec![bad.into()];
+            assert!(makes_points_in_tmp(&q), "{bad}");
+        }
+        let mut q = base();
+        q.sockets = vec!["/tmp/.ICE-unix/12".into()];
+        assert!(makes_points_in_tmp(&q), "a socket of sockets_allow in /tmp");
+        let mut q = base();
+        q.sockets = vec!["/run/user/1000/../../tmp/s".into()];
+        assert!(
+            makes_points_in_tmp(&q),
+            "a path with .. counts as below /tmp"
+        );
+        let mut q = base();
+        q.binds = vec![Bind {
+            path: "/tmp/work".into(),
+            rw: true,
+        }];
+        assert!(makes_points_in_tmp(&q), "a granted folder in /tmp");
+        let mut q = base();
+        q.symlinks = vec![("/x".into(), "/tmp/l".into())];
+        assert!(makes_points_in_tmp(&q), "a link made in /tmp");
+        let mut q = base();
+        q.home = Some("/tmp/home".into());
+        assert!(makes_points_in_tmp(&q), "a home in /tmp");
+        let mut q = base();
+        q.runtime_dir = Some("/tmp/run".into());
+        assert!(makes_points_in_tmp(&q), "a runtime folder in /tmp");
+    }
+
+    #[test]
+    fn a_place_that_the_host_reaches_through_a_link_into_tmp_keeps_tmp_private() {
+        // A socket rule outside /tmp by its names, below a link of the host that leads into /tmp: bubblewrap would make its mount point in
+        // the shared /tmp. A link that leads elsewhere does not count.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-tmp-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("elsewhere")).unwrap();
+        let d = fs::canonicalize(&d).unwrap();
+        assert!(
+            !d.starts_with("/tmp"),
+            "the test needs a folder outside /tmp"
+        );
+        std::os::unix::fs::symlink(
+            format!("/tmp/panpak-view-tmp-link-{}", std::process::id()),
+            d.join("to-tmp"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere"), d.join("to-elsewhere")).unwrap();
+        let mut q = plan();
+        q.sockets = vec![d.join("to-elsewhere/s")];
+        assert!(!makes_points_in_tmp(&q), "a link that leads outside /tmp");
+        q.sockets = vec![d.join("to-tmp/s")];
+        assert!(makes_points_in_tmp(&q), "a link that leads into /tmp");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -2069,6 +3551,92 @@ mod tests {
     }
 
     #[test]
+    fn the_systemd_run_of_a_converted_app_is_a_sealed_file_mounted_read_only_and_runs_the_command_in_place(
+    ) {
+        // A built package never gets it, whatever the host has.
+        assert_eq!(systemd_run_for(false).unwrap(), None);
+        // bwrap: the file is read from the descriptor and mounted read-only on /usr/bin/systemd-run, outside every tree that the app writes.
+        let mut p = plan();
+        assert!(!view_args(&p).iter().any(|a| a == "--ro-bind-data"));
+        p.systemd_run = Some(9);
+        let a: Vec<String> = view_args(&p)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let i = a.iter().position(|x| x == "--ro-bind-data").unwrap();
+        assert_eq!(
+            &a[i - 2..i + 3],
+            ["--perms", "0755", "--ro-bind-data", "9", SYSTEMD_RUN_PATH]
+        );
+        // The memfd holds the script and is sealed against any change.
+        let fd = systemd_run_memfd().unwrap();
+        // SAFETY: the descriptor was just made and is owned here.
+        let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut f, &mut text).unwrap();
+        assert_eq!(text, SYSTEMD_RUN);
+        assert!(std::io::Write::write_all(&mut f, b"x").is_err());
+        // SAFETY: fcntl on a descriptor owned here.
+        let seals = unsafe { libc::fcntl(fd, libc::F_GET_SEALS) };
+        assert_eq!(seals & libc::F_SEAL_SEAL, libc::F_SEAL_SEAL);
+        // The script: the options of systemd-run are dropped, --setenv/-E are exported, --working-directory is the folder of the command.
+        let dir = std::env::temp_dir().join(format!("panpak-systemd-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("w")).unwrap();
+        let script = dir.join("systemd-run");
+        std::fs::write(&script, SYSTEMD_RUN).unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new("/bin/sh")
+                .arg(&script)
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        };
+        // KeePassXC 2.8: `systemd-run --user --scope --quiet --unit=... -- program args`.
+        let (code, out, _) = run(&[
+            "--user",
+            "--scope",
+            "--quiet",
+            "--unit=app-x.scope",
+            "-p",
+            "MemoryMax=1G",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo \"$0 $1|$PWD|${A-unset}|${B-unset}\"",
+            "one",
+            "two",
+        ]);
+        assert_eq!(code, Some(0));
+        assert_eq!(out.trim(), format!("one two|{}|unset|unset", dir.display()));
+        let w = dir.join("w");
+        let wd = format!("--working-directory={}", w.display());
+        let (code, out, _) = run(&[
+            "--user",
+            "-E",
+            "A=1",
+            "--setenv=B=2 3",
+            &wd,
+            "/bin/sh",
+            "-c",
+            "echo \"$PWD|$A|$B\"",
+        ]);
+        assert_eq!(code, Some(0));
+        assert_eq!(out.trim(), format!("{}|1|2 3", w.display()));
+        // Without a command: an error, nothing runs.
+        let (code, _, err) = run(&["--user", "--scope"]);
+        assert_eq!(code, Some(1));
+        assert!(err.contains("no command"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_job_survives_the_trip_and_only_a_sealed_memfd_is_read() {
         let man: panpak_core::Manifest = toml::from_str(
             "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1\"\nentry=\"bin/app\"\n[permissions]\nx11=true\naudio=true\n[update]\nkey=\"ed25519:00\"\n",
@@ -2089,7 +3657,9 @@ mod tests {
             allow_unfiltered: true,
             home_list: None,
             cameras: Vec::new(),
+            x11_path: None,
             exec: vec![],
+            sound_dir: None,
             open: Some(JobOpen {
                 path: "/f".into(),
                 write: true,

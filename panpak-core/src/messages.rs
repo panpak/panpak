@@ -21,10 +21,20 @@ pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {n
 
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
-pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet. Your files are safe and stay open.";
-pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet. Your files are safe.";
+pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
+pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
 pub const PROTECTED_LINE_NET: &str =
-    "{name} is in protected mode: you turned the internet back on. Your files are safe.";
+    "{name} is in protected mode: you turned the internet back on.";
+// An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Not isolated) can
+// reach other programs of the computer: protected mode still takes the network and the written programs away from the app itself, but no text says that the
+// internet or the files are out of its reach (THREAT-MODEL.md KL-4, "Protected mode"). An app that does not start on this system: only what the author said.
+pub const PROTECTED_REPORTED: &str =
+    "The author of {name} reported a serious problem in this version.";
+pub const PROTECTED_NOT_ISOLATED_NOTE: &str = "{name} runs without isolation, so protected mode cannot keep the problem away from your files or from the internet.";
+pub const PROTECTED_LIST_NOT_ISOLATED: &str = "protected mode: it runs without isolation";
+/// For an app in the isolated view whose permissions reach programs on this computer that can reach the internet (`protected::Reach::Partial`).
+pub const PROTECTED_PARTIAL_NOTE: &str = "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet.";
+pub const PROTECTED_LIST_REPORTED: &str = "protected mode until updated";
 pub const PROTECTED_WAITS: &str =
     "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
@@ -60,6 +70,33 @@ pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd did not allow it ({err
 pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
+// Without the isolated view a package converted from an AppImage starts only without isolation, after the person allowed it (PANPAK-FORMAT.md
+// §7.9): the question of the stub on a terminal (four lines, then the line of what Panpak still does, permissions::NO_VIEW_LINE, comes second),
+// the line after yes, the refusal after no, and the refusal of a start with no terminal (the text of the notification, under NOT_STARTED_TITLE).
+pub const NO_VIEW_ASK: &str = "Panpak: on this system {name} can run only without isolation, like the AppImage it comes from: Panpak's protection is not available here (panpak doctor says why).";
+pub const NO_VIEW_ASK_UNSIGNED: &str =
+    "Nobody confirms who made this package: it was converted from an AppImage.";
+pub const NO_VIEW_ASK_NO: &str = "With \"no\" it does not start.";
+pub const NO_VIEW_ASK_PROMPT: &str = "Allow it always, on this system? [y/N]";
+pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}";
+pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
+/// A start that waited `sharedtmp::LOCK_WAIT` for the lock of its app and gave up (PANPAK-E2012); the notification has the name of the app in its title
+/// and shows the first line of the error, at most 200 characters with the code: the text stays below that, in every language.
+pub const START_LOCK_BUSY: &str = "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again.";
+pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
+// `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
+pub const NO_VIEW_ALLOW_NOT_CONVERTED: &str = "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed.";
+/// `panpak allow` for a converted package that does not start without the view either: it keeps a sandbox of its own, or its programs look for
+/// their loader under `/t` (PANPAK-FORMAT.md §7.9).
+pub const NO_VIEW_ALLOW_NEEDS_VIEW: &str =
+    "{name} starts only with Panpak's protection, and that cannot be changed.";
+pub const NO_VIEW_DENIED: &str = "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again.";
+pub const NO_VIEW_NOTHING_TO_DENY: &str =
+    "{name} was not allowed to run without isolation: nothing to undo.";
+// `doctor`, one line for each package converted from an AppImage on a system without the isolated view.
+pub const DOCTOR_NO_VIEW_ALLOWED: &str = "{name}: without isolation on this system (allowed by you on {date}). To undo: panpak deny {id}";
+pub const DOCTOR_NO_VIEW_TO_ASK: &str =
+    "{name}: without isolation on this system, to be asked at its first start";
 // Apps with their own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10): the window when the sandbox of the app does not come on (the cancel button is
 // REMOVE_CANCEL_LABEL), the line on the terminal after "Start without protection", the lines of `inspect` and of `doctor`.
 pub const OWN_SANDBOX_NOT_ACTIVE: &str =
@@ -95,10 +132,13 @@ pub const DOCTOR_HELPER_EVERY_ACCOUNT: &str = "every account";
 pub const DOCTOR_HELPER_GONE: &str = "account {uid} (no longer exists)";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str =
-    "protected mode: no internet and no downloaded programs until updated";
+    "protected mode until updated: no internet, and downloaded program files do not start";
 pub const PROTECTED_LIST_NET: &str =
-    "protected mode: you turned the internet back on; no downloaded programs until updated";
-pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads; your files are safe. The mode ends when the app is updated.";
+    "protected mode until updated: you turned the internet back on; downloaded program files do not start";
+pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and cannot start a program file that it downloads. The mode ends when the app is updated.";
+pub const PROTECTED_DOCTOR_NET: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it cannot start a program file that it downloads. The mode ends when the app is updated.";
+pub const PROTECTED_DOCTOR_NOT_ISOLATED: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated.";
+pub const PROTECTED_DOCTOR_REPORTED: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. The mode ends when the app is updated.";
 pub const ASK_UPDATE: &str = "Update {name} now? [Y/n]";
 pub const ASK_UPDATE_NEW: &str = "Update {name} now and accept these permissions? [y/N]";
 pub const ASK_INTERNET: &str = "Turn the internet back on for {name}? [y/N]";
@@ -107,7 +147,11 @@ pub const UPDATE_DIALOG_TITLE: &str = "Update {name}";
 pub const UPDATE_DIALOG_OK: &str = "Update";
 pub const NOT_NOW: &str = "Not now";
 pub const INTERNET_DIALOG_TITLE: &str = "Turn the internet back on for {name}?";
-pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time. Even then, it does not run programs that it downloads.";
+pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time.";
+/// Added to `INTERNET_RISK` only when protected mode keeps the downloaded program files from starting (`protected::Reach::Kept`): a program file,
+/// not code that the app loads in memory or gives to an interpreter (PANPAK-FORMAT.md §3.1.8).
+pub const INTERNET_RISK_PROGRAMS: &str =
+    "Even then, it cannot start a program file that it downloads.";
 pub const INTERNET_ON_LABEL: &str = "Turn the internet on";
 pub const INTERNET_OFF_DIALOG_TITLE: &str = "Turn the internet off again for {name}?";
 pub const INTERNET_OFF_LABEL: &str = "Turn the internet off";
@@ -287,7 +331,14 @@ pub const DOCTOR_GLIBC_FAMILY_MANY: &str = "{n} apps use the C library that they
 // `panpak doctor` and `panpak inspect` when the isolated view does not work: how to get it (`view::ViewProblem`).
 pub const VIEW_TO_GET_IT: &str = "to get it: {remedy}";
 pub const VIEW_REMEDY_MISSING: &str = "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)";
+/// The notification when the sound server of Panpak did not start for an app with `audio` (PANPAK-FORMAT.md §9.2).
+pub const SOUND_LATE_TITLE: &str = "Panpak: no sound for {name}";
+pub const SOUND_LATE_BODY: &str =
+    "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again.";
+pub const PROXY_REMEDY_MISSING: &str = "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)";
 pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
+// A bwrap of the system that Panpak does not run (others can change it): the fix is in the file, not in running it.
+pub const VIEW_REMEDY_REFUSED: &str = "reinstall the bubblewrap package of your distribution, so that bwrap and its folders belong to root and only root can change them";
 pub const VIEW_REMEDY_FAILED: &str =
     "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error";
 // AppArmor stops bubblewrap, and the system ships the profile for it (or apt can install it): the commands follow, one per line.
@@ -336,11 +387,27 @@ pub fn how_to_update() -> &'static str {
     }
 }
 
+// The notice of a full `/tmp` of an app (PANPAK-FORMAT.md §9.4): the shared folder in the system's `/dev/shm`, or a tmpfs of its own with a cap.
+pub const TMP_FULL_SHARED: &str = "{app}: its temporary folder /tmp is full (it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.";
+pub const TMP_FULL_OWN: &str = "{app}: its temporary folder /tmp is full ({mib} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.";
 // `panpak rollback` with no version to go back to: the app was never updated, or the collection took the previous version out (PANPAK-FORMAT.md section 6.10).
 pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
+/// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
+/// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
+pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
+pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
+/// The sockets that a start makes in the folder of the app in the runtime folder do not fit in the 107 bytes of a socket path (PANPAK-E3004). The
+/// first line is what the notification shows (at most 200 characters with the code, in every language); the second says how.
+pub const SOCKET_PATHS_TOO_LONG: &str = "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long.";
+pub const SOCKET_PATHS_HOW: &str = "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
+
 /// Every message above, for the template of the translations and its test.
 pub const ALL: &[&str] = &[
+    RUNTIME_DIR_NOT_FOR_VIEW,
+    RUNTIME_DIR_HOW,
+    SOCKET_PATHS_TOO_LONG,
+    SOCKET_PATHS_HOW,
     REMOVE_TITLE,
     REMOVE_ASK,
     REMOVE_WHAT,
@@ -360,9 +427,31 @@ pub const ALL: &[&str] = &[
     PROTECTED_BODY,
     PROTECTED_LINE,
     PROTECTED_LINE_NET,
+    PROTECTED_REPORTED,
+    PROTECTED_NOT_ISOLATED_NOTE,
+    PROTECTED_PARTIAL_NOTE,
+    PROTECTED_LIST_NOT_ISOLATED,
+    PROTECTED_LIST_REPORTED,
+    PROTECTED_DOCTOR_NET,
+    PROTECTED_DOCTOR_NOT_ISOLATED,
+    PROTECTED_DOCTOR_REPORTED,
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
+    NO_VIEW_ASK,
+    NO_VIEW_ASK_UNSIGNED,
+    NO_VIEW_ASK_NO,
+    NO_VIEW_ASK_PROMPT,
+    NO_VIEW_ALLOWED,
+    NO_VIEW_REFUSED,
+    NO_VIEW_NOT_ASKED,
+    START_LOCK_BUSY,
+    NO_VIEW_ALLOW_NOT_CONVERTED,
+    NO_VIEW_ALLOW_NEEDS_VIEW,
+    NO_VIEW_DENIED,
+    NO_VIEW_NOTHING_TO_DENY,
+    DOCTOR_NO_VIEW_ALLOWED,
+    DOCTOR_NO_VIEW_TO_ASK,
     OWN_SANDBOX_NOT_ACTIVE,
     OWN_SANDBOX_START_WITHOUT,
     OWN_SANDBOX_STARTED_WITHOUT,
@@ -411,6 +500,7 @@ pub const ALL: &[&str] = &[
     NOT_NOW,
     INTERNET_DIALOG_TITLE,
     INTERNET_RISK,
+    INTERNET_RISK_PROGRAMS,
     INTERNET_ON_LABEL,
     INTERNET_OFF_DIALOG_TITLE,
     INTERNET_OFF_LABEL,
@@ -545,8 +635,12 @@ pub const ALL: &[&str] = &[
     DOCTOR_GLIBC_FAMILY_MANY,
     VIEW_TO_GET_IT,
     VIEW_REMEDY_MISSING,
+    PROXY_REMEDY_MISSING,
+    SOUND_LATE_TITLE,
+    SOUND_LATE_BODY,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
+    VIEW_REMEDY_REFUSED,
     VIEW_APPARMOR_STEPS,
     VIEW_APPARMOR_DETAILS,
     VIEW_APPARMOR_OTHER,
@@ -572,4 +666,6 @@ pub const ALL: &[&str] = &[
     UPDATE_ALL_NO_SWITCH,
     UPDATE_ALL_NO_FORCE_HOST,
     UPDATE_ALL_NO_DESPITE,
+    TMP_FULL_SHARED,
+    TMP_FULL_OWN,
 ];

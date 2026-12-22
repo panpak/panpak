@@ -1,0 +1,36 @@
+$ date -Is
+2026-12-15T20:05:41+01:00
+[exit 0]
+$ uptime
+ 20:05:41 up 1 min,  2 users,  load average: 0,37, 0,17, 0,06
+[exit 0]
+$ loginctl list-sessions --no-legend
+2 1000 user -     965  manager -    no -
+3 1000 user seat0 967  user    tty1 no -
+5 1000 user -     1841 user    -    no -
+[exit 0]
+ksmserver pid: 1105
+$ ls -la --time-style=full-iso /home/user/ICE-PROOF-A2 /home/user/ICE-PROOF-A2.direct /home/user/ICE-PROOF-D2
+ls: cannot access '/home/user/ICE-PROOF-A2.direct': No such file or directory
+ls: cannot access '/home/user/ICE-PROOF-D2': No such file or directory
+-rw-r--r--. 1 user user 361 2026-12-15 20:04:40.847400213 +0100 /home/user/ICE-PROOF-A2
+[exit 2]
+$ cat ~/ICE-PROOF-A2
+written by the restart command of the session manager
+2026-12-15T20:04:40+01:00
+uid=1000(user) gid=1000(user) groups=1000(user),10(wheel) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+NoNewPrivs:	0
+Seccomp:	0
+    PID    PPID COMMAND
+    965       1 /usr/lib/systemd/systemd --user
+   1452     965 ps -o pid,ppid,args -p 1452 -p 965
+$ is any Panpak process running? (ps, read only)
+   1845 bash /home/user/panpak-bench/ice/ice5.sh
+$ journalctl --user -b (lines of ksmserver)
+2026-12-15T20:04:36+01:00 fedora-kde systemd[965]: Starting plasma-ksmserver.service - KDE Session Management Server...
+2026-12-15T20:04:36+01:00 fedora-kde systemd[965]: Started plasma-ksmserver.service - KDE Session Management Server.
+2026-12-15T20:04:40+01:00 fedora-kde systemd[965]: Starting app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service - Plasma Session Restore...
+2026-12-15T20:04:40+01:00 fedora-kde systemd[965]: Starting plasma-restoresession.service - KDE Session Restoration...
+2026-12-15T20:04:40+01:00 fedora-kde kwin_wayland[1103]: "\"fsrestore1\" - conversion of \"0,0,0,0\" to QRectF failed"
+2026-12-15T20:04:40+01:00 fedora-kde systemd[965]: Finished plasma-restoresession.service - KDE Session Restoration.
+2026-12-15T20:04:40+01:00 fedora-kde systemd[965]: Started app-org.kde.plasma\x2dfallback\x2dsession\x2drestore@autostart.service - Plasma Session Restore.

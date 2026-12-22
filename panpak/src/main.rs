@@ -19,6 +19,7 @@ mod floorcheck;
 mod gc;
 mod happy;
 mod icons;
+mod image;
 mod protected;
 mod ranges;
 mod remove;
@@ -43,10 +44,10 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
+    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -870,7 +871,12 @@ fn cmd_update(
         // New permissions need a yes before anything is downloaded (current stays on a no). A staging for later (`--stage`: the background job, with no
         // one to ask) downloads and prepares all the same and leaves the question to whoever applies it.
         if !quiet {
-            print_isolation(&man);
+            let x11 = x11_sign(
+                &man,
+                Some(&entries),
+                &mut read_from_store_tree(store.join("trees").join(&root_hex)),
+            );
+            print_isolation(&man, x11);
         }
         if !stage_only {
             accept_new_permissions(&added, yes, accept_new, "update")?;
@@ -1027,7 +1033,7 @@ fn cmd_update(
             }
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
-        warn_if_built_without_view(&man);
+        warn_if_built_without_view(&man, &ft.root, &index_raw);
         return Ok(if added.is_empty() {
             UpdateOutcome::Ready {
                 old: old_v,
@@ -1061,7 +1067,7 @@ fn cmd_update(
                 }
             }
             let _ = dest;
-            warn_if_built_without_view(&man);
+            warn_if_built_without_view(&man, &ft.root, &index_raw);
             Ok(UpdateOutcome::Updated {
                 old: old_v,
                 new: new_v,
@@ -1075,7 +1081,7 @@ fn cmd_update(
                 );
             }
             panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
-            warn_if_built_without_view(&man);
+            warn_if_built_without_view(&man, &ft.root, &index_raw);
             Ok(UpdateOutcome::Ready {
                 old: old_v,
                 new: new_v,
@@ -1262,7 +1268,15 @@ fn cmd_apply(
         if at_start {
             return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
         }
-        print_isolation(man);
+        let new_entries = panpak_core::parse_index(&new.raw_index)
+            .map(|(_, e)| e)
+            .ok();
+        let x11 = x11_sign(
+            man,
+            new_entries.as_deref(),
+            &mut read_from_store_tree(store.join("trees").join(&new_root)),
+        );
+        print_isolation(man, x11);
         accept_new_permissions(&added, yes, accept_new, "update")?;
     } else if state.is_some_and(|s| s.needs_accept) && at_start {
         // It asked for permissions when it was staged, and no longer does (the installed version changed meanwhile): nothing to wait for.
@@ -2464,7 +2478,10 @@ fn pick_host_file() -> Result<PathBuf> {
             vec!["--getopenfilename".to_string(), home_s.clone()],
         ),
     ] {
-        let out = std::process::Command::new(bin)
+        let Some(program) = crate::remove::find_tool(bin) else {
+            continue;
+        };
+        let out = std::process::Command::new(program)
             .args(&args)
             .env("HOME", &home)
             .output();
@@ -3249,6 +3266,7 @@ fn cmd_pack(
     extra_icons: Vec<IconInput>,
     previous: Previous<'_>,
     level: i32,
+    converted: bool,
 ) -> Result<PathBuf> {
     let input_toml =
         fs::read_to_string(dir.join("panpak.toml")).context("read <folder>/panpak.toml")?;
@@ -3256,6 +3274,14 @@ fn cmd_pack(
     panpak_core::check_panpak_toml_schema(&input_toml)?;
     let mut man: Manifest = toml::from_str(&input_toml).context("invalid panpak.toml")?;
     panpak_core::validate_manifest(&man)?;
+    // Only `convert` writes `[origin]`: without the isolated view it is what lets a package start, without isolation and after the person allowed it
+    // (PANPAK-FORMAT.md §7.9), so a package packed by hand may not say it was converted. It is no barrier against a modified tool: a signer that
+    // writes it gets only what a converted AppImage gets.
+    ensure_code!(
+        converted || man.origin.is_none(),
+        ErrorCode::E0007,
+        "[origin] is written only by `panpak convert`: a package packed by hand cannot say that it was converted from an AppImage"
+    );
     let entry_rel = panpak_core::safe_path(&man.app.entry).context("unsafe app.entry")?;
     // [permissions] coherence: ports without network=true refused (fail-closed
     // in pack, not at runtime); sockets with valid syntax (absolute or $VAR).
@@ -3905,7 +3931,7 @@ fn cmd_pack(
     // The manifest is complete here (the libraries found in the files are in `abi.needs`): check it with
     // the rules `install` applies, before anything is written or signed. A package that install refuses
     // must not exist.
-    panpak_core::validate_manifest(&man)
+    panpak_core::validate_manifest_to_sign(&man)
         .context("the manifest that would be signed is invalid; nothing was written")?;
 
     let out_path = match out {
@@ -4342,7 +4368,8 @@ fn cmd_resign(pkg: &Path, secret: &str, edits: &Resign, out: &Path) -> Result<()
     panpak_core::check_format(&man)?;
     panpak_core::trust::check(&man).context("[trust] of the package")?;
     panpak_core::check_release(&man)?;
-    panpak_core::validate_manifest(&man).context("the manifest that would be signed is invalid")?;
+    panpak_core::validate_manifest_to_sign(&man)
+        .context("the manifest that would be signed is invalid")?;
     let toml_b = toml::to_string(&man)?.into_bytes();
     let msg = panpak_core::package_message(ft.version, ft.flags, &ft.root, &toml_b);
     let sig = {
@@ -4883,13 +4910,16 @@ struct ConvertArgs<'a> {
     version_ov: Option<&'a str>,
     entry_ov: Option<&'a str>,
     icon_ov: Option<&'a Path>,
-    /// A file with the `[permissions]` tables that the converter declares for the app (instead of the one guess that `convert` makes, `x11` for an app with only the xcb plugin).
+    /// A file with the `[permissions]` tables that the converter declares for the app (instead of the default permissions of a conversion, PANPAK-FORMAT.md §7.9).
     perms_ov: Option<&'a Path>,
     wm_class_ov: Option<&'a str>,
     /// Text that the converter adds at the end of a file of the tree (`path=file`, `--append`): a setting of the program that the converter chooses for everyone who installs the conversion.
     appends: &'a [(&'a str, &'a Path)],
     /// Where the updates of this conversion are published (`[update].url`): whoever distributes a conversion is the one who has to say it.
     update_url: Option<&'a str>,
+    /// Where the author of the original file publishes its updates (`origin.update_info`, `--update-info`), when the AppImage does not say it
+    /// or says it wrong; it takes the place of what the AppImage says.
+    update_info: Option<&'a str>,
     /// The earlier package of the same app, so that the revision goes up and the history continues (as `pack --previous`).
     previous: Option<&'a Path>,
     /// The zstd level of the chunks (`--level`; `ZSTD_LEVEL_CONVERT` when it is not given).
@@ -4928,19 +4958,6 @@ fn read_permissions_file(p: &Path) -> Result<String> {
     } else {
         text + "\n"
     })
-}
-
-/// Fast check of a squashfs v4 superblock: magic+version+block_size.
-fn valid_squashfs_sb(b: &[u8]) -> bool {
-    if b.len() < 32 || &b[0..4] != b"hsqs" {
-        return false;
-    }
-    let u16le = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
-    let u32le = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    u16le(28) == 4 // s_major
-        && matches!(u32le(12), 4096 | 8192 | 16384 | 32768 | 65536 | 131072) // block_size
-        && u32le(4) > 0 // inodes
-        && u32le(4) < 100_000_000
 }
 
 /// `convert --append <path>=<file>`: the text of `file` is added at the end of the file `path` of the unpacked tree. For a setting of a program that the converter
@@ -5028,69 +5045,92 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         wm_class_ov,
         appends,
         update_url,
+        update_info,
         previous,
         level,
         out,
     } = a;
     panpak_core::validate_app_id(id)?;
+    if let Some(u) = update_info {
+        if let Err(e) = panpak_core::updinfo::parse(u) {
+            return Err(coded(ErrorCode::E5002, format!("--update-info: {e}")));
+        }
+    }
     let mut f = File::open(src)?;
-    // Look for the squashfs v4 magic ("hsqs") in the first 64 MiB, validating the
-    // superblock (the ELF runtime contains false positives).
+    let len = f.metadata()?.len();
+    // The image starts where the ELF of the runtime ends (PANPAK-FORMAT.md §7.9); the runtime is read whole, up to 64 MiB.
     let mut probe = Vec::new();
     std::io::Read::by_ref(&mut f)
-        .take(64 << 20)
+        .take(panpak_core::appimage::HEAD_MAX)
         .read_to_end(&mut probe)?;
-    let mut off = None;
-    let mut i = 0;
-    while let Some(k) = probe[i..].windows(4).position(|w| w == b"hsqs") {
-        let o = i + k;
-        if valid_squashfs_sb(&probe[o..]) {
-            off = Some(o as u64);
-            break;
+    let image_kind =
+        panpak_core::appimage::image_of(&probe, len).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let off = match image_kind {
+        panpak_core::appimage::Image::Squashfs(off) => {
+            println!("convert: squashfs 4 image at the end of the runtime, offset {off}");
+            off
         }
-        i = o + 1;
-    }
-    let off = off.context("squashfs v4 superblock not found (v4 only, no FUSE)")?;
-    println!("convert: squashfs v4 at offset {off}");
-    let reader = std::io::BufReader::new(File::open(src)?);
-    let fs = backhand::FilesystemReader::from_reader_with_offset(reader, off)
-        .map_err(|e| anyhow::anyhow!("unreadable squashfs: {e}"))?;
+        panpak_core::appimage::Image::Dwarfs(off) => {
+            println!("convert: DwarFS image at the end of the runtime, offset {off}");
+            off
+        }
+    };
+    // Where the author publishes the updates of the original file (section 3.1.15): from --update-info, else from the `.upd_info` section of the
+    // runtime of the AppImage, kept only when it follows the rules.
+    let update_info: Option<String> = match update_info {
+        Some(u) => Some(u.to_string()),
+        None => match panpak_core::updinfo::read_section(&probe[..off as usize]) {
+            Some(u) => match panpak_core::updinfo::parse(&u) {
+                Ok(_) => Some(u),
+                Err(e) => {
+                    eprintln!(
+                        "panpak convert: note: update information of the AppImage not kept ({e}): {}",
+                        u.escape_debug()
+                    );
+                    None
+                }
+            },
+            None => None,
+        },
+    };
+    let mut img = image::Image::open(src, &image_kind)?;
+    let nodes = img.nodes()?;
 
     // The tree is a private folder (mkdtemp, 0700) that goes away with `tmp`, on every way out. Everything written below it goes
     // through folder descriptors that never follow a link (treewriter.rs): the AppImage is untrusted input.
     // The index says how many entries there are, how large the files are and how deep the paths go: it is checked before a folder is made. Then the work folder is on disk (the cache of the
     // user), never the temporary folder, which is often in memory.
-    let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
-    for node in fs.files() {
-        n_entries += 1;
-        treewriter::check_path(node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath))?;
-        if let backhand::InnerNode::File(h) = &node.inner {
-            let n = h.file_len() as u64;
-            n_bytes = n_bytes.saturating_add(n);
-            n_largest = n_largest.max(n);
-        }
-    }
-    treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
+    // Every path of the AppImage, and whether it is a link: a relative interpreter is checked against them while the files are written (below).
+    let paths = check_image_index(&mut img, &nodes)?;
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "convert")?;
     let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
     let tree = tmp.path().to_path_buf();
     let mut tw = treewriter::TreeWriter::new(&tree)?;
-    let mut desktop: Option<PathBuf> = None;
     let mut dropped_links: Vec<(PathBuf, String)> = Vec::new();
     let mut made_links: Vec<PathBuf> = Vec::new();
     let (mut interp_rewritten, mut interp_left): (Vec<PathBuf>, Vec<(PathBuf, String)>) =
         (Vec::new(), Vec::new());
-    for node in fs.files() {
-        let rel = node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath);
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-        let dst = tree.join(rel);
-        match &node.inner {
-            backhand::InnerNode::Dir(_) => tw.make_dir(rel)?,
-            backhand::InnerNode::File(h) => {
-                let mut r = fs.file(h).reader();
-                let file = tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
+    let mut interp_farm: Vec<(PathBuf, String)> = Vec::new();
+    let mut interp_writable: Vec<(PathBuf, String)> = Vec::new();
+    // Whether a relative interpreter may lead somewhere from the root of the tree: the path is in the AppImage, or a name on the way is a link
+    // (not followed here: such a path is left as it is).
+    let leads_somewhere =
+        |p: &Path| p.ancestors().any(|a| paths.get(a) == Some(&true)) || paths.contains_key(p);
+    // The desktop file of the AppImage is the first one at its root, in the order of the paths.
+    let desktop: Option<PathBuf> = nodes
+        .iter()
+        .find(|n| {
+            n.path.extension().is_some_and(|e| e == "desktop")
+                && n.path.parent().is_some_and(|p| p.as_os_str().is_empty())
+        })
+        .map(|n| tree.join(&n.path));
+    for i in img.write_order(&nodes) {
+        let node = &nodes[i];
+        let rel = node.path.as_path();
+        match &node.kind {
+            image::Kind::Dir => tw.make_dir(rel)?,
+            image::Kind::File { .. } => {
+                let file = img.read(node, |r| tw.write_from(rel, r, node.mode))?;
                 // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
                 // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.4).
                 match panpak_core::interp::rewrite(&file)
@@ -5100,36 +5140,44 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                         interp_rewritten.push(rel.to_path_buf())
                     }
                     panpak_core::interp::Rewrite::Left(i) => {
-                        interp_left.push((rel.to_path_buf(), i))
+                        // A relative loader that is not in the AppImage: the start script chose it by changing the working folder. The program gets
+                        // the loader of the farm, which is the loader of the glibc chosen for the tree (PANPAK-FORMAT.md §7.9).
+                        match panpak_core::interp::relative_to_farm(
+                            &file,
+                            panpak_core::abi::FARM_LOADER,
+                            leads_somewhere,
+                        )
+                        .with_context(|| format!("rewrite the interpreter of {}", rel.display()))?
+                        {
+                            Some(old) => interp_farm.push((rel.to_path_buf(), old)),
+                            None => interp_left.push((rel.to_path_buf(), i)),
+                        }
                     }
-                    panpak_core::interp::Rewrite::Untouched => {}
+                    panpak_core::interp::Rewrite::Untouched => {
+                        // A loader in a folder that the app writes (appimage-builder's AppRun copies the one it chose to /tmp at each start): the view does
+                        // not run what the app wrote, so the program gets the loader of the farm (PANPAK-FORMAT.md §7.9).
+                        if let Some(old) = panpak_core::interp::writable_to_farm(
+                            &file,
+                            panpak_core::abi::FARM_LOADER,
+                        )
+                        .with_context(|| format!("rewrite the interpreter of {}", rel.display()))?
+                        {
+                            interp_writable.push((rel.to_path_buf(), old));
+                        }
+                    }
                 }
             }
-            backhand::InnerNode::Symlink(s) => {
+            image::Kind::Symlink(link) => {
                 // A link that points outside the tree (absolute, or climbing above the root) is not taken: the runtime refuses it, and it would point at
                 // the files of the machine the AppImage was made on. It is listed below, and it stops the conversion when the app cannot do without it.
-                if panpak_core::link_escapes(rel, &s.link.to_string_lossy()) {
-                    dropped_links.push((rel.to_path_buf(), s.link.to_string_lossy().into_owned()));
+                if panpak_core::link_escapes(rel, &link.to_string_lossy()) {
+                    dropped_links.push((rel.to_path_buf(), link.to_string_lossy().into_owned()));
                 } else {
-                    tw.symlink(rel, &s.link)?;
+                    tw.symlink(rel, link)?;
                     made_links.push(rel.to_path_buf());
                 }
             }
-            _other => eprintln!("convert: skipping special node {}", node.fullpath.display()),
-        }
-        if desktop.is_none()
-            && node
-                .fullpath
-                .extension()
-                .map(|e| e == "desktop")
-                .unwrap_or(false)
-            && node
-                .fullpath
-                .parent()
-                .map(|p| p.as_os_str().is_empty() || p == std::path::Path::new("/"))
-                .unwrap_or(false)
-        {
-            desktop = Some(dst);
+            image::Kind::Other => eprintln!("convert: skipping special node /{}", rel.display()),
         }
     }
     // `link_escapes` looks at one link by itself. Two links that are each inside can lead out together (`d/e/l -> ..` and `x -> d/e/l/../../secret`), and what
@@ -5142,6 +5190,20 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             "convert: the interpreter of {} program(s) was relative to the working folder (.//...) and now names the tree at {}/... (the app starts only in the isolated view)",
             interp_rewritten.len(),
             panpak_core::interp::TREE_LINK
+        );
+    }
+    if let Some((_, old)) = interp_farm.first() {
+        println!(
+            "convert: the interpreter of {} program(s) named a loader relative to the working folder that is not in the AppImage ({old}, which its start script finds by changing folder) and now names the loader of the glibc chosen at start, {}",
+            interp_farm.len(),
+            panpak_core::abi::FARM_LOADER
+        );
+    }
+    if let Some((_, old)) = interp_writable.first() {
+        println!(
+            "convert: {} program(s) pointed to a loader that the app writes at each start ({old}), which the isolated view does not run; they now use {}",
+            interp_writable.len(),
+            panpak_core::abi::FARM_LOADER
         );
     }
     if !interp_left.is_empty() {
@@ -5203,42 +5265,33 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             }
         }
     }
+    // The start of a converted app is its `AppRun`, by its name at the root of the tree, as the runtime of the AppImage starts it, whatever `Exec=` names
+    // (PANPAK-FORMAT.md §7.9). The arguments of `Exec=` are kept only when `Exec=` names the AppRun (Heroic: `AppRun --no-sandbox %U`), as a desktop
+    // integrator starts it; when `Exec=` names another program, the AppRun starts that program itself and the arguments are not the AppRun's.
+    let exec_names_apprun = dexec
+        .as_deref()
+        .is_some_and(|e| Path::new(e).file_name().is_some_and(|n| n == "AppRun"));
+    let starts_apprun = entry_ov.is_none();
+    if starts_apprun && !exec_names_apprun {
+        dexec_args.clear();
+    }
+    // A converted Chromium browser runs its own sandbox for its pages (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
+    if chromium_browser(&nodes) {
+        let before = dexec_args.len();
+        dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
+        if dexec_args.len() != before {
+            println!("convert: NOTE: dropped --no-sandbox from Exec=: Chromium runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
+        }
+    }
     let mut entry = if let Some(e) = entry_ov {
+        println!("convert: entry {e}, set with --entry");
         e.to_string()
-    } else if let Some(e) = dexec.filter(|e| !e.is_empty()) {
-        // Exec may be absolute (/usr/bin/x), relative or bare (PATH).
-        let cand = e.trim_start_matches('/');
-        let mut found = None;
-        for c in [
-            cand.to_string(),
-            format!("usr/bin/{cand}"),
-            format!("bin/{cand}"),
-        ] {
-            if tree_fs.is_file(Path::new(&c)) {
-                found = Some(c);
-                break;
-            }
-        }
-        if found.is_none() {
-            if let Some((p, t)) = dropped_links.iter().find(|(p, _)| {
-                p.to_str().is_some_and(|p| {
-                    p == cand || p == format!("usr/bin/{cand}") || p == format!("bin/{cand}")
-                })
-            }) {
-                anyhow::bail!("the entry {} (Exec={e}) is a link to {t:?}, outside the AppImage: it points at a file of the machine that made it; use --entry with the real program", p.display());
-            }
-        }
-        let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
-        let program = entry_through_links(&tree_fs, &found)?;
-        match launcher_script_of(&tree_fs, &program) {
-            Some(script) => {
-                println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
-                script
-            }
-            None => program,
-        }
+    } else if tree_fs.symlink_metadata(Path::new("AppRun")).is_ok()
+        || dropped_links.iter().any(|(p, _)| p == Path::new("AppRun"))
+    {
+        "AppRun".to_string()
     } else {
-        anyhow::bail!("Exec not found in .desktop (use --entry)");
+        anyhow::bail!("the AppImage has no AppRun at its root (use --entry)");
     };
     if !dropped_links.is_empty() {
         let shown: Vec<String> = dropped_links
@@ -5259,11 +5312,10 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     for (path, file) in appends {
         append_to_tree_file(&mut tw, &tree, path, file)?;
     }
-    // Non-ELF entry (typically AppRun): a wrapper that sets APPDIR to the root of the tree, which AppRun scripts use to find
-    // their files. Nothing else of the AppImage launcher: APPIMAGE would name a file that does not exist (the tree is not an
-    // AppImage, and an app that sees it may try to update or integrate itself), ARGV0 and OWD describe one start of the launcher
-    // (the same rule as for the recorded environment, PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person.
-    // Exec with fixed arguments (e.g. `python3.8 -m mu`): wrapper passing them.
+    // The entry of the AppRun goes through a wrapper that sets APPDIR to the root of the tree, as the AppImage launcher does; so does a non-ELF entry given
+    // with --entry. Nothing else of the AppImage launcher: APPIMAGE would name a file that does not exist (the tree is not an AppImage, and an app that
+    // sees it may try to update or integrate itself), ARGV0 and OWD describe one start of the launcher (the same rule as for the recorded environment,
+    // PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person. A static AppRun gets no LD_LIBRARY_PATH (below).
     {
         let mut magic = [0u8; 4];
         let is_elf = tree_fs
@@ -5273,46 +5325,65 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 f.read_exact(&mut magic).map(|_| magic == *b"\x7fELF")
             })
             .unwrap_or(false);
+        // A static AppRun (an ELF with no program interpreter) loads no library, and an old static glibc crashes before `main` on the `$ORIGIN` of the
+        // runtime's library path (bauh 0.10.7, appimage-builder; PANPAK-FORMAT.md §7.9): it starts without one, as it starts outside Panpak. What it
+        // starts gets the environment it gives.
+        let static_start = starts_apprun
+            && is_elf
+            && tree_fs
+                .open_regular(Path::new(&entry))
+                .ok()
+                .and_then(|f| panpak_core::interp::read(&f).ok())
+                .is_some_and(|i| i.is_none());
+        if static_start {
+            println!("convert: NOTE: the AppRun is statically linked: it runs without the runtime library path, as outside Panpak");
+        }
         if !dexec_args.is_empty() {
             // Quote arguments for sh (no creative eval).
             let quoted: Vec<String> = dexec_args
                 .iter()
                 .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
                 .collect();
-            let wrap = format!("#!/bin/sh\n# Generated by `panpak convert`: fixed Exec arguments.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexec \"$TREE\"/{} {} \"$@\"\n", sh_quote(&entry), quoted.join(" "));
+            let wrap = exec_wrapper(&entry, &quoted, static_start);
             tw.replace_file(Path::new("bin/.panpak-exec"), wrap.as_bytes(), 0o755)?;
             entry = "bin/.panpak-exec".to_string();
-        } else if !is_elf {
+        } else if !is_elf || starts_apprun {
             tw.replace_file(
                 Path::new("bin/.panpak-run"),
-                appdir_wrapper(&entry).as_bytes(),
+                appdir_wrapper(&entry, static_start).as_bytes(),
                 0o755,
             )?;
             entry = "bin/.panpak-run".to_string();
         }
     }
-    let x11 = detects_xcb_only(&tree)?;
     let printing = detects_libcups(&tree)?;
     let name = name_ov
         .map(|s| s.to_string())
         .or(dname)
         .unwrap_or_else(|| id.to_string());
-    let version = match (version_ov, dver.as_deref()) {
-        (Some(v), _) => v.to_string(),
-        (None, Some(v)) => version_of_appimage_key(v).ok_or_else(|| {
-            coded(
-                ErrorCode::E5002,
-                format!(
-                    "the AppImage does not say the version of the app in a form that convert reads (its desktop file says X-AppImage-Version={}, and a version starts with a digit): give it with --version <version>",
-                    clean_note(v)
-                ),
-            )
-        })?,
-        (None, None) => {
-            return Err(coded(
-                ErrorCode::E5002,
-                "the AppImage does not say the version of the app (its desktop file has no X-AppImage-Version=): give it with --version <version>",
-            ))
+    let version = match version_ov {
+        Some(v) => v.to_string(),
+        None => {
+            let desktop_name = desktop
+                .as_deref()
+                .and_then(|d| d.file_name())
+                .and_then(|n| n.to_str());
+            let found = AppImageVersions {
+                appstream: appstream_version(&tree, desktop_name),
+                desktop: dver.as_deref().and_then(version_of_appimage_key),
+                file_name: version_of_file_name(&src_name_of(src)),
+            };
+            match found.first() {
+                Some((v, source)) => {
+                    println!("convert: version {v} (from {source})");
+                    v
+                }
+                None => {
+                    let v = conversion_date_version(std::time::SystemTime::now());
+                    println!("convert: NOTE: no version found in the file name, X-AppImage-Version or AppStream; using {v}, from today's date (set one with --version)");
+                    v
+                }
+            }
         }
     };
     println!("convert: entry={entry} name={name} version={version}");
@@ -5354,27 +5425,33 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         q(&entry)
     );
     if let Some(file) = perms_ov {
-        // The converter says what the app is given: the file replaces the one guess below. An app with only the xcb plugin that is given no x11 is said, not silently left to fail.
+        // The converter says what the app is given: the file replaces the defaults below. An app that needs X11 and is given no x11 is said, not silently left to fail.
         let declared = read_permissions_file(file)?;
-        if x11 && !declared.contains("x11") {
-            eprintln!("panpak convert: WARNING: this app has only the xcb plugin and {} does not declare x11: it will probably not start on Wayland", file.display());
+        if !declared.contains("x11") {
+            eprintln!("panpak convert: NOTE: {} does not declare x11, which converted apps get by default: if the app uses X11 it will not open a window", file.display());
         }
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
+        if chromium_browser(&nodes) && !declared.contains("inner_sandbox") {
+            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
+        }
         toml.push_str(&declared);
-    } else if x11 || printing {
-        toml.push_str("[permissions]\n");
-        if x11 {
-            eprintln!("panpak convert: xcb-only app detected: declaring [permissions] x11 = true (verify before distributing)");
-            toml.push_str("x11 = true\n");
+    } else {
+        // What a converted app gets when the converter declares nothing (PANPAK-FORMAT.md §7.9): the personal folders, the network, sound,
+        // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
+        // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
+        toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
+        if chromium_browser(&nodes) {
+            toml.push_str("inner_sandbox = \"chromium\"\n");
+            println!("convert: NOTE: Chromium browser found (chrome-sandbox, no Electron): it runs its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; panpak inspect shows if its AppRun turns it off");
         }
-        if printing {
-            eprintln!(
-                "panpak convert: the app uses libcups: declaring [permissions] printing = true"
-            );
-            toml.push_str("printing = true\n");
+        for d in ["documents", "pictures", "music", "videos", "download"] {
+            toml.push_str(&format!(
+                "[[permissions.xdg_dirs]]\nname = \"{d}\"\naccess = \"rw\"\n"
+            ));
         }
+        toml.push_str(CONVERTED_LAUNCH_ENV);
     }
     // The window class and the icons: the desktop groups windows by the class and shows the icon in the menu.
     let mut desktop_keys = String::new();
@@ -5434,6 +5511,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         q(&version),
         q(&src_sha256)
     ));
+    if let Some(u) = &update_info {
+        toml.push_str(&format!("update_info = {}\n", q(u)));
+    }
     toml.push_str(&format!("[update]\nkey = {}\n", q(&key)));
     if let Some(u) = update_url {
         ensure!(
@@ -5454,6 +5534,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         icons,
         previous.map_or(Previous::Installed, Previous::File),
         level,
+        true,
     )
 }
 
@@ -5650,45 +5731,159 @@ fn toml_str(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-/// Conservative evidence: a script forcing QT_QPA_PLATFORM=xcb or
-/// xcb plugins with no Wayland plugin at all. Do not infer from mere Qt use.
-/// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
-/// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
-/// `bin/.panpak-run` for an entry that is not an ELF program: `APPDIR` is the root of the tree, and nothing else of the AppImage launcher.
-fn appdir_wrapper(entry: &str) -> String {
-    format!("#!/bin/sh\n# Generated by `panpak convert`: APPDIR, as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\nexec \"$TREE\"/{} \"$@\"\n", sh_quote(entry))
+/// The line of `doctor` for a converted Chromium browser (PANPAK-FORMAT.md §7.9): it runs its own sandbox with the shapes of the browsers.
+fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
+    let p = panpak_core::inner_sandbox::of(man)?;
+    man.origin.is_some().then(|| format!(
+        "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
+        p.name
+    ))
 }
 
-/// The entry that `Exec=` names, as a regular file of the tree: when `rel` is a symbolic link (`usr/bin/libreoffice26.8 ->
-/// ../../opt/libreoffice26.8/program/soffice.bin`), the file it leads to, which is what the AppRun of the AppImage runs. The links that
-/// lead out of the tree were not taken, so the end is inside it; a path that is not is an error, not a guess.
-fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<String> {
-    if !tree
-        .symlink_metadata(Path::new(rel))?
-        .file_type()
-        .is_symlink()
-    {
-        return Ok(rel.to_string());
-    }
-    let leads_out = || {
-        anyhow::anyhow!(
-            "the entry {rel} leads out of the AppImage: use --entry with the real program"
+/// True for an app with the `x11` permission.
+fn has_x11(man: &panpak_core::Manifest) -> bool {
+    man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
+}
+
+/// The sign for an app with the `x11` permission (PANPAK-FORMAT.md §9), as the stub reads it: the system's libxcb, then every copy of libxcb in the
+/// tree (`entries`, `xcbpath::app_copies`), whose bytes `read` gives (`x11_sign_of`). `None` for an app without the permission.
+fn x11_sign(
+    man: &panpak_core::Manifest,
+    entries: Option<&[panpak_core::Entry]>,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<panpak_core::xcbpath::Sign> {
+    has_x11(man).then(|| {
+        x11_sign_of(
+            panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
+            entries,
+            read,
         )
+    })
+}
+
+/// `x11_sign` from the system's sign. A copy that `read` cannot give (the files of the version are not here yet) or that is larger than
+/// `xcbpath::MAX_SIZE` counts as unreadable, and an index that could not be read (`entries` is `None`) as a copy without the sign: a line never
+/// says that the scope stays on without having read every copy.
+fn x11_sign_of(
+    system: panpak_core::xcbpath::Sign,
+    entries: Option<&[panpak_core::Entry]>,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> panpak_core::xcbpath::Sign {
+    use panpak_core::xcbpath::{self, Sign};
+    if !system.reads_path() {
+        return system;
+    }
+    let Some(entries) = entries else {
+        return Sign::AppCopy;
     };
-    let real = match tree.real_path(Path::new(rel)) {
-        Ok(r) => r,
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(leads_out()),
-        Err(e) => return Err(anyhow::Error::new(e).context(format!("the entry {rel}"))),
+    xcbpath::for_app(system, &xcbpath::app_copies(entries), |c| match read(c) {
+        Some(b) if b.len() as u64 <= xcbpath::MAX_SIZE => xcbpath::sign_of_bytes(&b),
+        _ => Sign::Unreadable,
+    })
+}
+
+/// A file of a package file, for `x11_sign`.
+fn read_from_package<'a>(
+    f: &'a mut fs::File,
+    raw_index: &'a [u8],
+) -> impl FnMut(&str) -> Option<Vec<u8>> + 'a {
+    move |p| {
+        panpak_core::read_package_file(f, raw_index, p, panpak_core::xcbpath::MAX_SIZE as usize)
+            .ok()
+    }
+}
+
+/// A file of a tree of the store, for `x11_sign`: only when the tree is complete, and through `treefs` (a link out of the tree is not followed).
+fn read_from_store_tree(tree: PathBuf) -> impl FnMut(&str) -> Option<Vec<u8>> {
+    move |p| {
+        use std::io::Read;
+        if !tree.join(".complete").exists() {
+            return None;
+        }
+        let t = panpak_core::treefs::Tree::open(&tree).ok()?;
+        let mut b = Vec::new();
+        t.open_file(Path::new(p))
+            .ok()?
+            .take(panpak_core::xcbpath::MAX_SIZE + 1)
+            .read_to_end(&mut b)
+            .ok()?;
+        Some(b)
+    }
+}
+
+/// The line of `doctor` for an app that has the `x11` permission (every converted app has it, PANPAK-FORMAT.md §7.9), with whether the scope of
+/// abstract sockets stays on (`sign` of the system's libxcb, §9).
+fn x11_doctor_line(
+    man: &panpak_core::Manifest,
+    sign: panpak_core::xcbpath::Sign,
+) -> Option<String> {
+    has_x11(man).then(|| {
+        let base = "NOTE X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time";
+        if sign.reads_path() {
+            format!("{base}; abstract sockets stay isolated (it uses the display socket path)")
+        } else {
+            format!("{base}; abstract sockets are not isolated: {}", sign.why_not())
+        }
+    })
+}
+
+/// What starts a converted app, for `doctor` (PANPAK-FORMAT.md §7.9): the AppRun of the AppImage, or the program that `Exec=` names. The wrappers
+/// `bin/.panpak-run` and `bin/.panpak-exec` are read for the file they run.
+fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
+    use std::io::Read;
+    // A file of the package, read outside the sandbox: at most the size of the wrappers that `convert` writes, and only a plain path of the tree
+    // is printed (no control byte reaches the terminal).
+    let runs = if entry == "bin/.panpak-run" || entry == "bin/.panpak-exec" {
+        tree.open_regular_nofollow(Path::new(entry))
+            .ok()
+            .and_then(|f| {
+                let mut b = Vec::new();
+                f.take(4096).read_to_end(&mut b).ok()?;
+                let t = String::from_utf8_lossy(&b).into_owned();
+                t.lines().find_map(|l| {
+                    l.strip_prefix("exec \"$TREE\"/").map(|r| {
+                        r.split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .trim_matches('\'')
+                            .to_string()
+                    })
+                })
+            })
+            .filter(|w| {
+                !w.is_empty()
+                    && !w.chars().any(char::is_control)
+                    && panpak_core::safe_path(w).is_ok()
+            })
+            .unwrap_or_else(|| entry.to_string())
+    } else {
+        entry.to_string()
     };
-    real.to_str()
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .ok_or_else(leads_out)
+    if runs == "AppRun" {
+        "start: the AppRun of the AppImage, as the AppImage starts".to_string()
+    } else {
+        format!("start: {runs}, not the AppImage's AppRun (set with --entry, or picked from the desktop file by an older convert)")
+    }
+}
+
+/// `bin/.panpak-run` for the AppRun, and for an entry given with `--entry` that is not an ELF program: `APPDIR` is the root of the tree, and nothing
+/// else of the AppImage launcher; with `no_library_path`, no `LD_LIBRARY_PATH` (a static AppRun, PANPAK-FORMAT.md §7.9).
+fn appdir_wrapper(entry: &str, no_library_path: bool) -> String {
+    format!("#!/bin/sh\n# Generated by `panpak convert`: APPDIR, as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\n{}exec \"$TREE\"/{} \"$@\"\n", no_library_path_line(no_library_path), sh_quote(entry))
+}
+
+/// The line of a wrapper that starts a static AppRun: no `LD_LIBRARY_PATH` (PANPAK-FORMAT.md §7.9).
+fn no_library_path_line(no_library_path: bool) -> &'static str {
+    if no_library_path {
+        "# A static start program: no library path of the runtime, as outside Panpak.\nunset LD_LIBRARY_PATH\n"
+    } else {
+        ""
+    }
 }
 
 /// The version of a converted app from `X-AppImage-Version=` of its desktop file (PANPAK-FORMAT.md §7.9): a value that starts with a digit, or with
 /// `v` and a digit (the `v` is dropped), up to the first character that is not a digit or a dot, without dots at the end. `26.8.3.1.basic` gives
-/// `26.8.3.1`, `v0.12.6` gives `0.12.6`; `autoUpdateMode.glibc2.17` gives nothing, and `convert` then asks for `--version`.
+/// `26.8.3.1`, `v0.12.6` gives `0.12.6`; `autoUpdateMode.glibc2.17` gives nothing.
 fn version_of_appimage_key(value: &str) -> Option<String> {
     let v = value.trim();
     let digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
@@ -5705,29 +5900,235 @@ fn version_of_appimage_key(value: &str) -> Option<String> {
     Some(v[..end].trim_end_matches('.').to_string())
 }
 
-/// The script that starts `program` (a path of the tree), when the authors of the app made one: `program` is `<dir>/<name>.bin` and
-/// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
-/// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
-/// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
-fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option<String> {
-    use std::io::Read;
-    use std::os::unix::fs::PermissionsExt;
-    let script = program.strip_suffix(".bin")?;
-    if script.is_empty() || script.ends_with('/') {
-        return None;
+/// The checks of the index of an AppImage's image before anything is written (`treewriter::Limits::check_index`: entries, bytes, the largest file),
+/// and the limit of bytes that the DwarFS reader may unpack, from the bytes of the files. Returns every path and whether it is a link.
+fn check_image_index(
+    img: &mut image::Image,
+    nodes: &[image::Node],
+) -> Result<HashMap<PathBuf, bool>> {
+    let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
+    let mut paths: HashMap<PathBuf, bool> = HashMap::new();
+    for node in nodes {
+        n_entries += 1;
+        treewriter::check_path(&node.path)?;
+        paths.insert(
+            node.path.clone(),
+            matches!(node.kind, image::Kind::Symlink(_)),
+        );
+        if let image::Kind::File { len: n } = node.kind {
+            n_bytes = n_bytes.saturating_add(n);
+            n_largest = n_largest.max(n);
+        }
     }
-    let md = tree.symlink_metadata(Path::new(script)).ok()?;
-    if !md.file_type().is_file() || md.permissions().mode() & 0o111 == 0 {
-        return None;
-    }
-    let mut head = [0u8; 2];
-    tree.open_regular(Path::new(script))
-        .ok()?
-        .read_exact(&mut head)
-        .ok()?;
-    (head == *b"#!").then(|| script.to_string())
+    treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
+    img.limit_unpacking(n_bytes);
+    Ok(paths)
 }
 
+/// A Chromium browser in the AppImage (PANPAK-FORMAT.md §7.9): a file `chrome-sandbox` (the helper of Chromium's own sandbox) that is not a link, and no
+/// Electron app (`resources/app.asar` or `resources/app`, which Electron apps carry next to their own `chrome-sandbox`). `paths` are the paths of the
+/// AppImage, each with whether it is a link. The author of the AppImage decides what it carries: an app that looks like a browser gets the shapes of the
+/// browsers and nothing more (THREAT-MODEL.md).
+fn chromium_browser(nodes: &[image::Node]) -> bool {
+    let electron = nodes
+        .iter()
+        .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
+    !electron
+        && nodes.iter().any(|n| {
+            matches!(n.kind, image::Kind::File { .. })
+                && n.path.file_name().is_some_and(|f| f == "chrome-sandbox")
+        })
+}
+
+/// The permissions of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9); `x11` and the personal folders follow.
+const CONVERTED_DEFAULT_PERMISSIONS: &str =
+    "[permissions]\nnetwork = true\naudio = true\nnotifications = true\nprinting = true\nx11 = true\n";
+
+/// The environment of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9): Wayland first, X11 when the toolkit has no
+/// Wayland or the app forces X11, the same for every app (GTK and Electron choose by themselves).
+const CONVERTED_LAUNCH_ENV: &str =
+    "[launch.env]\nQT_QPA_PLATFORM = \"wayland;xcb\"\nSDL_VIDEODRIVER = \"wayland,x11\"\n";
+
+/// The versions that an AppImage says of its app, each normalized as `version_of_appimage_key` does (PANPAK-FORMAT.md §7.9).
+#[derive(Debug, Default)]
+struct AppImageVersions {
+    /// The newest release of the AppStream file of the app (the one that names its desktop file).
+    appstream: Option<String>,
+    /// `X-AppImage-Version=` of the desktop file.
+    desktop: Option<String>,
+    /// The first group of digits and dots in the name of the AppImage file.
+    file_name: Option<String>,
+}
+
+impl AppImageVersions {
+    /// The version of the first source that says one, in a fixed order (PANPAK-FORMAT.md §7.9): the name of the file, which the author gives each release
+    /// and which the releases of `origin.update_info` share; `X-AppImage-Version=`, written by the build tool, sometimes a build counter (bauh 0.10.7
+    /// says 089, AppImageUpdate 255); the AppStream file, sometimes left behind (Krita 6.0.5 carries 5.3.5, MuseScore 4.7.8 4.6.5, Hydrogen 1.2.7
+    /// 1.2.6). Only a version with a dot counts, which leaves the build counters out, and only one that `[app].version` takes (at most 64 bytes,
+    /// §3.1). Returns the version and the name of its source.
+    fn first(&self) -> Option<(String, &'static str)> {
+        [
+            (&self.file_name, "the file name"),
+            (&self.desktop, "X-AppImage-Version in the desktop file"),
+            (&self.appstream, "the AppStream file"),
+        ]
+        .into_iter()
+        .find_map(|(v, source)| {
+            v.as_ref()
+                .filter(|v| v.contains('.') && v.len() <= 64)
+                .map(|v| (v.clone(), source))
+        })
+    }
+}
+
+/// The line of `doctor` when the check of a converted tree's own glibc passed a bound (PANPAK-FORMAT.md §7.9): the app starts as before the check.
+fn glibc_bound_note(what: &str) -> String {
+    format!("NOTE glibc: the check whether this app can use the glibc of the system stopped at a bound ({what}); it starts with the glibc it carries (PANPAK-FORMAT.md §7.9)")
+}
+
+/// `bin/.panpak-exec`: runs `entry` with the fixed arguments of `Exec=` (each already quoted for sh) and the person's, with `APPDIR` set to the root
+/// of the tree as the AppImage launcher sets it.
+fn exec_wrapper(entry: &str, quoted: &[String], no_library_path: bool) -> String {
+    format!("#!/bin/sh\n# Generated by `panpak convert`: fixed Exec arguments, and APPDIR as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\n{}exec \"$TREE\"/{} {} \"$@\"\n", no_library_path_line(no_library_path), sh_quote(entry), quoted.join(" "))
+}
+
+fn src_name_of(src: &Path) -> String {
+    src.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The version in the name of an AppImage file: the first part, between `-` or `_`, that `version_of_appimage_key` reads and that has a dot
+/// (`krita-6.0.5-x86_64.AppImage` gives 6.0.5; `x86_64` is no version; `LibreOffice-latest.standard.AppImage` gives none).
+fn version_of_file_name(name: &str) -> Option<String> {
+    let stem = name
+        .strip_suffix(".AppImage")
+        .or_else(|| name.strip_suffix(".appimage"))
+        .unwrap_or(name);
+    stem.split(['-', '_'])
+        .filter_map(version_of_appimage_key)
+        .find(|v| v.contains('.'))
+}
+
+/// The most AppStream files read, and the largest one.
+const APPSTREAM_MAX_FILES: usize = 64;
+const APPSTREAM_MAX_BYTES: u64 = 1 << 20;
+
+/// The newest release of the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (links not
+/// followed) whose name without `.metainfo.xml` or `.appdata.xml`, `<id>` or `<launchable type="desktop-id">` names the desktop file. The
+/// file is read as text (no XML parser on a file of the AppImage): the `version` of every `<release`, the highest kept.
+fn appstream_version(tree: &Path, desktop_name: Option<&str>) -> Option<String> {
+    appstream_version_within(tree, desktop_name, APPSTREAM_MAX_FILES, APPSTREAM_MAX_BYTES)
+}
+
+fn appstream_version_within(
+    tree: &Path,
+    desktop_name: Option<&str>,
+    max_files: usize,
+    max_bytes: u64,
+) -> Option<String> {
+    let desktop_name = desktop_name?;
+    let stem = desktop_name
+        .strip_suffix(".desktop")
+        .unwrap_or(desktop_name);
+    let mut stack = vec![tree.to_path_buf()];
+    let mut seen = 0usize;
+    let mut best: Option<String> = None;
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() {
+                stack.push(e.path());
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let in_place = dir.ends_with("share/metainfo") || dir.ends_with("share/appdata");
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(file_stem) = name.strip_suffix(".xml") else {
+                continue;
+            };
+            if !in_place || e.metadata().map_or(true, |m| m.len() > max_bytes) {
+                continue;
+            }
+            seen += 1;
+            if seen > max_files {
+                return best;
+            }
+            let Ok(text) = fs::read_to_string(e.path()) else {
+                continue;
+            };
+            let file_stem = file_stem
+                .strip_suffix(".metainfo")
+                .or_else(|| file_stem.strip_suffix(".appdata"))
+                .unwrap_or(file_stem);
+            let id = xml_text(&text, "<id>", "</id>");
+            let launchable = xml_text(&text, "<launchable type=\"desktop-id\">", "</launchable>");
+            let names_it = file_stem == stem
+                || id.is_some_and(|i| i == stem || i == desktop_name)
+                || launchable.is_some_and(|l| l == desktop_name);
+            if !names_it {
+                continue;
+            }
+            for v in release_versions(&text).filter_map(|v| version_of_appimage_key(&v)) {
+                if best.as_ref().is_none_or(|b| cmp_versions(&v, b).is_gt()) {
+                    best = Some(v);
+                }
+            }
+        }
+    }
+    best
+}
+
+/// The text between the first `open` and the next `close`, trimmed.
+fn xml_text<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let (_, rest) = text.split_once(open)?;
+    let (v, _) = rest.split_once(close)?;
+    Some(v.trim())
+}
+
+/// The `version` attribute of every `<release` tag.
+fn release_versions(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split("<release").skip(1).filter_map(|t| {
+        if !t.starts_with(|c: char| c.is_whitespace()) {
+            return None; // `<releases>`
+        }
+        let tag = t.split('>').next()?;
+        let (_, rest) = tag.split_once("version=")?;
+        let q = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let rest = &rest[1..];
+        Some(rest[..rest.find(q)?].to_string())
+    })
+}
+
+/// The version of an app that says none: `0.<YYYYMMDD>.<HHMMSS>` of the conversion, in UTC, so that a later conversion has a higher one.
+fn conversion_date_version(now: std::time::SystemTime) -> String {
+    let secs = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    // Civil date from the days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "0.{y:04}{m:02}{d:02}.{:02}{:02}{:02}",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
+/// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
 fn indispensable_dropped_link(
     tree: &Path,
     dropped: &[(PathBuf, String)],
@@ -5776,44 +6177,6 @@ fn indispensable_dropped_link(
     Ok(None)
 }
 
-fn detects_xcb_only(tree: &Path) -> Result<bool> {
-    let mut stack = vec![tree.to_path_buf()];
-    let (mut xcb, mut wayland) = (false, false);
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_symlink() {
-                continue;
-            }
-            if kind.is_dir() {
-                stack.push(entry.path());
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            xcb |= name == "libqxcb.so";
-            wayland |= name.starts_with("libqwayland") && name.ends_with(".so");
-            if entry.metadata()?.len() <= 65536 {
-                let b = fs::read(entry.path())?;
-                if let Ok(s) = std::str::from_utf8(&b) {
-                    if [
-                        "QT_QPA_PLATFORM=xcb",
-                        "QT_QPA_PLATFORM=\"xcb\"",
-                        "QT_QPA_PLATFORM='xcb'",
-                    ]
-                    .iter()
-                    .any(|v| s.contains(v))
-                    {
-                        return Ok(true);
-                    }
-                }
-            }
-        }
-    }
-    Ok(xcb && !wayland)
-}
-
 /// Most bytes read from one run of `lpstat`.
 const LPSTAT_MAX: u64 = 1 << 20;
 
@@ -5832,7 +6195,7 @@ fn printable(b: &[u8]) -> String {
 /// The standard output of `lpstat` with these arguments, or `None` when it is not there, fails to start or takes more than 5 seconds (`-e` looks
 /// for printers on the network). `lpstat -v` with no queue fails and prints nothing: that is an empty list.
 fn lpstat_within(args: &[&str]) -> Option<String> {
-    let mut child = std::process::Command::new("lpstat")
+    let mut child = panpak_core::hostprog::command("lpstat")?
         .args(args)
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())
@@ -6290,6 +6653,67 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
     Ok(())
 }
 
+/// `panpak allow <app-id>` and `panpak deny <app-id>`: the consent to start a package converted from an AppImage without isolation, on a system without
+/// the isolated view (PANPAK-FORMAT.md §7.9), kept in `apps/<id>/outside` (`panpak_core::outside`). Only a package that starts without the view
+/// (`outside::starts_without_view`) can be allowed: any other one does not start there, whatever the person says. `deny` takes the consent away,
+/// and the next start without the view asks again.
+fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m, outside,
+    };
+    panpak_core::validate_app_id(app_id)?;
+    let appdir = store_dir()?.join("apps").join(app_id);
+    let Some(man) = installed_manifest(&appdir) else {
+        bail_code!(
+            ErrorCode::E5001,
+            "{app_id} is not installed (see `panpak list`)"
+        );
+    };
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let vals = [("name", name), ("id", app_id.to_string())];
+    if allow {
+        ensure_code!(
+            man.origin.is_some(),
+            ErrorCode::E2011,
+            "{}",
+            fill(&tr(m::NO_VIEW_ALLOW_NOT_CONVERTED), &vals)
+        );
+        // Its programs are counted on every system: the consent is kept for a system without the view, where `/t` is missing. The installed
+        // version and its tree must be read: without them nothing is allowed.
+        let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
+            bail_code!(
+                ErrorCode::E2007,
+                "the files of the app are missing from the store: run `panpak repair {app_id}`"
+            );
+        };
+        let o = panpak_core::record::open_verified(&rec)?;
+        let tree = store_dir()?
+            .join("trees")
+            .join(panpak_core::hex(&o.footer.root));
+        ensure_code!(
+            tree.join(".complete").exists(),
+            ErrorCode::E2007,
+            "the files of the app are missing from the store: run `panpak repair {app_id}`"
+        );
+        let (_, entries) = panpak_core::parse_index(&o.raw_index)?;
+        let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
+        ensure_code!(
+            outside::starts_without_view(&man, under_t),
+            ErrorCode::E2011,
+            "{}",
+            fill(&tr(m::NO_VIEW_ALLOW_NEEDS_VIEW), &vals)
+        );
+        outside::allow(&appdir)?;
+        println!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
+    } else if outside::deny(&appdir)? {
+        println!("{}", fill(&tr(m::NO_VIEW_DENIED), &vals));
+    } else {
+        println!("{}", fill(&tr(m::NO_VIEW_NOTHING_TO_DENY), &vals));
+    }
+    Ok(())
+}
+
 /// What is wrong, in words, for `doctor` and `inspect`.
 fn identity_what(why: dsk::IdentityProblem) -> &'static str {
     match why {
@@ -6329,7 +6753,8 @@ fn loader_lines(
 /// cleaned: the name of the app, the kind of error, the unit the part is in now and the stub's reason; None when the last start was one unit. A note that
 /// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
-    let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
+    let raw =
+        read_note(&panpak_core::stalelocks::app_runtime_dir(runtime, id).join("scope-split"))?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
     let (kind, unit, reason) = match f.as_slice() {
         [_made, now, kind, reason] => (kind.clone(), now.clone(), reason.clone()),
@@ -6997,23 +7422,15 @@ fn write_xdg_pin(appdir: &Path, found: &[ResolvedDir]) -> Result<()> {
     panpak_core::durable::write_file(&path, panpak_core::format_pin(&pairs).as_bytes(), 0o644)
 }
 
-/// Tell the desktop about the URL schemes of the entry (`update-desktop-database`, fixed path). A
+/// Tell the desktop about the URL schemes of the entry (`update-desktop-database` of the system, `hostprog`). A
 /// failure only means that the desktop learns about the schemes later.
 fn refresh_desktop_database(dir: &Path) {
-    for tool in [
-        "/usr/bin/update-desktop-database",
-        "/bin/update-desktop-database",
-    ] {
-        if Path::new(tool).is_file() {
-            let ok = std::process::Command::new(tool)
-                .arg(dir)
-                .output()
-                .is_ok_and(|o| o.status.success());
-            if !ok {
-                println!("NOTE: update-desktop-database failed; the URL schemes may be known to the desktop only after a new login");
-            }
-            return;
-        }
+    let Some(mut tool) = panpak_core::hostprog::command("update-desktop-database") else {
+        return;
+    };
+    let ok = tool.arg(dir).output().is_ok_and(|o| o.status.success());
+    if !ok {
+        println!("NOTE: update-desktop-database failed; the URL schemes may be known to the desktop only after a new login");
     }
 }
 
@@ -7098,13 +7515,16 @@ const MIME_XML: &str = include_str!("../../data/mime/panpak.xml");
 const MIME_MARKER: &str = "Installed by `panpak desktop-integration install`";
 const MIME_FILE: &str = "panpak.xml";
 
-/// Runs `update-mime-database` on `mime_dir`. Warns, without failing, if the
+/// Runs `update-mime-database` of the system (`hostprog`) on `mime_dir`. Warns, without failing, if the
 /// program is not installed.
 fn update_mime_database(mime_dir: &Path) -> Result<()> {
-    match std::process::Command::new("update-mime-database")
-        .arg(mime_dir)
-        .status()
-    {
+    let Some(mut tool) =
+        crate::remove::find_tool("update-mime-database").map(std::process::Command::new)
+    else {
+        eprintln!("panpak: update-mime-database not found; run it on {} to refresh the MIME database (package shared-mime-info)", mime_dir.display());
+        return Ok(());
+    };
+    match tool.arg(mime_dir).status() {
         Ok(st) if st.success() => Ok(()),
         Ok(st) => anyhow::bail!(
             "update-mime-database failed ({st}) on {}",
@@ -7176,14 +7596,15 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
     Ok(())
 }
 
-/// What the app gets as a session bus on this machine, in one line, for `install` and `update`.
+/// What the app gets as a session bus on this machine, in one line, for `install`, `update`, `apply` and `inspect`. It says what Panpak does,
+/// not what the kernel blocks: without the view the bus is not filtered, and the level of the app says the rest (PANPAK-FORMAT.md §9.2).
 fn bus_filter_state(view: bool, perms: Option<&panpak_core::Permissions>) -> String {
     use panpak_core::dbus::ProxyStatus::*;
     if panpak_core::allows_session_bus(perms) {
         return "the whole bus (the manifest lists its socket)".to_string();
     }
     if !view {
-        return "none (no isolated view)".to_string();
+        return "not filtered (no isolated view)".to_string();
     }
     let user_bus =
         std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|rt| Path::new(&rt).join("bus").exists());
@@ -7201,27 +7622,42 @@ fn perm_style() -> panpak_core::permissions::Style {
     panpak_core::permissions::Style::detect(std::io::IsTerminal::is_terminal(&std::io::stdout()))
 }
 
+/// Whether the installed app of this id has the consent to start without the isolated view (`panpak allow`, or a yes at a start): the
+/// consent holds through updates, so `inspect <id>`, `install` and `update` of a package of the same id show it; `inspect` of a package file
+/// does not, as the stub keeps the consent only for a start of the installed app.
+fn allowed_outside(app_id: &str) -> bool {
+    panpak_core::validate_app_id(app_id).is_ok()
+        && store_dir().is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(app_id)))
+}
+
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
-fn print_permissions(man: &panpak_core::Manifest) {
+fn print_permissions(
+    man: &panpak_core::Manifest,
+    under_t: usize,
+    x11: Option<panpak_core::xcbpath::Sign>,
+) {
     for l in panpak_core::permissions::render_block(
         panpak_core::i18n::current(),
         perm_style(),
         man,
         panpak_core::permissions::Enforced::detect(),
         panpak_core::permissions::documents_available(),
+        under_t,
+        allowed_outside(&man.app.id),
     ) {
         println!("{l}");
     }
-    print_isolation(man);
+    print_isolation(man, x11);
 }
 
-/// Print how the package is isolated on this machine, and its extra start arguments and variables.
-fn print_isolation(man: &panpak_core::Manifest) {
+/// Print how the package is isolated on this machine, and its extra start arguments and variables. `x11`: the sign of `x11_sign`.
+fn print_isolation(man: &panpak_core::Manifest, x11: Option<panpak_core::xcbpath::Sign>) {
     let view = panpak_core::view_status();
     let iso = panpak_core::socket_isolation(
         panpak_core::detect_abi().ok(),
         man.permissions.as_ref(),
         view.usable(),
+        x11.is_some_and(|s| s.reads_path()),
     );
     println!("isolation layers: {}", iso.layers());
     if let panpak_core::ViewStatus::Unusable(why) = &view {
@@ -7488,6 +7924,41 @@ fn install_not_working_text(
     t
 }
 
+/// The line of `doctor` when the runtime folder of the session is where the view cannot make it (the stub refuses the start with
+/// `PANPAK-E3003`): in the home, or below `/var/tmp` or `/dev/shm`, by its name or by its real path. `None` when it is not.
+fn runtime_dir_not_for_view() -> Option<String> {
+    let rt = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    if !rt.is_absolute() {
+        return None;
+    }
+    let real = fs::canonicalize(&rt).unwrap_or_else(|_| rt.clone());
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute() && h != Path::new("/"));
+    let real_home = home.as_ref().and_then(|h| fs::canonicalize(h).ok());
+    let in_home = [Some(&rt), Some(&real)].into_iter().flatten().any(|p| {
+        home.as_ref().is_some_and(|h| p.starts_with(h))
+            || real_home.as_ref().is_some_and(|h| p.starts_with(h))
+    });
+    let written = ["/var/tmp", "/dev/shm"]
+        .into_iter()
+        .find(|w| rt.starts_with(w) || real.starts_with(w));
+    let place = if in_home {
+        "in your home folder".to_string()
+    } else {
+        format!("below {}, a folder that apps write", written?)
+    };
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let shown: String = rt
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    Some(format!("runtime folder: XDG_RUNTIME_DIR is {shown}, {place}; the isolated view cannot make it there, so apps in the view do not start (PANPAK-E3003). Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in"))
+}
+
 /// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
 /// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`). Where AppArmor restricts user namespaces, the
 /// cause is the state of the sandbox helper when it is not usable; wherever its folder is there, a second line says which accounts may run it.
@@ -7622,7 +8093,10 @@ fn own_sandbox_probe_in_view() -> bool {
     let Ok(me) = std::env::current_exe() else {
         return false;
     };
-    std::process::Command::new(panpak_core::bwrap_for(true))
+    let Ok(mut bwrap) = panpak_core::bwrap_command() else {
+        return false;
+    };
+    bwrap
         .args([
             "--unshare-user",
             "--unshare-pid",
@@ -7713,7 +8187,10 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         .map(|vk| panpak_core::fingerprint(&vk))
         .unwrap_or_else(|_| "?".into());
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
-    let items = perms::items_with(lang, &man, perms::documents_available());
+    let enf = perms::Enforced::detect();
+    let mut items = perms::items_with(lang, &man, perms::documents_available());
+    perms::set_audio_detail(lang, &mut items, enf, &man);
+    let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file()
         && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
@@ -7747,7 +8224,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(&man.app.name),
             q(&man.app.version),
             q(&fp),
-            q(perms::isolation_word(&items, perms::Enforced::detect())),
+            q(perms::isolation_word(&items, enf, panpak_core::outside::starts_without_view(&man, under_t))),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             not_working
@@ -7820,6 +8297,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             "converted from {} (NOT verified by the author; signed by the converter, not upstream)",
             o.converted_from
         );
+        if let Some(u) = &o.update_info {
+            println!("{}", panpak_core::updinfo::shown(u));
+        }
         // The scripts of the app are not rewritten; one that sets LD_LIBRARY_PATH itself overrides the library path of panpak for the programs it starts.
         if let Some(line) = scripts_with_own_library_path(&opened) {
             println!("{line}");
@@ -7833,8 +8313,11 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         lang,
         style,
         &man,
-        perms::Enforced::detect(),
+        enf,
         perms::documents_available(),
+        under_t,
+        // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
+        !given.is_file() && allowed_outside(&man.app.id),
     );
     let mut shown = items.iter();
     for l in &lines {
@@ -7849,7 +8332,25 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         }
     }
     println!();
-    print_isolation(&man);
+    let raw = opened.raw_index.clone();
+    let x11 = {
+        let entries = panpak_core::parse_index(&opened.raw_index)
+            .map(|(_, e)| e)
+            .ok();
+        if opened.is_record {
+            let tree = store_dir()?
+                .join("trees")
+                .join(panpak_core::hex(&opened.footer.root));
+            x11_sign(&man, entries.as_deref(), &mut read_from_store_tree(tree))
+        } else {
+            x11_sign(
+                &man,
+                entries.as_deref(),
+                &mut read_from_package(&mut opened.file, &raw),
+            )
+        }
+    };
+    print_isolation(&man, x11);
     if !not_working.is_empty() {
         println!();
         println!("programs that will not work on this system (libraries of the system that they need are missing; the app starts, and these programs do not):");
@@ -8260,13 +8761,27 @@ fn cmd_install(
             .map(|r| panpak_core::unknown_manifest_keys_in(&r.man_b))
             .unwrap_or_default(),
     });
-    if man
-        .permissions
-        .as_ref()
-        .and_then(|p| p.x11)
-        .unwrap_or(false)
-    {
-        println!("WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.");
+    // Read once: the line below and the isolation lines say the same.
+    let x11 = {
+        let entries = panpak_core::parse_index(&raw_index).map(|(_, e)| e).ok();
+        match file.as_mut() {
+            Some(f) => x11_sign(
+                &man,
+                entries.as_deref(),
+                &mut read_from_package(f, &raw_index),
+            ),
+            None => x11_sign(
+                &man,
+                entries.as_deref(),
+                &mut read_from_store_tree(store.join("trees").join(panpak_core::hex(&ft.root))),
+            ),
+        }
+    };
+    if let Some(sign) = x11 {
+        println!(
+            "WARNING X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time.{}",
+            if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
+        );
     }
     // Never install/run a stub different from the signed one.
     let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;
@@ -8339,7 +8854,7 @@ fn cmd_install(
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
-        print_isolation(&man);
+        print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // Installing over an installed app is an update: it is told by the revision (an older package, a fork, a package below the floor or of
         // another channel is refused), and new permissions need a yes.
@@ -8441,7 +8956,7 @@ fn cmd_install(
             }
         }
         println!();
-        print_permissions(&man);
+        print_permissions(&man, under_t_without_view(&ft.root, &raw_index), x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // The key is for the details when the domain confirms it; without that confirmation it is the only thing that says who this is.
         if confirmed && !first.show_key {
@@ -8658,7 +9173,7 @@ fn cmd_install(
             );
         }
     }
-    warn_if_built_without_view(&man);
+    warn_if_built_without_view(&man, &ft.root, &raw_index);
     Ok(launcher)
 }
 
@@ -8718,6 +9233,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     } else {
         println!("NOTE GVfs: the file services of the system are not installed; an app that asks for the permission `gvfs` runs without network locations, shared folders and drives");
     }
+    // Whether the apps with `audio` get the sound server of Panpak here, and what its clients can still do (THREAT-MODEL.md KL-30).
+    for l in panpak_core::soundserver::doctor_lines() {
+        println!("{l}");
+    }
     // An app prints only on the queues of cupsd: a printer that libcups finds on the network but that is not set up is not one (docs/PRINTING.md).
     let found = lpstat_within(&["-e"]);
     let queues = lpstat_within(&["-v"]);
@@ -8765,8 +9284,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     match &view {
         panpak_core::ViewStatus::Usable => {
             let v = panpak_core::bwrap_version().unwrap_or_else(|| "version unknown".to_string());
-            println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::BWRAP);
+            println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::bwrap().unwrap_or_default().display());
             own_sandbox_doctor_line(true);
+            if let Some(why) = runtime_dir_not_for_view() {
+                line(false, &why);
+            }
         }
         panpak_core::ViewStatus::Unusable(why) => {
             println!("NOTE isolated view: not available, {}", why.reason());
@@ -8778,26 +9300,36 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             if let Some(d) = detail.filter(|_| details) {
                 println!("     {d}");
             }
-            println!("     without it every app keeps its data in a private folder that is its home (HOME), and reads your fonts, themes and icons from their real folders; with it the app has the same home path as everybody, with your fonts, themes and icons inside it");
+            println!("     without it, an app from an AppImage starts only without isolation, after you allow it; the other apps do not start");
+            println!("     with it the app has the same home path as everybody, with your fonts, themes and icons inside it");
         }
     }
-    let iso = panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable());
-    println!(
-        "{} local sockets: active layers: {}",
-        if iso.level == panpak_core::SocketIsolation::Isolated {
-            "OK  "
-        } else {
-            "NOTE"
-        },
-        iso.layers()
-    );
-    if !iso.landlock_paths {
-        println!("     Landlock V9 (Linux 7.1) would also deny path sockets that the manifest does not list");
-    }
-    if let Some(w) = iso.level.warning() {
-        println!("     {w}");
+    // Without the view the line says only that Panpak does not filter the sockets: what Landlock still does there is in THREAT-MODEL.md KL-4,
+    // as a fact and not as a promise.
+    let iso =
+        panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable(), false);
+    if view.usable() {
+        println!(
+            "{} local sockets: active layers: {}",
+            if iso.level == panpak_core::SocketIsolation::Isolated {
+                "OK  "
+            } else {
+                "NOTE"
+            },
+            iso.layers()
+        );
+        if let Some(w) = iso.level.warning() {
+            println!("     {w}");
+        }
+    } else {
+        println!("NOTE local sockets: not filtered (no isolated view)");
     }
     // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy.
+    let no_bus = if view.usable() {
+        "apps get no session bus"
+    } else {
+        "the session bus is not filtered for apps (no isolated view)"
+    };
     {
         use panpak_core::dbus::ProxyStatus::*;
         match panpak_core::dbus::proxy_status() {
@@ -8809,10 +9341,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("NOTE D-Bus filter: no user bus ($XDG_RUNTIME_DIR/bus), so no systemd user manager to make the scope; apps get no session bus");
                 }
             }
-            Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; apps get no filtered session bus"),
-            NotFound => println!("NOTE D-Bus filter: xdg-dbus-proxy not found ({}); apps get no session bus (no portals, notifications or tray)", panpak_core::dbus::PROXY_PATHS.join(", ")),
-            TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; apps get no session bus", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
-            Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); apps get no session bus", path.display()),
+            Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; {no_bus}"),
+            NotFound => {
+                println!("NOTE D-Bus filter: {}; {no_bus} (no portals, notifications or tray)", panpak_core::hostprog::not_found("xdg-dbus-proxy"));
+                let tr = |id| panpak_core::i18n::tr(id).into_owned();
+                let remedy = tr(panpak_core::messages::PROXY_REMEDY_MISSING);
+                println!("     {}", panpak_core::i18n::fill(&tr(panpak_core::messages::VIEW_TO_GET_IT), &[("remedy", remedy)]));
+            }
+            TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; {no_bus}", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
+            Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); {no_bus}", path.display()),
         }
     }
     // The file dialog and the files given at the start need the folder of the document portal (xdg-document-portal, started by the desktop's portal).
@@ -8984,8 +9521,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
-    // Without the isolated view an app whose programs find their loader at `/t` does not start (PANPAK-E2009, PANPAK-FORMAT.md §7.4): the start says it in plain words,
-    // the details are here. The ELF files of the tree are read only on a machine without the view.
+    // Without the isolated view only a package converted from an AppImage starts, without isolation and after the person allowed it (PANPAK-FORMAT.md
+    // §7.9): one line says it for each. Any other app does not start (PANPAK-E2009): the start says it in plain words, the details are here (for an app
+    // whose programs find their loader at `/t`, how many). The ELF files of the tree are read only on a machine without the view.
     if !panpak_core::view_status().usable() {
         for id in protected::installed_ids() {
             let appdir = store.join("apps").join(&id);
@@ -9002,19 +9540,35 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 &store.join("trees").join(panpak_core::hex(&o.footer.root)),
                 &entries,
             );
-            if n > 0 {
-                let name: String = o
-                    .manifest
-                    .app
-                    .name
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .collect();
-                let (plain, detail) = loader_lines(None, &name, n);
-                line(false, &plain);
-                if details {
-                    println!("     {detail}");
-                }
+            let name: String = o
+                .manifest
+                .app
+                .name
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            if panpak_core::outside::starts_without_view(&o.manifest, n) {
+                use panpak_core::{
+                    i18n::{fill, tr},
+                    messages as m, outside,
+                };
+                let text = if outside::is_allowed(&appdir) {
+                    let date = outside::allowed_at(&appdir)
+                        .map_or_else(|| "?".to_string(), outside::local_date);
+                    fill(
+                        &tr(m::DOCTOR_NO_VIEW_ALLOWED),
+                        &[("name", name), ("date", date), ("id", id.clone())],
+                    )
+                } else {
+                    fill(&tr(m::DOCTOR_NO_VIEW_TO_ASK), &[("name", name)])
+                };
+                println!("NOTE {text}");
+                continue;
+            }
+            let (plain, detail) = loader_lines(None, &name, n);
+            line(false, &plain);
+            if details && n > 0 {
+                println!("     {detail}");
             }
         }
     }
@@ -9031,6 +9585,20 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 if details {
                     println!("     {more}");
                 }
+            }
+            // Its last start had no sound: the sound server of Panpak did not start within a minute (PANPAK-FORMAT.md §9.2); the note goes when
+            // the server answers.
+            let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &id)
+                .join(panpak_core::soundserver::LATE_NOTE);
+            if let Some(why) = read_note(&sound) {
+                let name = background::installed_name_version(&store.join("apps").join(&id))
+                    .map(|(n, _)| n)
+                    .unwrap_or_else(|| id.clone());
+                let name: String = name.chars().filter(|c| !c.is_control()).collect();
+                println!(
+                    "{}",
+                    panpak_core::soundserver::late_line(&name, &clean_note(why.trim_end()))
+                );
             }
         }
     }
@@ -9250,17 +9818,38 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 } else {
                     None
                 };
+                if let Some(line) = x11_sign(
+                    &man,
+                    Some(&entries),
+                    &mut read_from_store_tree(tree.clone()),
+                )
+                .and_then(|sign| x11_doctor_line(&man, sign))
+                {
+                    println!("{line}");
+                }
+                if let Some(line) = converted_own_sandbox_line(&man) {
+                    println!("{line}");
+                }
                 let installed = tree_fs
                     .as_ref()
                     .is_some_and(|t| t.exists(Path::new(&man.app.entry)));
                 // The libraries the package carries: from the tree when it is on disk (the app has been started), else from the index of the package
                 // (before the first start the tree does not exist: reading the folder would call every library of the package missing).
+                let host = panpak_core::abi::host_libs();
+                // From the tree, the same inventory as the stub's start (a converted tree may leave its glibc out, PANPAK-FORMAT.md §7.9).
                 let bundled = if let Some(t) = tree_fs.as_ref().filter(|_| installed) {
-                    panpak_core::abi::bundled_libs(t)
+                    if man.origin.is_some() {
+                        println!("     {}", converted_start(t, &man.app.entry));
+                    }
+                    let (bundled, bound) =
+                        panpak_core::abi::bundled_for_start_with_bound(t, &man, &host);
+                    if let Some(what) = bound {
+                        println!("{}", glibc_bound_note(&what));
+                    }
+                    bundled
                 } else {
                     panpak_core::abi::bundled_libs_from_entries(&entries)
                 };
-                let host = panpak_core::abi::host_libs();
                 // The same resolution as the stub does: the rules, then the symbol check. Without the
                 // tree (the app is not installed yet) only the rules can be applied.
                 let resolved = if installed {
@@ -9459,6 +10048,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                         ),
                     );
                     line(true, &format!("original sha256: {}", o.sha256));
+                    if let Some(u) = &o.update_info {
+                        // An ignored text is a note, not a fault of the package (PANPAK-FORMAT.md section 3.1.15).
+                        let shown = panpak_core::updinfo::shown(u);
+                        if panpak_core::updinfo::parse(u).is_ok() {
+                            line(true, &shown);
+                        } else {
+                            println!("NOTE {shown}");
+                        }
+                    }
                     if !o.signed_by_upstream {
                         line(true, "NOTE: signed by the converter, not upstream");
                     }
@@ -9882,18 +10480,36 @@ fn glibc_numbers(text: &str) -> Option<Vec<u32>> {
     nums.filter(|n| n.len() >= 2)
 }
 
-/// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
-/// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
-/// A built package (its programs name `/t/.farm/loader`, so `pack` gave it runtime level 2) starts only in the isolated view (PANPAK-FORMAT.md
-/// §7.4): when the view does not work, `install` and `update` say so after they succeeded, in a warning and not a refusal.
-fn warn_if_built_without_view(man: &panpak_core::Manifest) {
+/// How many programs of the tree with this root look for their loader under `/t` (PANPAK-FORMAT.md §7.4), when that tree is complete in the
+/// store; 0 when it is not there (a package not installed yet: its programs are counted by the warning after the install).
+fn under_t_in_store(root: &[u8; 32], raw_index: &[u8]) -> usize {
+    let Ok(store) = store_dir() else { return 0 };
+    let tree = store.join("trees").join(panpak_core::hex(root));
+    if !tree.join(".complete").exists() {
+        return 0;
+    }
+    panpak_core::parse_index(raw_index)
+        .map(|(_, entries)| panpak_core::interp::programs_in_tree(&tree, &entries))
+        .unwrap_or(0)
+}
+
+/// The same, counted only where the isolated view does not work: in the view `/t` is there, and the count does not matter.
+fn under_t_without_view(root: &[u8; 32], raw_index: &[u8]) -> usize {
+    if panpak_core::view_status().usable() {
+        return 0;
+    }
+    under_t_in_store(root, raw_index)
+}
+
+/// A package that does not start without the isolated view (`outside::starts_without_view`: every package that is not converted from an
+/// AppImage, and a converted one with a sandbox of its own or with programs that look for their loader under `/t`) starts only in the view
+/// (PANPAK-FORMAT.md §7.4, §7.9, §9.2): when the view does not work, `install` and `update` say so after they succeeded, in a warning and not a
+/// refusal.
+fn warn_if_built_without_view(man: &panpak_core::Manifest, root: &[u8; 32], raw_index: &[u8]) {
     use panpak_core::{i18n, messages as m};
-    let built = man
-        .runtime
-        .as_ref()
-        .and_then(|r| r.min_runtime)
-        .is_some_and(|l| l >= 2);
-    if built && !panpak_core::view_status().usable() {
+    if !panpak_core::view_status().usable()
+        && !panpak_core::outside::starts_without_view(man, under_t_in_store(root, raw_index))
+    {
         eprintln!(
             "panpak: WARNING: {}",
             i18n::fill(
@@ -9904,6 +10520,8 @@ fn warn_if_built_without_view(man: &panpak_core::Manifest) {
     }
 }
 
+/// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
+/// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
 fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
     use panpak_core::{host, i18n, messages as m};
     let Some(h) = &man.host else { return Ok(false) };
@@ -10190,7 +10808,7 @@ fn real_main() -> Result<()> {
                     (secret, trust)
                 }
             };
-            cmd_pack(Path::new(dir), Path::new(stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?), &secret, &trust, out_p.as_deref(), Vec::new(), previous.as_deref().map_or(Previous::None, |p| Previous::File(Path::new(p))), level)?;
+            cmd_pack(Path::new(dir), Path::new(stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?), &secret, &trust, out_p.as_deref(), Vec::new(), previous.as_deref().map_or(Previous::None, |p| Previous::File(Path::new(p))), level, false)?;
             Ok(())
         }
         Some("install-runtime") => {
@@ -10379,6 +10997,7 @@ fn real_main() -> Result<()> {
             let mut wm_class = None;
             let mut appends: Vec<(&str, &Path)> = Vec::new();
             let mut update_url = None;
+            let mut update_info = None;
             let mut previous = None;
             let mut level = ZSTD_LEVEL_CONVERT;
             let mut out = None;
@@ -10394,6 +11013,7 @@ fn real_main() -> Result<()> {
                     "--allow-missing" => bail_code!(ErrorCode::E5002, "--allow-missing is gone: `pack` works out which libraries only modules ask for (the report in .panpak/modules), and those are left out by itself; a library that a program needs and nothing provides is an error"),
                     "--icon" => { icon = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--icon <file.png>"))?.as_str()); i += 2; }
                     "--update-url" => { update_url = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--update-url <https address>"))?.as_str()); i += 2; }
+                    "--update-info" => { update_info = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--update-info <type|fields>"))?.as_str()); i += 2; }
                     "--previous" => { previous = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--previous <package>"))?.as_str()); i += 2; }
                     "--permissions" => { perms = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--permissions <file.toml>"))?.as_str()); i += 2; }
                     "--level" => { level = parse_level(args.get(i + 1))?; i += 2; }
@@ -10430,6 +11050,7 @@ fn real_main() -> Result<()> {
                 wm_class_ov: wm_class,
                 appends: &appends,
                 update_url,
+                update_info,
                 previous: previous.map(Path::new),
                 level,
                 out: out.map(PathBuf::from).as_deref(),
@@ -10489,8 +11110,12 @@ fn real_main() -> Result<()> {
             }
             None => {
                 let lang = panpak_core::i18n::current();
+                // The words of the levels in the language of the person: the column is as wide as the longest one.
+                let width = panpak_core::permissions::ROWS.iter().map(|r| r.level.word(lang).chars().count()).max().unwrap_or(0);
                 for r in panpak_core::permissions::ROWS {
-                    println!("{:<16} {:<10} {}", r.id, r.level.word(lang), panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
+                    let word = r.level.word(lang);
+                    let pad = " ".repeat(width - word.chars().count());
+                    println!("{:<16} {word}{pad} {}", r.id, panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
                 }
                 Ok(())
             }
@@ -10687,10 +11312,17 @@ fn real_main() -> Result<()> {
             }
             protected::cmd_protected(json, id)
         }
-        Some("protected-start") => protected::cmd_start(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "protected-start <app-id>"))?),
+        Some("protected-start") => protected::cmd_start(
+            args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "protected-start <app-id> [--with-file]"))?,
+            args.get(3).is_some_and(|a| a == "--with-file"),
+        ),
         // Started by the stub, detached, when an app did not start (never by a person): the notification with the reason.
         Some(w @ ("hide" | "show")) => match args.len() {
             3 => cmd_menu(&args[2], w == "hide"),
+            _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
+        },
+        Some(w @ ("allow" | "deny")) => match args.len() {
+            3 => cmd_outside(&args[2], w == "allow"),
             _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
         },
         Some("identity-lost") => cmd_identity_lost(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "identity-lost <app-id>"))?),
@@ -10717,7 +11349,9 @@ fn real_main() -> Result<()> {
         }
         Some("protected-notice") => {
             let pressed = args.get(2).is_some_and(|a| a == "--pressed");
-            protected::cmd_notice(args.get(if pressed { 3 } else { 2 }).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id>"))?, pressed)
+            let at = if pressed { 3 } else { 2 };
+            let not_kept = args.get(at + 1).is_some_and(|a| a == "--not-kept");
+            protected::cmd_notice(args.get(at).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id> [--not-kept]"))?, pressed, not_kept)
         }
         Some("protected-action") => {
             let (mut accept, mut rest) = (false, Vec::new());
@@ -10994,6 +11628,22 @@ mod tests {
         );
     }
     #[test]
+    fn without_the_view_the_bus_line_says_only_that_panpak_does_not_filter_it() {
+        // PANPAK-FORMAT.md §9.2: the line says what Panpak does, not what the kernel blocks; without the view the level of the app says the rest.
+        assert_eq!(
+            super::bus_filter_state(false, None),
+            "not filtered (no isolated view)"
+        );
+        let p: panpak_core::Permissions =
+            toml::from_str("sockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]").unwrap();
+        assert_eq!(
+            super::bus_filter_state(false, Some(&p)),
+            "the whole bus (the manifest lists its socket)"
+        );
+        assert!(!super::bus_filter_state(true, None).contains("no isolated view"));
+    }
+
+    #[test]
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;
         let lines = |s: &[Running]| own_sandbox_lines(s);
@@ -11058,8 +11708,221 @@ mod tests {
     }
 
     #[test]
+    fn the_version_comes_from_the_first_source_in_a_fixed_order() {
+        use super::{conversion_date_version, version_of_file_name, AppImageVersions};
+        for (name, v) in [
+            ("krita-6.0.5-x86_64.AppImage", Some("6.0.5")),
+            ("audacity-linux-4.0.2-x86_64.AppImage", Some("4.0.2")),
+            (
+                "MuseScore-Studio-4.7.8.261202124-x86_64.AppImage",
+                Some("4.7.8.261202124"),
+            ),
+            ("UltiMaker-Cura-5.14.1-linux-X64.AppImage", Some("5.14.1")),
+            ("Inkscape-1.4.4.AppImage", Some("1.4.4")),
+            ("LibreOffice-latest.standard.AppImage", None),
+            ("app_x86_64.AppImage", None),
+            ("Obsidian-v1.9.10.AppImage", Some("1.9.10")),
+            ("Opal-x86_64-1.5.2.AppImage", Some("1.5.2")),
+            ("bauh-0.10.7-x86_64.AppImage", Some("0.10.7")),
+        ] {
+            assert_eq!(version_of_file_name(name).as_deref(), v, "{name}");
+        }
+        let v = |file: Option<&str>, desktop: Option<&str>, appstream: Option<&str>| {
+            AppImageVersions {
+                file_name: file.map(Into::into),
+                desktop: desktop.map(Into::into),
+                appstream: appstream.map(Into::into),
+            }
+            .first()
+        };
+        // The name of the file first: bauh says 089 in X-AppImage-Version, a build counter; MuseScore's AppStream is behind (4.6.5).
+        assert_eq!(
+            v(Some("0.10.7"), Some("089"), None),
+            Some(("0.10.7".into(), "the file name"))
+        );
+        assert_eq!(
+            v(Some("4.7.8.261202124"), None, Some("4.6.5")),
+            Some(("4.7.8.261202124".into(), "the file name"))
+        );
+        // Then X-AppImage-Version (Krita 6.0.5, whose AppStream says 5.3.5), then AppStream.
+        assert_eq!(
+            v(None, Some("6.0.5"), Some("5.3.5")),
+            Some(("6.0.5".into(), "X-AppImage-Version in the desktop file"))
+        );
+        assert_eq!(
+            v(None, None, Some("1.2.6")),
+            Some(("1.2.6".into(), "the AppStream file"))
+        );
+        // A version without a dot is a build counter, not a version (bauh renamed, AppImageUpdate's 255): the next source, then the date.
+        assert_eq!(v(None, Some("089"), None), None);
+        assert_eq!(
+            v(None, Some("255"), Some("2.0")),
+            Some(("2.0".into(), "the AppStream file"))
+        );
+        // A version longer than the manifest takes (64 bytes) is not chosen.
+        let long = format!("1.{}", "1".repeat(70));
+        assert_eq!(
+            v(Some(&long), Some("2.0"), None),
+            Some(("2.0".into(), "X-AppImage-Version in the desktop file"))
+        );
+        assert_eq!(v(None, None, None), None);
+        // The version made from the date of the conversion grows.
+        let t = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        assert_eq!(conversion_date_version(t(0)), "0.19700101.000000");
+        assert_eq!(
+            conversion_date_version(t(1_797_635_045)),
+            "0.20261218.230405"
+        );
+        assert_eq!(conversion_date_version(t(951_782_400)), "0.20000229.000000");
+        assert!(super::cmp_versions(
+            &conversion_date_version(t(1_797_635_046)),
+            &conversion_date_version(t(1_797_635_045))
+        )
+        .is_gt());
+    }
+
+    #[test]
+    fn the_wrappers_set_appdir_pass_the_fixed_arguments_and_drop_the_library_path_only_for_a_static_start(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("wrappers");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(
+            dir.join("AppRun"),
+            "#!/bin/sh\nprintf '%s|' \"$APPDIR\" \"${LD_LIBRARY_PATH-unset}\" \"${APPIMAGE-unset}\" \"$@\"\n",
+        )
+        .unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        for (file, body, args, path) in [
+            (
+                "bin/.panpak-run",
+                super::appdir_wrapper("AppRun", false),
+                "a b|",
+                "/x",
+            ),
+            (
+                "bin/.panpak-run",
+                super::appdir_wrapper("AppRun", true),
+                "a b|",
+                "unset",
+            ),
+            (
+                "bin/.panpak-exec",
+                super::exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], false),
+                "--no-sandbox|a b|",
+                "/x",
+            ),
+            (
+                "bin/.panpak-exec",
+                super::exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], true),
+                "--no-sandbox|a b|",
+                "unset",
+            ),
+        ] {
+            std::fs::write(dir.join(file), &body).unwrap();
+            for f in ["AppRun", file] {
+                std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+            let out = std::process::Command::new(dir.join(file))
+                .arg("a b")
+                .env("APPDIR", "/elsewhere")
+                .env("LD_LIBRARY_PATH", "/x")
+                .env_remove("APPIMAGE")
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout),
+                format!("{}|{path}|unset|{args}", root.display()),
+                "{body}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn convert_gives_the_dwarfs_reader_its_limit_of_bytes_unpacked() {
+        let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fuzz/corpus/fuzz_dwarfs/seed-app-default");
+        let mut img = image::Image::open(&seed, &panpak_core::appimage::Image::Dwarfs(0)).unwrap();
+        assert_eq!(img.unpack_limit(), Some(u64::MAX));
+        let nodes = img.nodes().unwrap();
+        let bytes: u64 = nodes
+            .iter()
+            .map(|n| match n.kind {
+                image::Kind::File { len } => len,
+                _ => 0,
+            })
+            .sum();
+        let paths = check_image_index(&mut img, &nodes).unwrap();
+        assert_eq!(paths.len(), nodes.len());
+        assert_eq!(img.unpack_limit(), Some(image::dwarfs_unpack_limit(bytes)));
+    }
+
+    #[test]
+    fn doctor_names_the_start_of_a_converted_app() {
+        use super::{appdir_wrapper, converted_start, exec_wrapper};
+        let dir = scratch("converted-start");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let tree = || panpak_core::treefs::Tree::open(&dir).unwrap();
+        for static_start in [false, true] {
+            std::fs::write(
+                dir.join("bin/.panpak-run"),
+                appdir_wrapper("AppRun", static_start),
+            )
+            .unwrap();
+            assert_eq!(
+                converted_start(&tree(), "bin/.panpak-run"),
+                "start: the AppRun of the AppImage, as the AppImage starts"
+            );
+            std::fs::write(
+                dir.join("bin/.panpak-exec"),
+                exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], static_start),
+            )
+            .unwrap();
+            assert_eq!(
+                converted_start(&tree(), "bin/.panpak-exec"),
+                "start: the AppRun of the AppImage, as the AppImage starts"
+            );
+        }
+        let other = "start: usr/bin/app, not the AppImage's AppRun (set with --entry, or picked from the desktop file by an older convert)";
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            exec_wrapper("usr/bin/app", &["'-x'".to_string()], false),
+        )
+        .unwrap();
+        assert_eq!(converted_start(&tree(), "bin/.panpak-exec"), other);
+        assert_eq!(converted_start(&tree(), "usr/bin/app"), other);
+        // A wrapper that is not one `convert` wrote: an escape byte or a path out of the tree is not printed, and a large file is read only in part.
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/\x1b[2Jx\n",
+        )
+        .unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/../../etc/x\n",
+        )
+        .unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        let mut big = vec![b'#'; 8 << 20];
+        big.extend_from_slice(b"\nexec \"$TREE\"/AppRun\n");
+        std::fs::write(dir.join("bin/.panpak-exec"), big).unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_appimage_wrapper_sets_appdir_and_nothing_else_of_the_launcher() {
-        let w = super::appdir_wrapper("opt/my app/run.sh");
+        let w = super::appdir_wrapper("opt/my app/run.sh", false);
+        assert!(!w.contains("LD_LIBRARY_PATH"), "{w}");
         assert!(w.contains("export APPDIR=\"$TREE\"\n"), "{w}");
         assert!(
             w.ends_with("exec \"$TREE\"/'opt/my app/run.sh' \"$@\"\n"),
@@ -11071,40 +11934,6 @@ mod tests {
         // The only cd is the one in a subshell that finds the folder of the script: the app starts in the folder of the person.
         assert_eq!(w.matches("cd ").count(), 1, "{w}");
         assert!(w.contains("HERE=$(CDPATH= cd -- "), "{w}");
-    }
-
-    #[test]
-    fn an_entry_that_is_a_link_inside_the_tree_becomes_the_file_it_leads_to() {
-        let d = scratch("entry-link");
-        let t = d.join("tree");
-        std::fs::create_dir_all(t.join("usr/bin")).unwrap();
-        std::fs::create_dir_all(t.join("opt/lo/program")).unwrap();
-        std::fs::write(t.join("opt/lo/program/soffice.bin"), b"x").unwrap();
-        std::os::unix::fs::symlink("../../opt/lo/program/soffice.bin", t.join("usr/bin/lo"))
-            .unwrap();
-        std::os::unix::fs::symlink("lo", t.join("usr/bin/lo-again")).unwrap();
-        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
-        assert_eq!(
-            super::entry_through_links(&tf, "usr/bin/lo").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        assert_eq!(
-            super::entry_through_links(&tf, "usr/bin/lo-again").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        assert_eq!(
-            super::entry_through_links(&tf, "opt/lo/program/soffice.bin").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        // A link that leads out of the tree (convert does not take those; here made by hand) is an error.
-        std::fs::write(d.join("outside"), b"x").unwrap();
-        std::os::unix::fs::symlink("../../../outside", t.join("usr/bin/out")).unwrap();
-        let e = super::entry_through_links(&tf, "usr/bin/out").unwrap_err();
-        assert!(
-            format!("{e:#}").contains("leads out of the AppImage"),
-            "{e:#}"
-        );
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -11127,48 +11956,6 @@ mod tests {
         ] {
             assert_eq!(version_of_appimage_key(key).as_deref(), want, "{key}");
         }
-    }
-
-    #[test]
-    fn the_script_next_to_a_dot_bin_program_is_the_entry_only_when_it_is_an_executable_script() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = scratch("launcher-script");
-        let t = d.join("tree");
-        std::fs::create_dir_all(t.join("p")).unwrap();
-        let put = |name: &str, body: &[u8], mode: u32| {
-            std::fs::write(t.join(name), body).unwrap();
-            std::fs::set_permissions(t.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
-        };
-        put("p/soffice.bin", b"\x7fELF", 0o755);
-        put("p/soffice", b"#!/bin/sh\nexec oosplash \"$@\"\n", 0o755);
-        put("p/notexec.bin", b"\x7fELF", 0o755);
-        put("p/notexec", b"#!/bin/sh\n", 0o644);
-        put("p/elf.bin", b"\x7fELF", 0o755);
-        put("p/elf", b"\x7fELF", 0o755);
-        put("p/alone.bin", b"\x7fELF", 0o755);
-        put("p/plain", b"\x7fELF", 0o755);
-        put("p/link.bin", b"\x7fELF", 0o755);
-        put("p/target", b"#!/bin/sh\n", 0o755);
-        std::os::unix::fs::symlink("target", t.join("p/link")).unwrap();
-        put(".bin", b"\x7fELF", 0o755);
-        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
-        assert_eq!(
-            super::launcher_script_of(&tf, "p/soffice.bin").as_deref(),
-            Some("p/soffice")
-        );
-        // Not executable, not a script, missing, a link, no `.bin`, nothing before `.bin`: the program stays the entry.
-        for program in [
-            "p/notexec.bin",
-            "p/elf.bin",
-            "p/alone.bin",
-            "p/link.bin",
-            "p/plain",
-            ".bin",
-            "p/.bin",
-        ] {
-            assert_eq!(super::launcher_script_of(&tf, program), None, "{program}");
-        }
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -11710,21 +12497,244 @@ mod tests {
     use super::*;
 
     #[test]
-    fn xcb_detection_requires_evidence() {
-        let dir = std::env::temp_dir().join(format!("panpak-xcb-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        assert!(!detects_xcb_only(&dir).unwrap());
-        fs::write(dir.join("libqxcb.so"), b"ELF").unwrap();
-        assert!(detects_xcb_only(&dir).unwrap());
-        fs::write(dir.join("libqwayland.so"), b"ELF").unwrap();
-        assert!(!detects_xcb_only(&dir).unwrap());
-        fs::write(
-            dir.join("AppRun"),
-            b"#!/bin/sh\nexport QT_QPA_PLATFORM=xcb\n",
+    fn a_chromium_browser_is_chrome_sandbox_without_an_electron_app_and_doctor_names_it() {
+        // (path, is a link): a regular file or a link.
+        let paths = |v: &[(&str, bool)]| -> Vec<image::Node> {
+            v.iter()
+                .map(|(p, l)| {
+                    let kind = if *l {
+                        image::Kind::Symlink(PathBuf::from("x"))
+                    } else {
+                        image::Kind::File { len: 1 }
+                    };
+                    image::Node::for_test(p, kind)
+                })
+                .collect()
+        };
+        // Thorium 138: usr/bin/chrome-sandbox.
+        assert!(chromium_browser(&paths(&[
+            ("usr/bin/chrome-sandbox", false),
+            ("usr/bin/thorium", false)
+        ])));
+        // An Electron app (Obsidian, Joplin): chrome-sandbox next to resources/app.asar, or resources/app.
+        assert!(!chromium_browser(&paths(&[
+            ("chrome-sandbox", false),
+            ("resources/app.asar", false)
+        ])));
+        assert!(!chromium_browser(&paths(&[
+            ("opt/x/chrome-sandbox", false),
+            ("opt/x/resources/app", false)
+        ])));
+        // A link named chrome-sandbox, a longer name, nothing.
+        assert!(!chromium_browser(&paths(&[(
+            "usr/bin/chrome-sandbox",
+            true
+        )])));
+        // A folder of that name is not the helper.
+        let mut dir = paths(&[("usr/bin/chrome-sandbox", false)]);
+        dir[0].kind = image::Kind::Dir;
+        assert!(!chromium_browser(&dir));
+        assert!(!chromium_browser(&paths(&[(
+            "usr/bin/chrome-sandbox2",
+            false
+        )])));
+        assert!(!chromium_browser(&paths(&[])));
+        let m = |extra: &str| -> panpak_core::Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n[permissions]\ninner_sandbox = \"chromium\"\n{extra}")).unwrap()
+        };
+        assert_eq!(
+            converted_own_sandbox_line(&m("")),
+            None,
+            "a package built from source has a line of its own"
+        );
+        let c = m("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n");
+        assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
+            "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox"
+        ));
+    }
+
+    #[test]
+    fn the_x11_sign_reads_every_copy_and_never_says_more_than_it_read() {
+        use panpak_core::xcbpath::{Sign, MAX_SIZE};
+        let copy = |p: &str| panpak_core::Entry {
+            path: PathBuf::from(p),
+            mode: 0o644,
+            kind: panpak_core::Kind::File { chunks: vec![] },
+            info: panpak_core::FileInfo {
+                soname: Some("libxcb.so.1".into()),
+                ..Default::default()
+            },
+        };
+        let entries = vec![copy("a/libxcb.so.1.1.0"), copy("b/libxcb.so.1.1.0")];
+        let new = b"\0unix:\0".to_vec();
+        let mut both_new = |_: &str| Some(new.clone());
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut both_new),
+            Sign::ReadsPath
+        );
+        // One copy without the sign, one that cannot be read, one larger than the bound: off.
+        let mut one_old = |p: &str| {
+            Some(if p.starts_with('b') {
+                b"\0unix\0".to_vec()
+            } else {
+                new.clone()
+            })
+        };
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut one_old),
+            Sign::AppCopy
+        );
+        let mut none = |_: &str| None;
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut none),
+            Sign::AppCopy
+        );
+        let mut big = |_: &str| {
+            let mut b = new.clone();
+            b.resize(MAX_SIZE as usize + 1, 0);
+            Some(b)
+        };
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut big),
+            Sign::AppCopy
+        );
+        // An index that could not be read: off. No copy: on.
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, None, &mut both_new),
+            Sign::AppCopy
+        );
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&[]), &mut none),
+            Sign::ReadsPath
+        );
+        // Without the system's sign nothing is read.
+        let mut never = |_: &str| -> Option<Vec<u8>> { panic!("read without the system's sign") };
+        assert_eq!(
+            x11_sign_of(Sign::NoSign, Some(&entries), &mut never),
+            Sign::NoSign
+        );
+    }
+
+    #[test]
+    fn a_tree_of_the_store_is_read_only_when_complete_and_inside_it() {
+        use panpak_core::xcbpath::MAX_SIZE;
+        let dir =
+            std::env::temp_dir().join(format!("panpak-x11-store-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let tree = dir.join("tree");
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(dir.join("outside"), b"\0unix:\0").unwrap();
+        fs::write(tree.join("lib.so"), b"\0unix:\0").unwrap();
+        std::os::unix::fs::symlink("../outside", tree.join("out.so")).unwrap();
+        fs::File::create(tree.join("big.so"))
+            .unwrap()
+            .set_len(MAX_SIZE + 10)
+            .unwrap();
+        // Not complete: nothing is read.
+        assert_eq!(read_from_store_tree(tree.clone())("lib.so"), None);
+        fs::write(tree.join(".complete"), b"").unwrap();
+        let mut read = read_from_store_tree(tree.clone());
+        assert_eq!(read("lib.so").as_deref(), Some(&b"\0unix:\0"[..]));
+        // A link out of the tree is not followed; a large file is read only one byte past the bound.
+        assert_eq!(read("out.so"), None);
+        assert_eq!(read("big.so").map(|b| b.len() as u64), Some(MAX_SIZE + 1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_names_the_x11_permission() {
+        let mut man: panpak_core::Manifest = toml::from_str(
+            "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\nx11 = true\n",
         )
         .unwrap();
-        assert!(detects_xcb_only(&dir).unwrap());
+        use panpak_core::xcbpath::Sign;
+        let base = "NOTE X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time";
+        assert_eq!(
+            x11_doctor_line(&man, Sign::ReadsPath),
+            Some(format!(
+                "{base}; abstract sockets stay isolated (it uses the display socket path)"
+            ))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::NoSign),
+            Some(format!("{base}; abstract sockets are not isolated: system libxcb is older than 1.16 and cannot use the display socket path"))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::Unreadable),
+            Some(format!(
+                "{base}; abstract sockets are not isolated: system libxcb could not be read"
+            ))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::AppCopy),
+            Some(format!("{base}; abstract sockets are not isolated: the app ships its own libxcb, and not every copy can use the display socket path (older than 1.16, unreadable, or more than 16 copies)"))
+        );
+        man.permissions = None;
+        assert_eq!(x11_doctor_line(&man, Sign::ReadsPath), None);
+    }
+
+    #[test]
+    fn the_appstream_file_of_the_app_is_the_one_that_names_its_desktop_file() {
+        let dir = std::env::temp_dir().join(format!("panpak-appstream-{}", std::process::id()));
+        let meta = dir.join("usr/share/metainfo");
+        fs::create_dir_all(&meta).unwrap();
+        // Another component of the tree, with a higher release: not taken.
+        fs::write(meta.join("org.kde.other.metainfo.xml"), r#"<component><id>org.kde.other</id><releases><release version="99.0" date="x"/></releases></component>"#).unwrap();
+        assert_eq!(appstream_version(&dir, Some("org.kde.krita.desktop")), None);
+        // By the name of the file; the releases newest first or not, the highest kept; `<releases>` itself is no release.
+        fs::write(
+            meta.join("org.kde.krita.appdata.xml"),
+            "<component>\n<releases>\n<release version='5.3.4' date='x'/>\n<release\n  version=\"5.3.5\" date=\"x\"></release>\n</releases></component>",
+        )
+        .unwrap();
+        assert_eq!(
+            appstream_version(&dir, Some("org.kde.krita.desktop")).as_deref(),
+            Some("5.3.5")
+        );
+        // By the launchable (Audacity: the desktop file has another name than the AppStream id).
+        fs::write(
+            meta.join("audacity.metainfo.xml"),
+            r#"<component><id>org.audacityteam.Audacity</id><launchable type="desktop-id">org.audacityteam.Audacity4portable.desktop</launchable><releases><release version="4.0.2"/></releases></component>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            appstream_version(&dir, Some("org.audacityteam.Audacity4portable.desktop")).as_deref(),
+            Some("4.0.2")
+        );
+        // Outside share/metainfo or share/appdata: not read.
+        fs::write(
+            dir.join("org.x.metainfo.xml"),
+            r#"<component><id>org.x</id><release version="1.0"/></component>"#,
+        )
+        .unwrap();
+        assert_eq!(appstream_version(&dir, Some("org.x.desktop")), None);
+        // The bounds: past the most files the walk stops, and a file larger than the most bytes is not read.
+        assert_eq!(
+            appstream_version_within(&dir, Some("org.kde.krita.desktop"), 0, 1 << 20),
+            None
+        );
+        assert_eq!(
+            appstream_version_within(&dir, Some("org.kde.krita.desktop"), 64, 16),
+            None
+        );
+        let big = format!(
+            "<component><id>org.big</id><releases><release version=\"9.9\"/></releases>{}</component>",
+            " ".repeat(1 << 20)
+        );
+        fs::write(meta.join("org.big.metainfo.xml"), big).unwrap();
+        assert_eq!(appstream_version(&dir, Some("org.big.desktop")), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_note_of_a_passed_glibc_bound_names_it_and_the_glibc_kept() {
+        let n = glibc_bound_note("more than 8192 executable files");
+        assert!(n.starts_with("NOTE glibc: "), "{n}");
+        assert!(
+            n.contains("(more than 8192 executable files)")
+                && n.contains("starts with the glibc it carries"),
+            "{n}"
+        );
     }
 
     /// Minimal hand-built ELF64 with DT_NEEDED libc.so.6.
@@ -11914,6 +12924,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         let mut f = File::open(&out).unwrap();
@@ -11950,6 +12961,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         assert_eq!(fs::read(&out).unwrap(), fs::read(&out2).unwrap());
@@ -11970,6 +12982,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap_err();
         assert!(panpak_core::err_text(&e).contains("reserved"), "{e:?}");
@@ -12016,6 +13029,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap_err();
         let text = panpak_core::render(&e, ErrorCode::E0000);
@@ -12043,6 +13057,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         assert!(out.exists());

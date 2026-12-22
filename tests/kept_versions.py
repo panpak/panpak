@@ -19,8 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import PUBLIC  # noqa: E402
 
-# A debug build: only there `PANPAK_TEST_TOOLS_DIR` puts the stand-in window tool in place of the real one, so no real window is ever shown.
+# The debug build with the fake programs of the tests (tests/fake_programs.py): `PANPAK_TEST_TOOLS_DIR` puts the stand-in window tool in
+# place of the real one, so no real window is ever shown.
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/debug'
+sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+fake_programs.require(BIN)
 
 ID = 'org.example.kept'
 
@@ -50,7 +54,7 @@ def main():
         runtime = tmp / 'run'
         runtime.mkdir(mode=0o700)
         fake = tmp / 'fakebin'
-        fake.mkdir()
+        fake_programs.folder(fake)
         # The window: a stand-in for zenity that says yes and leaves a trace of what it was asked.
         (fake / 'zenity').write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp}/asked.txt\nexit 0\n')
         (fake / 'zenity').chmod(0o755)

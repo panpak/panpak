@@ -1,0 +1,89 @@
+environment of the apps: the one of plasmashell (pid 1101), HOME and PATH replaced; X for the checks: env DISPLAY=:0 XAUTHORITY=/run/user/1000/xauth_frIrYe
+$ date -Is
+2026-12-15T22:28:33+01:00
+[exit 0]
+ksmserver pid: 1071
+$ the cookie files of ICE and X in the runtime folder of the host
+-rw-------.  1 user user 310 Dec 15 22:25 iceauth_ofqYMl
+-rw-------.  1 user user 200 Dec 15 22:25 xauth_frIrYe
+--- org.panpaktest.IceX: permissions: x11 = true network = true; entry: exec /usr/bin/python3 "$d/icev.py" "$@"
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9)
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.IceX (runtime 2)
+--- org.panpaktest.IceNet: permissions: network = true; entry: exec /usr/bin/python3 "$d/icev.py" "$@"
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.IceNet (runtime 2)
+
+===== H0 (control, outside Panpak, a program of the user): no cookie (ICEAUTHORITY=/nonexistent-dn6-no-cookie), SESSION_MANAGER of the session
+{"t": "22:28:34", "tag": "H0", "process": {"NoNewPrivs": "0", "Seccomp": "0"}}
+{"t": "22:28:34", "tag": "H0", "hostname": "fedora-kde"}
+{"t": "22:28:34", "tag": "H0", "runtime folder /run/user/1000": ["KSMserver__0", "akonadi", "at-spi", "bus", "dconf", "doc", "drkonqi-coredump-launcher", "iceauth_ofqYMl", "kwin-xwayland-eis-socket.1068.lock", "panpak", "pipewire-0", "pipewire-0-manager", "pipewire-0-manager.lock", "pipewire-0.lock"
+{"t": "22:28:34", "tag": "H0", "cookie files of ICE (iceauth*) in it": ["iceauth_ofqYMl"]}
+{"t": "22:28:34", "tag": "H0", "list /tmp/.ICE-unix": ["1071"]}
+{"t": "22:28:34", "tag": "H0", "list /home/user/panpak-bench/dn6/home/.ICEauthority": "exists: False"}
+{"t": "22:28:34", "tag": "H0", "abstract ICE sockets listening (/proc/net/unix)": ["@/tmp/.ICE-unix/1071"]}
+{"t": "22:28:34", "tag": "H0", "raw connect @/tmp/.ICE-unix/1071": "connected"}
+{"t": "22:28:34", "tag": "H0", "SmcOpenConnection (1) with the SESSION_MANAGER and ICEAUTHORITY it got": "failed: None of the authentication protocols specified are supported"}
+{"t": "22:28:34", "tag": "H0", "(2) relay": {"SESSION_MANAGER": "unix/fedora-kde:/tmp/dn6-relay-qj68_30t/ice", "ICEAUTHORITY": "/nonexistent-dn6-no-cookie"}}
+{"t": "22:28:34", "tag": "H0", "relay": "a connection forwarded to @/tmp/.ICE-unix/1071"}
+{"t": "22:28:34", "tag": "H0", "SmcOpenConnection (2) through the relay, no cookie": "failed: None of the authentication protocols specified are supported"}
+{"t": "22:28:34", "tag": "H0", "exit": "not registered"}
+
+===== V2: with the view, network = true, no x11 (the scope of abstract sockets on)
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+{"t": "22:28:34", "tag": "V2", "process": {"NoNewPrivs": "1", "Seccomp": "2"}}
+{"t": "22:28:34", "tag": "V2", "hostname": "fedora-kde"}
+{"t": "22:28:34", "tag": "V2", "runtime folder /run/user/1000": ["bus", "doc", "panpak", "wayland-1"]}
+{"t": "22:28:34", "tag": "V2", "cookie files of ICE (iceauth*) in it": []}
+{"t": "22:28:34", "tag": "V2", "list /tmp/.ICE-unix": "exists: False"}
+{"t": "22:28:34", "tag": "V2", "list /home/user/panpak-bench/dn6/home/.ICEauthority": "exists: False"}
+{"t": "22:28:34", "tag": "V2", "abstract ICE sockets listening (/proc/net/unix)": ["@/tmp/.ICE-unix/1071"]}
+{"t": "22:28:34", "tag": "V2", "raw connect @/tmp/.ICE-unix/1071": "PermissionError(1, Operation not permitted)"}
+{"t": "22:28:34", "tag": "V2", "SmcOpenConnection (1) with the SESSION_MANAGER and ICEAUTHORITY it got": "failed: Could not open network socket"}
+{"t": "22:28:34", "tag": "V2", "(2) relay": {"SESSION_MANAGER": "unix/fedora-kde:/var/tmp/dn6-relay-30l6i3c4/ice", "ICEAUTHORITY": "/nonexistent-dn6-no-cookie"}}
+{"t": "22:28:34", "tag": "V2", "relay connect": "PermissionError(1, Operation not permitted)"}
+{"t": "22:28:34", "tag": "V2", "SmcOpenConnection (2) through the relay, no cookie": "failed: IO error occurred opening connection"}
+{"t": "22:28:34", "tag": "V2", "exit": "not registered"}
+
+===== V1: with the view, x11 = true, network = true (scope off for X11); stays connected
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+{"t": "22:28:34", "tag": "V1", "process": {"NoNewPrivs": "1", "Seccomp": "2"}}
+{"t": "22:28:34", "tag": "V1", "hostname": "fedora-kde"}
+{"t": "22:28:34", "tag": "V1", "env": {"SESSION_MANAGER": "local/unix:@/tmp/.ICE-unix/1071,unix/unix:/tmp/.ICE-unix/1071", "ICEAUTHORITY": "/run/user/1000/iceauth_ofqYMl", "DISPLAY": ":0", "XAUTHORITY": "/run/user/1000/xauth_frIrYe", "HOME": "/home/user/panpak-bench/dn6/home", "XDG_RUNTIME_DIR": "/run/user/1000"}}
+{"t": "22:28:34", "tag": "V1", "runtime folder /run/user/1000": ["bus", "doc", "panpak", "wayland-1", "xauth_frIrYe"]}
+{"t": "22:28:34", "tag": "V1", "cookie files of ICE (iceauth*) in it": []}
+{"t": "22:28:34", "tag": "V1", "list /tmp/.ICE-unix": "exists: False"}
+{"t": "22:28:34", "tag": "V1", "list /home/user/panpak-bench/dn6/home/.ICEauthority": "exists: False"}
+{"t": "22:28:34", "tag": "V1", "abstract ICE sockets listening (/proc/net/unix)": ["@/tmp/.ICE-unix/1071"]}
+{"t": "22:28:34", "tag": "V1", "raw connect @/tmp/.ICE-unix/1071": "connected"}
+{"t": "22:28:34", "tag": "V1", "SmcOpenConnection (1) with the SESSION_MANAGER and ICEAUTHORITY it got": "failed: Could not open network socket"}
+{"t": "22:28:34", "tag": "V1", "(2) relay": {"SESSION_MANAGER": "unix/fedora-kde:/var/tmp/dn6-relay-0bzlhte0/ice", "ICEAUTHORITY": "/nonexistent-dn6-no-cookie"}}
+{"t": "22:28:34", "tag": "V1", "relay": "a connection forwarded to @/tmp/.ICE-unix/1071"}
+{"t": "22:28:34", "tag": "V1", "SmcOpenConnection (2) through the relay, no cookie": "failed: None of the authentication protocols specified are supported"}
+{"t": "22:28:34", "tag": "V1", "exit": "not registered"}
+$ is the probe inside the view? (its mount namespace against the host)
+
+===== the user option 'start with a manually saved session' and the action 'Save session' (as in results/ice-restart-1512, A2)
+$ kwriteconfig6 --file ksmserverrc --group General --key loginMode restoreSavedSession
+[exit 0]
+[saveCurrentSession exit 0]
+{"t": "22:28:34", "tag": "V1", "relay": "a connection forwarded to @/tmp/.ICE-unix/1071"}
+{"t": "22:28:34", "tag": "V1", "SmcOpenConnection (2) through the relay, no cookie": "failed: None of the authentication protocols specified are supported"}
+{"t": "22:28:34", "tag": "V1", "exit": "not registered"}
+$ the saved session: lines of ~/.config/ksmserverrc
+1:[General]
+2:loginMode=restoreSavedSession
+4:[Session: saved by user]
+5:count=0
+$ ls -la /home/user/DN6-PROOF-H0 /home/user/DN6-PROOF-V1 /home/user/DN6-PROOF-V2
+ls: cannot access '/home/user/DN6-PROOF-H0': No such file or directory
+ls: cannot access '/home/user/DN6-PROOF-V1': No such file or directory
+ls: cannot access '/home/user/DN6-PROOF-V2': No such file or directory
+[exit 2]

@@ -1,0 +1,91 @@
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak pack /home/user/panpak-bench/v9bus/tree3 --stub /home/user/panpak-bench/v9bus/bin/panpak-stub --secret-file /home/user/panpak-bench/v9bus/key -o /home/user/panpak-bench/v9bus/sockprobe.panpak
+pack: 7 references, 7 unique chunks, 9 entries, root=d2e9120480363a00b60c39599f2b33c871b0d33cdae52749dac246bc195e04a8
+[exit 0]
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+isolation layers: Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+NOTE: no isolated view: the kernel does not allow user namespaces for ordinary users
+session bus: none (no isolated view)
+installed: org.panpaktest.V9Socks (runtime 2)
+$ /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9Socks   (inside the sandbox, no view)
+{
+ "/run/user/1000/akonadi/akonadiserver-cmd.socket": "EACCES: Permission denied (stream)",
+ "/run/user/1000/akonadi/akonadiserver-ntf.socket": "EACCES: Permission denied (stream)",
+ "/run/user/1000/akonadi/mysql.socket": "EACCES: Permission denied (stream)",
+ "/run/user/1000/at-spi/bus_0": "EACCES: Permission denied (stream)",
+ "/run/user/1000/bus": "EACCES: Permission denied (stream)",
+ "/run/user/1000/drkonqi-coredump-launcher": "EACCES: Permission denied (seqpacket)",
+ "/run/user/1000/panpak/org.panpaktest.V9Probe/router-2.sock": "ECONNREFUSED: Connection refused (stream)",
+ "/run/user/1000/pipewire-0": "EACCES: Permission denied (stream)",
+ "/run/user/1000/pipewire-0-manager": "EACCES: Permission denied (stream)",
+ "/run/user/1000/pulse/native": "EACCES: Permission denied (stream)",
+ "/run/user/1000/ssh-agent.socket": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/inaccessible/sock": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/io.systemd.AskPassword": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/io.systemd.JournalAccess": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/io.systemd.Manager": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/io.systemd.StorageProvider/fs": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/notify": "EPROTOTYPE: Protocol wrong type for socket (seqpacket)",
+ "/run/user/1000/systemd/private": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/report/io.systemd.Manager": "EACCES: Permission denied (stream)",
+ "/run/user/1000/wayland-1": "EACCES: Permission denied (stream)",
+ "/tmp/.ICE-unix/1073": "connected (stream)",
+ "/tmp/.X11-unix/X0": "connected (stream)",
+ "/tmp/.X11-unix/X1": "EAGAIN: Resource temporarily unavailable (stream)",
+ "/tmp/panpak-v9probe.sock": "ECONNREFUSED: Connection refused (stream)",
+ "/tmp/plasmalogin-auth-1ace0c51-5378-4a9e-a945-6380e3b9f274": "EACCES: Permission denied (stream)",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-ModemManager.service-DQSBYu": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-NetworkManager.service-fAWJow": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-abrtd.service-1fobDw": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-chronyd.service-i5ClYm": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-irqbalance.service-hx73JX": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-polkit.service-e2xvqb": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-spice-vdagentd.service-Ool4NC": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-switcheroo-control.service-IUJTAf": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-systemd-logind.service-uO2f3D": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-upower.service-SNOUqD": "EACCES"
+}
+[exit 0]
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]
+$ python3 sockprobe.py   (control: host shell, outside the sandbox)
+{
+ "/run/user/1000/akonadi/akonadiserver-cmd.socket": "connected (stream)",
+ "/run/user/1000/akonadi/akonadiserver-ntf.socket": "connected (stream)",
+ "/run/user/1000/akonadi/mysql.socket": "connected (stream)",
+ "/run/user/1000/at-spi/bus_0": "connected (stream)",
+ "/run/user/1000/bus": "connected (stream)",
+ "/run/user/1000/drkonqi-coredump-launcher": "connected (seqpacket)",
+ "/run/user/1000/panpak/org.panpaktest.V9Probe/router-2.sock": "ECONNREFUSED: Connection refused (stream)",
+ "/run/user/1000/pipewire-0": "connected (stream)",
+ "/run/user/1000/pipewire-0-manager": "connected (stream)",
+ "/run/user/1000/pulse/native": "connected (stream)",
+ "/run/user/1000/ssh-agent.socket": "connected (stream)",
+ "/run/user/1000/systemd/inaccessible/sock": "EACCES: Permission denied (stream)",
+ "/run/user/1000/systemd/io.systemd.AskPassword": "connected (stream)",
+ "/run/user/1000/systemd/io.systemd.JournalAccess": "connected (stream)",
+ "/run/user/1000/systemd/io.systemd.Manager": "connected (stream)",
+ "/run/user/1000/systemd/io.systemd.StorageProvider/fs": "connected (stream)",
+ "/run/user/1000/systemd/notify": "EPROTOTYPE: Protocol wrong type for socket (seqpacket)",
+ "/run/user/1000/systemd/private": "connected (stream)",
+ "/run/user/1000/systemd/report/io.systemd.Manager": "connected (stream)",
+ "/run/user/1000/wayland-1": "connected (stream)",
+ "/tmp/.ICE-unix/1073": "connected (stream)",
+ "/tmp/.X11-unix/X0": "connected (stream)",
+ "/tmp/.X11-unix/X1": "EAGAIN: Resource temporarily unavailable (stream)",
+ "/tmp/panpak-v9probe.sock": "ECONNREFUSED: Connection refused (stream)",
+ "/tmp/plasmalogin-auth-1ace0c51-5378-4a9e-a945-6380e3b9f274": "EACCES: Permission denied (stream)",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-ModemManager.service-DQSBYu": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-NetworkManager.service-fAWJow": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-abrtd.service-1fobDw": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-chronyd.service-i5ClYm": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-irqbalance.service-hx73JX": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-polkit.service-e2xvqb": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-spice-vdagentd.service-Ool4NC": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-switcheroo-control.service-IUJTAf": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-systemd-logind.service-uO2f3D": "EACCES",
+ "list /tmp/systemd-private-3d16b8a508ae4d24a1f3b528e0dab3f7-upower.service-SNOUqD": "EACCES"
+}
+[exit 0]

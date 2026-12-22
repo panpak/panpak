@@ -18,7 +18,9 @@ pub const RECORD_FD_VAR: &str = "PANPAK_ENV_RECORD_FD";
 /// The version of the record file; another version is not used (the script runs, and a new probe writes the file again).
 /// 2: the names the runtime sets are never taken and the lists it extends take only folders of the tree in front (a record of version 1, made before by a
 /// build of main, could hold `QT_QPA_PLATFORMTHEME` or a replaced `PATH`: it is not used, and the next start probes again).
-pub const RECORD_VERSION: u32 = 2;
+/// 3: a variable with a path outside the tree is left out alone, where it used to refuse the whole record (a refused record of version 2 stopped the
+/// probes: the next start probes again).
+pub const RECORD_VERSION: u32 = 3;
 /// The most bytes the outer stub reads from the recorder, and keeps in a record file.
 pub const MAX_OBSERVED: usize = 1 << 20;
 /// The most programs the recorder may report in one probe: a frame more than one is already a refusal.
@@ -247,6 +249,61 @@ pub struct Accepted {
     pub front: BTreeMap<String, Vec<String>>,
     /// Variables the script removed.
     pub remove: Vec<String>,
+    /// Variables the script set to a value with a path outside the tree: not taken, each with the entry that is outside (PANPAK-FORMAT.md §7.5). The
+    /// start says them every time, so that a change of behaviour is never silent.
+    #[serde(default)]
+    pub left_out: Vec<(String, String)>,
+}
+
+/// Is `p` a path inside `tree`, with a `..` taken when it stays in the tree (PANPAK-FORMAT.md §7.5)? Absolute, no empty name and no `.`; a `..` steps
+/// back over a name below the tree, and that name and every name before it below the tree is a folder of the copy of the tree at `real` and not a link,
+/// so the kernel goes where the path, normalized, says (ScreenCloud 1.6: `PYTHONHOME=<tree>/usr/local/bin/..`). The normalized path is the tree or below
+/// it, and no `..` steps out of the tree on the way. The tree is read-only once installed, so the answer holds at later starts.
+pub fn path_in_tree_at(p: &str, tree: &Path, real: &Path) -> bool {
+    let Some(r) = p.strip_prefix('/') else {
+        return false;
+    };
+    let names: Vec<&str> = r.strip_suffix('/').unwrap_or(r).split('/').collect();
+    if !names.contains(&"..") {
+        return path_in_tree(p, tree);
+    }
+    if names.iter().any(|c| c.is_empty() || *c == ".") || p.chars().any(char::is_control) {
+        return false;
+    }
+    let base: Vec<&str> = tree
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => n.to_str(),
+            _ => None,
+        })
+        .collect();
+    if tree
+        .components()
+        .any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
+    {
+        return false;
+    }
+    let mut stack: Vec<&str> = Vec::new();
+    for c in names {
+        if c != ".." {
+            stack.push(c);
+            continue;
+        }
+        // Only a name below the tree is stepped back over, and the names below the tree up to it are folders, not links.
+        if stack.len() <= base.len() || stack[..base.len()] != base[..] {
+            return false;
+        }
+        let mut at = real.to_path_buf();
+        for n in &stack[base.len()..] {
+            at.push(n);
+            match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.is_dir() => {}
+                _ => return false,
+            }
+        }
+        stack.pop();
+    }
+    stack.len() >= base.len() && stack[..base.len()] == base[..]
 }
 
 /// Is `p` a path inside `tree`: absolute, with plain names only (no `.`, no `..`), and the tree or below it?
@@ -270,12 +327,12 @@ pub fn path_in_tree(p: &str, tree: &Path) -> bool {
 /// `<resource path>=<folder>` for each entry of its list: the resource path names no file (it is the name of a resource inside the program), so only the
 /// folder is a path. Each entry is checked, the separators too: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control
 /// character (only letters, digits and `/._-`, no `..`), and a folder of the tree.
-fn entry_ok(name: &str, e: &str, tree: &Path) -> bool {
+fn entry_ok(name: &str, e: &str, tree: &Path, real: &Path) -> bool {
     if name == "G_RESOURCE_OVERLAYS" {
         return overlay_ok(e, tree);
     }
     if e.contains('/') {
-        return path_in_tree(e, tree);
+        return path_in_tree_at(e, tree, real);
     }
     true
 }
@@ -297,13 +354,27 @@ fn overlay_ok(e: &str, tree: &Path) -> bool {
 }
 
 /// Validate what the probe saw. `start` is the environment the script was started with, `launch_args` the arguments it was given (the fixed ones of the
-/// manifest), `programs` the programs of the tree (relative paths), `tree` the root of the tree as the view showed it. All or nothing.
+/// manifest), `programs` the programs of the tree (relative paths), `tree` the root of the tree as the view showed it, which is also where the host
+/// has it. All or nothing.
 pub fn validate(
     frames: &[Observed],
     start: &BTreeMap<String, String>,
     launch_args: &[String],
     programs: &BTreeSet<String>,
     tree: &Path,
+) -> Result<Accepted, Refusal> {
+    validate_seen(frames, start, launch_args, programs, tree, tree)
+}
+
+/// `validate`, when the view showed the tree at `tree` and the host has it at `real` (the view mounts it below the folder of the mounts of the home):
+/// the paths are compared with `tree`, and the files are read at `real`.
+pub fn validate_seen(
+    frames: &[Observed],
+    start: &BTreeMap<String, String>,
+    launch_args: &[String],
+    programs: &BTreeSet<String>,
+    tree: &Path,
+    real: &Path,
 ) -> Result<Accepted, Refusal> {
     let o = match frames {
         [] => return Err(Refusal::new("the start script ran no program of the app")),
@@ -340,10 +411,10 @@ pub fn validate(
     // The name the script ran it by (often a link of the tree, as `org.gimp.GIMP.Stable`): kept when it is a path of the tree that leads to the same file.
     let argv0 = text(&o.argv0, "the name of the program")?;
     // Both resolved through the tree (`treefs`): a name that leads out of the tree is not the same file.
-    let tree_fs = crate::treefs::Tree::open(tree).ok();
+    let tree_fs = crate::treefs::Tree::open(real).ok();
     let same_file = |a: &str| {
         let Some(t) = &tree_fs else { return false };
-        let real = |p: &str| t.below(Path::new(p)).and_then(|r| t.real_path(r).ok());
+        let real = |p: &str| rel_of(p).and_then(|r| t.real_path(Path::new(&r)).ok());
         real(a).zip(real(&exe)).is_some_and(|(x, y)| x == y)
     };
     let program = match rel_of(&argv0) {
@@ -448,9 +519,18 @@ pub fn validate(
                         // An entry of the lists the runtime extends must be a folder of the tree, never a word or an empty entry (in PATH an empty entry is the
                         // working folder, and with a record the program starts in the folder of the person).
                         let extended = EXTENDED_BY_RUNTIME.contains(&name.as_str());
+                        // Another variable with an entry outside the tree in front (`PYTHONPATH=/usr/lib/python3:$PYTHONPATH`) is left out alone, as a
+                        // value that replaces the start value (below).
+                        if !extended && name != "G_RESOURCE_OVERLAYS" {
+                            if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree, real))
+                            {
+                                acc.left_out.push((name.clone(), e.to_string()));
+                                continue;
+                            }
+                        }
                         if let Some(e) = entries.iter().find(|e| {
-                            !entry_ok(name, e, tree)
-                                || (extended && (e.is_empty() || !path_in_tree(e, tree)))
+                            !entry_ok(name, e, tree, real)
+                                || (extended && (e.is_empty() || !path_in_tree_at(e, tree, real)))
                         }) {
                             return Err(Refusal::at(
                                 format!(
@@ -466,12 +546,19 @@ pub fn validate(
                         return Err(Refusal::at(format!("the start script replaced {name}, which the runtime extends: only folders of the tree put in front are taken"), name, b));
                     }
                     None => {
-                        if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree)) {
-                            return Err(Refusal::at(
-                                format!("the value of {name} has a path outside the tree"),
-                                name,
-                                e,
-                            ));
+                        if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree, real)) {
+                            // `G_RESOURCE_OVERLAYS` has a form of its own: an entry that breaks it refuses the record, as before.
+                            if name == "G_RESOURCE_OVERLAYS" {
+                                return Err(Refusal::at(
+                                    format!("the value of {name} has a path outside the tree"),
+                                    name,
+                                    e,
+                                ));
+                            }
+                            // Any other value with a path outside the tree (`FONTCONFIG_FILE=/etc/fonts/fonts.conf`) is left out alone; the rest of the
+                            // record is taken.
+                            acc.left_out.push((name.clone(), e.to_string()));
+                            continue;
                         }
                         acc.set.insert(name.clone(), b.clone());
                     }
@@ -1020,6 +1107,33 @@ mod tests {
     }
 
     #[test]
+    fn the_paths_are_compared_with_the_tree_as_the_view_showed_it() {
+        // The probe's view showed the tree at T (below the folder of the mounts of the home); the host has it elsewhere, where only files are read.
+        let f = frame(&[("PATH", &format!("{T}/usr/bin:/usr/bin:/bin"))]);
+        let acc = validate_seen(
+            std::slice::from_ref(&f),
+            &start(),
+            &[],
+            &progs(),
+            &tree(),
+            Path::new("/x/trees/abc"),
+        )
+        .unwrap();
+        assert_eq!(acc.program, "usr/bin/gimp-3.2");
+        assert_eq!(acc.front.get("PATH"), Some(&vec![format!("{T}/usr/bin")]));
+        // The real path of the tree is not the one the paths are compared with.
+        assert!(validate_seen(
+            &[f],
+            &start(),
+            &[],
+            &progs(),
+            Path::new("/x/trees/abc"),
+            &tree()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn the_environment_of_the_gimp_apprun_is_taken_without_ld_owd_appimage_argv0_and_pwd() {
         let acc = check(&[
             ("PATH", &format!("{T}/usr/bin/:/usr/bin:/bin")),
@@ -1103,13 +1217,136 @@ mod tests {
     }
 
     #[test]
-    fn one_value_with_a_path_outside_the_tree_refuses_the_whole_record_and_names_it() {
+    fn a_dot_dot_is_taken_only_over_folders_of_the_tree_and_never_out_of_it() {
+        // The copy of the tree on disk: usr/local/bin a folder, usr/local/bin/app a file, a link to a folder of the tree and one out of it.
+        let real =
+            std::env::temp_dir().join(format!("panpak-envrecord-dotdot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&real);
+        std::fs::create_dir_all(real.join("usr/local/bin")).unwrap();
+        std::fs::create_dir_all(real.join("usr/lib")).unwrap();
+        std::fs::write(real.join("usr/local/bin/app"), b"").unwrap();
+        std::os::unix::fs::symlink("usr/local", real.join("inner")).unwrap();
+        std::os::unix::fs::symlink("/etc", real.join("usr/out")).unwrap();
+        let tree = tree();
+        let ok = |p: &str| path_in_tree_at(&p.replace("<T>", T), &tree, &real);
+        // ScreenCloud 1.6: PYTHONHOME=<tree>/usr/local/bin/.. is the folder usr/local of the tree.
+        for p in [
+            "<T>/usr/local/bin/..",
+            "<T>/usr/local/bin/../",
+            "<T>/usr/local/bin/../../lib",
+            "<T>/usr/local/..",
+            "<T>/usr/..",
+        ] {
+            assert!(ok(p), "{p}");
+        }
+        // A path without `..` is checked as before, with or without the copy.
+        assert!(ok("<T>/usr/lib") && ok("<T>") && ok("<T>/not/there"));
+        for p in [
+            // Out of the tree, or through its root.
+            "<T>/..",
+            "<T>/usr/../..",
+            "<T>/usr/../../etc",
+            "<T>/../T/usr",
+            // Over a link (to a folder of the tree, or out of it), a file, or a name that is not there.
+            "<T>/inner/bin/..",
+            "<T>/inner/..",
+            "<T>/usr/out/..",
+            "<T>/usr/out/x/..",
+            "<T>/usr/local/bin/app/..",
+            "<T>/usr/missing/..",
+            // A `.` or an empty name next to a `..`, or a path that is not absolute.
+            "<T>/usr/./local/..",
+            "<T>/usr//local/..",
+            "usr/local/..",
+            "/elsewhere/a/..",
+        ] {
+            assert!(!ok(p), "{p}");
+        }
+        // Through the record: the value is taken as the script set it.
+        let f = frame(&[("PYTHONHOME", &format!("{T}/usr/local/bin/.."))]);
+        let acc = validate_seen(&[f], &start(), &[], &progs(), &tree, &real).unwrap();
+        assert_eq!(
+            acc.set.get("PYTHONHOME"),
+            Some(&format!("{T}/usr/local/bin/.."))
+        );
+        assert!(acc.left_out.is_empty());
+        // Out of the tree through `..`: left out alone, as any path outside.
+        let f = frame(&[("PYTHONHOME", &format!("{T}/usr/out/.."))]);
+        let acc = validate_seen(&[f], &start(), &[], &progs(), &tree, &real).unwrap();
+        assert_eq!(
+            acc.left_out,
+            vec![("PYTHONHOME".to_string(), format!("{T}/usr/out/.."))]
+        );
+        let _ = std::fs::remove_dir_all(&real);
+    }
+
+    #[test]
+    fn one_value_with_a_path_outside_the_tree_is_left_out_alone_and_named() {
+        for (name, value, outside) in [
+            (
+                "GIO_MODULE_DIR",
+                "/usr/lib/gio/modules",
+                "/usr/lib/gio/modules",
+            ),
+            (
+                "GTK_PATH",
+                &format!("{T}/../etc") as &str,
+                &format!("{T}/../etc") as &str,
+            ),
+            ("GTK_PATH", &format!("{T}/./x"), &format!("{T}/./x")),
+            ("GTK_PATH", &format!("{T}x/lib"), &format!("{T}x/lib")),
+            ("PYTHONHOME", "relative/dir", "relative/dir"),
+            (
+                "FONTCONFIG_FILE",
+                "/etc/fonts/fonts.conf",
+                "/etc/fonts/fonts.conf",
+            ),
+        ] {
+            let both = [
+                (name, value),
+                ("PYTHONPATH", &format!("{T}/usr/lib/python3") as &str),
+            ];
+            let acc = check(&both).unwrap_or_else(|e| panic!("{name}={value}: {e:?}"));
+            assert!(!acc.set.contains_key(name), "{name}={value}");
+            assert_eq!(acc.left_out, vec![(name.to_string(), outside.to_string())]);
+            assert_eq!(
+                acc.set["PYTHONPATH"],
+                format!("{T}/usr/lib/python3"),
+                "the rest is taken"
+            );
+        }
+    }
+
+    #[test]
+    fn an_entry_outside_the_tree_put_in_front_leaves_that_variable_out_alone() {
+        // KEEP is "1" at the start: the script puts a folder of the system in front of it.
+        let acc = check(&[
+            ("KEEP", "/usr/lib/python3:1"),
+            ("PYTHONPATH", &format!("{T}/usr/lib/python3") as &str),
+        ])
+        .unwrap();
+        assert_eq!(
+            acc.left_out,
+            vec![("KEEP".to_string(), "/usr/lib/python3".to_string())]
+        );
+        assert!(!acc.front.contains_key("KEEP") && !acc.set.contains_key("KEEP"));
+        assert_eq!(
+            acc.set["PYTHONPATH"],
+            format!("{T}/usr/lib/python3"),
+            "the rest is taken"
+        );
+        // A folder of the tree in front is still taken in front.
+        let acc = check(&[("KEEP", &format!("{T}/usr/lib:1") as &str)]).unwrap();
+        assert_eq!(acc.front["KEEP"], vec![format!("{T}/usr/lib")]);
+        assert!(acc.left_out.is_empty());
+        // In front of a list that the runtime extends, an entry outside the tree still refuses the record.
+        let e = check(&[("PATH", "/opt/bin:/usr/bin:/bin")]).expect_err("PATH");
+        assert_eq!(e.var.as_deref(), Some("PATH"));
+    }
+
+    #[test]
+    fn a_value_that_breaks_another_rule_still_refuses_the_whole_record_and_names_it() {
         for (name, value) in [
-            ("GIO_MODULE_DIR", "/usr/lib/gio/modules"),
-            ("GTK_PATH", &format!("{T}/../etc") as &str),
-            ("GTK_PATH", &format!("{T}/./x")),
-            ("GTK_PATH", &format!("{T}x/lib")),
-            ("PYTHONHOME", "relative/dir"),
             ("PATH", "/opt/bin:/usr/bin:/bin"),
             ("APPDIR", "/s/trees"),
             ("G_RESOURCE_OVERLAYS", "/org/gtk=/etc/x"),
@@ -1126,11 +1363,14 @@ mod tests {
         // A name the runtime does not set (KEEP is in the start environment of `check`).
         let acc = check(&[("KEEP", &format!("{T}/usr/share"))]).unwrap();
         assert_eq!(acc.set["KEEP"], format!("{T}/usr/share"));
-        let e = check(&[("KEEP", &format!("/usr/share:{T}/usr/share"))]).unwrap_err();
-        assert_eq!(
-            e.var.as_deref(),
-            Some("KEEP"),
+        let acc = check(&[("KEEP", &format!("/usr/share:{T}/usr/share"))]).unwrap();
+        assert!(
+            !acc.set.contains_key("KEEP"),
             "the whole value is checked, and /usr/share is outside"
+        );
+        assert_eq!(
+            acc.left_out,
+            vec![("KEEP".to_string(), "/usr/share".to_string())]
         );
     }
 

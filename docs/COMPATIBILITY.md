@@ -32,7 +32,7 @@ Flatpak" phase. Inkscape's site was unreachable, so it was not added.
 | FreeCAD 1.1.4 | Qt 6 | converts and installs (round 2); does not start | | `libQt63DAnimation.so.6` and other Qt 6 libraries missing on the host, not in the image;  `abi.needs` holds a name the install validation rejects (fixed in round 2: a `DT_NEEDED` with a path, `/home/runner/work/FreeCAD/.../libsqlite3.so`, in the plugin `libqsqlite.so`) |
 | GIMP 3.2.6 | GTK 3 | works (with `--entry usr/bin/gimp-3.2`) | 4.26 s / 0.64 s | convert now passes (`libLLVM`); 39 `allow_missing`; 278 MB / 824 MB |
 | balenaEtcher 2.1.3 (prerelease) | Electron | converts now; aborts | | Chromium: `The SUID sandbox helper binary was found, but is not configured correctly`; needs `--no-sandbox` (see Defects); root case not reached |
-| VSCodium 1.143 | Electron | not converted | | "anylinux" AppImage is DwarFS, convert reads squashfs only (DwarFS) |
+| VSCodium 1.143 | Electron | converts (DwarFS, 2026-12-19) | | the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file; the start is measured with the parity PR |
 | LMMS 1.2.2 | Qt 5 | fails | | image does not carry Qt 5 or `libFLAC.so.8`; host has none |
 | OpenShot 4.0.1 | Qt/PyQt | fails | | image expects host libs not present (Qt5Designer, ImageMagick 6, OpenEXR 2.3) |
 | Shotcut 26.9.27 | Qt 6 | fails | | many Qt 6 libs and `libCuteLogger.so` reported missing (libraries in `AppRun` paths) |
@@ -51,6 +51,144 @@ Start cost of the new view, 30 alternating runs of `nvim --version` through the 
 with the new view and 36 ms with the old one (both with `ldconfig` in `PATH`), so the narrower root costs
 nothing measurable. With `/sbin` missing from `PATH` the old build took 135 ms (inventory scan on every
 start, the loader-symbol problem) against 35 ms now.
+
+## 19 AppImages on Fedora Atomic (2026-12-18 and 2026-12-19, PR #231)
+
+Each AppImage converted with `--id` only (no `--version`, `--entry` or `--permissions`), installed, started from its launcher and looked at
+after 30 s: "window" means alive with a Wayland toplevel acknowledged or a new X11 window. "Native" is the AppImage started as downloaded,
+alive after 30 s (its window was not checked). Machines: Fedora Silverblue 45 (kernel 7.3.4, glibc 2.44, no FUSE 2) and Bluefin 44
+(kernel 7.2.7, glibc 2.43, FUSE 2), test VMs. Builds: Silverblue 20fe2f2 (Xournal++ again with cf94079), Bluefin cf94079 (KeePassXC again
+with the commit of the `systemd-run` rule below). The measure files are kept by the maintainer; not in the repository.
+
+| App | Silverblue native | Silverblue Panpak | Bluefin native | Bluefin Panpak |
+|---|---|---|---|---|
+| Audacity 4.0.2 | yes | window | yes | window |
+| Bitwarden 2026.11.2 | no | window | yes | window |
+| UltiMaker Cura 5.14.1 | yes | window | yes | window |
+| FreeCAD 26.3 | yes | window | yes | window |
+| GIMP 3.2.8 | yes | window | yes | window |
+| Heroic 2.22.4 | no | window | yes | window |
+| Inkscape 1.4.4 | yes | window | yes | window |
+| Joplin 3.7.24 | yes | window | yes | window |
+| Kdenlive 26.12.0 | yes | window | yes | window |
+| KeePassXC 2.8.0 | no | not installed (`libcrypto.so.3` missing) | yes | window |
+| Krita 6.0.5 | yes | window | yes | window |
+| LibreOffice (latest standard) | no | window | yes | window |
+| Logseq 2.0.4 | yes | window | yes | window |
+| MuseScore Studio 4.7.8 | yes | window | yes | window |
+| Nextcloud 34.0.8 | yes | window | yes | window |
+| Obsidian 1.15.1 | no | window | yes | window |
+| Shotcut 26.11.15 | no | window | yes | window |
+| Xournal++ 1.3.8 | yes | alive, no window | no | no (the same `uim` error as native) |
+| Zettlr 4.11.1 | yes | window | yes | window |
+
+Totals: Silverblue, Panpak 17 of 19 with a window (18 alive), native 13 alive; Bluefin, Panpak 18 of 19 with a window, native 18 alive.
+On Silverblue five of the six native AppImages that do not start need FUSE 2 ("error loading libfuse.so.2"), which the system does not
+have; KeePassXC needs `libcrypto.so.3`, also missing for its conversion. A vault of Obsidian outside the personal
+folders, opened with the file dialog, was opened and opened again after a restart (by hand, Silverblue). The older rows of the table above
+(Cura, FreeCAD and others marked "does not start") are of earlier versions and builds.
+
+## AppImages whose start script uses `systemd-run` (2026-12-18, changed 2026-12-19)
+
+KeePassXC 2.8.0's `AppRun` starts the app with `systemd-run --user --scope` when `systemd-run` exists. In the sandbox there is no user
+manager to reach, so it exits with "Failed to connect to user scope bus via local transport" (Bluefin 44, the build of PR #231 before its
+rule; the native AppImage starts). Since the parity model (PANPAK-FORMAT.md §7.9) the `AppRun` is still the start, and in the view of a
+conversion `systemd-run` is a small script of the runtime that runs the command in place, so the modes `cli` and `proxy` that the
+`AppRun` chooses from its arguments are kept. What is lost: the limits and the name of the scope that the `AppRun` asks for (Panpak
+already puts every app in a scope of its own), and the copy of its icon and `.desktop` into the home, which in the sandbox lands in the
+private home of the app, where nothing reads it.
+
+## The parity model: 39 AppImages (2026-12-19, final build)
+
+The build of the parity model (commit 74b45dc, the head of its pull request) on Fedora Silverblue 45 and Bluefin 44, test VMs, with no
+other load: the 39 AppImages (the 19 popular ones of #231 and 20 harder ones), each started native as downloaded and as a conversion
+(converted with `--id` only, installed, started from its launcher), looked at after 30 s, with the same script and the same session
+environment (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`, `XDG_SESSION_TYPE=wayland`); and four packages built from source with `x11 = true`.
+"Window" means a Wayland toplevel acknowledged or a new X11 window. Data, method and the script of this table:
+`docs/bench-data/final-parity-2026-12-19/`.
+
+| App | Group | Silverblue native | Silverblue Panpak | Bluefin native | Bluefin Panpak |
+|---|---|---|---|---|---|
+| audacity | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| bitwarden | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cura | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| freecad | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| gimp | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| heroic | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| inkscape | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| joplin | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| kdenlive | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| keepassxc | popular | no | not installed | window (Wayland) | window (Wayland) |
+| krita | popular | window (X11) | window (Wayland) | window (X11) | window (Wayland) |
+| libreoffice | popular | no | no | no | no |
+| logseq | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| musescore | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| nextcloud | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| obsidian | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| shotcut | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| xournalpp | popular | window (X11) | window (X11) | no | no |
+| zettlr | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| appimagetool | hard | no | no | no | no |
+| appimageupdate | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| azahar | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| bauh | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cryptomator | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| flameshot | hard | alive, no window | alive, no window | alive, no window | alive, no window |
+| hotspot | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| hydrogen | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| opal | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| prismlauncher | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| rawtherapee | hard | no | window (X11) | window (X11) | window (X11) |
+| rpcs3 | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| screencloud | hard | no | window (X11) | window (X11) | window (X11) |
+| superproductivity | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| thorium | hard | alive, no window | window (X11) | window (X11) | window (X11) |
+| tldraw | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| vision | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| vscodium | hard | no | window (Wayland) | no | window (Wayland) |
+| whatsie | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| zen | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| qbittorrent-x11 | built | - | no | - | no |
+| rofi-net-x11 | built | - | window (X11) | - | window (X11) |
+| rofi-x11 | built | - | window (X11) | - | window (X11) |
+| text-editor-x11 | built | - | window (X11) | - | window (X11) |
+
+Totals:
+- Silverblue: popular, native 13 alive, Panpak 17 (17 with a window); hard, native 14, Panpak 19 (18 with a window).
+- Bluefin: popular, native 17, Panpak 17 (17 with a window); hard, native 18, Panpak 19 (18 with a window).
+- No app is alive native and not in Panpak, on either system. Alive in Panpak and not native: on Silverblue bauh, Bitwarden, Heroic,
+  Obsidian, RawTherapee, ScreenCloud, Shotcut and Super Productivity (all eight native ones stop on the missing FUSE 2, which Silverblue
+  does not have) and VSCodium; on Bluefin VSCodium.
+- The native columns of the 19 popular apps were measured again with this script. They differ from the table of #231 above in one cell:
+  LibreOffice native on Bluefin is "no" here (see below), "yes" there, measured another way. With these numbers the measure of #231
+  still has no app below the native one.
+
+Known limits:
+
+- **15 apps open their window on X11** in Panpak on Silverblue, and the same apps less Xournal++ (which does not start there) on Bluefin;
+  where the native AppImage opens a window, it is on X11 too. Causes found for 12, from the logs (Audacity, MuseScore, FreeCAD and the four
+  Qt apps) and from reading the start scripts and toolkits in earlier work (the others): Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
+  Nextcloud, Whatsie); a program that forces xcb ("Gui platform: xcb": Audacity, MuseScore); a start script that forces X11 (FreeCAD reads
+  `FREECAD_QT_QPA_PLATFORM`, not `QT_QPA_PLATFORM`; RawTherapee, the GTK hook of linuxdeploy); a toolkit that has only X11 (Cryptomator and
+  Opal, JavaFX; Vision, Avalonia); Xournal++ (its start script sets `GDK_BACKEND=x11`). Cura, ScreenCloud and Thorium: cause not
+  studied. Krita opens on Wayland in Panpak and on X11 native. Each app on X11 can see and control the other X11 apps and read what is copied (THREAT-MODEL.md KL-1).
+- **3 apps carry a libxcb without the sign** (`doctor`: "the app ships its own libxcb"): Cura 5.14, Inkscape 1.4 and Prism
+  Launcher. For them the isolation of abstract sockets is off (PANPAK-FORMAT.md §9). Cura loads its own copy through its `AppRun`
+  (appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`) and reaches the X server by its abstract socket, as native;
+  with the rule it starts on both systems.
+- **LibreOffice 26.8** is not alive after 30 s, native from its `AppRun` too on Bluefin (on Silverblue the native one stops on the
+  missing FUSE 2): the conversion does as the AppImage. With the start of #231 (its program, not the `AppRun`) it opened its window. An
+  earlier measure saw its first start exit with 81 and ask to be started again (CHANGELOG); this measure records no exit code. A note for those who publish the AppImage: the first start of the profile restarts
+  itself through the `AppRun`, which a desktop entry does not do again.
+- **Xournal++ 1.3** dies on Bluefin with an error of uim, the input method library it carries, native and in Panpak. On Silverblue it
+  opened its X11 window in both here, but of the four runs there in Panpak (#231, two prototypes, this one) two died and two opened a
+  window: not stable, one try each. Cause not found.
+- **KeePassXC** on Silverblue: the native AppImage does not start and the conversion is refused, for the same cause (`libcrypto.so.3` is
+  not on the system).
+- **Built packages**: rofi (with and without the network) and GNOME Text Editor with `GDK_BACKEND=x11` open their X11 window with the
+  system's libxcb and the isolation of abstract sockets on; rofi with the network reaches `/tmp/.X11-unix/X0`, the path socket. qBittorrent
+  with `QT_QPA_PLATFORM=xcb` did not start in that measure: the build from source did not collect the Qt xcb plugin. Since 2026-12-20 a
+  recipe with `x11 = true` carries `libqxcb.so`, and qBittorrent with forced xcb opens an X11 window (Silverblue 45, 2026-12-20).
 
 ## Sizes (package / installed tree)
 
@@ -96,12 +234,16 @@ Fixed, one commit each:
 
 Open, in the converter unless noted:
 
+- Medium, source builds (not the converter, issue #235): a Qt Quick app cannot be built yet. `panpak build` does not collect the QML modules
+  of the image (`qt6/qml`), so the QML engine of the app finds no `import QtQuick` and the app does not start. Widget apps are not affected.
+
 - Fixed (defect 57): a symbolic link that points outside the AppImage (absolute, or climbing above the root) is left out by `convert` and listed in a note; `convert` stops with a clear error when it is the entry or a library that a program of the tree asks for. `pack` and `build` refuse such a link and say which one and how to correct it.
 - Medium: libraries in directories that only `AppRun` adds to `LD_LIBRARY_PATH`, or `$ORIGIN` neighbours (`libffmpeg.so`), reported missing.
-- Medium: DwarFS AppImages unsupported; entry taken from `usr/bin` only, symlinks not followed.
+- Medium: DwarFS AppImages compressed with another algorithm than zstd, and images other than squashfs 4 and DwarFS, are refused (since
+  2026-12-19 `convert` reads DwarFS with zstd; before, no DwarFS at all).
 - Medium: `AppRun` as entry loses `APPDIR` (Bitwarden, Simplenote).
 - Medium: AppImages that rely on system libraries that are absent (LMMS, OpenShot, Shotcut, OrcaSlicer, Nextcloud with KF6) must be told clearly at convert and at install, not crash at start.
-- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes `X-AppImage-Version=` or asks for `--version`); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
+- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes the version that the AppImage says, in a fixed order, or one made from the date of the conversion, PANPAK-FORMAT.md §7.9); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
 - Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
 
@@ -400,7 +542,7 @@ Start cost of the stale-lock search: scanning at every start took 38.8 ms agains
 
 During use, not only at the start: Obsidian with 50 windows of 20 MB each (opened through the debugging port, in a scope of 7 GB) kept nothing in `/tmp` or `/dev/shm` and did not crash. Not measured yet: an export in OpenShot and in Audacity; `tests/tmp_use.py` is the tool, and the next round on the VMs runs it.
 
-How much an app writes in the `/tmp` and `/dev/shm` of its view, to set the cap of `/tmp` (256 MiB, `view::TMP_SIZE`). Method: the harness starts each app once (fast mode); a sampler on the host reads, every 0.2 s, the files under `/proc/<pid>/root/tmp` and `/proc/<pid>/root/dev/shm` of the processes of the app (the ones with the seccomp filter of the inner stub, inside the view), in disk blocks; the maximum seen is kept. The runtime folder that the harness puts in `/tmp` is left out (on a desktop it is `/run/user/<uid>`). The script is not in the repository.
+How much an app writes in the `/tmp` and `/dev/shm` of its view, to set the cap of `/tmp` (256 MiB, `view::TMP_SIZE`; since 2026-12-16 the cap holds only where the shared `/tmp` of the app in the system's `/dev/shm` cannot be used, PANPAK-FORMAT.md §9.4). Method: the harness starts each app once (fast mode); a sampler on the host reads, every 0.2 s, the files under `/proc/<pid>/root/tmp` and `/proc/<pid>/root/dev/shm` of the processes of the app (the ones with the seccomp filter of the inner stub, inside the view), in disk blocks; the maximum seen is kept. The runtime folder that the harness puts in `/tmp` is left out (on a desktop it is `/run/user/<uid>`). The script is not in the repository.
 
 | App | `/tmp` | `/dev/shm` |
 |---|---|---|

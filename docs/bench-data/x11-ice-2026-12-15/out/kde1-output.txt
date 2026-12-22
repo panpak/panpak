@@ -1,0 +1,211 @@
+
+===== system
+$ date -Is
+2026-12-15T22:26:12+01:00
+[exit 0]
+$ uname -r
+7.2.15-300.fc45.x86_64
+[exit 0]
+$ sh -c . /etc/os-release; echo "$PRETTY_NAME"
+Fedora Linux 45 (KDE Plasma Desktop Edition)
+[exit 0]
+landlock ABI: 10
+$ rpm -q kernel plasma-workspace libICE libSM libxcb libX11 qt6-qtbase gtk4 gtk3 zenity kwrite xwininfo bubblewrap
+kernel-7.2.11-300.fc45.x86_64
+kernel-7.2.15-300.fc45.x86_64
+plasma-workspace-6.8.2-1.fc45.x86_64
+libICE-1.1.2-5.fc45.x86_64
+libSM-1.2.5-5.fc45.x86_64
+libxcb-1.17.0-8.fc45.x86_64
+libX11-1.8.13-3.fc45.x86_64
+qt6-qtbase-6.11.2-3.fc45.x86_64
+gtk4-4.24.1-1.fc45.x86_64
+gtk3-3.24.52-6.fc45.x86_64
+zenity-4.2.2-5.fc45.x86_64
+kwrite-26.08.2-2.fc45.x86_64
+xwininfo-1.1.7-2.fc45.x86_64
+bubblewrap-0.13.1-1.fc45.x86_64
+[exit 0]
+$ cat /proc/sys/user/max_user_namespaces
+15344
+[exit 0]
+06819941c4d035e17ba0b76b258daf4eab62664893802d65f614107a83c43b3d  panpak
+4249924394d0a9995d6c2221b2224ef07277c6d7203cc6d5bfe50f3b0be775eb  panpak-stub
+6ee612b
+decfa36fe82f83f3c47313a9869ab1acc9c25ada82b5fa0932a9a0d984504685  /home/user/panpak-bench/dn6/xwrap.py
+21ac26c21449e980b9210f245884ab379b542ab385866fc82aaa3adb3a9792d1  /home/user/panpak-bench/dn6/icev.py
+$ ldd /usr/bin/xwininfo (a pure xcb program: no libX11)
+libxcb-shape.so.0 libxcb.so.1 
+environment of the apps: the one of plasmashell (pid 1101), HOME and PATH replaced; X for the checks: env DISPLAY=:0 XAUTHORITY=/run/user/1000/xauth_frIrYe
+$ abstract X and ICE sockets listening (/proc/net/unix)
+@/tmp/.ICE-unix/1071
+@/tmp/.X11-unix/X0
+@/tmp/.X11-unix/X1
+[keygen exit 0]
+--- org.panpaktest.XQt: permissions: x11 = true network = true; entry: exec /usr/bin/python3 "$d/xwrap.py" "$1" env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9)
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.XQt (runtime 2)
+--- org.panpaktest.XGtk: permissions: x11 = true network = true; entry: exec /usr/bin/python3 "$d/xwrap.py" "$1" env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9)
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.XGtk (runtime 2)
+--- org.panpaktest.XXcb: permissions: x11 = true network = true; entry: exec /usr/bin/python3 "$d/xwrap.py" "$1" /usr/bin/xwininfo -root
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9)
+WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.XXcb (runtime 2)
+
+===== with the view
+kde-view-qt-A: window on the X server: 0x1400009 "KWrite": ()  1x1+0+0  +0+0
+0x1400005 "Qt Selection Owner for kwrite": ()  3x3+0+0  +0+0
+  | panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-view-gtk-A: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity")  344x270+788+382  +788+382
+  | panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2): Gdk-WARNING **: 22:26:24.735: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.portal.Error.NotAllowed: this app has no identity for the port
+kde-view-xcb-A: exit 0; 1 line(s) 'Window id'
+  | panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: /usr/bin/xwininfo -root
+  | xwininfo: Window id: 0x408 (the root window) (has no name)
+kde-view-qt-B: window on the X server: none
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-view-gtk-B: window on the X server: none
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2): Gdk-WARNING **: 22:26:46.805: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.portal.Error.NotAllowed: this app has no identity for the port
+  | (zenity:2): Gtk-WARNING **: 22:26:46.807: Failed to open display
+kde-view-xcb-B: exit 1; 0 line(s) 'Window id'
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: /usr/bin/xwininfo -root
+  | /usr/bin/xwininfo: error: unable to open display ":0"
+kde-view-qt-C: window on the X server: 0x1400009 "KWrite": ()  1x1+0+0  +0+0
+0x1400005 "Qt Selection Owner for kwrite": ()  3x3+0+0  +0+0
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-view-gtk-C: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity")  344x270+788+382  +788+382
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2): Gdk-WARNING **: 22:27:08.960: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.portal.Error.NotAllowed: this app has no identity for the port
+kde-view-xcb-C: exit 0; 1 line(s) 'Window id'
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: /usr/bin/xwininfo -root
+  | xwininfo: Window id: 0x408 (the root window) (has no name)
+
+===== without the view (user.max_user_namespaces=0)
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+kde-noview-qt-A: window on the X server: 0x1400009 "KWrite": ()  1x1+0+0  +0+0
+0x1400005 "Qt Selection Owner for kwrite": ()  3x3+0+0  +0+0
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-noview-gtk-A: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity")  344x270+788+382  +788+382
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+kde-noview-xcb-A: exit 0; 1 line(s) 'Window id'
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap A: landlock ABI: 10
+  | xwrap A: DISPLAY it got: :0
+  | xwrap A: exec: /usr/bin/xwininfo -root
+  | xwininfo: Window id: 0x408 (the root window) (has no name)
+/home/user/panpak-bench/dn6/common.sh: line 37:  2862 Aborted                    (core dumped) setsid "${E[@]}" HOME=$H PATH=/usr/bin:/bin $H/.local/bin/$id $c > $W/out-$tag.txt 2>&1 < /dev/null
+kde-noview-qt-B: window on the X server: none
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-noview-gtk-B: window on the X server: none
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2915): Gtk-WARNING **: 22:27:53.224: Failed to open display
+kde-noview-xcb-B: exit 1; 0 line(s) 'Window id'
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap B: landlock ABI: 10
+  | xwrap B: DISPLAY it got: :0
+  | xwrap B: scope: Landlock scope of abstract Unix sockets on
+  | xwrap B: exec: /usr/bin/xwininfo -root
+  | /usr/bin/xwininfo: error: unable to open display ":0"
+kde-noview-qt-C: window on the X server: 0x1400009 "KWrite": ()  1x1+0+0  +0+0
+0x1400005 "Qt Selection Owner for kwrite": ()  3x3+0+0  +0+0
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: env QT_QPA_PLATFORM=xcb /usr/bin/kwrite
+kde-noview-gtk-C: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity")  344x270+788+382  +788+382
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
+  | (zenity:2999): dconf-CRITICAL **: 22:28:15.436: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2999): dconf-CRITICAL **: 22:28:15.437: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+kde-noview-xcb-C: exit 0; 1 line(s) 'Window id'
+  | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+  | xwrap C: landlock ABI: 10
+  | xwrap C: DISPLAY it got: :0
+  | xwrap C: scope: Landlock scope of abstract Unix sockets on
+  | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
+  | xwrap C: exec: /usr/bin/xwininfo -root
+  | xwininfo: Window id: 0x408 (the root window) (has no name)
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]

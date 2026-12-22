@@ -259,6 +259,11 @@ gvfs = false                   # §3.1.5: the file services of the system (GVfs)
 printing = false               # §3.1.5: print on the printers set up on this computer, through the print filter of the router
 remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
 inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
+host = "never"                 # §3.1.14: "never" (the default) or "always": the app asks to run with full access to the computer
+home = "ro"                    # §3.1.14: the whole home folder, "ro" or "rw", with start-up places read-only and places of keys hidden
+processes = false              # §3.1.14: see the programs of the person, with their command lines, and end them
+host_files = "ro"              # §3.1.14: read the disks the person connects and the shared folders of the system
+ssh_agent = false              # §3.1.14: use the SSH agent of the person, without reading the keys
 
 [[permissions.home_paths]]     # last resort, §3.1.2: a fixed path in the home folder
 path = ".config/editor"        # relative to the home, no ".."
@@ -305,6 +310,7 @@ converted_from = "Foo-1.0-x86_64.AppImage"
 version = "1.0"                    # version declared at conversion time
 sha256 = "<64 hex>"                # SHA-256 of the original converted file
 signed_by_upstream = false         # always false: the upstream author did not sign
+update_info = "zsync|https://example.org/Foo-x86_64.AppImage.zsync"  # optional: where the original is updated, §3.1.15
 ```
 
 ### 3.1.1 Field rules [NORMATIVE]
@@ -337,6 +343,7 @@ no control character and no NUL.
 | `origin.converted_from` | Like `app.name`, and without `/` |
 | `origin.version` | Like `app.name`, at most 64 bytes |
 | `origin.sha256` | 64 lowercase hexadecimal digits |
+| `origin.update_info` | See §3.1.15 |
 | `update.url` | At most 2048 bytes, no byte %x00-20 or %x7F |
 | `permissions.sockets_allow` | Each item: 1 to 4096 bytes, no control character |
 | `permissions.home_paths` | At most 32 items, see §3.1.2 |
@@ -447,8 +454,8 @@ not created.
 (whenever the manifest has `xdg_dirs`) the file has a first line with `X-Panpak-Generated`, the granted folders at
 their real path, and every other key at `$HOME/`, which GLib, Qt and `xdg-user-dir` read as "not
 available". A file without that line is the user's and is left alone. In the isolated view
-(§9.2) the home folder is the private home of the app: it holds the app's own files, the empty mount points of what is
-mounted into it, and the granted folders; without the view the listing right is never given.
+(§9.2) the home folder is the private home of the app: it holds the app's own files, the links of the runtime to what is
+mounted for it (the granted folders among them, §9.2, "Mount points"); without the view the listing right is never given.
 
 **`desktop.schemes`.** URL schemes the app registers. Each is 1 to 32 bytes, starts with a
 lowercase letter and has only lowercase letters, digits, `+`, `.` and `-`. These are refused:
@@ -523,7 +530,7 @@ the app MUST be answered at once with HTTP 503. The cupsd is the socket named by
 `/run/cups/cups.sock`; when `CUPS_SERVER` is a path, the app gets `CUPS_SERVER=/run/cups/cups.sock`. A manifest that lists the socket of cupsd in `sockets_allow`
 gets that socket and no filter. The app cannot see the print queue, cancel a job (its own included), or add, change or remove a printer; a printer that libcups finds on
 the network but that is not set up is not one it can use (`panpak doctor` names them). `install` shows the permission as normal, with the sentence "Print on the printers
-set up on this computer", and asks nothing for it; an update that adds it counts it as a new permission. `convert` declares it when a file of the tree is libcups or an
+set up on this computer", and asks nothing for it; an update that adds it counts it as a new permission. `convert` declares it among the default permissions of a conversion (§7.9); before 2026-12-18 it declared it when a file of the tree is libcups or an
 ELF file of the tree needs it. The reasons and the comparison with Flatpak are in `docs/PRINTING.md`.
 
 **`permissions.remote_desktop`** (boolean, default false; a critical field). The app may control the keyboard and the mouse (pointer and
@@ -672,6 +679,7 @@ or `QT_PLUGIN_PATH` needs a shell script as its entry, which works the path out 
 | `XCURSOR_PATH` | path list | cursor themes the app ships |
 | `GSETTINGS_BACKEND` | `keyfile`, `memory` | settings in a file of the private config folder, because dconf is not reachable from the sandbox |
 | `GDK_BACKEND` | `wayland`, `x11`, `wayland,x11`, `x11,wayland` | the display protocol of GTK |
+| `SDL_VIDEODRIVER` | `wayland`, `x11`, `wayland,x11`, `x11,wayland` | the display protocol of SDL |
 | `QT_QPA_PLATFORM` | `wayland`, `xcb`, `wayland;xcb`, `xcb;wayland` | the display protocol of Qt |
 | `GTK_A11Y` | `none` | no accessibility bus (the filtered bus does not carry it) |
 | `ELECTRON_OZONE_PLATFORM_HINT` | `auto`, `wayland`, `x11` | the display protocol of Electron |
@@ -713,7 +721,10 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 | `packed_by` | text | the tool that made the package. Informative |
 
 The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
-`update` and `provenance` are not. A new section MUST be classified before a Reader can read it. Both the client (`install`, `update`, `doctor`) and
+`update` and `provenance` are not. A new section MUST be classified before a Reader can read it. A critical field MAY have a closed list of values
+(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
+implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. A value
+reserved for a later version (`permissions.host_files = "rw"`, §3.1.14) is refused in the same way. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
 only a newer client understands.
 
@@ -768,7 +779,8 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   app is told that it failed, and **the person is told too, in the way that fits the app** (a notification for a program with windows, one line on the
   standard error for the other; at most once in 20 seconds, whatever the number of links): "<App> is in protected mode: links do not open until you
   update." The addresses of every kind are refused (the ones that are ever allowed are `http`, `https` and `mailto`; §9.3). Without an isolated view the
-  app can run the `xdg-open` of the system itself, so the addresses are not stopped in that case;
+  app can run the `xdg-open` of the system itself, and with the whole session bus it can call the opener of the session, so the addresses are not
+  stopped in those cases;
 - the person is told at every start, in the way that fits how the app was started, and never has to type a command to answer:
   - a program with windows (its package has a window class or icons, or asks for X11), started from the menu or from a terminal: a desktop
     notification with the text and, **only when an update that fixes the problem is ready**, one button "Update now"; the press counts only when the signal
@@ -783,6 +795,29 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   for any; "No" changes nothing; "Yes" updates. Without a window tool the question is a notification with two buttons (§6.10); with no notification service and no portal either, nothing is accepted and the person is told;
 - the menu of the app has, while the mode lasts, the action "Turn the internet back on…" (and "Turn the internet off again…" when it is on), with a
   window that explains the risk;
+- **the texts say only what the mode keeps away from that app on this system.** An app that runs without isolation can reach other programs of the
+  computer, which have the internet and the files (THREAT-MODEL.md KL-4): a package converted from an AppImage without the isolated view (§7.9), and,
+  in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
+  above, but for such an app no text says that it is kept off the internet or from starting the program files it downloads: the texts say that it runs without
+  isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
+  window of the risk says the same. In the view, the texts say that the app is kept off the internet and from starting the program files it
+  downloads (§3.1.8 says what still runs) only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
+  is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a
+  new one too, counts as a way to programs on this computer that can reach the internet (the files chosen and the files given at the start, which every
+  app has where the document portal runs, so that there no app is told that it runs without internet, and the portal counts as running when the runtime
+  folder is not set or not absolute or its folder cannot be looked at; a folder of the person or a path of the home, also read-only, X11, the file services, a local
+  service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from starting the program files it downloads, they say that it can reach
+  other programs on this computer that can reach the internet. A start that opens a file that the app may change is told the same, without the
+  document portal too: the file, and with a rename the right to write in its folder, are given to the app directly (the runtime takes only a
+  regular file for the file it opens directly, `--panpak-open`, as `panpak open` does). A start while another copy of the app runs is told the
+  same: one router serves all the copies, and a copy that runs may not be kept in (with such a file, or with the internet back on); the start
+  tests the lock that the copies hold while they run, without waiting, and a lock that cannot be looked at counts as a copy, a missing lock file
+  as none. A copy counts from when it holds the lock, after its own notice and questions (THREAT-MODEL.md lists the copies the test does not see). A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
+  on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
+  only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
+  was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:
+  from a package of the app, signed with the key of the app, that the client sees (above), and `convert` carries the floor of the package it
+  continues (`--previous`, or else the installed package of the app signed with the same key);
 - the state is shown in `panpak list`, `panpak doctor` and as JSON by `panpak protected --json [<app-id>]` (the state, whether an update is ready and the
   permissions it asks for, the actions the person has, and the texts in the language of the person); the actions are `panpak protected-action <update |
   internet-on | internet-off>`. The commands `panpak update` and `panpak allow-internet` stay for scripts and are not what a message tells a person to
@@ -868,6 +903,83 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
+
+### 3.1.14 Outside the isolation [NORMATIVE]
+
+Five critical fields of `[permissions]` for programs that need more of the computer than an isolated app: a file manager, a system
+monitor, a shell, a terminal, a development environment. Each is shown by `install` and `update` with the level and the sentence below, and an
+update that adds one, or raises one, counts it as a new permission. A package that declares them still has what its other permissions give whenever it
+runs in the isolated view. `convert` never writes them.
+
+**`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
+with full access to the computer, like a program installed by the system. The person decides at the first start of the app, with a question
+whose default answer is No; with No the app still starts, isolated, in the wide view (below). The values are a
+closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
+refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
+that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
+with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
+
+`install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
+computer, like a normally installed program. You will be asked at its first start.", the first line of the summary begins with "No
+isolation" (where apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
+because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
+shown at the same level, with a sentence of its own (§7.9).
+
+**The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
+read-only, and the places of passwords and keys hidden. The list of these places belongs to the runtime and starts from the places that
+`home_paths` refuses (§3.1.2); a runtime MAY add places to it and MUST NOT take any away.
+
+**`permissions.home`** (`"ro"` or `"rw"`; absent means none; a critical field). The app sees the wide view: with `"rw"` it reads, changes and
+deletes the files of the home folder, with `"ro"` it reads them. Any other value is a malformed field. `install` and `update` MUST show
+`"rw"` at the level High risk with the sentence "Read, change and delete the files of your home folder, except keys and start-up files", and
+`"ro"` at the level High risk with "Read the files of your home folder, except keys". Going from `"rw"` to `"ro"` is not new.
+
+**`permissions.processes`** (boolean, default false; a critical field). The app sees the programs of the person, with their command lines,
+and can end them, as a system monitor does; it still cannot trace them or read their memory (§9.8). `install` and `update` MUST show it at the
+level High risk with the sentence "See the programs you run, with their commands, and end them".
+
+**`permissions.host_files`** (`"ro"`; absent means none; a critical field). The app reads the disks that the person connects and the shared
+folders of the system: `/mnt`, `/media`, `/run/media` and `/srv`, read-only. `"rw"` is reserved for a later version: a Reader MUST refuse it
+with "update panpak". Any other value is a malformed field. `install` and `update` MUST show it at the level Attention with the sentence "Read
+the disks you connect and the shared folders of the system".
+
+**`permissions.ssh_agent`** (boolean, default false; a critical field). The app may use the SSH agent of the person (`SSH_AUTH_SOCK`): it
+connects to servers with the keys of the person without reading them. `install` and `update` MUST show it at the level High risk with the
+sentence "Use your SSH keys to connect to servers, without reading them".
+
+*Implementation.* This version of the runtime reads, checks and shows these five fields, and does not give what they describe yet: a package
+that declares them starts as one that does not, isolated and with less access, never with more. The question at the first start, the wide
+view and the start outside the view come with the next versions (decision 0012).
+
+### 3.1.15 Where the original file is updated [NORMATIVE]
+
+`origin.update_info` (optional) says where the author of the original AppImage publishes its updates, in the form of the AppImage
+specification for the `.upd_info` section of its runtime: a type, then its fields, separated by `|`. `panpak convert` writes it from that
+section, or from `--update-info` when the person who converts gives it (it then takes the place of the section), and leaves it out, with a
+note, when the text of the section does not follow the rules below. Only a converted package has it (§7.9).
+
+- The text is 1 to 1024 bytes of printable ASCII without a space (%x21-7E), and has at least two fields. The type, the first field, is 1 to
+  32 of `a-z`, `0-9` and `-`.
+- `zsync|<address>`: exactly two fields; the address starts with `https://`, and its host (up to the first `/`, `?` or `#`) is a name of
+  two or more labels of 1 to 63 of `A-Z`, `a-z`, `0-9` and `-`, separated by `.`, and the last label starts with a letter. So there is no
+  user, no port, no final dot (it leaves an empty label) and no IP address, in any of its forms (`127.0.0.1`, `127.0x1`, `[::1]`).
+- `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`: exactly five fields. The owner, the repository and the tag are 1 to 100 of `A-Z`,
+  `a-z`, `0-9`, `.`, `_` and `-` (the tag `latest` names the newest release); the file is 1 to 200 of the same and `+` and `*` (`*` stands
+  for any text) and ends with `.zsync`; none of the four starts with `.`.
+- `electron-builder|github|<owner>|<repository>`: exactly four fields; the owner and the repository follow the rule of
+  `gh-releases-zsync`. `electron-builder|generic|<address>`: exactly three fields; the address follows the rule of `zsync`. Another
+  provider is a break of the rules. These name where an Electron app built with electron-builder looks for its updates
+  (`resources/app-update.yml` in its tree: the provider, and the owner and repository or the address); its AppImage has no `.upd_info`
+  (Super Productivity 20.4.0 and tldraw, 2026-12-19). `convert` does not read that file yet: the type is named now, before the format is frozen, so that
+  a later version can write it without a new type, and `--update-info` gives it today.
+- A Writer (`convert`, `pack`, `resign`) MUST NOT sign a manifest whose `origin.update_info` breaks a rule above (`PANPAK-E0007`).
+- A Reader MUST NOT reject a package because its `origin.update_info` breaks a rule above: it ignores the field, and `inspect` and
+  `doctor` say that it was ignored and which rule it breaks, without showing the text. So a later version can widen the rules of a type
+  without old Readers refusing its packages. A text of a type that is not named above is kept and not used, so that a later version can
+  name more types; `[origin]` is not a critical section, and a Reader that does not know this key ignores it.
+
+This version of the format gives the field no effect beyond `inspect`, which shows it: nothing follows it, nothing is downloaded from it,
+and it gives no trust. The signature of the package says only that the converter wrote it.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -992,10 +1104,10 @@ explicit option (`--accept-new-permissions` in `panpak`). A generic
 accept them: with `--yes` and new permissions the client stops with an
 error that names the explicit option.
 
-`install` and `update` MUST also print a warning when the app is not
-isolated from local sockets: on a kernel without Landlock V9 (D-Bus,
-ssh-agent and gpg-agent sockets cannot be blocked), when the manifest lists a
-D-Bus socket, and when it asks for X11 (abstract sockets stay open).
+`install` and `update` MUST also say, in the isolated view, when the app is not isolated from local
+sockets: the row of the bus when the manifest lists a D-Bus socket, and a warning when it asks for X11
+or the kernel is below Landlock V6 (abstract sockets stay open). Without the isolated view they print
+no warning about sockets: there the level of the app says it (§9.2).
 
 ### 3.4 Update HTTP transport [NORMATIVE]
 
@@ -1342,8 +1454,8 @@ waiting, applies and says so on standard error, or leaves the update for later (
 
 `panpak background [--force] [--exit] <app id>` is the job of one app. It is started in two ways, always detached (its own session), at the lowest CPU priority (nice 19) and I/O class (idle):
 
-- **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<id>/lock`) can be
-  taken, no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
+- **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<h>/lock`, §9.2) can be
+  taken, and no copy of an older runtime holds the lock where that runtime put it (`$XDG_RUNTIME_DIR/panpak/<id>/lock`), no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
   permissions waits), repairs the files that were found damaged (this may use the network), and then does the rest of the job if it is due.
 - **At the start of an app** when `apps/<id>/update-state` says the daily job is due (`next_check` is in the past, or there is no file, or `needs_stamp` is not the
   one of this panpak; one small read), 20 s after the start, for the app that never ends.
@@ -1442,7 +1554,7 @@ time (a lock on the file) waits for the answer. At the next start of the app the
 standard error with the command (`panpak rollback <id>`); a file about another version, or a question that has no last good version to go back to, is dropped. `panpak rollback` ends the
 question. With no window tool, no notification service, no portal and no bus, the question stays pending and only the line is shown. The action "Uninstall" is not kept: with no answer nothing is removed.
 
-*An app that did not start.* Every start of an installed app that fails the way §6.10 counts (an exit status other than 0, or a fatal signal, within the 20 seconds) MUST tell the person, with no question and nothing to type, in a notification titled `<name> didn't start` whose body is the reason in the words of the client: the app closed right after starting (with the error code), the app crashed (a fatal signal, or the status 128 plus a signal that is not SIGKILL), or the app was stopped by the system (SIGKILL, or the status 137). When the client itself stops the start before the app runs (the signature does not verify, a requirement of the manifest's `[host]` is not met, a permission is refused, the files of the app are missing from the store: an error of the client on a plain start of an installed app, with no flag of the stub that starts with `--panpak-`, such as `--panpak-open` with a file), the same notification is shown and its body is the first line of that error text (`PANPAK-Exxxx: ...`), without paths and control characters, at most 200 characters, with no button (there is no log of that start) and with nothing counted as a failed start of the version. What fails inside the view, after the app's own process is made (the Landlock or seccomp set-up of the inner stub, the set-up of bubblewrap), is not told this way: it ends the process with the status 1 and is seen as the app closing right after starting ("error code 1"), with the standard error in the log, and it is counted as a failed start. The reason MUST NOT be taken from what the app printed. Each failed start sends its own notification: a client MUST NOT try to replace a notification of another process (the desktop may refuse it: GNOME Shell 51 accepts a new `replaces_id` only from the process that made the notification, while it is alive). The notification carries the hint `transient`, so that the desktop shows it and does not keep it in its list, and the question of the second failure in a row (above) is not next to a second notification. At the second failure in a row with a version that worked the question is asked, and its sentence is preceded by the same reason. The client keeps the last 16 KiB of the standard error of the failed start in `apps/<id>/last-start.log` (mode 0600, because it can hold personal data; written to a temporary file and renamed; in a folder that the app cannot write; emptied at each start; removed with the app) when the standard error of the start is not a terminal, and the notification then has the button "Show details" (only when that file was written: an app that wrote nothing gives a notification without it), which opens that file. The process that shows the notification MUST get the log of its start open from the client that wrote it, for reading only (the client opens it again read-only through the descriptor that wrote it, checks that it is the same file, and closes the descriptor that can write; when that is not possible, for example without `/proc`, the log is still kept and the notice has no button), not look it up by name: a start that follows at once empties the file of that name, and the notice of the first start would lose its button. When the file of that name is no longer the log of its start, the button opens a copy of it, `apps/<id>/shown-start.log` (made only after the click, with the same rules: mode 0600, a temporary file and a rename, never through a link; removed with the app). The file begins with a line of the client's own, so that what opens it never sees, as the start of the file, bytes that the app chose; it is created new (never through a link) with the mode 0600. The standard error of the app goes on to where it went before: the client copies every byte at once and never holds the app back. When the standard error is a terminal the client captures nothing, writes the reason there, and shows no notification that the app did not start. The question of the second failure in a row is not held back by this: a start from a terminal that is the second failure of a version, with an earlier version that worked, still shows the question of the kept versions (it did so before this notice existed; a known defect, to be dealt with in step 14, the programs of the terminal). With no notification service nothing is shown and the log stays.
+*An app that did not start.* Every start of an installed app that fails the way §6.10 counts (an exit status other than 0, or a fatal signal, within the 20 seconds) MUST tell the person, with no question and nothing to type, in a notification titled `<name> didn't start` whose body is the reason in the words of the client: the app closed right after starting (with the error code), the app crashed (a fatal signal, or the status 128 plus a signal that is not SIGKILL), or the app was stopped by the system (SIGKILL, or the status 137). When the client itself stops the start before the app runs (the signature does not verify, a requirement of the manifest's `[host]` is not met, a permission is refused, the files of the app are missing from the store, the lock of the app stays held: an error of the client on a plain start of an installed app, with no flag of the stub that starts with `--panpak-`, such as `--panpak-open` with a file; `PANPAK-E2011` (§7.9), `PANPAK-E2012` (§9.4), `PANPAK-E3003` and `PANPAK-E3004` (§9.2), whose first lines hold no file name, are told for such a start too), the same notification is shown and its body is the first line of that error text (`PANPAK-Exxxx: ...`), without paths and control characters, at most 200 characters, with no button (there is no log of that start) and with nothing counted as a failed start of the version. What fails inside the view, after the app's own process is made (the Landlock or seccomp set-up of the inner stub, the set-up of bubblewrap), is not told this way: it ends the process with the status 1 and is seen as the app closing right after starting ("error code 1"), with the standard error in the log, and it is counted as a failed start. The reason MUST NOT be taken from what the app printed. Each failed start sends its own notification: a client MUST NOT try to replace a notification of another process (the desktop may refuse it: GNOME Shell 51 accepts a new `replaces_id` only from the process that made the notification, while it is alive). The notification carries the hint `transient`, so that the desktop shows it and does not keep it in its list, and the question of the second failure in a row (above) is not next to a second notification. At the second failure in a row with a version that worked the question is asked, and its sentence is preceded by the same reason. The client keeps the last 16 KiB of the standard error of the failed start in `apps/<id>/last-start.log` (mode 0600, because it can hold personal data; written to a temporary file and renamed; in a folder that the app cannot write; emptied at each start; removed with the app) when the standard error of the start is not a terminal, and the notification then has the button "Show details" (only when that file was written: an app that wrote nothing gives a notification without it), which opens that file. The process that shows the notification MUST get the log of its start open from the client that wrote it, for reading only (the client opens it again read-only through the descriptor that wrote it, checks that it is the same file, and closes the descriptor that can write; when that is not possible, for example without `/proc`, the log is still kept and the notice has no button), not look it up by name: a start that follows at once empties the file of that name, and the notice of the first start would lose its button. When the file of that name is no longer the log of its start, the button opens a copy of it, `apps/<id>/shown-start.log` (made only after the click, with the same rules: mode 0600, a temporary file and a rename, never through a link; removed with the app). The file begins with a line of the client's own, so that what opens it never sees, as the start of the file, bytes that the app chose; it is created new (never through a link) with the mode 0600. The standard error of the app goes on to where it went before: the client copies every byte at once and never holds the app back. When the standard error is a terminal the client captures nothing, writes the reason there, and shows no notification that the app did not start. The question of the second failure in a row is not held back by this: a start from a terminal that is the second failure of a version, with an earlier version that worked, still shows the question of the kept versions (it did so before this notice existed; a known defect, to be dealt with in step 14, the programs of the terminal). With no notification service nothing is shown and the log stays.
 
 *Privacy.* The outcomes never leave the computer: they are a few numbers in a file of the store, read by the client and the runtime, and no client sends them anywhere. The file
 is not trusted for anything but this question: a damaged or edited file can make the question appear or not appear, and it changes no version.
@@ -1479,14 +1591,17 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      (`ld-linux*`, `libc`, `libm`, `libdl`, `librt`, `libpthread`,
      `libresolv`, `libutil`, `libanl`, `libBrokenLocale`, `libmvec`,
      `libthread_db`, `libcidn`, `libnss_*`), the graphics libraries that must match the driver (`libvulkan`, `libgbm`, `libdrm`, `libdrm_*`,
-     `libxcb-dri3`, `libnvidia-*`), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
+     `libxcb-dri3`, `libnvidia-*`), `libxcb.so.1` (the X11 client library: the runtime chooses how an app with `x11` reaches the display
+     from the system's copy, §9, so the process uses that copy; a start script can still put the folders of the app first, so §9 reads the
+     app's copies too), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
      host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
      `eglGetDisplay` fail). Two exceptions, for a package that carries them in its reserved folders: the glibc family of `.panpak/glibc/` and the
      Wayland family of `.panpak/wayland/` follow §7.7, which chooses one side for the whole family, so that the process still has one copy.
      A copy of these libraries anywhere else in the tree keeps the rule of this list. An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
      `libgbm.so.1`, `libdrm.so.2`, `libdrm_amdgpu.so.1`, `libdrm_intel.so.1`, `libxcb-dri3.so.0` and the three Wayland libraries were found by
      `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the raw files in `docs/bench-data/glvnd/`,
-     test 6); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
+     test 6); `libxcb.so.1` was found on default installs of Ubuntu 24.04.5, Ubuntu 26.04.1 and Fedora 45 KDE (2026-12-19,
+     `docs/bench-data/libxcb-path-2026-12-19/`); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
      1b. *The system preferred, the package as the fallback*: the libglvnd family (`libGLdispatch.so.0`, `libGL.so.1`, `libGLX.so.0`,
      `libOpenGL.so.0`, `libEGL.so.1`, `libGLESv1_CM.so.1`, `libGLESv2.so.2`), the only one on this list. It is atomic, with its own order.
      "The system has the complete family" means: the system has `libGLdispatch` and every member that the package carries or asks for. Then all
@@ -1632,7 +1747,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
   an installed package and again when the package, the kernel or the library
   inventory changes (it is cached in the store); it is not part of the package,
   so the format does not change. Before this rule the host won in world H.
-- **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree): everything in the bundle comes
+- **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree; a converted tree whose glibc the system's is
+  enough for is not in world B, §7.9): everything in the bundle comes
   from the bundle, loader included (`ld-linux` run with
   `--library-path`). A package made by `panpak build` is never in world B: its glibc is the family of §7.7. The glibc family (loader+libc+libm+...) is
   atomic: mixing builds dies with `GLIBC_PRIVATE` or
@@ -1833,10 +1949,11 @@ made at the time and never stored, and refuses a signed document that is not of 
 
 ### 7.4 The tree at `/t` and the interpreter of a program [NORMATIVE]
 
-**The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree at its
-real path. It is a fixed path, the same for every version and every start, while the real path changes with the root of the tree and with the home of the
-user. The link adds no access: it leads to the same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still
-resolve from the real path. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) the runtime gives no `/t`.
+**The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree where the
+view mounts it (its real path, or the same path below `/panpak/home` when the store is in the home folder, §9.2). It is a fixed path, the same for every
+version and every start, while the real path changes with the root of the tree and with the home of the user. The link adds no access: it leads to the
+same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still resolve, as the farm is mounted beside it in the
+same way. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) the runtime gives no `/t`.
 
 **What uses it.** Some AppImages name the loader of the C library that they carry by a path relative to the working folder (`PT_INTERP` =
 `.//usr/lib64/ld-linux-x86-64.so.2`: GIMP 3.2, 130 programs of 139): the kernel finds the loader only when the program is started from the root of the
@@ -1874,11 +1991,13 @@ directory". The runtime finds those programs only on a start without the view: i
 a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree, except `/t/.farm/loader`,
 which the runtime makes. `convert` says how many interpreters it rewrote.
 
-**The isolated view is required for every built package.** Every program of a package made by `panpak build` has its interpreter under `/t/`, so the
-rule above applies to all of them: such a package does not start on layer 3 of §9.2, on any system, also where the system's glibc would be
-enough. When the view does not work on the machine, `install` and `update` MUST say so for such a package at the end, only when they succeeded, in a
-warning and not a refusal: the package is installed, and the warning MUST say that the app cannot start yet because it needs a permission from the
-system, and that `panpak doctor` tells how to give it. `doctor` says it for each such app, with why the view is missing and what makes it work; the start refuses with `PANPAK-E2009`.
+**The isolated view is required for every package that is not converted.** Every program of a package made by `panpak build` has its interpreter
+under `/t/`, so the rule above applies to all of them, also where the system's glibc would be enough; and a package without `[origin]`, built or
+packed by hand, does not start without the view in any case (§9.2). When the view does not work on the machine, `install` and `update` MUST say so
+for such a package at the end, only when they succeeded, in a warning and not a refusal: the package is installed, and the warning MUST say that the
+app cannot start yet because it needs a permission from the system, and that `panpak doctor` tells how to give it. `doctor` says it for each such
+app, with why the view is missing and what makes it work (with `--details`, how many programs name their loader under `/t/`); the start refuses with
+`PANPAK-E2009`.
 
 ### 7.5 The environment of a start script, recorded at the first start [NORMATIVE for the runtime; no field of the format]
 
@@ -1893,7 +2012,8 @@ recorder) writes on a pipe what it was given (the file it is, the name it was ru
 runs. Just before the script runs, the runtime's stub in the view writes a start mark on the pipe: a probe without the mark failed before any code of the app
 ran. A probe that does not end within 20 seconds is ended. Then the start goes on.
 
-**What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all, and a Reader MUST apply these rules:
+**What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all (with the one exception at the end of the
+list), and a Reader MUST apply these rules:
 - exactly one program ran, and it is a `program` of `.panpak/modules`; it is run by the name the script used when that is a path of the tree that leads to the
   same file (a link such as `usr/bin/org.gimp.GIMP.Stable`), else by its own path;
 - the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
@@ -1901,7 +2021,8 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
   toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
   away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `PULSE_SERVER` (§9.1), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
-  `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
+  `APPIMAGE`, `ARGV0`; the start script itself gets `APPDIR`, the root of the tree, and never the other three, §7.9 "The start of the original
+  file") and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
 - the lists the runtime extends with folders of its own (`PATH`, `XDG_DATA_DIRS`): only folders of the tree put in front of the value of the start are taken;
@@ -1909,14 +2030,24 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - `APPDIR` only when it is the root of the tree;
 - never taken either: the ways to the session that the runtime gives or takes away (`DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS`, `AT_SPI_BUS_ADDRESS`,
   `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID`, `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`, `BROWSER`);
-- any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no `.` or `..`
-  name; a plain word is taken as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
+- any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no empty
+  name and no `.` name; a `..` name is taken only when the path, normalized, stays in the tree at each step, and every name it steps back over, and
+  every name before it below the tree, is a folder of the tree and not a link (ScreenCloud 1.6 sets `PYTHONHOME=<tree>/usr/local/bin/..`), so the
+  kernel goes where the normalized path says; the tree is read-only once installed, so the answer holds at later starts; a plain word is taken
+  as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
   at the next starts); a variable the script removed is removed;
 - `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>` for each entry of its list (the entries are separated by `:`), and only the folder is a path. Each
   entry is checked with its separators: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control character (letters, digits
   and `/._-` only, no `..` name), and a folder of the tree as above;
 - a name of letters, digits and `_`, values of at most 32 KiB with no control character, at most 512 variables, at most 1 MiB in all.
-One value that breaks a rule refuses the record.
+One value that breaks a rule refuses the record, with one exception: a variable of the rule "any other variable" whose value, or an entry that the
+script put in front of its value, has a path outside the tree (an AppImage script may set `FONTCONFIG_FILE=/etc/fonts/fonts.conf`,
+`GIO_MODULE_DIR=/usr/lib/gio/modules` or `PYTHONPATH=/usr/lib/python3:$PYTHONPATH`) is left out alone, as if the script had not set it, and the
+rest of the record is taken. At every start with the record the runtime says on standard
+error which variable it left out and its value. A value outside the tree that breaks another rule (`PATH`, `XDG_DATA_DIRS`, `APPDIR`, a folder of
+`G_RESOURCE_OVERLAYS`) still refuses the record. The reason: one path of the system in a script, which the program would also find without it,
+cost the whole record (FreeCAD 26.3, 2026-12-18), and leaving it out gives the program nothing that the rules above refuse. The record has
+version 3 since this rule; a record of an older version is not read, and the next start probes again.
 
 **The libraries, when the script set `LD_LIBRARY_PATH`.** A start with the record has the library path of the runtime alone. When the script set
 `LD_LIBRARY_PATH` (a value that is not empty and is not the one it was started with), the runtime MUST check, once per version, before the record is kept,
@@ -2225,22 +2356,151 @@ here, so that they can go together with `convert`:
 - **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
   Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
   Qt whenever it carries the core, and the same lack is an error.
-- **The app's own sandbox (§3.1.13).** `panpak convert` never writes `permissions.inner_sandbox`: the person who converts declares it in the
-  permissions file (`--permissions`), and checks that the app does not turn its own sandbox off (`--no-sandbox` in its start, `sandbox:
-  false` in an Electron app), which a conversion in one pass cannot read. For an app that does, the key opens its shapes for nothing, the
-  app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
-- **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
-  `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
-- **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
-  has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
-  start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
-  environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
-- **The version of the app.** `--version` gives it. Else `convert` reads `X-AppImage-Version=` of the desktop file: a value that starts with a
-  digit, or with `v` and a digit (the `v` is dropped), up to the first character that is neither a digit nor a dot, without dots at the end
-  (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). Without such a value `convert` stops and asks for `--version`
-  (`PANPAK-E5002`). `Version=` is the version of the Desktop Entry specification, never of the app, and is not read; AppStream releases are not
-  read either (in the test AppImages they were missing or old in most cases), and the program is never run to ask its version. A built package
-  writes its version in `[app]` itself.
+- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` writes `inner_sandbox = "chromium"` when the AppImage carries a
+  Chromium browser: a regular file named `chrome-sandbox` (the helper of Chromium's own sandbox), and no Electron app, that is no path that
+  ends with `resources/app.asar` or `resources/app` (Electron apps carry their own `chrome-sandbox` next to it; Thorium 138 is a browser, and
+  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, read from their files, 2026-12-19). The app gets the shapes of the
+  browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
+  such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
+  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
+  drops it from the arguments of `Exec=` in every spelling that Chromium reads (`--no-sandbox`, `-no-sandbox`, with or without `=value`); an `AppRun` that passes it itself cannot be seen by a conversion in one
+  pass, and then `inspect` says "off, turned off by the app" (§9.10). With
+  `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
+  the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
+  start, `sandbox: false`), which a conversion in one pass cannot read; for an app that does, the key opens its shapes for nothing, and
+  `inspect` says "off, turned off by the app" (§9.10).
+- **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
+  starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
+  `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
+  fixed arguments (Heroic 2.22.4: `AppRun --no-sandbox %U`), `convert` makes `bin/.panpak-exec` instead, which sets `APPDIR` in the same way
+  and passes them first; the arguments of an `Exec=` that names another program are not used, as the AppImage does not use them. The values a
+  start script gets: `APPDIR` is the root of the tree, whatever the caller had; Panpak never gives `APPIMAGE` (it would name a file that does
+  not exist, and an app that sees it may try to update or integrate itself), `ARGV0` or `OWD` (they describe one start of the AppImage
+  launcher); the record of §7.5 never takes them. `--entry` chooses another start, and `doctor <app>` says which one an installed conversion
+  has. The reason: the `AppRun` prepares what the program needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader, GIMP's
+  sets the paths of its Python plug-ins), and the rules that guessed a better start from the files (the program of `Exec=`, a script next to
+  `<name>.bin`, an `AppRun` that runs `systemd-run`) are gone: the measure of the 39 AppImages on Fedora Silverblue 45 and Bluefin 44
+  (2026-12-19) started more of them from the `AppRun` with the rules below than with those guesses: 28 and 29 of 39 alive after 30 s,
+  against 27 and 28 (a prototype of these rules; on Bluefin 15 apps ran again with it and 24 keep the result of an earlier prototype;
+  `docs/bench-data/appimage-parity-2026-12-19/`).
+- **A static start program.** An `AppRun` that is an ELF program without an interpreter (a static program, as sharun and the `AppRun` of
+  appimage-builder are) starts without `LD_LIBRARY_PATH` (§7.1): `bin/.panpak-run` unsets it, and `convert` says so. A static program reads
+  the variable only with its own glibc, and an old one stops before `main` on `$ORIGIN` (the static `AppRun` of bauh 0.10.7, built with
+  the glibc of Ubuntu 16.04, 2026-12-19); outside Panpak it gets no such value either. The programs it starts get the variable again only
+  if it sets one.
+- **The image of the AppImage.** The image starts where the ELF of the runtime ends (the end of its table of section headers), as the runtime
+  of the AppImage finds it; nothing else of the runtime is read but the `.upd_info` section (§3.1.15). `convert` reads two kinds there:
+  squashfs 4 (blocks up to 1 MiB, the size of PrismLauncher 11) and DwarFS (format 2.3 to 2.5, blocks compressed with zstd or not at all;
+  VSCodium 1.143 and RPCS3 0.0.44 are DwarFS, 2026-12-19). Anything else is refused with what was found. The image is read as data, by
+  readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, unpacks at
+  most four times the bytes of the files plus 1 GiB in all (VSCodium and RPCS3 unpack 0.88 and 1.10 times, `docs/bench-data/dwarfs-unpack-2026-12-19/`), stops the list of the image at
+  1,000,000 entries, 128 names or 4096 bytes in a path, 256 MiB of paths, and 2^24 chunks counted for the sizes of the files (a file
+  met again is not counted again), refuses a name that is not one plain name or not UTF-8 and
+  a folder found twice, and a malformed image stops `convert` with an error, never a crash
+  (`third_party/dwarfs/PANPAK-CHANGES.md`).
+- **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
+  names in its output the one it took:
+  1. the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version
+     (`Inkscape-1.4.4.AppImage` gives `1.4.4`);
+  2. `X-AppImage-Version=` of the desktop file;
+  3. the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (at most 64 files of at most
+     1 MiB are read) whose name, `<id>` or `<launchable type="desktop-id">` names the desktop file that `convert` chose; its highest `<release
+     version=...>`.
+  Each value is read as a version when it starts with a digit, or with `v` and a digit (the `v` is dropped), up to the first character that is
+  neither a digit nor a dot, without dots at the end (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`), and only when it has a
+  dot and at most 64 bytes. The order, not the highest value: the name of the file is the one the author changes at each release, while an
+  AppStream file was often left behind (Krita 6.0.5 carries the one of 5.3.5, MuseScore 4.7.8 the one of 4.6.5) and a desktop file can carry
+  an unrelated number (bauh 0.10.7 says `X-AppImage-Version=089`), 2026-12-19. When none of the three says a version, `convert` makes one from
+  the time of the conversion, `0.YYYYMMDD.HHMMSS` in UTC, and says so: it grows at each conversion, and its form says that the version was
+  made, not declared; no field of the manifest says where the version came from. The version is the text that a person reads; what is newer
+  is decided by `[release].revision` (§3.1.10). `Version=` is the version of the Desktop Entry specification, never of the app, and is not
+  read, and the program is never run to ask its version. A built package writes its version in `[app]` itself.
+- **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,
+  `music`, `videos`, `download` in `xdg_dirs`, `rw`: never the whole home nor a hidden folder), `network`, `audio`, `notifications` and
+  `printing`, `x11` with the environment of "X11 and Wayland" below, and for a Chromium browser `inner_sandbox` (above); the window, the GPU
+  and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
+  work on files (a vault of Obsidian or Logseq, a project of Kdenlive or Shotcut) keep them in the personal folders; a file elsewhere is opened
+  with the file dialog. With `--permissions` the file gives every permission: nothing of this list is added, nor `[launch.env]`, and
+  `convert` warns when the file does not give `x11` (an app that uses X11 opens no window), `printing` to an app that uses libcups, or
+  `inner_sandbox` to a Chromium browser.
+- **X11 and Wayland.** Without `--permissions` every conversion gets `x11 = true` and, in `[launch.env]`, `QT_QPA_PLATFORM = "wayland;xcb"`
+  and `SDL_VIDEODRIVER = "wayland,x11"`: Wayland first, X11 when Wayland is not there or the app forces it, the same for every app; GTK keeps
+  its own order (Wayland first), and Electron the rule of every package (§9). Nothing of the tree is read to choose: the toolkit chooses as it
+  does outside Panpak, where X11 is always there through Xwayland. The reason: the rules that read the tree (the Qt plugins it carries, a start
+  script that forces X11, a program that sets `QT_QPA_PLATFORM`) missed apps at each new sample, and an app that needs X11 and lacks it opens
+  no window. 11 of the 39 AppImages tried on Fedora Silverblue 45 and Bluefin 44 opened their window on X11 (2026-12-19,
+  `docs/bench-data/appimage-parity-2026-12-19/`; their causes in docs/COMPATIBILITY.md). The price is the X11 permission for every conversion, shown in `install`, `inspect` and `doctor <app>` (§9).
+- **`systemd-run` in the view.** In the isolated view of a conversion, when the system has `/usr/bin/systemd-run`, that path holds a small
+  script of the runtime instead: it passes over the options (`-E`/`--setenv` set a variable, `--working-directory` changes the folder) and runs
+  the command in the same process, already in the unit of the app (§9.3). The script is a sealed file in memory, mounted read-only. An
+  `AppRun` that starts its program through `systemd-run --user` (KeePassXC 2.8.0, for a scope of its own) then starts it; the real program
+  would need the user manager, which the view does not give ("Failed to connect to user scope bus", Bluefin 44, 2026-12-18). Without a
+  command the script exits with 1. A built package has no such script.
+- **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
+  family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
+  than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
+  `.gnu.version_r`); and no executable file of the tree names an interpreter of the tree: `/t/...` (GIMP 3.2's programs do, and would run the tree's
+  loader with the system's libc), or a relative path that, read from the root of the tree, leads to a file, or that holds `..`. A relative
+  path that leads to nothing from the root is not counted: the kernel reads it from the working folder, which the runtime does not change
+  (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its `AppRun` first changes to the folder of the runtime it picks). Then the glibc members of the tree, and every library of the tree that asks
+  `GLIBC_PRIVATE` (it belongs to the build of that glibc, as `libc_malloc_debug.so.0`), are left out and come from the system
+  when it has them; the other libraries come from the tree. The reason: an AppImage carries an old glibc for old systems (Cura 5.14.1 carries
+  2.35 with its loader in `runtime/compat`, and its `AppRun.env` names 2.35 as the version below which its `AppRun` uses them), and its newer libraries can ask more of it than it has
+  (its `libpython3.12` asks `GLIBC_2.38`). Otherwise, or when a file cannot be read, the tree stays in world B. The check has bounds
+  that are counts, never a time, so its result does not depend on the speed of the disk: 8192 executable files or libraries read, 200 000
+  files and folders seen, 4096 version needs in one file. Past one, the tree keeps its glibc, as before the check existed, and `doctor` says
+  which bound was passed. Read for the versions: the entry and the libraries of the inventory of the tree (§7), not every program of the
+  tree. Not covered: a start script that runs the tree's loader by its path itself (an `AppRun` that does so on a system newer than its
+  glibc), and an app that changes by itself to a folder of its tree that holds a loader at the relative path its programs name, and
+  starts one of them from there: that program gets the tree's loader with the system's libc and may not start. A built package never carries a glibc outside `.panpak/glibc/`.
+
+- **The graphics stack that no program asks for.** The libraries that come only from the system (§7, addition 1a: `libdrm*`, `libgbm*`,
+  Vulkan, the Wayland client) come from the system also when a conversion carries them and no program of its tree asks for them by name, when
+  the system has them and the tree carries no glibc: a library of the system asks for them (Mesa, which the process gets when the libglvnd
+  family comes from the system, rule 1b), and the farm would otherwise give it the tree's copy. FreeCAD 26.3 carries a `libdrm.so.2` in a
+  folder its `AppRun` does not use (`usr/__clobbers__/libdrm-conda-x86_64/...`); next to the system's Mesa, OpenGL on X11 is expected to fail
+  with it ("Could not initialize GLX", not measured with and without the rule yet). A built package never carries them (§7, addition 1a).
+- **A relative interpreter that leads nowhere.** A program whose interpreter is a relative path of another form than `.//X` (§7.4), with no `.`
+  or `..` component, that leads to no file from the root of the tree (nor through a link of the AppImage), gets the entry `loader` of the farm,
+  `/t/.farm/loader`, written in place and padded with NUL bytes, and the package asks for runtime 2 (§6.1). Such a program asks for a loader in
+  the working folder, which its start script chose by changing folder (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its
+  `AppRun` changes to the folder of the runtime it picks); the runtime does not change the folder. The entry `loader` is the loader of the glibc
+  chosen for the tree: the system's, or with a tree that keeps its glibc (world B) the loader of the machine's architecture in the folder of the
+  tree's `libc.so.6` (by its real path; a link there, as glibc before 2.34 has, is followed inside the tree), so that the two are of
+  one build; with no loader there, the system's. A
+  relative path that leads to a file stays as it is, and `convert` names it. A program under `/t` needs the isolated view (§7.4): without it
+  the package is refused (`PANPAK-E2009`), as for `.//X`.
+- **An interpreter in a folder that the app writes.** A program whose interpreter is an absolute path in `/tmp`, `/var/tmp`, `/dev/shm` or a
+  home (`/home`, `/var/home`, `/root`), made of plain names, gets the entry `loader` of the farm as above, written in place and padded with
+  NUL bytes, and `convert` names the old path. Its start script writes a loader there at each start (appimage-builder: bauh 0.10.7's
+  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view runs nothing that the app wrote. An
+  interpreter of the system (`/lib64/ld-linux-x86-64.so.2` and the others) stays as it is.
+- **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
+  (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
+  original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
+  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). The programs under `/t` are
+  counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
+  shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
+  isolation, like the AppImage it comes from. You will be asked at its first start." (without the last sentence once the person allowed it) at the level Not isolated, the first line "No isolation:
+  on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
+  access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
+  sentence says what the app cannot do. At a start with no consent, the runtime asks on the terminal, with No as the default answer: it
+  first throws away what was typed, and only a whole line that says yes (`y`, `yes`, `s`, `si`, `sì`) is a yes. A yes is kept for the
+  installed app (`apps/<id>/outside` in the store, outside what the app can write; the runtime reads it only for a start of the installed
+  app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
+  updates; `panpak allow <id>` gives the same consent (it refuses a package that does not start without the view, `PANPAK-E2011`), `panpak
+  deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
+  with no terminal (from the menu, or a file opened with the app from the desktop) and no consent is refused with what to do
+  (`PANPAK-E2011`), and the person is told in a notification. A
+  package that is run from its file, not installed, asks at every start. `doctor` names each converted app that starts there with its consent and its date, and says of the others that they cannot start.
+  When the view works, the consent is not read: the app runs isolated.
+- **Where the original file is updated (§3.1.15).** `origin.update_info` is the update information of the AppImage, kept as `convert`
+  found it or as the converter gave it; it has no effect yet, and a Reader ignores it when it breaks the rules.
+- **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand
+  cannot say that it was converted to start without the view. This is no barrier against a modified tool: a signer that writes `[origin]`
+  gets only what a converted AppImage gets, a start without isolation after the person allowed it.
+- **A conversion with programs under `/t/`.** `convert` rewrites an interpreter relative to the working folder (`.//...`) to the tree at `/t`
+  (§7.4), so such a package does not start without the view, as a built one: an exception to Gate 1, only on a system without the view.
 
 No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 
@@ -2251,14 +2511,32 @@ kernel 6.7), erofs mounts.
 
 ## 9. Runtime sandbox (stub policy) [NORMATIVE for [permissions]; kernel details are INFORMATIVE]
 
-`[permissions].x11` is optional, default false. Only with `true` does
-the runtime NOT apply the `AbstractUnixSocket` scope and add the
-explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
-the signal scope stays active. `install` MUST warn that X11 allows
-observing other apps' input and screen. `convert` declares the
-permission if it finds a script forcing `QT_QPA_PLATFORM=xcb` or xcb
-plugins without Wayland plugins. It is a signed concession to review
-before distributing the converted package.
+`[permissions].x11` is optional, default false. With `true` the runtime adds the explicit rule for `/tmp/.X11-unix` (also ResolveUnix if
+supported), and the `AbstractUnixSocket` scope depends on the system libxcb:
+- when the system's `libxcb.so.1` and every copy of `libxcb.so.1` in the tree reach the display by the path of its socket (libxcb 1.16 and
+  later), the scope stays on and the runtime sets `DISPLAY` to that path, `/tmp/.X11-unix/X<n>`, for a local display `:<n>` or `:<n>.0`. The sign is read from
+  the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
+  (1.15 has none); the file is read as data, at most 16 MiB (`docs/bench-data/libxcb-path-2026-12-19/`: with the scope on, 1.15 reaches no
+  form, 1.17.0 reaches both path forms). The copies of the tree are the files that the signed index (§4) lists with the SONAME
+  `libxcb.so.1`, or whose name is `libxcb.so.1` or begins with `libxcb.so.1.`, read through the tree one at a time (with more than 16 of
+  them none is read and the scope is off): a start script
+  can put the folders of the app before the system's in `LD_LIBRARY_PATH` (the binary `AppRun` of appimage-builder does), and the process
+  then loads the app's copy (Cura 5.14 carries a libxcb without the sign, which with `DISPLAY` as a path does not start,
+  `docs/bench-data/final-parity-2026-12-19/`);
+- when the session has no `DISPLAY` there is no display to reach: the scope stays on, `DISPLAY` stays unset and the library is not read;
+- otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, a copy of the tree without the sign or that cannot be
+  read, more than 16 copies, or a `DISPLAY` that is not a local display) the scope is not applied, as before: libxcb 1.15 tries the
+  abstract socket first and stops on the error of Landlock. `install` cannot know the `DISPLAY` of a later start: it says what the
+  libraries allow; where the files of the version cannot be read yet (an install from an address or an update, before the download), the
+  copies count as unreadable, and so does an index that cannot be read, so a line never says that the scope stays on without having read
+  them.
+The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
+"Abstract-socket isolation will be disabled." only in the second. `install` and `doctor <app>` MUST say that the app can see and control the
+other X11 apps of the same X server (not Wayland windows), read what is typed in them, and read what is copied in any app, at any time;
+every start MUST say, in a shorter form, that it can see and control the other X11 apps and read what is copied in any app (Wayland windows
+are not seen; they get input from an X11 app only when the compositor or a portal
+allows it after asking; THREAT-MODEL.md §3). `convert` declares the permission for every conversion (§7.9, "X11 and Wayland"). It is a
+signed concession to review before distributing the converted package.
 
 - App tree: Landlock read+execute, never write. After materialization,
   tree and blob files and dirs lose their write bits (`chmod a-w`,
@@ -2320,12 +2598,13 @@ or a file in its place is an error):
 |---|---|
 | private home | `$XDG_DATA_HOME/panpak/userdata/<id>` (default `~/.local/share/...`): the only folder of the data of the app |
 | config, data, state | `.config`, `.local/share`, `.local/state` below the private home |
-| cache | `$XDG_CACHE_HOME/panpak/<id>` (default `~/.cache/...`); `tmp` below it is for large temporary files |
+| cache | `$XDG_CACHE_HOME/panpak/<id>` (default `~/.cache/...`); `tmp` below it is for large temporary files without the view |
+| temporary files of the view | `$XDG_CACHE_HOME/panpak/.tmp/<id>`: the large temporary files in the view (§9.4), outside the cache, in a folder that no app in the view sees |
 
 They are not inside the store. The private home is the home of the app. With the isolated view (§9.2) it is mounted at the
 path of the real home folder, so that `$HOME` is the same path as for every other program and the app writes where it
 expects to: `~/.config`, `~/.local/share`, `~/.local/state` and any other file or folder it makes in its home. The cache is
-mounted as `~/.cache`. Without the view (a system where bubblewrap cannot run) `HOME` is the private home itself, the
+mounted at `/panpak/cache`, and `~/.cache` in the private home is a link to it (§9.2, "Mount points"). Without the view (a system where bubblewrap cannot run) `HOME` is the private home itself, the
 cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format apply to the environment of the user (below,
 "Without the view"). The runtime sets, for the app:
 
@@ -2333,29 +2612,34 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 |---|---|
 | `HOME` | unchanged in the view; the private home without it |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | `~/.config`, `~/.local/share`, `~/.local/state` (the folders of the private home) |
-| `XDG_CACHE_HOME` | `~/.cache` in the view (the cache folder); the cache folder without it |
-| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
+| `XDG_CACHE_HOME` | `~/.cache` in the view (a link to the cache folder, mounted at `/panpak/cache`); the cache folder without it |
+| `TMPDIR`, `SQLITE_TMPDIR` | a folder on disk, emptied when the last copy ends: in the view the folder of the temporary files of the view (above), mounted at `/var/tmp` (a tmpfs of the copy when the shared folders could not be prepared, §9.4), and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view the folder `tmp` of the cache of the app itself; `/tmp` of the view is in memory (§9.4); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
-| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists, in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
+| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists (the socket of the sound server of Panpak when it answers, §9.2), in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
 | `GIO_USE_VFS` | `local` in the view when the app cannot reach GVfs: no `permissions.gvfs` and no session bus in `sockets_allow` (§3.1.5), in place of any value of the user's environment; a value of `[launch]` `env` replaces it; unchanged otherwise |
 | `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID` | removed |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
 | from `[launch]` | `env` values, and `args` before the user's arguments |
 
-`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: below Landlock V9 an app can still open `$XDG_RUNTIME_DIR/bus` or an agent socket by path. Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
-the `rw` home paths and `/tmp`. Everything the isolated view mounts into the home (a granted folder, the tree of the
-app, the environment below) needs a mount point, which `bubblewrap` makes in the private home as an empty folder or file;
-those stay when the grant ends and are not data of the app. A folder of the user that is not granted is never there. There
+`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: without the view an app can still open the bus or an agent socket by its path (§9.2, layer 3). Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
+the `rw` home paths and `/tmp`. Everything the isolated view shows in the home (a granted folder, the tree of the
+app, the environment below) is mounted outside the private home and reached through a link that the runtime makes there (§9.2, "Mount points");
+a link stays when the grant ends, leads to nothing at the starts without the grant, and is not data of the app. A folder of the user that is not granted is never there. There
 is no migration from the folders of the earlier layout (`config`, `data`, `state`, `tmp` below the persistent root); they
 are not read.
 
 *The environment of the user.* The app sees the same fonts, themes, icons, cursors and toolkit settings as every other
-program, at the real paths, inside its home. Each of these folders is mounted **read-only**, as it is (a bind mount of the
+program, at the real paths, inside its home (through the links of §9.2, "Mount points"). Each of these folders is mounted **read-only**, as it is (a bind mount of the
 user's folder, `--ro-bind`), with any bubblewrap: nothing is copied and nothing depends on a version of bubblewrap or of the
 kernel. A change the user makes meanwhile (another theme, a new font) shows in a running app; the app cannot change these
-files (a write fails with "read-only file system"). For the entries that exist:
+files (a write fails with "read-only file system"). An app can put a file of its own in the place of the link to one of them (Qt and KDE save
+`kdeglobals` by writing a new file and renaming it over the old one); it sees its own file until its next start. At every start the runtime puts the
+link back, so the user's file wins, and sets the app's file aside as `<name>.panpak-moved` in the same folder (a file replaces the file set aside before;
+a folder is moved aside to `<name>.panpak-moved` or `<name>.panpak-moved-<n>`, at most 9 of them, after which that link is not made, which the runtime
+says on standard error): as before, a write of the app to the environment of the user does not stay. A start without the view makes no links: what the
+view left in the private home leads to nothing there, so the app finds no environment of the user, as before, when it found empty folders. For the entries that exist:
 
 - `~/.config`: `fontconfig`, `gtk-3.0`, `gtk-4.0`, `qt5ct`, `qt6ct` (folders); `kdeglobals` and `Trolltech.conf` (files);
 - `~/.local/share`: `fonts`, `themes`, `mime`, and each theme folder of `icons` except `hicolor` (folders);
@@ -2393,9 +2677,11 @@ replacement of a path by a link does not extend the access.
 The runtime keeps an app away from local Unix sockets (D-Bus, systemd of the user, gpg-agent,
 ssh-agent, audio servers) with independent layers, and uses every layer the machine offers:
 
-1. *Isolated view.* If `/usr/bin/bwrap` exists and works, the app runs in a view built by
-   bubblewrap. The runtime MUST take bubblewrap only from that fixed path (never from `PATH`)
-   and MUST NOT use it when it is writable by others. The view has: a new tmpfs as `/`, made read-only,
+1. *Isolated view.* If `bwrap` of the system exists and works, the app runs in a view built by
+   bubblewrap. The runtime MUST take bubblewrap, and every other program it runs outside the sandbox, only from `/usr/bin`, `/bin`,
+   `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin` (never from `PATH` or from a running process), and only when the file, after its
+   links, belongs to root and neither its group nor others can write it, in folders of root that others cannot write or that have the
+   sticky bit (THREAT-MODEL.md §2.7). The view has: a new tmpfs as `/`, made read-only,
    with only these of the host put in it read-only: `/usr`, `/etc`, `/sys` (the folders Landlock lets the app read), `/nix/store` and
    `/gnu/store` when they exist, and the symbolic links at the top of the host's `/` (`/bin`, `/lib`, `/lib64`, and
    `/home` where the homes are in `/var/home`). Nothing else of the host's `/` is in the view: not `/var`
@@ -2403,12 +2689,13 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `/mnt`, `/media`, `/root`, `/boot`, `/snap`, nor the part of `/nix` and `/gnu` that is not the store, because a
    folder of the host can hold a socket that a Landlock below V9 does not stop the app from using. A path
    that the runtime must give to the app (a granted folder, an opened file) is mounted at its own place wherever it is. `/dev` is a new
-   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
-   with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
+   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` and `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
+   with the cache of the app as `~/.cache` (see "Mount points" below), the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
-   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
-   the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
+   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); for an app with network (`network = true` or a TCP port) the folder in `/run` that holds the target of `/etc/resolv.conf` and the folder of systemd-resolved, read-only (name resolution), and for an app without network only that target file: the folder of systemd-resolved holds the socket of the resolver, which MUST NOT be in the view of an app without network unless its manifest names it in `sockets_allow`;
+   the X11 socket of `$DISPLAY` only with `x11 = true` (through it the app also reaches the clipboard and the primary selection of the
+   session, which Xwayland passes between X11 and Wayland apps: THREAT-MODEL.md §3). A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
    rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
    `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
    its real path, once, only when that is a folder inside `/usr`; a link in its path is never given to bubblewrap, and one whose target is not a
@@ -2416,28 +2703,144 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the
    manifest asks for network (`network = true`, `network_allow_tcp` or `network_bind_tcp`) and has a network
    namespace of its own, with only the loopback interface, when it does not; the resolver socket is
-   in the view only in the first case. The app
+   in the view only in the first case, or when `sockets_allow` names it. The app
    is in a new session and ends with the runtime. Inside, `TMPDIR` and `SQLITE_TMPDIR` are `/var/tmp` (§9.4).
 2. *Landlock*, as in §9, applied inside the view when there is one. With Landlock V9 (path
-   sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied.
-3. *None*: the runtime starts the app with Landlock alone, as before the view existed, and `install`,
-   `update` and `doctor` MUST say that path sockets are not blocked. A package made by `panpak build` does not start on this layer
-   (its programs name `/t/.farm/loader`, §7.4).
+   sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied outside the folders the app may
+   write; without the view these include the shared /tmp (layer 3).
+3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
+   isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
+   do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
+   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
+   docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs a package without it,
+   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` or with programs
+   under `/t`, which it refuses as above (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
+   `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
+   isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
+   missing.
+
+**Mount points.** Bubblewrap makes the mount point of each mount of the view, and follows a symbolic link that it finds on the way. A runtime MUST make every
+mount point of the view in a tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`,
+`/tmp` when it is not shared, `/var`, the runtime folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the host that
+the copies of the app write). A shared `/tmp` (§9.4) is a folder of the host that the running copies of the app and the programs of the person outside
+the sandbox write: its only mount point MUST be `/tmp/.X11-unix`, and a view that would make another one there, by its names or through a link of the
+host, MUST keep a `/tmp` of its own. It MUST NOT make one inside the private home or the cache of the app, which the app
+and its running copies can change, nor strictly inside a folder that the app may write by a grant (that folder already shows what is there). So every mount
+that the app finds in its home (a granted folder, a file opened with `panpak open`, the environment of the user, the tree, the farm and the stub when the
+store is in the home folder, a socket) is made at the same path below `/panpak/home`, and the cache at `/panpak/cache`; the root of the view is made
+read-only at the end, so no app changes `/panpak`, and a folder of the host's `/` with that name is not put in the view. At each start, before bubblewrap
+runs, the runtime makes in the private home a symbolic link to each of those mounts at its usual place (and `~/.cache` to the cache), through descriptors:
+a folder on the way that is a link or a file is never entered (that link is not made, which the runtime says on standard error), and nothing is created,
+opened or removed through a link. What is at the place first: an empty file or folder (the mount point of an earlier runtime) is removed; another link is
+replaced; a file or folder of the app is moved aside to `<name>.panpak-moved` (or `<name>.panpak-moved-<n>`), which the runtime says on standard error, or,
+at the place of the environment of the user, set aside as §9.1 says. A link stays in the private home after the start: at a later start without that
+mount it leads to nothing, so the app finds nothing at that place (an earlier runtime left an empty folder or file there). The runtime, bubblewrap and
+the runtime inside the view MUST NOT go through those
+links: they start the runtime inside the view, read the tree, run the program and make the Landlock rules from the paths below `/panpak`, which get the
+rights that the home has (§9); a path of the private home that is not a mount gets no rule of its own (the home covers it). The source of each mount is a
+path of the user or of the store, or a folder that the runtime keeps for this app, never one of another app (a socket of `sockets_allow` is
+mounted from its own path, wherever it is): the temporary files of the view have a
+folder of their own (§9.1). The runtime refuses (`PANPAK-E5001`; the person copies the file to another folder) a file given to `panpak open` that is in
+the folders that it keeps for the apps (`$XDG_DATA_HOME/panpak/userdata`, `$XDG_CACHE_HOME/panpak`, `/dev/shm/panpak-<uid>`, `/dev/shm/panpak-<uid>-tmp`, `$XDG_RUNTIME_DIR/panpak`),
+with or without the view and the document portal, and a folder for renaming that is in them or holds them. It also refuses a file that the view mounts by
+its path (without the document portal), or the folder of a file opened for renaming, strictly below `/var/tmp` or `/dev/shm`, or that is or holds a place
+that the view makes itself, checked on the path that the view mounts. Before it makes the links of the home and runs bubblewrap, the runtime refuses to start
+(the reason on standard error) when the home is below `/panpak`; when a mount or a link that replaces what the host has at a place (the session bus, the
+folder of the proxy, the Wayland socket, the opener) would be inside a folder that the app may write by a grant; when a granted folder is, or holds, a place
+that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, `/proc`, `/panpak`, `/t`, the runtime folder by its name and by
+its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view; when the walk to the place of a mount outside the home, made
+as the kernel makes it, one name at a time (a link replaced by its text, read from the folder it is in, also when it leads nowhere on the host), goes
+through the home or below `/var/tmp` or `/dev/shm` (a link on the way counts, also one directly in them), goes through more than 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
+absent name; when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
+looked up on the host). A place that is not walked (below the home or the runtime folder, or any place without a private home) is refused when it has a `..`. The walks are made when the view has a private home; without one only the names are checked: a place or the runtime folder with a `..`, or below `/var/tmp` or `/dev/shm`, is refused. When `/tmp` would be shared (§9.4), the places, the home and the runtime folder are walked with or without a private home, to keep `/tmp` private when one leads into it. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
+where `/home` is a link). A runtime folder that is in the home or below `/var/tmp` or `/dev/shm`, by its name or by the walk, MUST be refused with
+`PANPAK-E3003`, whose text says that the runtime folder of the session is where the view cannot make it and how to move it; `panpak doctor` MUST
+name the case (THREAT-MODEL.md KL-47 (7)). The folder of an app in the runtime folder, `$XDG_RUNTIME_DIR/panpak/<h>`, holds the sockets of its
+starts, the lock of its copies and its notes; `<h>` is the first 32 hex digits of the SHA-256 of `panpak app runtime folder`, a zero byte and the app
+id, so that its length does not depend on the id. The first start of the app in the view writes the id in the file `id` of that folder; a start
+whose id is not the one written there MUST be refused, so that two apps never share the router or the sockets of the folder. The path of a socket has at most 107 bytes: a start whose longest socket there would not fit
+(`/cups-<8 hex>/.cups.sock` with `printing`, else `/proxy-<8 hex>/real`, for the D-Bus layer, which a start makes when the session has a bus that the
+app does not get whole; `/wayland-<pid>` when the compositor's socket is there) MUST be refused before anything is made, with `PANPAK-E3004`, whose
+text names the runtime folder and how to set a shorter one. That is a runtime folder of more than 42 bytes with the D-Bus layer and `printing`, of more
+than 47 with the D-Bus layer without it, of more than 51 with only Wayland. The socket of the opener of addresses is not counted: when it does not fit, only that channel is off. Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
+home, and so do the variables that point into the tree (`[env]`, §3.1.6, and the folders of the tree in `XDG_DATA_DIRS`): a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
+the limits.
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
 has no session bus, as before.
 
 The sockets of the policy are the `sockets_allow` entries and these, when they exist: the Wayland
 socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/socket` and
-`/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve`, and, with
+`/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve` (only for an app with network), and, with
 `audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
-That protocol carries sound only: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
+That protocol carries no video: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
 sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+
+The sound server of Panpak [NORMATIVE for what the app gets; the mechanism is INFORMATIVE]. A client of the PulseAudio socket of the session
+can change the volume and the output of every program and make the sound server, outside the sandbox, load modules (THREAT-MODEL.md
+KL-30). In the view, when the sound server of the session is pipewire-pulse, the runtime folder has the bus of the user's systemd and
+`pw-config` (a tool of PipeWire, from 0.3.70) is installed, an app with `audio` MUST get instead the socket of a sound server of Panpak, and
+not the socket of the session:
+
+- one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
+  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute), with
+  `PIPEWIRE_CONFIG_NAME` set to its configuration (PipeWire reads that variable before its option `-c`) and the protections of systemd of
+  the user's `pipewire-pulse.service`, read from the user's systemd, each at least as strict as in the unit that PipeWire ships (1.0.5 to
+  1.6.11): `LockPersonality`, `MemoryDenyWriteExecute`, `NoNewPrivileges`, `RestrictNamespaces`, `SystemCallArchitectures=native` and
+  `SystemCallFilter=@system-service`, and the ones of a short list (`RestrictRealtime`, `RestrictSUIDSGID`, `ProtectClock`, the three
+  `ProtectKernel*`, `PrivateDevices`, `PrivateNetwork`) that the user's unit sets;
+- it behaves as the user's pipewire-pulse: its configuration, written by the runtime at each start in `$XDG_RUNTIME_DIR/panpak-sound/state/`
+  (mode 0700, with its pid file), is made of the sections of the configuration of pipewire-pulse that `pw-config` merges, the shipped file
+  and the folders `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user, as pipewire-pulse merges them: the properties of
+  the context, of the streams and of the pulse layer with their rules, the quirks of `pulse.rules`, the names of the SPA libraries, and of
+  the modules only the six of the shipped file (the native protocol, rt, client-node, adapter, metadata and the pulse layer), the first
+  entry of each with its arguments;
+- it differs from it only in what keeps its clients apart: one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have
+  the access `restricted` (the access of a Flatpak app: WirePlumber gives them read and execute access to the objects of other clients, so
+  they see them and can end them, but not change them), no name on the
+  bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients
+  can still load modules). The runtime sets these values where pipewire-pulse applies them last: in `pulse.properties`, in a rule after the
+  rules of the configuration whose match holds whatever the configuration sets, and at the end of `vm.overrides` (which a server on a
+  virtual machine applies after the rules) in both, so a file of the user cannot change them. A last rule of `pulse.rules` sets the access `restricted` again for every
+  client after the properties that the client sends: below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from them, and
+  WirePlumber gives a client the access it names there. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
+  configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other
+  programs see. Nothing is written in the configuration of PipeWire, of the user or of the system;
+- the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
+  library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
+  there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
+- a start that has to start the server holds a lock in the folder of its state, asks the user's systemd (about two seconds) and opens its
+  bus (about five), runs `pw-config` once for each section, all at the same time, for at most ten seconds in all, then waits for the socket
+  for at most five seconds; the times of the bus are limits on each read, not on the whole. A start that finds the lock held, or the
+  process that waits (below) alive, does not wait and asks the system nothing. A check of the socket does not wait (a server whose queue of connections is full counts as not answering). A start whose server is
+  not ready then never gets the socket of the session, also when the user's systemd did not answer whether `pipewire-pulse.socket` listens:
+  the view shows the folder of the socket all the same, where the socket appears when the server answers, and the runtime says so on the
+  standard error. One process of the runtime a session keeps starting the server for about a minute after its start and after the last app that
+  came meanwhile; if it does not answer by then, each
+  app that started meanwhile gets a notification of the desktop that it has no sound and that a new start tries again, and `panpak doctor`
+  shows it for the app until a later start of the app gets sound; when the server answers before the process gives up, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
+  the user is told the same way.
+
+The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the
+daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process
+of that name of the user in the runtime's own mount namespace (an app in the view runs in another one, so it cannot pass for it), or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
+first client: the runtime asks, and starts nothing). It runs `pipewire` and `pw-config` of the system, found as every program that Panpak
+runs outside the sandbox (THREAT-MODEL.md §2.7), never the program of a running process or one found in `PATH`. When the sound server of the session
+is PulseAudio, there is no user systemd (no `$XDG_RUNTIME_DIR/systemd/private`, which it makes when it starts, and no bus there or
+nobody with the name of systemd on it; with `systemd/private` the server is expected, also at login before systemd is on its bus), `pipewire` is not among the programs of the system, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
+glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
+the socket of the session, and `panpak doctor` says so. `inspect` explains the row of `audio` for what the app gets there: the socket of the
+session, the server of Panpak with module loading open, or with module loading off (`install` shows the rows without their
+explanations).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
-socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it.
+socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the
+rule is made at the place where the view mounts the socket, by the same test; a socket inside a folder that the app may write by a grant is not mounted
+on its own and gets no rule of its own (the grant gives it).
 Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
-socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once.
+socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once. Only
+`audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
+cannot do say what that socket allows.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
@@ -2447,7 +2850,8 @@ start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service).
 sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
 that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
-not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off.
+not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off when the system's libxcb, or a copy of
+libxcb in the tree, cannot reach the display by its path (§9).
 The outer runtime verifies the package; the inner one, which Landlock then restricts, receives the
 decisions of the outer one and does not verify the package again (THREAT-MODEL.md §3).
 
@@ -2465,7 +2869,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   `Exec` is that `xdg-open`, for `x-scheme-handler/http`, `https`, `mailto` and `text/html`.
 - The OpenURI portal is not reachable: the session bus is not in the view.
 - The outer runtime keeps running while the app runs. For each start it creates a Unix socket
-  `$XDG_RUNTIME_DIR/panpak/<id>/open.<pid>.sock` (folder 0700, file 0600; one socket per start, so
+  `$XDG_RUNTIME_DIR/panpak/<h>/open.<pid>.sock` (§9.2; folder 0700, file 0600; one socket per start, so
   that copies of an app do not depend on each other), mounted in the view as
   `$XDG_RUNTIME_DIR/panpak/open.sock`, and removes it at the end. Sockets of runtimes that are gone are removed.
 - The socket is served by a process of its own, the receiver (§9.7, "The resident stub in two pieces"),
@@ -2480,7 +2884,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   separated by `&`) are only `to`, `cc`, `bcc`, `subject` and `body`, each once, compared as written
   (a field name is not percent-decoded), with no second `?`, no `#`, no `;`; every `%` is followed by two hex
   digits; `%00` and other control codes are refused, and line breaks (`%0A`, `%0D`) only in `body`.
-- It then runs the `xdg-open` found in the `PATH` of the outer runtime at start, with the address as the only
+- It then runs `xdg-open` of the system (THREAT-MODEL.md §2.7, found by the outer runtime at start, never in `PATH`), with the address as the only
   argument, no shell, no input and no output, in its own process group, with the environment of the outer
   runtime and nothing from the app. At most 4 such processes live at once. The process is detached from the
   runtime and from the app: it leads a session of its own (`setsid`), every descriptor above 2 is closed
@@ -2490,20 +2894,46 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
 - The destination is one function (a `Target`); a later version MAY replace it with the OpenURI portal
   without changing the channel or the rules.
 
-Without the isolated view the app runs with Landlock alone and nothing intercepts `xdg-open`.
+Without the isolated view only a converted app runs (§7.9), with Landlock and the seccomp filter, and nothing intercepts `xdg-open`.
 
 ### 9.4 Copies of the same app [NORMATIVE for the policy; the mechanism is INFORMATIVE]
 
-In the isolated view, `/tmp` is a new tmpfs of each copy with a size cap (256 MiB: it is memory, and an app that fills it
-gets "no space left on device" instead of taking the memory of the machine). It is not shared. What copies of one app need
-to share is in two folders, which no other app sees: `TMPDIR`, the folder `tmp` of the cache of the app
-(`$XDG_CACHE_HOME/panpak/<id>/tmp`, on disk; mounted at `/var/tmp` in the view, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder itself, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
+In the isolated view, what copies of one app need to share is in three folders, which no other app in the view sees. `/tmp` is the
+folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's own `/dev/shm` (0700, as the folder above it): the single-instance pipes and sockets
+that programs make in `/tmp` by name (LibreOffice, for one) meet there, as they do without the view. It is memory with the size of the
+system's `/dev/shm`, as the `/dev/shm` of the app below. When that folder cannot be used (`/dev/shm` is not there, or the folder or the
+one above it is not a private folder of the person, for example because another user made it first), each copy has a new tmpfs of its own, and two copies do not meet in `/tmp`, with a size cap (256 MiB: an app that fills it
+gets "no space left on device" instead of taking the memory of the machine), never a folder of `$XDG_RUNTIME_DIR`, which is small and
+holds the sockets of the session. The other two are `TMPDIR`, a folder on disk (in the view `$XDG_CACHE_HOME/panpak/.tmp/<id>`, outside the cache of the
+app, §9.1, mounted at `/var/tmp`, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder `tmp` of the cache of the app, `$XDG_CACHE_HOME/panpak/<id>/tmp`, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
 local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, the folder `/dev/shm/panpak-<uid>/<id>` of the system's own `/dev/shm`
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
-While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words. Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
-that gets the exclusive lock (no copy is alive) first empties both folders without following links, and the last copy to end
-empties `TMPDIR` again, so a large file that an app forgot does not stay on disk. This does not make two copies see each other's System V
+While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each copy says it for itself: when the system's `/dev/shm` is full, each running copy of each app in the view says it once.
+The running copies can change what is in the shared `/tmp`, so the view makes only one mount point in it: the X11 sockets go in a small
+tmpfs of each copy at `/tmp/.X11-unix`, mounted at every start before the app runs (empty for an app without X11), so that no copy can put
+a link at that name; a view that mounts anything else below
+`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened for writing with `panpak open` there), or at a place that the
+host reaches through a link that leads into `/tmp` (walked as in §9.2, "Mount points", outside the home and the runtime folder), keeps a
+`/tmp` of its own.
+The client opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove (a tree
+deeper than 512 levels, for example) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `shm` for the
+folder in the runtime folder), never used again as a shared folder, and a later start tries again. In the system's
+`/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a restart; a folder moved aside from the folder of
+the large temporary files stays in `$XDG_CACHE_HOME/panpak/.tmp`, which no view shows; a later start, the end of the last copy and `panpak
+remove` try again, and a tree deeper than 512 levels stays until the person removes it (`panpak remove` reports it, `PANPAK-E2003`).
+After a partial removal, when four such folders are already aside for that folder, the start uses folders of its own, and a copy of an
+installed app that was alone keeps the lock of the app exclusive until it ends, so the next copies wait. When the folder in the system's `/dev/shm`
+cannot be used, `/tmp` is a tmpfs of the copy with the cap. Without a folder prepared that way,
+`/var/tmp` is a tmpfs of the copy with the cap of 256 MiB. What a copy that was killed left in `/tmp` stays in memory until the next start
+of the app, `panpak remove`, or a restart of the computer. The programs of the person outside the sandbox, and so an app
+without the view (a converted app the person allowed, §7.9), can write the system's `/dev/shm`, so they reach the shared `/tmp` and
+`/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md KL-13). Each runtime holds a shared `flock` on `panpak/<h>/lock` in the runtime folder (§9.2) while it runs. A runtime
+that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
+empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. A runtime that cannot empty them keeps the exclusive
+lock until its copy ends, so that no other copy shares folders that were not emptied. Each wait of a start for the shared lock MUST end
+after 10 seconds: the start then ends with `PANPAK-E2012`, which says that another copy of the app holds it or that Panpak
+is updating, repairing or removing it, and what to do; a start from the desktop is told in a notification, like any start that Panpak stopped. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
 for example, a Qt single-instance guard works; without it each copy has its own and both start (known limit).
 
@@ -2536,9 +2966,10 @@ there is no lock and nothing is removed.
 Without a bus the app has no portals (appearance, inhibit), no notifications and no tray icon. The runtime
 gives it a filtered bus when all of these hold: the isolated view is used; the manifest does not list the session
 bus in `sockets_allow` (then the app has the whole bus and nothing is filtered); a systemd user manager is
-reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is at
-`/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (never from `PATH`, as for bubblewrap).
-When one is missing the app gets no bus and `doctor` says which. For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
+reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is a program
+of the system, found as every program that Panpak runs outside the sandbox (THREAT-MODEL.md §2.7; never from `PATH`, as for bubblewrap).
+When one is missing the app is given no bus and `doctor` says which. Without the isolated view the bus is not filtered (§9.2, layer 3): the
+app may reach the whole bus by its socket path (THREAT-MODEL.md KL-4, KL-5). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
 that is not a missing component MUST be printed at the start.
 
 *Identity.* The outer runtime MUST move itself into a new transient scope named
@@ -2701,7 +3132,7 @@ for both.
 
 1. refuse while a copy of the app is alive (the lock of §9.4 is held), with `PANPAK-E2002` and no option to force it.
    It holds the exclusive lock until it ends. A start of an installed app MUST take the shared lock before it opens
-   anything of `apps/<id>` and, once it has it, check that the app is still installed; if not it ends with `PANPAK-E2004`;
+   anything of `apps/<id>` (waiting at most 10 seconds, then `PANPAK-E2012`, §9.4) and, once it has it, check that the app is still installed; if not it ends with `PANPAK-E2004`;
 2. remove the launcher, the desktop entries `panpak.<id>.desktop` and `<id>.desktop` only when they carry the
    marker of §3.1.5 for this app, and the icon files `panpak.<id>.png` of the app (regular files only), and leave anything else (a file of the user, a link) alone and say so; then refresh the
    desktop database;
@@ -2712,7 +3143,7 @@ for both.
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
-5. delete the shared `/dev/shm` of the app and the folder for large temporary files (§9.4) and the mark "in use";
+5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), the folder for large temporary files (`$XDG_CACHE_HOME/panpak/.tmp/<id>`, §9.4), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported, and stays until a restart in `/dev/shm`) and the mark "in use";
 6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.
@@ -2859,7 +3290,7 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   scans every font file.
 - **Wayland security context.** If the app has a Wayland display (`WAYLAND_DISPLAY`) and the compositor offers
   `wp_security_context_manager_v1`, the outer runtime MUST register a context before the view is made: it binds a Unix socket
-  `$XDG_RUNTIME_DIR/panpak/<id>/wayland-<pid>-<nanoseconds>` (the folder is 0700, the file 0600) and listens on it, makes a
+  `$XDG_RUNTIME_DIR/panpak/<h>/wayland-<pid>` (§9.2; the folder is 0700, the file 0600; a file left there under that name goes first) and listens on it, makes a
   pipe, and sends `create_listener` with the socket and the read end of the pipe, `set_sandbox_engine("io.github.panpak")`,
   `set_app_id("panpak.<id>")`, `set_instance_id("<pid>-<nanoseconds>")` and `commit`, then waits for a round trip to learn of a
   protocol error. The new socket is mounted in the view at the path of the compositor's own socket, which is not mounted.
@@ -2870,7 +3301,8 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   the app gets the normal socket and the runtime prints a warning.
 - The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
   with `audio = true` can record from the microphone and capture what other apps are playing (the monitors of the outputs). `install` says so.
-  The native socket of PipeWire is a permission of its own (§9.2).
+  The native socket of PipeWire is a permission of its own (§9.2). The PulseAudio protocol also lets a client load modules into the sound
+  server, outside the sandbox; a server that refuses it needs a setting on the host (THREAT-MODEL.md KL-30, CVE-2026-5674).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
@@ -2934,7 +3366,7 @@ arguments of its children into one string); below
 the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the utility processes with their own
 sandbox (`--type=utility`, started by the zygote; each MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
-that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`; in a browser whose `cmdline` was split at the
+that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox` (or `-no-sandbox`, alone or with `=value`); in a browser whose `cmdline` was split at the
 whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. `inspect` reads the same
 state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
 the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
@@ -2976,8 +3408,9 @@ sandbox helper, `/usr/libexec/panpak/sandbox-helper` (the program `panpak-sandbo
 `panpak-sandbox-helper` (the sandbox helper), `panpak-bwrap` (bubblewrap started by it) and `panpak-inner` (every program that bubblewrap
 starts: the stub, the app; only the capabilities `sys_admin` and `sys_chroot`, no mount rule, `sys_ptrace` refused). Every rule that
 changes the profile at `exec` names the whole label, so that a profile that the system attaches to a path never joins it. The sandbox
-helper sets `no_new_privs`, installs a seccomp filter and executes `/usr/bin/bwrap` (a path fixed in the program) with its own arguments and
-environment. Its filter returns `ENOSYS` for the eight calls of the new mount API (§9.8) and for the same numbers with the x32 bit, `EPERM`
+helper sets `no_new_privs`, installs a seccomp filter, checks `/usr/bin/bwrap` (a path fixed in the program) as Panpak checks every program
+of the system that it runs (THREAT-MODEL.md §2.7), and executes it with its own arguments and environment; it fails when the file does not
+pass. Its filter returns `ENOSYS` for the eight calls of the new mount API (§9.8) and for the same numbers with the x32 bit, `EPERM`
 for a call of another architecture, and lets every other call pass. The filter stays on every process below it, bubblewrap and the app
 included, before the filter of the app is added. The sandbox helper first checks that it runs from its own path (the profile attaches by path) and fails otherwise. The sandbox helper is needed because AppArmor does not mediate the new mount API
 (`fsopen`, `fsconfig`, `fsmount`, `fspick`, `open_tree`, `open_tree_attr`, `mount_setattr`): with `sys_admin` in `panpak-inner` these calls

@@ -8,7 +8,10 @@
 //! 1. it checks that it runs from its own path (the profile attaches by path; a copy elsewhere would run without it);
 //! 2. it sets `no_new_privs` and installs the filter of `panpak_core::seccomp::build_sandbox_helper` (the new mount API returns `ENOSYS`, a
 //!    call of another architecture `EPERM`), which stays on bubblewrap and on every process below it;
-//! 3. it executes `/usr/bin/bwrap`, a path fixed here, with its own arguments and environment.
+//! 3. it checks `/usr/bin/bwrap`, a path fixed here, as Panpak checks every program of the system that it runs
+//!    (`panpak_core::hostprog`, THREAT-MODEL.md §2.7: after its links a regular executable file of root that only root can change, in folders
+//!    that only root can change);
+//! 4. it executes it, with its own arguments and environment.
 //!
 //! It takes no option and parses nothing: its arguments and environment go to bubblewrap as they are. Before `main` the Rust runtime opens
 //! `/dev/null` for a standard descriptor that is closed (bubblewrap then gets it), and a failed write of the error line would end it with a
@@ -42,6 +45,15 @@ fn main() {
     if let Err(e) = panpak_core::seccomp::install_sandbox_helper() {
         fail("cannot install the seccomp filter", e);
     }
-    let err = Command::new(BWRAP).args(std::env::args_os().skip(1)).exec();
+    let Some(bwrap) = panpak_core::hostprog::at_fixed_path(Path::new(BWRAP)) else {
+        fail(
+            &format!("cannot run {BWRAP}"),
+            "it is missing, or it is not a program that only root can change",
+        )
+    };
+    let err = Command::new(bwrap)
+        .arg0(BWRAP)
+        .args(std::env::args_os().skip(1))
+        .exec();
     fail(&format!("cannot run {BWRAP}"), err)
 }
