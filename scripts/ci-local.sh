@@ -40,8 +40,9 @@
 # at the end, and a home with files left is kept and named.
 #
 # Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: found by
-# scripts/zig-env.sh (PANPAK_ZIG, the venv PANPAK_ZIG_VENV, `zig` on PATH, the venvs `.venv-zig` and `target/zig-venv` at the root, the wheel of
-# `python3`); it must be the pinned version, checked before the first step.
+# scripts/zig-env.sh (PANPAK_ZIG, the venv PANPAK_ZIG_VENV, `zig` on PATH, the venvs `.venv-zig` and `target/zig-venv` at the root, from a
+# linked worktree the same two at the root of the main working tree, the wheel of `python3`); it must be the pinned version, checked before
+# the first step.
 #
 # Priority limits: every heavy step runs under `nice -n 19` and `ionice -c 3`; PANPAK_LOWRUN=<wrapper> puts a wrapper in front instead (a systemd scope with a
 # memory cap, made with systemd-run). Never run it from a graphical terminal's tests by hand with another environment: the runners take the
