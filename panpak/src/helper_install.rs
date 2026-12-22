@@ -19,8 +19,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The folder of the sandbox helper; the file is [`panpak_core::SANDBOX_HELPER`] in it.
-const HELPER_DIR: &str = "/usr/libexec/panpak";
+/// The folder of the sandbox helper, the folder of the programs of Panpak that root installs (`hostprog`); the file is
+/// [`panpak_core::SANDBOX_HELPER`] in it.
+const HELPER_DIR: &str = panpak_core::hostprog::PANPAK_PROGRAMS_DIR;
 /// Where the profile file goes.
 const PROFILE_FILE: &str = "/etc/apparmor.d/panpak-sandbox-helper";
 /// The text of the three profiles, the same file as `data/apparmor/` (decision 0010).
