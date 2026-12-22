@@ -234,8 +234,8 @@ step "large files" ./scripts/check-large-files.sh
 step "no tracked file names a private folder" ./scripts/check-private-paths.sh
 step "copies of zstd" ./scripts/check-zstd-copies.sh
 step "the rules of the workflow, and every test in a level of the CI" python3 -I tests/ci-workflow-test.py
-# The test of `build.sh --no-install` (a step of the job `licenses`): its fake cargo must write every binary that build.sh checks, and twice a new
-# binary in build.sh was found only by the CI.
+# The test of `build.sh --no-install` (a step of the job `licenses`): its fake cargo must write every binary that build.sh checks, so a binary
+# added to build.sh is caught before the push.
 step "build.sh --no-install leaves the installation alone (tests/build-no-install-test.sh)" ./tests/build-no-install-test.sh
 if [ "$level" = round ]; then
 	skip "the date of REPRODUCIBLE-HASHES.md" "the hashes commit comes last: the full run checks it"
