@@ -10,14 +10,14 @@
 #   (no flag)   automatic: when every file changed in BASE...HEAD is documentation (`scripts/ci-changes.sh`, the rule the CI uses), the level is `docs`: the static checks,
 #               clippy, cargo-deny and gitleaks, and the double build only when `REPRODUCIBLE-HASHES.md` changed; no build and no test, as in the CI. Otherwise `full`.
 #   --full      the full run, whatever changed. It is the one that must pass on the last commit before every push of a change that touches compiled code.
-#   --quick     the static checks, clippy, cargo-deny and gitleaks only. When no file changed in BASE...HEAD is compiled code (Rust, Cargo, the crates and what they
+#   --quick     the static checks (with the test of `build.sh --no-install`), clippy, cargo-deny and gitleaks only. When no file changed in BASE...HEAD is compiled code (Rust, Cargo, the crates and what they
 #               embed, the build scripts and the pinned Zig: see `compiled` below), it is the check before the push; otherwise it says that --full is.
 #   --print-level  say the level and stop (used by the test of the levels).
 #   --round[=REF]  a round of corrections (REF defaults to HEAD~1): the quick set, the debug build, `cargo test` of the crates that changed in REF..HEAD and the scripts of
 #               `tests/` that changed there. It says at the end that it is not the full run. A round that touches Cargo files, scripts/, tools/ or the workflow is refused:
 #               use `--full`.
 # The order is the one of the CI: DCO, the static checks (SPDX header, large files, links of the documents, copies of zstd, the rules of the workflow
-# itself), the date of the reproducible reference, formatting, clippy with `-D warnings` (musl), cargo-deny, gitleaks, then the tests (`cargo test` on musl through
+# itself, the test of `build.sh --no-install`), the date of the reproducible reference, formatting, clippy with `-D warnings` (musl), cargo-deny, gitleaks, then the tests (`cargo test` on musl through
 # the runner with the canary, and every `tests/*.py` that the workflow runs), and last the double build of the reproducible hashes. `--quick` stops after clippy,
 # cargo-deny and gitleaks.
 #
@@ -234,6 +234,9 @@ step "large files" ./scripts/check-large-files.sh
 step "no tracked file names a private folder" ./scripts/check-private-paths.sh
 step "copies of zstd" ./scripts/check-zstd-copies.sh
 step "the rules of the workflow, and every test in a level of the CI" python3 -I tests/ci-workflow-test.py
+# The test of `build.sh --no-install` (a step of the job `licenses`): its fake cargo must write every binary that build.sh checks, and twice a new
+# binary in build.sh was found only by the CI.
+step "build.sh --no-install leaves the installation alone (tests/build-no-install-test.sh)" ./tests/build-no-install-test.sh
 if [ "$level" = round ]; then
 	skip "the date of REPRODUCIBLE-HASHES.md" "the hashes commit comes last: the full run checks it"
 else
