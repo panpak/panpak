@@ -20,9 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
+import appimage_head
 
 ID = 'org.example.dirs'
-# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a tmpfs with a size cap and TMPDIR is a folder of the cache.
+# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a folder of the system's /dev/shm shared by the
+# copies of the app (a tmpfs of each copy with a size cap when that folder cannot be used) and TMPDIR is a folder on disk outside the cache of the
+# app (`~/.cache/panpak/.tmp/<id>`).
 VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
 # The folders of the app are the home in the view (see tests/view.py); this test checks that layout.
 PROBE = r'''#!/bin/sh
@@ -89,14 +92,17 @@ fc-list 2>/dev/null | grep -c "$HOME/.local/share/fonts/panpak-test-font" | sed 
 
 
 class Lab:
-    def __init__(self, work, long_home=False):
+    def __init__(self, work, long_home=False, runtime_beside=False):
         self.work = work
         # A long home (over 60 bytes): Chromium makes its single-instance socket in TMPDIR, and a Unix socket path holds 107 bytes.
         self.home = (work / ('a-long-name-for-the-home-of-the-user-' + 'x' * 30) if long_home else work) / 'home'
         isolation.require_isolated_home(self.home, work)
         self.home.mkdir(parents=True)
         assert not long_home or len(str(self.home)) > 60
-        self.runtime = isolation.owned_mkdtemp('dirs-rt-')
+        # With `runtime_beside`, not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the
+        # /tmp of the view, which then cannot be the shared /tmp of the app. Its path must stay short: the sockets of the session and of the view
+        # are in it (a Unix socket path holds 107 bytes), so it is not in the work folder (`isolation.short_runtime_dir`).
+        self.runtime = isolation.short_runtime_dir('r') if runtime_beside else isolation.owned_mkdtemp('dirs-rt-')
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home)}
         # A private session bus for the app to (not) find, and fake agent variables.
         self.bus_address = f'unix:path={self.runtime}/bus'
@@ -145,6 +151,32 @@ class Lab:
         self.cli('pack', tree, '--stub', self.stub, '--secret-file', self.key, '-o', pkg)
         return pkg
 
+    def convert(self, permissions='[permissions]\n'):
+        """The probe app converted from an AppImage (its signed manifest has [origin]): without the isolated view only such a package
+        starts, without isolation and after the person allowed it (PANPAK-FORMAT.md §7.9). `convert` writes no revision, so the package is
+        signed again with the next one, as an update of the installed app. Return the package path. The permissions are given (none by
+        default), so the probe has no network and no folder: the default permissions of a conversion are tested in `convert_icons.rs`."""
+        self.n += 1
+        src = self.work / f'appdir{self.n}'
+        (src / 'bin').mkdir(parents=True)
+        probe = src / 'bin/probe'
+        probe.write_text(PROBE)
+        probe.chmod(0o755)
+        (src / 'dirs.desktop').write_text('[Desktop Entry]\nType=Application\nName=Dirs\nExec=probe\nIcon=dirs\n')
+        image = self.work / f'appdir{self.n}.squashfs'
+        subprocess.run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], check=True, capture_output=True)
+        appimage_head.wrap(image)
+        args = ['convert', image, '--version', str(self.n), '--id', ID, '--name', 'Dirs', '--stub', self.stub, '--secret-file', self.key,
+                '--entry', 'bin/probe', '-o', self.work / f'c{self.n}.panpak']
+        if permissions:
+            perms = self.work / f'perms{self.n}.toml'
+            perms.write_text(permissions)
+            args += ['--permissions', perms]
+        self.cli(*args)
+        pkg = self.work / f'p{self.n}.panpak'
+        self.cli('resign', self.work / f'c{self.n}.panpak', '--secret-file', self.key, '--revision', self.n, '-o', pkg)
+        return pkg
+
     def install(self, toml_extra):
         """Pack and install the probe app with the extra manifest text. New permissions
         over an installed app are accepted here; the tests of that rule call the CLI directly."""
@@ -181,7 +213,7 @@ def main():
         subprocess.run(['chmod', '-R', 'u+w', str(work)], check=True)
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
-    lab = Lab(work, long_home=True)
+    lab = Lab(work, long_home=True, runtime_beside=True)
     h = lab.home
     # The user's own files: theme, a secret, icons, notes, a font, an old app folder.
     (h / '.config/gtk-3.0').mkdir(parents=True)
@@ -206,11 +238,9 @@ def main():
     (old / 'legacy.txt').write_text('old data\n')
 
     # 1. No launch fields, no home paths: the base layout.
-    partial = 'NOTE local sockets' in lab.cli('doctor', check=False).stdout  # kernel below Landlock V9
-    warning = 'WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated'
+    # The view works here (main() returns without it).
     p = lab.install('')
     assert p.returncode == 0, p.stdout + p.stderr
-    assert (warning in p.stdout) == partial, f'install warning does not follow the kernel (partial={partial}):\n{p.stdout}'
 
     rc, rep, err = lab.run('one', 'two')
     assert rc == 0, err
@@ -222,9 +252,9 @@ def main():
            write_home_config='ok', write_home_file='ok', read_gtk='ok', write_gtk='deny', read_gtk_after_write='deny', read_gtk_bookmarks='deny', read_gh='deny',
            list_config='ok', read_icons='ok', write_icons='deny', read_hicolor='deny', read_icons_dir='ok', read_old_appdata='deny',
            read_other_userdata='deny', read_notes='deny', write_notes='deny', read_docs='deny', write_docs='deny',
-           write_tmp='ok', tmp_cap='deny', tmpdir_big='ok', sock_in_tmpdir='ok', exec_data='deny', exec_cache='deny', exec_tmp='deny', exec_tmpdir='deny', exec_shm='deny', exec_system='ok', args='one two', fonts_found='1')
-    # A full /tmp is said in plain words, once (the app holds it full for a few seconds; the watcher looks every two).
-    assert err.count('its temporary folder /tmp is full') == 1, f'a full /tmp was not said once:\n{err}'
+           write_tmp='ok', tmp_cap='ok', tmpdir_big='ok', sock_in_tmpdir='ok', exec_data='deny', exec_cache='deny', exec_tmp='deny', exec_tmpdir='deny', exec_shm='deny', exec_system='ok', args='one two', fonts_found='1')
+    # /tmp is the folder of the app in the system's /dev/shm: 300 MB fit, as in the /dev/shm of the system, and nothing is said.
+    assert 'its temporary folder /tmp is full' not in err, err
     # /dev/shm is as big as the one of the system (Chromium crashes with a small one), and the memory counters that it reads to
     # decide when to put tabs to sleep are visible.
     host_shm_kb = os.statvfs('/dev/shm').f_blocks * os.statvfs('/dev/shm').f_frsize // 1024
@@ -246,13 +276,36 @@ def main():
     assert rep['env_XDG_DATA_HOME'] == f'{h}/.local/share'
     assert rep['env_XDG_STATE_HOME'] == f'{h}/.local/state'
     assert rep['env_XDG_CACHE_HOME'] == f'{h}/.cache'
-    # /tmp is a tmpfs of the view with a size cap (the 300 MB write above fails); TMPDIR is /var/tmp, the folder of the cache mounted there (on disk, a short path whatever the home), for large files.
+    # TMPDIR is /var/tmp, the folder of the cache mounted there (on disk, a short path whatever the home), for large files.
     assert rep['env_TMPDIR'] == '/var/tmp' and rep['env_SQLITE_TMPDIR'] == '/var/tmp', (rep['env_TMPDIR'], rep['env_SQLITE_TMPDIR'])
-    assert (cache / 'tmp').is_dir() and not any((cache / 'tmp').iterdir()), 'the last copy to end empties TMPDIR'
+    # In the view TMPDIR is a folder outside the cache, which no app can see (THREAT-MODEL.md, "Mount points of the view").
+    disk_tmp = h / '.cache/panpak/.tmp' / ID if VIEW else cache / 'tmp'
+    assert disk_tmp.is_dir() and not any(disk_tmp.iterdir()), 'the last copy to end empties TMPDIR'
+    if VIEW:
+        # Nothing is mounted inside the private home: the mounts are links to the folder of the mounts of the view.
+        assert os.readlink(userdata / '.cache') == '/panpak/cache', os.readlink(userdata / '.cache')
+        assert os.readlink(cfg / 'gtk-3.0') == '/panpak/home/.config/gtk-3.0', os.readlink(cfg / 'gtk-3.0')
     assert rep['env_XDG_CONFIG_DIRS'] == '/etc/xdg', rep['env_XDG_CONFIG_DIRS']
     assert rep['env_XDG_DATA_DIRS'] == '/usr/local/share:/usr/share', rep['env_XDG_DATA_DIRS']
     assert not (cfg / 'fontconfig/fonts.conf').exists(), 'no generated fonts.conf in the view: fontconfig reads the real one'
     print('base layout: ok')
+
+    # 1b. Where the folder for /tmp in the system's /dev/shm cannot be used (here it is not private: another user could read it), each copy
+    # keeps a tmpfs of its own with the size cap, never a folder of the small runtime folder; a full /tmp is said in plain words, once (the
+    # app holds it full for a few seconds; the watcher looks every two).
+    shared_tmp = Path('/dev/shm') / f'panpak-{os.getuid()}-tmp' / ID
+    assert shared_tmp.is_dir() and shared_tmp.stat().st_mode & 0o777 == 0o700, 'the first start made the shared /tmp of the app, private'
+    shared_tmp.chmod(0o755)
+    try:
+        rc, rep, err = lab.run('one', 'two')
+    finally:
+        shared_tmp.chmod(0o700)
+    assert rc == 0, err
+    expect(rep, write_tmp='ok', tmp_cap='deny', tmpdir_big='ok')
+    assert err.count('its temporary folder /tmp is full') == 1, f'a full /tmp was not said once:\n{err}'
+    assert '256 MiB is the most one app may keep there' in err, err
+    assert not any(shared_tmp.iterdir()), 'a copy wrote in a shared /tmp that is not private'
+    print('a shared /tmp that cannot be used: a private /tmp with the cap, and a full one is said once: ok')
 
     # 2a. Nothing the app can write is executed (W^X): the probes above ran a copy of /usr/bin/true from the folders of the app, from /tmp, from TMPDIR
     # and from /dev/shm and were refused, while the program of the system ran. With `exec_written` the same programs run.
@@ -431,7 +484,6 @@ def main():
             assert 'asks for more than the version you have' in p.stdout and 'on the ports 2658' in p.stdout and 'Read, change and delete Notes in your home folder' in p.stdout and 'you stay on the current version' in p.stdout, p.stdout
             assert current.readlink() == before, 'update was published without an explicit yes'
         p = lab.cli(*update, '--accept-new-permissions', ID)
-        assert (warning in p.stdout) == partial, p.stdout
         assert current.readlink() != before and 'Read, change and delete Notes in your home folder' in p.stdout, p.stdout
         before = current.readlink()
         shutil.copy(lab.pack(more, url), serve / 'remote.panpak')
@@ -461,7 +513,7 @@ def main():
     for bus in (lab.bus, lab.sysbus):
         bus.terminate()
         bus.wait(timeout=5)
-    isolation.remove_owned(lab.runtime, work)
+    isolation.remove_owned(lab.runtime, Path(lab.runtime).parent)
 
 
 if __name__ == '__main__':

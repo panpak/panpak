@@ -60,7 +60,7 @@ pub fn after_change(app_id: &str) -> Result<Option<usize>> {
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
         return Ok(None);
     };
-    if crate::stalelocks::copy_alive(&crate::stalelocks::copies_lock_path(&rt, app_id))? {
+    if crate::stalelocks::copies_alive(&rt, app_id)? {
         return Ok(None);
     }
     empty(&dirs.cache).map(Some)

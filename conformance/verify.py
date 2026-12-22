@@ -36,6 +36,7 @@ class Fail(Exception):
     pass
 
 
+
 def u16(b, o):
     if o + 2 > len(b):
         raise Fail("truncated index (u16)")
@@ -306,7 +307,7 @@ def own_name_ok(name, app):
 
 def check_bus(man):
     perms = man.get("permissions", {})
-    for k in ("notifications", "tray", "exec_written", "gvfs", "printing"):
+    for k in ("notifications", "tray", "exec_written", "gvfs", "printing", "processes", "ssh_agent"):
         if k in perms and not isinstance(perms[k], bool):
             raise Fail(f"invalid manifest field permissions.{k}")
     own = perms.get("dbus_own", [])
@@ -325,7 +326,8 @@ FORMAT_LEVEL = 1
 KNOWN_CRITICAL = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
-                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox"},
+                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox",
+                    "host", "home", "processes", "host_files", "ssh_agent"},
     "launch": {"args", "env"},
     "abi": {"needs", "prefer_host", "modules"},
     "runtime": {"min_runtime", "stub_hash"},
@@ -373,6 +375,28 @@ def check_inner_sandbox(man):
         raise Fail("invalid manifest field permissions.inner_sandbox")
     if v not in INNER_SANDBOX_PROFILES:
         raise Fail(f"permissions.inner_sandbox {v!r} is not implemented by this reader: update panpak")
+
+
+HOST_VALUES = {"never", "always"}
+
+
+def check_outside(man):
+    """`permissions.host`, `home` and `host_files` (section 3.1.14): a malformed `host` is invalid, a well formed one that this reader does not
+    implement is "update panpak"; `home` is "ro" or "rw"; `host_files` is "ro", and "rw" is reserved ("update panpak")."""
+    p = man.get("permissions", {})
+    if "host" in p:
+        v = p["host"]
+        if not (isinstance(v, str) and 1 <= len(v) <= 32 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in v)):
+            raise Fail("invalid manifest field permissions.host")
+        if v not in HOST_VALUES:
+            raise Fail(f"permissions.host {v!r} is not implemented by this reader: update panpak")
+    if "home" in p and p["home"] not in ("ro", "rw"):
+        raise Fail("invalid manifest field permissions.home")
+    if "host_files" in p:
+        if p["host_files"] == "rw":
+            raise Fail("permissions.host_files 'rw' is reserved for a later version: update panpak")
+        if p["host_files"] != "ro":
+            raise Fail("invalid manifest field permissions.host_files")
 
 
 HOST_ARCHS = {"x86_64", "aarch64"}
@@ -547,6 +571,7 @@ def check_fields(man):
     check_host(man)
     check_devices(man)
     check_inner_sandbox(man)
+    check_outside(man)
     check_home_paths(man)
     check_xdg_dirs(man)
     check_desktop(man)
@@ -560,6 +585,9 @@ def check_fields(man):
             raise Fail("invalid manifest field origin.version")
         if not (isinstance(o.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", o["sha256"])):
             raise Fail("invalid manifest field origin.sha256")
+        # A Reader ignores an update_info out of the rules of section 3.1.15 and keeps the package (only a Writer checks those rules).
+        if "update_info" in o and not isinstance(o["update_info"], str):
+            raise Fail("invalid manifest field origin.update_info")
     url = man.get("update", {}).get("url")
     if url is not None and not (isinstance(url, str) and len(url.encode()) <= 2048 and all(0x20 < b != 0x7F for b in url.encode())):
         raise Fail("invalid manifest field update.url")

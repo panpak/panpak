@@ -114,6 +114,8 @@ pub struct Request<'a> {
     pub runtime_dir: &'a Path,
     /// The folders the app can write on the host; the stub fills it in when it has worked them out, before the app starts (the file dialog uses it).
     pub writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>>,
+    /// The folders that the user gave the app, with whether it can write them; filled in with `writable_roots` (the file dialog may start in one).
+    pub granted: std::sync::Arc<std::sync::OnceLock<Vec<(PathBuf, bool)>>>,
 }
 
 fn token() -> Result<String> {
@@ -267,7 +269,7 @@ pub fn after_move(made: &str, now: Option<&str>, app_id: &str, made_has_processe
 /// out (GNOME starts its own scope for the process it started, `app-gnome-<id>-<pid>.scope`), bring it, and whatever was born in the
 /// new scope, back into the scope that was made, so the app stays one unit. Never waited for: the app starts as before.
 fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: String) {
-    let state = runtime_dir.join("panpak").join(&app_id).join(SPLIT_FILE);
+    let state = panpak_core::stalelocks::app_runtime_dir(&runtime_dir, &app_id).join(SPLIT_FILE);
     let until = crate::started().unwrap_or_else(std::time::Instant::now) + WATCH_FOR;
     loop {
         let cg = current_cgroup();
@@ -325,8 +327,8 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
     }
 }
 
-/// Write the note of a split: a new file of the user only (mode 0600), never through a link.
-fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
+/// Write the note of a split (or of a sound server that could not be used): a new file of the user only (mode 0600), never through a link.
+pub(crate) fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let _ = std::fs::remove_file(path);
     std::fs::OpenOptions::new()
@@ -500,10 +502,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let man = req.man;
     // The note of a split is about the last start: removed first, whatever path this start takes (no bus, the desktop's scope, a failure).
     let _ = std::fs::remove_file(
-        req.runtime_dir
-            .join("panpak")
-            .join(&man.app.id)
-            .join(SPLIT_FILE),
+        panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id).join(SPLIT_FILE),
     );
     if panpak_core::allows_session_bus(man.permissions.as_ref()) {
         return Err(Quiet(
@@ -533,7 +532,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
     let n = token()?;
-    let app_dir = req.runtime_dir.join("panpak").join(&man.app.id);
+    let app_dir = panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id);
     // `dir` is what the app sees (its sockets only); `proxy_dir` is the proxy's socket, which the app must not see.
     let dir = app_dir.join(format!("dbus-{n}"));
     let proxy_dir = app_dir.join(format!("proxy-{n}"));
@@ -563,6 +562,9 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         app_id: format!("panpak.{}", man.app.id),
         runtime_dir: req.runtime_dir.to_string_lossy().into_owned(),
         writable_roots: req.writable_roots.clone(),
+        granted: req.granted.clone(),
+        // The layer runs only with the isolated view, whose home is at the path of the home of the user.
+        view_home: dirs::home_dir(),
     });
     let spec = crate::busrouter::Spec {
         app_dir: app_dir.clone(),
@@ -833,10 +835,7 @@ pub fn describe_status(s: &dbus::ProxyStatus) -> String {
             version.2,
             path.display()
         ),
-        NotFound => format!(
-            "xdg-dbus-proxy not found (looked in {})",
-            dbus::PROXY_PATHS.join(", ")
-        ),
+        NotFound => panpak_core::hostprog::not_found("xdg-dbus-proxy"),
         TooOld { path, version } => format!(
             "{} is version {}.{}.{}, {}.{}.{} or newer is needed",
             path.display(),
@@ -945,6 +944,7 @@ mod tests {
             man: &m,
             runtime_dir: Path::new("/nonexistent"),
             writable_roots: Default::default(),
+            granted: Default::default(),
         })
         .err()
         .expect("no layer");
@@ -969,7 +969,11 @@ mod tests {
     #[test]
     fn status_texts_name_what_is_missing() {
         use dbus::ProxyStatus::*;
-        assert!(describe_status(&NotFound).contains("/usr/bin/xdg-dbus-proxy"));
+        let missing = describe_status(&NotFound);
+        assert!(
+            missing.starts_with("xdg-dbus-proxy was not found") && missing.contains("/usr/bin"),
+            "{missing}"
+        );
         assert!(describe_status(&TooOld {
             path: "/x".into(),
             version: (0, 1, 4)

@@ -5,7 +5,11 @@
 The AppImage of the test has two copies of the host's `pwd`:
 - `usr/bin/pwd` (the same name: a multi-call coreutils picks the command by name): its interpreter is `.//<L>`, a copy of the host loader at `<L>` in the tree, of the same length as the host's interpreter, so the
   program starts only from the root of the tree (the shape of GIMP 3.2: `.//usr/lib64/ld-linux-x86-64.so.2`);
-- `usr/bin/other`: a relative interpreter of another form (`./...`), which is left as it is and named by `convert`.
+- `usr/bin/other`: a relative interpreter of another form (`./...`), which is left as it is and named by `convert`;
+- `usr/farm/pwd` (the name `pwd` again): a relative interpreter that leads to nothing in the tree (`nowhere/...`, the shape of Cura 5.14: `lib64/ld-linux-x86-64.so.2`),
+  which becomes the entry `loader` of the farm, `/t/.farm/loader` padded with NUL bytes (PANPAK-FORMAT.md section 7.9);
+- `usr/keep/a` and `usr/keep/b`: a relative interpreter that leads to a file of the AppImage, directly (`ld/mmm...`) and through a folder link
+  (`lk/mmm...`, `lk -> ld`): both left as they are and named.
 
 Checked: the bytes of the converted files (`pwd` differs from the input in the two bytes `./` -> `/t` only, `other` not at all), two conversions give the
 same index, the manifest has no field for it, the app started from a folder outside the tree prints
@@ -20,6 +24,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -96,28 +101,43 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
 
     src = tmp / 'src'
     (src / 'usr/bin').mkdir(parents=True)
+    (src / 'usr/farm').mkdir(parents=True)
     (src / rel_loader).parent.mkdir(parents=True)
     shutil.copyfile(loader, src / rel_loader)
     (src / rel_loader).chmod(0o755)
     where_in = with_interp(b'.//' + rel_loader.encode())
     other_in = with_interp(b'./' + b'x' * (len(host_interp) - 2))
+    farm_in = with_interp(b'nowhere/' + b'n' * (len(host_interp) - 8))
+    # A loader file whose relative path has the length of the host's interpreter, reached directly and through a link of the AppImage.
+    m = 'm' * (len(host_interp) - 3)
+    shutil.copyfile(loader, src / 'ld' / m)
+    (src / 'lk').symlink_to('ld')
+    keep_in = {'usr/keep/a': with_interp(b'ld/' + m.encode()), 'usr/keep/b': with_interp(b'lk/' + m.encode())}
+    (src / 'usr/keep').mkdir(parents=True)
+    for p, b in keep_in.items():
+        (src / p).write_bytes(b)
+        (src / p).chmod(0o755)
     (src / 'usr/bin/pwd').write_bytes(where_in)
     (src / 'usr/bin/other').write_bytes(other_in)
-    for p in ('usr/bin/pwd', 'usr/bin/other'):
+    (src / 'usr/farm/pwd').write_bytes(farm_in)
+    for p in ('usr/bin/pwd', 'usr/bin/other', 'usr/farm/pwd'):
         (src / p).chmod(0o755)
     (src / 'where.desktop').write_text('[Desktop Entry]\nType=Application\nName=Where\nExec=pwd\nIcon=where\n')
     image = tmp / 'where.squashfs'
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(image)
 
-    def convert(out):
-        return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'usr/bin/pwd', '-o', out], env)
+    def convert(out, entry='usr/bin/pwd', app_id=ID):
+        return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', entry, '-o', out], env)
 
     pkg = tmp / 'where.panpak'
     p = convert(pkg)
     said = p.stdout + p.stderr
     assert 'the interpreter of 1 program(s) was relative to the working folder' in said, said
-    assert 'NOTE: 1 program(s) name a relative interpreter of another form' in said and 'usr/bin/other -> ./xx' in said, said
-    print('  convert: one interpreter rewritten, the other relative form left and named')
+    assert 'NOTE: 3 program(s) name a relative interpreter of another form' in said and 'usr/bin/other -> ./xx' in said, said
+    assert f'usr/keep/a -> ld/{m}' in said and f'usr/keep/b -> lk/{m}' in said, said
+    assert 'the interpreter of 1 program(s) named a loader relative to the working folder that is not in the AppImage (nowhere/nn' in said and '/t/.farm/loader' in said, said
+    print('  convert: one interpreter rewritten to /t, one to the loader of the farm, the other relative form left and named')
 
     # The same AppImage converted again: the same index (the same bytes of every file).
     pkg2 = tmp / 'where2.panpak'
@@ -142,7 +162,15 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     changed = [i for i in range(len(where_in)) if where_in[i] != where_out[i]]
     assert changed == [off, off + 1] and where_out[off:off + 3] == b'/t/', changed
     assert (tree / 'usr/bin/other').read_bytes() == other_in, 'the other relative form was changed'
-    print('  installed tree: `pwd` differs in the two bytes ./ -> /t only, `other` is the input')
+    for p, b in keep_in.items():
+        assert (tree / p).read_bytes() == b, f'{p}: a relative interpreter that leads to a file was changed'
+    farm_out = (tree / 'usr/farm/pwd').read_bytes()
+    want = bytearray(farm_in)
+    want[off:off + len(host_interp)] = b'/t/.farm/loader'.ljust(len(host_interp), b'\0')
+    assert farm_out == bytes(want), 'the relative interpreter that leads nowhere is not the loader of the farm, padded with NUL bytes'
+    # A program that names the loader of the farm needs a runtime of level 2 (section 6.1).
+    assert 'min_runtime = 2' in man.read_text(), man.read_text()
+    print('  installed tree: `pwd` differs in the two bytes ./ -> /t only, `other` is the input, `farm` names /t/.farm/loader; min_runtime = 2')
 
     launcher = home / '.local/bin' / ID
     # A folder outside the tree that the view shows as the host has it.
@@ -160,6 +188,14 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     assert p.returncode == 0, f'the app did not start from {elsewhere}:\n{p.stdout}{p.stderr}'
     assert p.stdout.strip() == str(elsewhere), p.stdout
     print(f'  started from {elsewhere}, outside the tree, in the view: it printed {p.stdout.strip()}')
+    # The program that names the loader of the farm starts from any folder too: the farm's loader is the system's (the tree carries no glibc).
+    farm_id = ID + 'farm'
+    pkg3 = tmp / 'farm.panpak'
+    convert(pkg3, 'usr/farm/pwd', farm_id)
+    run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg3], env)
+    p = run([home / '.local/bin' / farm_id], env, ok=False, cwd=elsewhere)
+    assert p.returncode == 0 and p.stdout.strip() == str(elsewhere), f'the program with the loader of the farm did not start:\n{p.stdout}{p.stderr}'
+    print(f'  the program with /t/.farm/loader started from {elsewhere}: it printed {p.stdout.strip()}')
     print('convert interp PASS')
 
 

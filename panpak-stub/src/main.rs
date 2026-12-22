@@ -27,6 +27,7 @@ mod camera;
 mod chooser;
 mod dbus_layer;
 mod envprobe;
+mod homelinks;
 mod opener;
 mod probe;
 mod pyccache;
@@ -1398,6 +1399,15 @@ struct Access {
     mount_roots: Vec<PathBuf>,
     /// The capture devices of the category `camera` (PANPAK-FORMAT.md §3.1.5), asked at this start: read, write and the device ioctl right.
     cameras: Vec<PathBuf>,
+    /// For an app with `x11 = true`: `DISPLAY` as a path, given when the system's libxcb reads that form; the scope of abstract sockets then stays
+    /// on (PANPAK-FORMAT.md §9). `Some("")`: the session has no `DISPLAY`, so there is no display to reach: the scope stays on and `DISPLAY` is left
+    /// unset. `None`: the scope is off for the X11 app, as without the sign.
+    x11_path: Option<String>,
+    /// The folder of the socket of the sound server of Panpak (PANPAK-FORMAT.md §9.2): in the outer stub its place on the host, in the inner stub
+    /// its place in the view. None: the app has no `audio`, or this system has no server of Panpak and the app has the socket of the session.
+    sound_dir: Option<PathBuf>,
+    /// The server of Panpak was expected but its folder could not be made: the app has no sound at all, never the socket of the session.
+    sound_off: bool,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1497,6 +1507,30 @@ fn access_for(
         }
     }
     Ok(access)
+}
+
+/// The folders that the user gave the app, as paths of the host, with whether it can write them: its user folders (`granted`, from `xdg_grants`)
+/// and its home paths. Where the file dialog may start when the app asks (`HostCtx::start_folder`).
+fn granted_folders(
+    man: &panpak_core::Manifest,
+    granted: &[(String, String)],
+    access: &Access,
+) -> Vec<(PathBuf, bool)> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let xdg = granted.iter().map(|(_, rel)| home.join(rel)).map(|p| {
+        let w = access.rw.contains(&p);
+        (p, w)
+    });
+    let paths = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.home_paths.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .map(|h| (home.join(&h.path), h.access == "rw"));
+    xdg.chain(paths).collect()
 }
 
 /// The user folders the app may use: the ones pinned at install that `user-dirs.dirs` still names the
@@ -1687,6 +1721,256 @@ fn add_camera_rules(
     Ok(rs)
 }
 
+/// The descriptor for a Landlock rule on the socket at `path`: the socket itself (`O_NOFOLLOW`), or `None` with a line when it is a folder, a link
+/// or a file, and without one when it is not there.
+fn socket_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
+    match panpak_core::open_socket_o_path(path) {
+        Ok(fd) => Some(fd),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+            eprintln!(
+                "panpak: {} is not a socket (a folder, a link or a file), rule omitted (access remains denied)",
+                path.display()
+            );
+            None
+        }
+        Err(e) => {
+            eprintln!(
+                "panpak: WARNING: socket {}: rule omitted ({e}); access remains denied",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
+/// The descriptor for the Landlock rule on the folder of the sound server of Panpak in the view: the folder itself, never through a link.
+fn sound_dir_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path);
+    match f {
+        Ok(f) => Some(f.into()),
+        Err(e) => {
+            eprintln!(
+                "panpak: WARNING: sound folder {}: rule omitted ({e}); the app has no sound",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
+/// What the start of an app with `audio` in the view gets for sound.
+#[derive(Debug, PartialEq, Eq)]
+enum SoundPlace {
+    /// The folder of the socket of the server of Panpak on the host. Its socket may come later: a server that is not ready yet.
+    Ours(PathBuf),
+    /// The socket of the session: this system has no server of Panpak (PulseAudio, no user systemd, no `pw-config` or `pipewire`), as doctor
+    /// says.
+    Session,
+    /// No sound at all: the server was expected and its folder could not be made.
+    Off,
+}
+
+/// The sound server of Panpak for a start of `app_id` (`name` for the notification) in the view, started if it was not running
+/// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
+/// socket comes when the server answers. The app is added to the apps that the process that waits tells; the start that did the wait starts
+/// that process, which keeps trying until `soundserver::LATE_WAIT` has passed since its start and since the last app
+/// that came, then tells them.
+fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
+    use panpak_core::soundserver as ss;
+    let note = ss::late_note(rt, app_id);
+    let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server_checked), || {
+        ss::make_dirs(rt)
+    });
+    match (&place, late) {
+        (SoundPlace::Ours(_), Some((why, waited))) => {
+            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app will get sound when the server starts");
+            if let Err(e) = ss::add_late_app(rt, app_id, name) {
+                eprintln!("panpak: cannot add the app to the notification list: {e}");
+            }
+            if waited {
+                spawn_sound_wait(rt);
+            }
+        }
+        (SoundPlace::Off, Some((why, _))) => {
+            eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be created ({why}): the app has no sound");
+            sound_late(&note, &why, name);
+        }
+        _ => {
+            let _ = fs::remove_file(&note);
+        }
+    }
+    place
+}
+
+/// The place for sound from what `soundserver::ensure_server` gave, and, when the server is expected and not ready, the reason and whether
+/// this start did the wait (then it starts the process that waits after it). Only the system as it is gives the socket of the session; a
+/// server that is not ready gives its folder (made by `dirs`), or no sound at all.
+fn sound_place(
+    got: std::result::Result<
+        panpak_core::soundserver::SoundPaths,
+        panpak_core::soundserver::NotUsed,
+    >,
+    dirs: impl FnOnce() -> std::result::Result<panpak_core::soundserver::SoundPaths, String>,
+) -> (SoundPlace, Option<(String, bool)>) {
+    use panpak_core::soundserver::NotUsed;
+    let (why, waited) = match got {
+        Ok(p) => return (SoundPlace::Ours(p.socket_dir), None),
+        Err(NotUsed::Failed(why)) => (why, true),
+        Err(NotUsed::Waiting) => (NotUsed::Waiting.text(), false),
+        Err(
+            NotUsed::NotPipewire | NotUsed::NoSystemd | NotUsed::NoPwConfig | NotUsed::NoPipewire,
+        ) => return (SoundPlace::Session, None),
+    };
+    match dirs() {
+        Ok(p) => (SoundPlace::Ours(p.socket_dir), Some((why, waited))),
+        Err(e) => (SoundPlace::Off, Some((format!("{why}; {e}"), waited))),
+    }
+}
+
+/// Sets the sound of `access` from `place`: with the server of Panpak, or with no sound, the socket of the session is not in the view.
+fn set_sound(access: &mut Access, rt: &Path, place: SoundPlace) {
+    match place {
+        SoundPlace::Ours(d) => access.sound_dir = Some(d),
+        SoundPlace::Off => access.sound_off = true,
+        SoundPlace::Session => {}
+    }
+    if no_session_sound(access) {
+        let session = rt.join(panpak_core::PULSE_SOCKET);
+        access.sockets.retain(|s| *s != session);
+    }
+}
+
+/// The socket of the session is kept out of the view: the app has the server of Panpak, or no sound.
+fn no_session_sound(access: &Access) -> bool {
+    access.sound_dir.is_some() || access.sound_off
+}
+
+/// The first argument of the process that waits for a sound server that was not ready at a start (`sound_wait_main`).
+const SOUND_WAIT_FLAG: &str = "--panpak-sound-wait";
+
+/// Starts the process that keeps trying to have the sound server of Panpak, in a session of its own: the start does not wait for it.
+fn spawn_sound_wait(rt: &Path) {
+    use std::os::unix::process::CommandExt as _;
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let mut c = Command::new(me);
+    c.arg(SOUND_WAIT_FLAG)
+        .arg(rt)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches no memory of this process.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    // The child forks at once and its first process ends: nothing is left for this process to wait for later.
+    match c.spawn() {
+        Ok(mut child) => {
+            let _ = child.wait();
+        }
+        Err(e) => eprintln!("panpak: could not start waiting for the sound server: {e}"),
+    }
+}
+
+/// The note for doctor and the notification: the app has no sound because the server of Panpak did not start.
+fn sound_late(note: &Path, why: &str, name: &str) {
+    use panpak_core::{i18n, messages};
+    if let Err(e) = dbus_layer::write_note(note, why) {
+        eprintln!("panpak: the note for doctor was not written: {e}");
+    }
+    let vals = [(
+        "name",
+        name.chars().filter(|c| !c.is_control()).collect::<String>(),
+    )];
+    panpak_core::chooserhost::notify(
+        &i18n::fill(&i18n::tr(messages::SOUND_LATE_TITLE), &vals),
+        &i18n::fill(&i18n::tr(messages::SOUND_LATE_BODY), &vals),
+    );
+}
+
+/// `panpak-stub --panpak-sound-wait <runtime dir>`: tries to have the sound server of Panpak until it answers or `soundserver::LATE_WAIT` has
+/// passed since its start and since the last app that came late, then tells the apps that started meanwhile (`soundserver::take_late_apps`): a note for doctor and a notification for each. One such
+/// process a session (`soundserver::WAITING_LOCK`); a second one leaves at once.
+fn sound_wait_main(args: &[String]) -> Result<()> {
+    use panpak_core::soundserver as ss;
+    let Some(rt) = args.first() else {
+        return Err(coded(
+            ErrorCode::E5002,
+            "usage: panpak-stub --panpak-sound-wait <runtime dir>",
+        ));
+    };
+    // SAFETY: this process has one thread here (the mode is chosen before anything else starts).
+    match unsafe { libc::fork() } {
+        -1 => return Ok(()),
+        0 => {}
+        _ => std::process::exit(0),
+    }
+    close_inherited_fds();
+    let rt = Path::new(rt);
+    let state = ss::sound_paths(rt).state_dir;
+    // A start checks this lock by taking it for a moment: try a few times before leaving to the process that holds it.
+    let mut waiting = None;
+    for _ in 0..20 {
+        match ss::hold(&state, ss::WAITING_LOCK) {
+            Ok(Some(l)) => {
+                waiting = Some(l);
+                break;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return Ok(()),
+        }
+    }
+    let Some(_waiting) = waiting else {
+        return Ok(());
+    };
+    let until = std::time::Instant::now() + ss::LATE_WAIT;
+    let mut why = String::from("it did not answer");
+    loop {
+        // The list and the notes go when the server answers (`soundserver::ensure_server_for_waiter`).
+        match ss::ensure_server_for_waiter(rt, ss::find_server_checked) {
+            Ok(_) => return Ok(()),
+            Err(ss::NotUsed::Failed(w)) => why = w,
+            // A start holds the lock and is starting it: try again after it.
+            Err(ss::NotUsed::Waiting) => {}
+            // The sound of the session changed meanwhile (pipewire-pulse restarting, for example): try again until the end.
+            Err(other) => why = other.text(),
+        }
+        // An app that came late gets its own minute: the end moves while apps keep coming.
+        if std::time::Instant::now() >= until && !ss::late_app_added_within(rt, ss::LATE_WAIT) {
+            for (id, name) in ss::take_late_apps(rt) {
+                sound_late(&ss::late_note(rt, &id), &why, &name);
+            }
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+/// Closes every descriptor above the standard three that the process that waits got from the stub that started it: it lives up to a minute,
+/// and holds nothing of the app.
+fn close_inherited_fds() {
+    let Ok(dir) = fs::read_dir("/proc/self/fd") else {
+        return;
+    };
+    let fds: Vec<i32> = dir
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in fds {
+        // SAFETY: closing a descriptor number; the one of the folder listing is already closed, a second close fails harmlessly.
+        unsafe { libc::close(fd) };
+    }
+}
+
 /// Build the ruleset. With `fine_dev` try per-single-node rules
 /// on /dev (null, zero, full, urandom, random, tty) + dri/shm dirs;
 /// otherwise whole /dev in RW (privileged nodes DAC-protected).
@@ -1813,8 +2097,10 @@ fn build_ruleset(
     if handle_net {
         b = b.handle_access(AccessNet::from_all(abi))?;
     }
+    // An X11 app keeps the scope when the system's libxcb reaches the display by its path, or when there is no display (`x11_path`, PANPAK-FORMAT.md §9).
+    let x11_scope_off = x11 && access.x11_path.is_none();
     if new_scope {
-        let scopes = if x11 {
+        let scopes = if x11_scope_off {
             Scope::from_all(abi) & !Scope::AbstractUnixSocket
         } else {
             Scope::from_all(abi)
@@ -1823,7 +2109,9 @@ fn build_ruleset(
     }
     let mut rs = b.create()?;
     if x11 {
-        eprintln!("panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated");
+        eprintln!(
+            "panpak: WARNING X11: this app can see and control other X11 apps and read what you copy in any app"
+        );
         if let Some(fd) = rule_fd(Path::new("/tmp/.X11-unix")) {
             let mut access = AccessFs::from_read(abi);
             if new_unix {
@@ -2039,13 +2327,28 @@ fn build_ruleset(
     // manifest; under appdata/tmp they already pass via ResolveUnix.
     if new_unix {
         for path in &access.sockets {
-            if let Some(fd) = rule_fd(path) {
+            // In the view each is the socket itself, not followed if it is a link and left out if it is not a socket (PANPAK-FORMAT.md §9.2):
+            // a folder or a link put at its place would have the rule cover what is below it.
+            let fd = if access.in_view {
+                socket_rule_fd(path)
+            } else {
+                rule_fd(path)
+            };
+            if let Some(fd) = fd {
                 let rights = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, rights))?;
             }
         }
+        // The folder of the sound server of Panpak, read-only in the view: connecting to the sockets below it, so that the socket of a server that
+        // restarted is reached too. The app cannot make a socket there (the mount is read-only) and the folder holds nothing else.
+        if let Some(d) = access.sound_dir.as_deref().filter(|_| access.in_view) {
+            if let Some(fd) = sound_dir_rule_fd(d) {
+                rs = rs.add_rule(PathBeneath::new(fd, AccessFs::ResolveUnix))?;
+            }
+        }
     }
-    for s in socks.iter().filter(|_| new_unix) {
+    // In the view the job carries them, at their places in the view (`access.sockets` above): only a start without the view finds them by name.
+    for s in socks.iter().filter(|_| new_unix && !access.in_view) {
         let path = panpak_core::expand_socket_path(s)?;
         // The socket itself: a folder would cover every socket under it, a link anything (PANPAK-FORMAT.md §9.2).
         match panpak_core::open_socket_o_path(&path) {
@@ -2065,6 +2368,67 @@ fn build_ruleset(
         }
     }
     Ok(rs)
+}
+
+/// The `x11_path` of an X11 app (`Access::x11_path`), from the `DISPLAY` of the session (PANPAK-FORMAT.md §9), and the line that says why the scope
+/// of abstract sockets is off, if it is. The sign is the system's and that of every copy of libxcb in the tree (`app_sign`).
+fn x11_path_display(tree: &Path, entries: &[Entry]) -> Option<String> {
+    let display = std::env::var("DISPLAY").unwrap_or_default();
+    let (path, why) = x11_display_choice(&display, || {
+        app_sign(
+            panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
+            tree,
+            entries,
+        )
+    });
+    if let Some(why) = why {
+        eprintln!("panpak: abstract sockets are not isolated for this X11 app: {why}");
+    }
+    path
+}
+
+/// The sign for the app (`xcbpath::for_app`): the copies of libxcb in the tree are read through `treefs` only when the system's library has the sign,
+/// one at a time, at most `MAX_APP_COPIES`; a copy that is a link out of the tree, a folder or a file that cannot be opened is unreadable.
+fn app_sign(
+    system: panpak_core::xcbpath::Sign,
+    tree: &Path,
+    entries: &[Entry],
+) -> panpak_core::xcbpath::Sign {
+    use panpak_core::xcbpath::{self, Sign};
+    let copies = xcbpath::app_copies(entries);
+    let t = (system.reads_path() && !copies.is_empty())
+        .then(|| panpak_core::treefs::Tree::open(tree).ok())
+        .flatten();
+    xcbpath::for_app(system, &copies, |c| {
+        t.as_ref()
+            .and_then(|t| t.open_file(Path::new(c)).ok())
+            .map_or(Sign::Unreadable, xcbpath::sign_of_reader)
+    })
+}
+
+/// No `DISPLAY`: no display to reach, the scope stays on and the library is not read. Else the path form when the system's libxcb reads it and
+/// `DISPLAY` is a local display; otherwise `None` and why.
+fn x11_display_choice(
+    display: &str,
+    sign: impl FnOnce() -> panpak_core::xcbpath::Sign,
+) -> (Option<String>, Option<String>) {
+    if display.is_empty() {
+        return (Some(String::new()), None);
+    }
+    let sign = sign();
+    if !sign.reads_path() {
+        return (None, Some(sign.why_not().to_string()));
+    }
+    match panpak_core::xcbpath::path_display(display) {
+        Some(p) => (Some(p), None),
+        None => (
+            None,
+            Some(format!(
+                "DISPLAY is not a local display ({})",
+                display.escape_debug()
+            )),
+        ),
+    }
 }
 
 /// Landlock from the manifest permissions (spec §3.1, policy in PANPAK-FORMAT.md §9):
@@ -2115,15 +2479,10 @@ fn sandbox(
 /// How long the start waits for `gsettings` in total.
 const GSETTINGS_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// Where `gsettings` is looked for: system paths only, never `PATH`. The stub runs it outside
-/// the sandbox, so a program placed in a folder the user's `PATH` lists must not be picked.
-const GSETTINGS_PATHS: &[&str] = &["/usr/bin/gsettings", "/bin/gsettings"];
-
+/// `gsettings` of the system (`hostprog`, THREAT-MODEL.md §2.7), never `PATH`: the stub runs it outside the sandbox, so a program placed in a
+/// folder the user's `PATH` lists must not be picked.
 fn find_gsettings() -> Option<PathBuf> {
-    GSETTINGS_PATHS
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
+    panpak_core::hostprog::find("gsettings")
 }
 
 /// Variables that point an app at the user's agents; removed from every app's environment.
@@ -2305,17 +2664,23 @@ const STARTUP_PLACES: &[&str] = &[
 fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
     let parent = file.parent()?;
     let hint = "use the default (only the file), or move the file into a folder of its own";
-    let home = home?;
-    if home.starts_with(parent) {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
-    }
-    for place in STARTUP_PLACES {
-        let path = home.join(place);
-        if path.starts_with(parent) || parent.starts_with(&path) {
-            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+    // The home and the places that start programs first, for the reason that the person knows; then the folders that Panpak keeps for the apps,
+    // which do not depend on knowing the home.
+    if let Some(home) = home {
+        if home.starts_with(parent) {
+            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
+        }
+        for place in STARTUP_PLACES {
+            let path = home.join(place);
+            if path.starts_with(parent) || parent.starts_with(&path) {
+                return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+            }
         }
     }
-    None
+    panpak_core::private_roots()
+        .into_iter()
+        .find(|r| r.starts_with(parent))
+        .map(|r| format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()))
 }
 
 /// What to say when `--panpak-open-rename` was given and the document portal serves the file instead: the flag is for a start without the
@@ -2366,6 +2731,28 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
+            // A regular file only, as `panpak open` asks: a folder or a socket would be given to the app whole (and below Landlock V9 a
+            // socket in a folder can be reached), while the texts speak of one file.
+            if !abs.is_file() {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "open: not a regular file: {}",
+                    abs.display()
+                );
+            }
+            // A file of the folders that Panpak keeps for the apps is that app's to open, with or without the view and the document portal: given to
+            // another start, it would be opened or mounted by a path whose names a copy of that app can change.
+            if let Some(r) = panpak_core::private_roots()
+                .into_iter()
+                .find(|r| abs.starts_with(r))
+            {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "refused: {} is in the folders that Panpak keeps for the apps ({}); copy it to another folder first",
+                    abs.display(),
+                    r.display()
+                );
+            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -2574,16 +2961,27 @@ fn main() {
         }
         let text = panpak_core::render(&e, ErrorCode::E2000);
         eprintln!("{text}");
-        tell_blocked_start(&text);
+        tell_blocked_start(&text, names_no_file(&e));
         std::process::exit(1);
     }
+}
+
+/// The refusals whose first line, the text of the notification, names no file, so that they are told for a start that opens one too: a start
+/// without the view and without the consent (PANPAK-E2011), a start given up while it waited for the lock of the app (PANPAK-E2012), and a
+/// runtime folder of the session that the view cannot use (PANPAK-E3003, PANPAK-E3004).
+fn names_no_file(e: &anyhow::Error) -> bool {
+    matches!(
+        panpak_core::code_of(e, ErrorCode::E2000),
+        ErrorCode::E2011 | ErrorCode::E2012 | ErrorCode::E3003 | ErrorCode::E3004
+    )
 }
 
 /// A start of an installed app that Panpak itself stopped before the app ran (the signature does not verify, a requirement of `[host]` is not met, a permission is refused, the files are
 /// missing): the person is told in a notification, in the existing error text (the first line), as for any other app that did not start. Only for `run <installed app>` that
 /// is a start, only when the standard error is not a terminal (there the error has just been written), and best effort: any trouble is ignored. Nothing is counted: the
-/// app did not run, so it is no failed start of a version for the question of the kept versions.
-fn tell_blocked_start(text: &str) {
+/// app did not run, so it is no failed start of a version for the question of the kept versions. `names_no_file`: the text cannot carry a file that
+/// the person chose, so a start with one of the stub's own flags (a file to open) is told too.
+fn tell_blocked_start(text: &str, names_no_file: bool) {
     if stderr_is_terminal() {
         return;
     }
@@ -2598,10 +2996,11 @@ fn tell_blocked_start(text: &str) {
     }
     // A start with one of the stub's own flags (a file to open, the licenses) is not told this way: the error text of such a start can carry the name of a file that the
     // person chose, and these are not the plain start that the notice is for.
-    if args
-        .iter()
-        .skip(2)
-        .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
+    if !names_no_file
+        && args
+            .iter()
+            .skip(2)
+            .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
     {
         return;
     }
@@ -2855,17 +3254,28 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
     let _ = cmd.spawn();
 }
 
+/// For protected mode: whether a start opens a file that the app may change (the same reading of the stub flags as the start): without the
+/// document portal the file, and with a rename its folder, are given to the app directly, and that start is not told that the app is kept in. A
+/// reading that fails counts as such a file (the start then ends with that error). Read only for an app in protected mode.
+fn opens_writable(app_args: &[String]) -> bool {
+    match split_stub_flags(app_args.to_vec()) {
+        Ok((_, open, _)) => open.is_some_and(|(_, grant)| grant.write),
+        Err(_) => true,
+    }
+}
+
 /// Protected mode, before anything of the app is read: the app is marked as in protected mode (`apps/<id>/protected`, one file looked for at every start), so
 /// `panpak protected-start` runs and waits: it shows the state the way that fits how the app was started and, for a program of the terminal with an
 /// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
 /// never stops the start.
-fn protected_pre(pkg: &Path) {
+fn protected_pre(pkg: &Path, app_args: &[String]) {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return;
     };
     if !panpak_core::release::is_marked_protected(&apps.join(&id)) {
         return;
     }
+    let with_file = opens_writable(app_args);
     let Some(panpak) = apps
         .parent()
         .map(|s| s.join("bin/panpak"))
@@ -2873,7 +3283,12 @@ fn protected_pre(pkg: &Path) {
     else {
         return;
     };
-    let _ = Command::new(panpak).args(["protected-start", &id]).status();
+    let mut cmd = Command::new(panpak);
+    cmd.args(["protected-start", &id]);
+    if with_file {
+        cmd.arg("--with-file");
+    }
+    let _ = cmd.status();
 }
 
 /// Protected mode: the installed version is below a floor that its author set (and that this machine saw in an update). It is not blocked: its manifest is
@@ -2962,6 +3377,15 @@ fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
     let _ = cmd.spawn();
 }
 
+/// A wait for the lock of the app that was given up (`sharedtmp::LockBusy`) becomes `PANPAK-E2012` with what to do; any other error stays.
+fn lock_busy(e: anyhow::Error) -> anyhow::Error {
+    if !e.is::<sharedtmp::LockBusy>() {
+        return e;
+    }
+    use panpak_core::{i18n::tr, messages as m};
+    coded(ErrorCode::E2012, tr(m::START_LOCK_BUSY))
+}
+
 /// Take the shared lock of the copies of an installed app, then check that the app is still installed.
 /// `None` when the path is not that of an installed app or there is no runtime folder.
 fn start_lock(pkg: &Path) -> Result<Option<File>> {
@@ -2974,7 +3398,7 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
     else {
         return Ok(None);
     };
-    let lock = sharedtmp::early_lock(&rt, &id)?;
+    let lock = sharedtmp::early_lock(&rt, &id).map_err(lock_busy)?;
     // `panpak remove` may have taken the app away while this start waited for the lock.
     match fs::symlink_metadata(apps.join(&id)) {
         Ok(m) if m.is_dir() => {}
@@ -3164,6 +3588,10 @@ fn real_main() -> Result<()> {
     if args.get(1).map(|s| s.as_str()) == Some(busrouter::FLAG) {
         return busrouter::main_router(&args[2..]);
     }
+    // The wait for a sound server that was not ready at a start (see `sound_server`).
+    if args.get(1).map(|s| s.as_str()) == Some(SOUND_WAIT_FLAG) {
+        return sound_wait_main(&args[2..]);
+    }
     // Inside the isolated view: the outer stub already verified the package (see view.rs).
     if args.get(1).map(|s| s.as_str()) == Some("--panpak-inner") {
         let fd: i32 = args
@@ -3191,7 +3619,7 @@ fn real_main() -> Result<()> {
     // Before anything of the app is read from the store: the shared lock of the copies. `panpak remove` holds the
     // exclusive one while it takes the app away, so a start in that moment waits and then finds the app gone.
     if installed_mode {
-        protected_pre(&pkg);
+        protected_pre(&pkg, &app_args);
         apply_staged_update(&pkg);
     }
     if installed_mode {
@@ -3268,8 +3696,25 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
+    // Every socket that the start makes for the view is in the folder of the app in the runtime folder: a runtime folder too long for the ones that
+    // this start makes is refused here, before anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
+    if view_usable {
+        if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            panpak_core::stalelocks::claim_app_runtime_dir(&rt, &man.app.id)?;
+            let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+            if let Some(longest) = longest_socket(&rt, man.permissions.as_ref(), wayland.as_deref())
+            {
+                sockets_fit(&rt, &man.app.id, longest)?;
+            }
+        }
+    }
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
     let writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>> = Default::default();
+    let granted_dirs: std::sync::Arc<std::sync::OnceLock<Vec<(PathBuf, bool)>>> =
+        Default::default();
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && view_usable)
@@ -3278,6 +3723,7 @@ fn real_main() -> Result<()> {
                 man: &man,
                 runtime_dir: &rt,
                 writable_roots: writable_roots.clone(),
+                granted: granted_dirs.clone(),
             })
         });
 
@@ -3341,8 +3787,14 @@ fn real_main() -> Result<()> {
     // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
+    not_converted_without_view_refused(&man, view_usable)?;
     without_view_refused(&man, &tree, &entries, in_view)?;
     own_sandbox_without_view_refused(&man, in_view)?;
+    // The consent is kept only in the folder of the installed app in the store (`apps/<id>`, from the signed id), and only for an installed start,
+    // whose key was checked against the pin of that same folder above (a launcher, or a record started by `panpak open`). A package run from its
+    // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
+    let consent_dir = installed_mode.then_some(app_dir.as_path());
+    without_view_consent(&man, consent_dir, view_usable)?;
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
 
@@ -3384,8 +3836,12 @@ fn real_main() -> Result<()> {
         None => host_dirs.clone(),
     };
     let mut access = access_for(&man, &host_dirs, layered)?;
+    if man.permissions.as_ref().and_then(|p| p.x11) == Some(true) {
+        access.x11_path = x11_path_display(&tree, &entries);
+    }
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
     let _ = writable_roots.set(access.rw.clone());
+    let _ = granted_dirs.set(granted_folders(&man, &granted, &access));
     if !granted.is_empty()
         || man
             .permissions
@@ -3436,6 +3892,21 @@ fn real_main() -> Result<()> {
     .into_iter()
     .filter(|p| p.exists())
     .collect();
+    // With `audio` in the view: the sound server of Panpak in place of the socket of the session (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30).
+    if in_view
+        && man
+            .permissions
+            .as_ref()
+            .is_some_and(|p| p.audio == Some(true))
+    {
+        if let Some(rt) = runtime_dir.as_deref() {
+            set_sound(
+                &mut access,
+                rt,
+                sound_server(rt, &man.app.id, &man.app.name),
+            );
+        }
+    }
     let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
         std::env::var("XDG_CONFIG_DIRS").ok(),
         std::env::var("XDG_DATA_DIRS").ok(),
@@ -3517,11 +3988,18 @@ fn real_main() -> Result<()> {
     // With `audio` the view holds only the socket of the PulseAudio protocol: a client configuration of the user that names another server
     // would send the app past it (PANPAK-FORMAT.md §9.1). Set before `[launch]` `env`, like the name above.
     if view_usable {
-        if let Some(v) = panpak_core::pulse_server(
-            man.permissions.as_ref(),
-            runtime_dir.as_deref(),
-            &access.sockets,
-        ) {
+        let sound = access
+            .sound_dir
+            .as_ref()
+            .zip(runtime_dir.as_deref())
+            .map(|(_, rt)| format!("unix:{}", rt.join(panpak_core::PULSE_SOCKET).display()));
+        if let Some(v) = sound.or_else(|| {
+            panpak_core::pulse_server(
+                man.permissions.as_ref(),
+                runtime_dir.as_deref(),
+                &access.sockets,
+            )
+        }) {
             cmd.env("PULSE_SERVER", v);
         }
     }
@@ -3604,9 +4082,20 @@ fn real_main() -> Result<()> {
             launch_args: &launch_args,
         };
         if let Some(acc) = recorded_environment(&rec, &cmd) {
+            // Said at every start (the log of the start): what the record leaves out of what the script set (PANPAK-FORMAT.md §7.5).
+            for (k, e) in &acc.left_out {
+                eprintln!(
+                    "panpak: the start script set {k} with a path outside the tree ({}); not taken",
+                    e.escape_debug()
+                );
+            }
             cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
             stage("the recorded environment of the start script is used");
         }
+    }
+    // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
+    if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
+        cmd.env("DISPLAY", d);
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
     #[cfg(target_arch = "x86_64")]
@@ -3851,9 +4340,17 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         }
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
-    // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
+    // The paths the recorder saw are those of the view of the probe (the tree below `HOME_MOUNTS` when the store is in the home, else at its real
+    // path): the tree is compared by that path too.
     let real_tree = fs::canonicalize(r.tree).unwrap_or_else(|_| r.tree.to_path_buf());
-    let acc = match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
+    let acc = match er::validate_seen(
+        &frames,
+        &start,
+        r.launch_args,
+        &set,
+        &out.tree_seen,
+        &real_tree,
+    ) {
         Ok(acc) => acc,
         Err(why) => return refuse(why),
     };
@@ -3869,6 +4366,15 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
             runtime_dirs.extend(program.parent().map(Path::to_path_buf));
         }
         runtime_dirs.extend(r.plan.ld_path.iter().cloned());
+        // The script named the tree as the view of the probe showed it; the check reads the tree where the host has it.
+        let path: String = path
+            .split(':')
+            .map(|d| match Path::new(d).strip_prefix(&out.tree_seen) {
+                Ok(rest) => real_tree.join(rest).to_string_lossy().into_owned(),
+                Err(_) => d.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(":");
         let checked = er::check_libraries(&program, &real_tree, &runtime_dirs, &path);
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
@@ -3947,6 +4453,72 @@ fn without_view_refused(
         return Ok(());
     }
     Err(needs_view(man))
+}
+
+/// On a system without the isolated view only a package converted from an AppImage starts (its signed manifest has `[origin]`, PANPAK-FORMAT.md
+/// §7.9 and §9.2): any other package is refused before any code of it runs (the package is verified and its tree is made first). The socket
+/// probe, a measurement that the person turns on, is not a system without the view: it keeps its own rules.
+fn not_converted_without_view_refused(
+    man: &panpak_core::Manifest,
+    view_usable: bool,
+) -> Result<()> {
+    if view_usable || man.origin.is_some() {
+        return Ok(());
+    }
+    Err(needs_view(man))
+}
+
+/// A package converted from an AppImage on a system without the isolated view starts without isolation, only after the person allowed it
+/// (PANPAK-FORMAT.md §7.9): the consent kept for the installed app (`appdir`, the file `outside` written by `panpak allow` or by a yes here), or a
+/// yes to the question asked now on the terminal. Only a whole line that says yes is a yes; what was typed before the question is thrown away. A
+/// start with no terminal and no consent is refused with what to do (PANPAK-E2011), and the person is told in a notification. A package that is
+/// run from its file, not installed (no `appdir`), has nowhere to keep the answer: it asks at every start.
+fn without_view_consent(
+    man: &panpak_core::Manifest,
+    appdir: Option<&Path>,
+    view_usable: bool,
+) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    if view_usable || man.origin.is_none() {
+        return Ok(());
+    }
+    if appdir.is_some_and(panpak_core::outside::is_allowed) {
+        return Ok(());
+    }
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let vals = [("name", name.clone()), ("id", man.app.id.clone())];
+    // SAFETY: isatty only looks at the descriptor.
+    let stdin_terminal = unsafe { libc::isatty(0) == 1 };
+    if !(stdin_terminal && stderr_is_terminal()) {
+        return Err(coded(
+            ErrorCode::E2011,
+            fill(&tr(m::NO_VIEW_NOT_ASKED), &vals),
+        ));
+    }
+    // What was typed before the question is not an answer to it. SAFETY: tcflush only drops the input that waits on the terminal.
+    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+    eprintln!("{}", fill(&tr(m::NO_VIEW_ASK), &vals));
+    eprintln!("{}", tr(panpak_core::permissions::NO_VIEW_LINE));
+    eprintln!("{}", tr(m::NO_VIEW_ASK_UNSIGNED));
+    eprintln!("{}", tr(m::NO_VIEW_ASK_NO));
+    eprint!("{} ", tr(m::NO_VIEW_ASK_PROMPT));
+    let mut line = String::new();
+    let yes = std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0)
+        && panpak_core::outside::is_yes(&line);
+    if !yes {
+        return Err(coded(
+            ErrorCode::E2011,
+            fill(&tr(m::NO_VIEW_REFUSED), &vals),
+        ));
+    }
+    if let Some(dir) = appdir {
+        panpak_core::outside::allow(dir)?;
+        eprintln!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
+    }
+    Ok(())
 }
 
 /// The refusal of a start that needs the isolated view (`PANPAK-E2009`, PANPAK-FORMAT.md §7.4), in the words of the person.
@@ -4176,8 +4748,9 @@ fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
 fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let perms = ctx.man.permissions.as_ref();
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
-    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, in the cache of the
-    // app (`~/.cache/tmp` in the view): `real_main` set it from the folders as the view shows them.
+    // `/tmp` of the view is memory: the folder of the app in the system's /dev/shm, or a tmpfs of this copy with a cap. TMPDIR is the folder
+    // for large temporary files, on disk, outside the cache of the app (`AppDirs::view_tmp`), at `/var/tmp` in the view: `real_main` set it
+    // from the folders as the view shows them.
     // Sockets: the ones the manifest lists and the ones every app gets. Only existing ones.
     let mut sockets = Vec::new();
     for s in perms
@@ -4185,6 +4758,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .into_iter()
         .flatten()
     {
+        // The PulseAudio socket of the session listed by the manifest: the app has the sound server of Panpak at that place instead.
+        if no_session_sound(ctx.access) && panpak_core::is_pulse_socket(s) {
+            continue;
+        }
         let path = panpak_core::expand_socket_path(s)?;
         // Only a socket itself is put in the view (PANPAK-FORMAT.md §9.2).
         if panpak_core::is_socket_path(&path) {
@@ -4205,17 +4782,27 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .filter(|s| wayland.as_ref().is_none_or(|w| **s != w.display))
             .cloned(),
     );
+    // Name resolution. An app with network gets the folders in `/run` of the resolver and of `/etc/resolv.conf`; an app without network only the
+    // file that `/etc/resolv.conf` leads to, never the folder of systemd-resolved: that folder holds the socket of the resolver, which looks names
+    // up for whoever connects, and below Landlock V9 only the view keeps a socket by path away (THREAT-MODEL.md §3, the network).
     let mut ro_run_dirs = Vec::new();
-    for d in [
-        Some(PathBuf::from("/run/systemd/resolve")),
-        panpak_core::resolv_conf_run_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if d.is_dir() {
-            ro_run_dirs.push(d);
+    if panpak_core::network_requested(perms) {
+        for d in [
+            Some(PathBuf::from("/run/systemd/resolve")),
+            panpak_core::resolv_conf_run_dir(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if d.is_dir() {
+                ro_run_dirs.push(d);
+            }
         }
+    } else if let Some(f) = fs::canonicalize("/etc/resolv.conf")
+        .ok()
+        .filter(|f| f.starts_with("/run") && f.is_file())
+    {
+        ro_run_dirs.push(f);
     }
     let runtime_text = ctx
         .runtime_dir
@@ -4296,23 +4883,40 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .filter(|b| !covers_home(&b.path))
         .collect();
     if let Some((path, grant)) = ctx.open {
-        // The file is writable in the view only if the grant lets the app write it.
+        // The file that the view mounts by its path (no document portal), or its folder with `--panpak-open-rename`, as it is mounted: never in or
+        // holding the folders that Panpak keeps for the apps, never a place that the view makes of its own, never below a folder that the app
+        // writes (THREAT-MODEL.md, "Mount points of the view").
+        let bound = if grant.rename {
+            view::existing_parent(path).map(|p| real(&p))
+        } else {
+            Some(real(path))
+        };
+        if let Some(why) = bound.as_deref().and_then(|b| {
+            view::open_mount_refusal(b, &panpak_core::private_roots(), ctx.runtime_dir)
+        }) {
+            bail_code!(ErrorCode::E5001, "refused: {why}");
+        }
+        // The file is writable in the view only if the grant lets the app write it. The place mounted is the one checked above, for reading
+        // too (not resolved again with the other read-only paths below).
         if grant.rename {
             binds.extend(
-                view::existing_parent(path)
-                    .map(|p| view::Bind {
-                        path: real(&p),
-                        rw: true,
-                    })
+                bound
+                    .map(|path| view::Bind { path, rw: true })
                     .filter(|b| !covers_home(&b.path)),
             );
         } else if grant.write {
-            binds.push(view::Bind {
-                path: real(path),
-                rw: true,
-            });
+            binds.extend(bound.map(|path| view::Bind { path, rw: true }));
         } else {
-            ro_wanted.push(path.clone());
+            binds.extend(
+                bound
+                    .filter(|p| {
+                        p.exists()
+                            && (in_home(p)
+                                || ctx.runtime_dir.is_some_and(|rt| p.starts_with(rt))
+                                || !view::in_system_view(p))
+                    })
+                    .map(|path| view::Bind { path, rw: false }),
+            );
         }
     }
     for p in ro_wanted {
@@ -4369,29 +4973,49 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             cmd.env(k, v);
         }
     }
-    // /tmp and /dev/shm are shared by the copies of this app that run together, and by no other app.
-    let shared = ctx
-        .runtime_dir
-        .zip(app_dirs.as_ref())
-        .and_then(|(rt, dirs)| {
-            match sharedtmp::prepare(
-                &rt.join("panpak").join(&ctx.man.app.id),
-                &dirs.tmp,
-                &sharedtmp::system_shm(&ctx.man.app.id)
-                    .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
-                &panpak_core::stalelocks::in_use_marker(dirs),
-                ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
-            ) {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    eprintln!(
-                        "panpak: shared /tmp off, using a private one: {}",
-                        panpak_core::err_text(&e)
-                    );
-                    None
-                }
+    // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.2). Its
+    // configuration and its pid file are in another folder, which the view does not show.
+    let sound_dir = ctx
+        .access
+        .sound_dir
+        .as_ref()
+        .zip(ctx.runtime_dir)
+        .map(|(d, rt)| (d.clone(), rt.join("pulse")));
+    if let Some((src, dest)) = &sound_dir {
+        mounts.push(view::Mount::ro(src.clone(), dest.clone()));
+    }
+    // /tmp, /dev/shm and TMPDIR are shared by the copies of this app that run together, and by no other app. /tmp only in the
+    // system's /dev/shm: without it each copy keeps a tmpfs of its own, never a folder of the small runtime folder.
+    // A copy that is not alone and waited too long for the lock to come back stops (`PANPAK-E2012`): with private folders it would run
+    // with no lock, unseen by `remove` and by the other copies.
+    let shared = match ctx.runtime_dir.zip(app_dirs.as_ref()) {
+        None => None,
+        Some((rt, dirs)) => match sharedtmp::prepare(
+            &panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id),
+            &dirs.view_tmp,
+            &sharedtmp::system_shm(&ctx.man.app.id).unwrap_or_else(|| {
+                panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id).join("shm")
+            }),
+            sharedtmp::system_tmp(&ctx.man.app.id).as_deref(),
+            &panpak_core::stalelocks::in_use_marker(dirs),
+            ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
+            // A copy that a runtime before the short folder name started (an update of Panpak while the app runs) uses the same /dev/shm,
+            // lock files and mark "in use".
+            panpak_core::stalelocks::old_copies_lock_path(rt, &ctx.man.app.id)
+                .ok()
+                .as_deref(),
+        ) {
+            Ok(s) => Some(s),
+            Err(e) if e.is::<sharedtmp::LockBusy>() => return Err(lock_busy(e)),
+            Err(e) => {
+                eprintln!(
+                    "panpak: shared /tmp and /dev/shm off, using private ones: {}",
+                    panpak_core::err_text(&e)
+                );
+                None
             }
-        });
+        },
+    };
     // No other copy is alive and the last run did not end normally (it was killed, or the machine went
     // down): lock files it left hold process ids of a view that no longer exists, and the new view starts
     // counting again. After a normal end there is nothing to look for.
@@ -4429,12 +5053,15 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .unwrap_or(false);
     let (app_name, started) = (ctx.man.app.name.clone(), std::time::SystemTime::now());
     stage("shared folders");
-    let plan = view::ViewPlan {
+    let mut plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
         hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
+        shared_tmp: shared.as_ref().and_then(|s| s.mem_tmp.clone()),
         watch_tmp: Some(ctx.man.app.name.clone()),
-        var_tmp: app_dirs.as_ref().map(|d| d.tmp.clone()),
+        // Only a folder that the preparation above made or checked through descriptors, then bound by its path (THREAT-MODEL.md KL-13);
+        // without it `/var/tmp` is a tmpfs of this copy.
+        var_tmp: shared.as_ref().map(|s| s.disk_tmp.clone()),
         shared_shm: shared.as_ref().map(|s| s.shm.clone()),
         mounts,
         symlinks,
@@ -4442,6 +5069,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         sockets: view::unique(sockets),
         ro_run_dirs: view::unique(ro_run_dirs),
         x11: x11_sockets,
+        home_alias: home.as_deref().and_then(view::home_alias),
         home,
         private_home: private.as_ref().map(|(_, d)| view::PrivateHome {
             data: d.root.clone(),
@@ -4456,17 +5084,66 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         env: Vec::new(),
         stub,
         fd: -1,
+        systemd_run: None,
     };
-    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The two roots of the
-    // app are the home (with the cache in it) there.
+    // A mount point that bubblewrap makes in the shared /tmp is made in a folder that the running copies can change: such a view keeps
+    // a /tmp of its own (PANPAK-FORMAT.md section 9.4).
+    if plan.shared_tmp.is_some() && view::makes_points_in_tmp(&plan) {
+        eprintln!("panpak: /tmp is not shared with the other copies of the app: the view mounts files of its own in /tmp");
+        plan.shared_tmp = None;
+    }
+    // What the view refuses to make (`ViewPlan::check`), before the links of the home and the view are made.
+    plan.check()?;
+    // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
+    // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
+    if let Some((_, dirs)) = private.as_ref() {
+        for l in plan.home_links() {
+            let base = if l.in_cache { &dirs.cache } else { &dirs.root };
+            match homelinks::make(base, &l) {
+                Ok(homelinks::Made::Done) => {}
+                Ok(homelinks::Made::Moved(to)) => eprintln!(
+                    "panpak: {} was in the place of a mount of the view: moved to {}",
+                    base.join(&l.rel).display(),
+                    to.to_string_lossy()
+                ),
+                Ok(homelinks::Made::Skipped(why)) => eprintln!(
+                    "panpak: ~/{}{} is not linked to the view: {why}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+                Err(e) => eprintln!(
+                    "panpak: WARNING: ~/{}{}: link to the view not made: {e}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+            }
+        }
+    }
+    // A path inside the private folders of the app that is not a mount is left out of the rules: the roots already cover it, and its names are
+    // the app's to change.
+    let seen = |p: &Path| plan.seen(p);
+    // Bubblewrap starts the inner stub, and the inner stub reads the tree, from their mounts: never through a name of the private home.
+    ensure!(
+        seen(&plan.stub).is_some() && seen(ctx.tree).is_some(),
+        "the stub or the tree of the app is in the private home of the app and is not mounted in the view"
+    );
+    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The roots of the app there are the home, its
+    // cache and the folder of the mounts of the home (THREAT-MODEL.md, "Mount points of the view"): the rules are the same as when those mounts
+    // were inside the home.
     let mut job_rw: Vec<PathBuf> = ctx
         .access
         .rw
         .iter()
         .filter(|p| !is_root(p))
-        .cloned()
+        .filter_map(|p| seen(p))
         .collect();
     job_rw.extend(private.as_ref().map(|(h, _)| h.clone()));
+    if private.is_some() {
+        job_rw.push(PathBuf::from(view::CACHE_MOUNT));
+        if plan.home_links().len() > 1 {
+            job_rw.push(PathBuf::from(view::HOME_MOUNTS));
+        }
+    }
     // TMPDIR: the folder on disk is mounted at /var/tmp (not in `access`: a grant there would bind the host's /var/tmp), and a rule is by path.
     job_rw.extend(
         private
@@ -4475,18 +5152,30 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     );
     job_rw.extend(ctx.runtime_dir.map(Path::to_path_buf));
     // With X11 access the app reads the Xauthority file, which is put back into the view above.
-    let mut job_ro = ctx.access.ro.clone();
-    job_ro.extend(xauthority);
+    let mut job_ro: Vec<PathBuf> = ctx.access.ro.iter().filter_map(|p| seen(p)).collect();
+    job_ro.extend(xauthority.as_deref().and_then(seen));
     if let Some(q) = ctx.theme.take() {
         if let Some(theme) = gtk_dark_theme(Some(q)) {
             cmd.env("GTK_THEME", theme);
         }
         stage("theme answered");
     }
+    // The variables that point into the tree (`[env]` of the manifest, `XDG_DATA_DIRS`) name it as the view has it: below `/panpak/home` when the
+    // store is in the home, never through the links of the private home, which the app can change (PANPAK-FORMAT.md §9.2).
+    let view_tree = plan.place(ctx.tree);
+    if view_tree != ctx.tree {
+        let found: Vec<(std::ffi::OsString, std::ffi::OsString)> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_owned(), retarget(v?, ctx.tree, &view_tree)?)))
+            .collect();
+        for (k, v) in found {
+            cmd.env(k, v);
+        }
+    }
     let parts = view::Job::command_of(cmd)?;
     let job = view::Job {
         version: view::JOB_VERSION,
-        tree: ctx.tree.to_path_buf(),
+        tree: plan.place(ctx.tree),
         manifest: ctx.man.clone(),
         rw: job_rw,
         ro: job_ro,
@@ -4496,20 +5185,34 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .iter()
             .cloned()
             .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
+            // The sockets of the manifest, at the places where the view mounts them: the inner stub does not look for them again by their names.
+            .chain(plan.sockets.iter().cloned())
+            // A socket that the view does not mount (inside a writable grant, which already gives it) gets no rule of its own: its name there is
+            // one that a copy of the app can change.
+            .filter(|p| plan.mounted(p))
+            .filter_map(|p| seen(&p))
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
         cameras: ctx.access.cameras.clone(),
+        x11_path: ctx.access.x11_path.clone(),
+        sound_dir: sound_dir
+            .as_ref()
+            .map(|(_, dest)| dest)
+            .filter(|d| plan.mounted(d))
+            .and_then(|d| seen(d)),
         exec: ctx
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
             .unwrap_or_default(),
-        open: ctx.open.map(|(p, g)| view::JobOpen {
-            path: p.clone(),
-            write: g.write,
-            rename: g.rename,
+        open: ctx.open.and_then(|(p, g)| {
+            seen(p).map(|path| view::JobOpen {
+                path,
+                write: g.write,
+                rename: g.rename,
+            })
         }),
-        program: parts.program,
+        program: plan.place(&parts.program),
         args: parts.args,
         env_set: parts.env_set,
         env_remove: parts.env_remove,
@@ -4533,8 +5236,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     });
     let fd = view::job_memfd(&job)?;
+    // A converted app gets the `systemd-run` of the view, which runs the command in place (PANPAK-FORMAT.md §7.9). Inherited by bwrap, like the job.
+    let systemd_run = view::systemd_run_for(ctx.man.origin.is_some())?;
     let plan = view::ViewPlan {
         fd,
+        systemd_run,
         env: view_env(&job.env_set),
         ..plan
     };
@@ -4657,7 +5363,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
         return None;
     }
     let id = &ctx.man.app.id;
-    let dir = rt.join("panpak").join(id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(rt, id);
     let made = (|| -> Result<(Listener, Outcome)> {
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
@@ -4669,7 +5375,11 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let instance = format!("{}-{}", std::process::id(), nanos);
-        let listener = Listener::create(&dir.join(format!("wayland-{instance}")))?;
+        // The file is named by the process id only (the compositor gets the whole instance): the path of a socket has at most 107 bytes,
+        // and the folder already holds the app id. A socket left there by a copy that was killed under the same process id goes first.
+        let path = dir.join(format!("wayland-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let listener = Listener::create(&path)?;
         let app_id = format!("panpak.{id}");
         let out = register(
             &host,
@@ -4703,11 +5413,100 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
     }
 }
 
-/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
-/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
-/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
-/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
-/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
+/// The path of a socket has at most 107 bytes (`sun_path`). Of the sockets that a start makes in the folder of the app in the runtime folder
+/// (`<runtime>/panpak/<32 hex>`, `app_runtime_dir`), the longest are those of
+/// the D-Bus layer, made when the session has a bus that the app does not get whole: `/cups-<8 hex>/.cups.sock` with the permission `printing`, else
+/// `/proxy-<8 hex>/real` (the router, `/router-2.sock`, and the bus, `/dbus-<8 hex>/.bus` and `a11y`, are shorter); and `/wayland-<pid>`, made when the
+/// compositor's socket is there (a process id has at most 7 digits). The longest of those that this start makes, or `None`. The opener of addresses
+/// (`/open.<pid>.sock`) is not counted: when its socket does not fit, only that channel is off (`open_channel`).
+fn longest_socket(
+    runtime: &Path,
+    perms: Option<&panpak_core::Permissions>,
+    wayland_display: Option<&str>,
+) -> Option<usize> {
+    use std::os::unix::fs::FileTypeExt;
+    let layer = !panpak_core::allows_session_bus(perms)
+        && panpak_core::dbus::session_bus_path().is_some()
+        && runtime.join("bus").exists();
+    let wayland = wayland_display
+        .filter(|w| !w.is_empty())
+        .and_then(|w| {
+            panpak_core::implied_sockets(None, Some(runtime), Some(w))
+                .into_iter()
+                .next()
+        })
+        .is_some_and(|s| fs::symlink_metadata(s).is_ok_and(|m| m.file_type().is_socket()));
+    [
+        layer.then(|| {
+            if dbus_layer::printing(perms) {
+                "/cups-00000000/.cups.sock".len()
+            } else {
+                "/proxy-00000000/real".len()
+            }
+        }),
+        wayland.then(|| "/wayland-4194304".len()),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
+/// `PANPAK-E3004` when the longest socket that the start makes (`longest_socket`) does not fit in the folder of the app in the runtime folder, whose
+/// name has a fixed length: only a long runtime folder can make it so.
+fn sockets_fit(runtime: &Path, id: &str, longest: usize) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    if panpak_core::stalelocks::app_runtime_dir(runtime, id)
+        .as_os_str()
+        .len()
+        + longest
+        <= 107
+    {
+        return Ok(());
+    }
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let path: String = runtime
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    // The first line is what a notification shows; the second says how.
+    Err(panpak_core::coded(
+        ErrorCode::E3004,
+        format!(
+            "{}\n{}",
+            tr(m::SOCKET_PATHS_TOO_LONG),
+            fill(
+                &tr(m::SOCKET_PATHS_HOW),
+                &[("path", path), ("uid", uid.to_string())]
+            )
+        ),
+    ))
+}
+
+/// A list of paths (`:` between them) with every item that is `from` or below it moved to `to`; None when no item is.
+fn retarget(list: &std::ffi::OsStr, from: &Path, to: &Path) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let from = from.as_os_str().as_bytes();
+    let mut changed = false;
+    let items: Vec<Vec<u8>> = list
+        .as_bytes()
+        .split(|b| *b == b':')
+        .map(|item| match item.strip_prefix(from) {
+            Some(rest) if rest.is_empty() || rest.starts_with(b"/") => {
+                changed = true;
+                [to.as_os_str().as_bytes(), rest].concat()
+            }
+            _ => item.to_vec(),
+        })
+        .collect();
+    changed.then(|| std::ffi::OsString::from_vec(items.join(&b':')))
+}
+
 /// The part of `[host]` that the start looks at (PANPAK-FORMAT.md §3.1.11): what the session gives (the display server, the portals, the bus) and the Landlock ABI.
 /// Nothing is read when the package names none of them.
 fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
@@ -4723,6 +5522,12 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
     Ok(())
 }
 
+/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
+/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
+/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs
+/// `xdg-open` of the system (`hostprog`), a `PATH` (the one of the view is made from it) and a plain
+/// runtime folder; otherwise nothing is set up and the view has no `xdg-open` that works. Failures
+/// only turn the channel off.
 fn open_channel(
     ctx: &ViewStart,
     cmd: &mut Command,
@@ -4736,11 +5541,14 @@ fn open_channel(
     let (Some(rt), Some(path)) = (runtime, std::env::var_os("PATH")) else {
         return none;
     };
-    let Some(real) = opener::find_in_path("xdg-open", &path) else {
-        eprintln!("panpak: no xdg-open found in PATH; the app cannot open addresses");
+    let Some(real) = panpak_core::hostprog::find("xdg-open") else {
+        eprintln!(
+            "panpak: {}; the app cannot open addresses",
+            panpak_core::hostprog::not_found("xdg-open")
+        );
         return none;
     };
-    let dir = Path::new(rt).join("panpak").join(&ctx.man.app.id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), &ctx.man.app.id);
     // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
     let server = match std::env::current_exe()
         .context("path of the stub")
@@ -4851,6 +5659,8 @@ fn run_inner(fd: i32) -> Result<()> {
         home_list: job.home_list.clone(),
         exec: job.exec.clone(),
         cameras: job.cameras.clone(),
+        x11_path: job.x11_path.clone(),
+        sound_dir: job.sound_dir.clone(),
         ..Access::default()
     };
     let open = job.open.as_ref().map(|o| {
@@ -4897,6 +5707,103 @@ fn run_inner(fd: i32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_copies_of_libxcb_in_the_tree_are_read_through_the_tree() {
+        use super::*;
+        use panpak_core::xcbpath::{Sign, MAX_APP_COPIES};
+        let dir =
+            std::env::temp_dir().join(format!("panpak-stub-xcbcopies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let tree = dir.join("tree");
+        std::fs::create_dir_all(tree.join("lib")).unwrap();
+        std::fs::write(dir.join("outside.so"), b"\0unix:\0").unwrap();
+        std::fs::write(tree.join("lib/new.so"), b"\0unix:\0").unwrap();
+        std::fs::write(tree.join("lib/old.so"), b"\0unix\0").unwrap();
+        std::os::unix::fs::symlink("../../outside.so", tree.join("lib/out.so")).unwrap();
+        let copy = |p: &str| Entry {
+            path: PathBuf::from(p),
+            mode: 0o644,
+            kind: Kind::File { chunks: vec![] },
+            info: panpak_core::FileInfo {
+                soname: Some("libxcb.so.1".into()),
+                ..Default::default()
+            },
+        };
+        let sign = |ps: &[&str]| {
+            app_sign(
+                Sign::ReadsPath,
+                &tree,
+                &ps.iter().map(|p| copy(p)).collect::<Vec<_>>(),
+            )
+        };
+        // A copy with the sign keeps the scope; one without it, one that leads out of the tree, or one that is missing turn it off.
+        assert_eq!(sign(&["lib/new.so"]), Sign::ReadsPath);
+        assert_eq!(sign(&["lib/new.so", "lib/old.so"]), Sign::AppCopy);
+        assert_eq!(sign(&["lib/out.so"]), Sign::AppCopy);
+        assert_eq!(sign(&["lib/missing.so"]), Sign::AppCopy);
+        // More copies than the bound: off, even when each has the sign.
+        let many: Vec<String> = (0..=MAX_APP_COPIES)
+            .map(|i| format!("lib/n{i}.so"))
+            .collect();
+        for p in &many {
+            std::fs::write(tree.join(p), b"\0unix:\0").unwrap();
+        }
+        let refs: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(sign(&refs[..MAX_APP_COPIES]), Sign::ReadsPath);
+        assert_eq!(sign(&refs), Sign::AppCopy);
+        // Without the system's sign the tree is not opened: a tree that does not exist gives the system's sign.
+        assert_eq!(
+            app_sign(Sign::NoSign, &dir.join("absent"), &[copy("lib/new.so")]),
+            Sign::NoSign
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_scope_of_an_x11_app_follows_display_and_the_library_of_the_system() {
+        use panpak_core::xcbpath::Sign;
+        // No DISPLAY: nothing to reach, the scope stays on, DISPLAY stays unset, and the library is not read.
+        assert_eq!(
+            x11_display_choice("", || panic!("read")),
+            (Some(String::new()), None)
+        );
+        assert_eq!(
+            x11_display_choice(":0", || Sign::ReadsPath),
+            (Some("/tmp/.X11-unix/X0".into()), None)
+        );
+        let (p, why) = x11_display_choice("remote:0", || Sign::ReadsPath);
+        assert!(p.is_none() && why.unwrap().starts_with("DISPLAY is not a local display"));
+        let (p, why) = x11_display_choice(":0", || Sign::NoLibrary);
+        assert_eq!(
+            (p, why),
+            (None, Some(Sign::NoLibrary.why_not().to_string()))
+        );
+    }
+
+    #[test]
+    fn a_runtime_folder_the_view_cannot_use_is_told_also_for_a_start_that_opens_a_file() {
+        // PANPAK-E3003 and PANPAK-E3004 hold the runtime folder in their second line only: the first line, what the notification shows,
+        // names no path, so a start of a document from the desktop is told too.
+        let long = std::path::PathBuf::from(format!("/run/{}", "r".repeat(90)));
+        for e in [
+            super::view::runtime_dir_refused(&long),
+            super::sockets_fit(&long, "org.example.App", 20).unwrap_err(),
+        ] {
+            assert!(super::names_no_file(&e), "{e:#}");
+            let text = panpak_core::render(&e, panpak_core::ErrorCode::E2000);
+            let first = text.lines().next().unwrap();
+            assert!(
+                !first.contains("rrrr"),
+                "the first line names the folder: {first}"
+            );
+            assert!(text.contains("rrrr"), "the second line names it: {text}");
+        }
+        assert!(!super::names_no_file(&panpak_core::coded(
+            panpak_core::ErrorCode::E5001,
+            "open: not a regular file".to_string()
+        )));
+    }
+
     #[test]
     fn every_name_the_stub_sets_is_never_recorded() {
         // The names the stub sets or removes on the command of the app, read from its own sources (the part before their tests): each must be one that the
@@ -8038,6 +8945,49 @@ mod tests {
         );
         assert_eq!(app, vec!["--".to_string(), "x".to_string()]);
         assert!(split_stub_flags(vec!["--panpak-open".to_string()]).is_err());
+        // A folder is not a file: refused, for reading too.
+        for extra in [None, Some("--panpak-open-readonly")] {
+            let mut a = vec![
+                "--panpak-open".to_string(),
+                dir.to_string_lossy().into_owned(),
+            ];
+            a.extend(extra.map(str::to_string));
+            let e = format!("{:#}", split_stub_flags(a).unwrap_err());
+            assert!(e.contains("not a regular file"), "{e}");
+        }
+        // Protected mode: a start that opens a file the app may change, or whose flags cannot be read, is not told that the app is kept in.
+        let f = file.to_string_lossy().into_owned();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(opens_writable(&s(&["--panpak-open", &f])));
+        assert!(opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-rename"
+        ])));
+        assert!(!opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-readonly"
+        ])));
+        assert!(!opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-readonly",
+            "--panpak-open-readonly"
+        ])));
+        assert!(!opens_writable(&s(&["one", "two"])));
+        assert!(
+            opens_writable(&s(&["--panpak-open"])),
+            "a reading that fails"
+        );
+        assert!(
+            opens_writable(&s(&[
+                "--panpak-open",
+                &dir.to_string_lossy(),
+                "--panpak-open-readonly"
+            ])),
+            "a folder"
+        );
         assert!(split_stub_flags(vec!["--panpak-open-readonly".to_string()]).is_err());
         assert!(split_stub_flags(vec!["--panpak-open-rename".to_string()]).is_err());
         let ro = split_stub_flags(vec![
@@ -8865,12 +9815,9 @@ mod tests {
 
     #[test]
     fn gsettings_is_only_looked_for_in_system_paths() {
-        // The lookup reads no environment variable: the candidates are the whole input.
-        assert!(GSETTINGS_PATHS
-            .iter()
-            .all(|p| Path::new(p).is_absolute()
-                && (p.starts_with("/usr/") || p.starts_with("/bin/"))));
-        assert!(find_gsettings().is_none_or(|p| GSETTINGS_PATHS.iter().any(|g| Path::new(g) == p)));
+        // A program of root in a folder of the system (`hostprog`).
+        use std::os::unix::fs::MetadataExt;
+        assert!(find_gsettings().is_none_or(|p| fs::metadata(&p).is_ok_and(|m| m.uid() == 0)));
         // The end-to-end check, with a program planted in PATH, is in tests/app_dirs.py.
     }
 
@@ -8895,23 +9842,8 @@ mod tests {
         let ft = read_footer(&mut f).unwrap();
         let (mut man, _) = verify(&mut f, &ft).unwrap();
         man.permissions = Some(panpak_core::Permissions {
-            x11: None,
-            audio: None,
-            xdg_dirs: None,
-            network: None,
-            network_allow_tcp: None,
-            network_bind_tcp: None,
             sockets_allow: Some(vec!["/run/dbus.sock".into()]),
-            home_paths: None,
-            notifications: None,
-            tray: None,
-            dbus_own: None,
-            mpris: None,
-            devices: None,
-            gvfs: None,
-            printing: None,
-            exec_written: None,
-            inner_sandbox: None,
+            ..Default::default()
         });
         let access = Access {
             rw: vec![appdata.clone()],
@@ -8937,6 +9869,7 @@ mod tests {
             state: root.join("state"),
             tmp: root.join("tmp"),
             cache: root.join("cache"),
+            view_tmp: root.join("view-tmp"),
         };
         for p in [&d.config, &d.data, &d.state, &d.tmp, &d.cache] {
             fs::create_dir_all(p).unwrap();
@@ -9039,6 +9972,159 @@ mod tests {
     }
 
     #[test]
+    fn a_socket_rule_in_the_view_is_on_the_socket_itself() {
+        // A folder or a link at the place of a socket gets no rule: a rule on a folder would cover what is below it.
+        let d = std::env::temp_dir().join(format!("socket-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("folder")).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(d.join("sock")).unwrap();
+        std::os::unix::fs::symlink(d.join("folder"), d.join("link")).unwrap();
+        std::os::unix::fs::symlink(d.join("sock"), d.join("link-to-sock")).unwrap();
+        let got = |n: &str| socket_rule_fd(&d.join(n)).is_some();
+        let (sock, folder, link, link_sock, absent) = (
+            got("sock"),
+            got("folder"),
+            got("link"),
+            got("link-to-sock"),
+            got("absent"),
+        );
+        let _ = fs::remove_dir_all(&d);
+        assert!(sock);
+        assert!(!folder && !link && !link_sock && !absent);
+    }
+
+    #[test]
+    fn a_sound_server_that_is_not_ready_never_gives_the_socket_of_the_session() {
+        use panpak_core::soundserver::{sound_paths, NotUsed};
+        let rt = Path::new("/run/user/1000");
+        let p = sound_paths(rt);
+        let ok = || Ok(sound_paths(rt));
+        assert_eq!(
+            sound_place(Ok(p.clone()), ok),
+            (SoundPlace::Ours(p.socket_dir.clone()), None)
+        );
+        // Expected and not ready: the folder, where the socket comes later, and the reason; the start that waited starts the process that
+        // waits after it, a later start does not.
+        assert_eq!(
+            sound_place(Err(NotUsed::Failed("slow".into())), ok),
+            (
+                SoundPlace::Ours(p.socket_dir.clone()),
+                Some(("slow".into(), true))
+            )
+        );
+        assert_eq!(
+            sound_place(Err(NotUsed::Waiting), ok),
+            (
+                SoundPlace::Ours(p.socket_dir.clone()),
+                Some(("it is starting".into(), false))
+            )
+        );
+        // Its folder cannot be made: no sound at all, never the session's.
+        assert_eq!(
+            sound_place(Err(NotUsed::Failed("slow".into())), || Err("a link".into())),
+            (SoundPlace::Off, Some(("slow; a link".into(), true)))
+        );
+        // The system as it is: the socket of the session, which doctor names.
+        for n in [
+            NotUsed::NotPipewire,
+            NotUsed::NoSystemd,
+            NotUsed::NoPwConfig,
+            NotUsed::NoPipewire,
+        ] {
+            assert_eq!(
+                sound_place(Err(n), || panic!("no folder")),
+                (SoundPlace::Session, None)
+            );
+        }
+        // The socket of the session leaves the view with the server of Panpak and with no sound; it stays only for the session.
+        let session = rt.join(panpak_core::PULSE_SOCKET);
+        let other = rt.join("wayland-0");
+        for (place, kept) in [
+            (SoundPlace::Ours(p.socket_dir.clone()), false),
+            (SoundPlace::Off, false),
+            (SoundPlace::Session, true),
+        ] {
+            let mut a = Access {
+                sockets: vec![session.clone(), other.clone()],
+                ..Access::default()
+            };
+            set_sound(&mut a, rt, place);
+            assert_eq!(a.sockets.contains(&session), kept, "{a:?}");
+            assert!(a.sockets.contains(&other));
+            assert_eq!(no_session_sound(&a), !kept);
+        }
+    }
+
+    #[test]
+    fn the_rule_of_the_sound_folder_is_on_the_folder_itself() {
+        // A link at its place gets no rule: the rule would cover the folder it leads to.
+        let d = std::env::temp_dir().join(format!("sound-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("pulse")).unwrap();
+        fs::write(d.join("file"), "").unwrap();
+        std::os::unix::fs::symlink(d.join("pulse"), d.join("link")).unwrap();
+        let got = |n: &str| sound_dir_rule_fd(&d.join(n)).is_some();
+        let (dir, link, file, absent) = (got("pulse"), got("link"), got("file"), got("absent"));
+        let _ = fs::remove_dir_all(&d);
+        assert!(dir);
+        assert!(!link && !file && !absent);
+    }
+
+    /// With Landlock V9 the app reaches a socket that a restarted sound server made in the folder after the start, and no socket outside it.
+    #[test]
+    fn the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else() {
+        let abi = panpak_core::detect_abi().unwrap();
+        if abi < landlock::ABI::V9 {
+            eprintln!("SKIP: Landlock {abi:?}, the rule needs V9");
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("sound-dir", "");
+        // Both folders outside /tmp, which the app may use whole (its rule includes connecting to sockets): in the working folder of the test.
+        let base = std::env::current_dir()
+            .unwrap()
+            .join(format!(".sound-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let sound = base.join("pulse");
+        let other = base.join("other");
+        fs::create_dir_all(&sound).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let _o = std::os::unix::net::UnixListener::bind(other.join("native")).unwrap();
+        let results = appdata.join("results");
+        // The socket comes after the rules, as from a server that restarted: a thread of the parent makes it while the child waits.
+        let late = sound.join("native");
+        let maker = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::os::unix::net::UnixListener::bind(late).unwrap()
+        });
+        let out = fork_lines(&results, |res| {
+            let mut f = File::open(&panpak).map_err(|_| "open")?;
+            let ft = read_footer(&mut f).map_err(|_| "footer")?;
+            let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+            let access = Access {
+                rw: vec![appdata.clone()],
+                in_view: true,
+                sound_dir: Some(sound.clone()),
+                ..Access::default()
+            };
+            let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+            if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                return Err("notenforced");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let ok = std::os::unix::net::UnixStream::connect(sound.join("native")).is_ok();
+            res.push(format!("sound={ok}\n"));
+            let ok = std::os::unix::net::UnixStream::connect(other.join("native")).is_ok();
+            res.push(format!("other={ok}\n"));
+            Ok(())
+        });
+        let _listener = maker.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&base);
+        assert_eq!(out, "sound=true\nother=false\n");
+        let _ = (panpak, tree);
+    }
+
+    #[test]
     fn the_folder_of_write_rename_is_not_the_home_nor_a_place_that_starts_programs() {
         let home = Path::new("/home/u");
         let refused = |f: &str| rename_scope_refusal(Path::new(f), Some(home)).is_some();
@@ -9067,6 +10153,20 @@ mod tests {
             why.contains("the default") && why.contains("folder of its own"),
             "{why}"
         );
+        // The reason that the person knows comes first: the home, then a place that starts programs, then the folders of Panpak.
+        assert!(why.contains("holds your home folder"), "{why}");
+        let why = rename_scope_refusal(Path::new("/home/u/.local/x"), Some(home)).unwrap();
+        assert!(
+            why.contains("~/.local/") && why.contains("outside the sandbox"),
+            "{why}"
+        );
+        // `/` holds the home and the folders of Panpak (in the system's `/dev/shm` too, wherever the home of the runner is): the home is said.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), Some(home)).unwrap();
+        assert!(why.contains("holds your home folder"), "{why}");
+        // Without a home, the folders that Panpak keeps for the apps are still refused: `/` holds them.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), None).unwrap();
+        assert!(why.contains("the folders that Panpak keeps"), "{why}");
+        assert!(rename_scope_refusal(Path::new("/mnt/data/note.txt"), None).is_none());
     }
 
     #[test]
@@ -9109,5 +10209,71 @@ mod tests {
             "read only: nothing to say"
         );
         assert_eq!(open_flags_note(None), None);
+    }
+
+    #[test]
+    fn a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view() {
+        let (from, to) = (
+            Path::new("/h/.local/share/panpak/trees/ab"),
+            Path::new("/panpak/home/.local/share/panpak/trees/ab"),
+        );
+        let r =
+            |v: &str| retarget(std::ffi::OsStr::new(v), from, to).map(|o| o.into_string().unwrap());
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab/share:/usr/share").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab/share:/usr/share")
+        );
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab")
+        );
+        assert_eq!(r("/h/.local/share/panpak/trees/abc/x"), None);
+        assert_eq!(r("keyfile"), None);
+    }
+
+    #[test]
+    fn the_wayland_socket_of_the_compositor_counts_in_the_longest_socket() {
+        let rt = tmpdir("wl-longest");
+        // No bus in this runtime folder: no D-Bus layer, so only Wayland can count.
+        assert_eq!(longest_socket(&rt, None, Some("wayland-0")), None);
+        let _compositor = std::os::unix::net::UnixListener::bind(rt.join("wayland-0")).unwrap();
+        assert_eq!(
+            longest_socket(&rt, None, Some("wayland-0")),
+            Some("/wayland-4194304".len())
+        );
+        assert_eq!(longest_socket(&rt, None, None), None);
+        assert_eq!(longest_socket(&rt, None, Some("")), None);
+    }
+
+    #[test]
+    fn the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused() {
+        // The folder of the app has a fixed length: the id does not count.
+        let long_id = format!("org.e.{}", "x".repeat(122));
+        let short = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), "a.b.c");
+        let long = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), &long_id);
+        assert_eq!(short.as_os_str().len(), long.as_os_str().len());
+        assert_eq!(short.as_os_str().len(), "/run/user/1000/panpak/".len() + 32);
+        let cups = "/cups-00000000/.cups.sock".len();
+        assert!(sockets_fit(Path::new("/run/user/1000"), &long_id, cups).is_ok());
+        // A runtime folder of 42 bytes fits the longest socket; one more byte does not.
+        let rt = |n: usize| PathBuf::from(format!("/{}", "r".repeat(n - 1)));
+        assert!(sockets_fit(&rt(42), &long_id, cups).is_ok());
+        let e = sockets_fit(&rt(43), "a.b.c", cups).unwrap_err();
+        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E3004);
+        let text = panpak_core::err_text(&e);
+        assert!(text.contains(&"r".repeat(42)), "{text}");
+        assert!(!text.contains("id"), "{text}");
+        assert!(sockets_fit(&rt(47), "a.b.c", "/proxy-00000000/real".len()).is_ok());
+        // The names that the start makes, at their longest, are not longer than the ones counted.
+        let pid = "4194304";
+        for name in [
+            format!("/open.{pid}.sock"),
+            "/dbus-00000000/.bus".into(),
+            "/dbus-00000000/a11y".into(),
+            format!("/wayland-{pid}"),
+            "/router-2.sock".into(),
+        ] {
+            assert!(name.len() <= "/proxy-00000000/real".len(), "{name}");
+        }
     }
 }

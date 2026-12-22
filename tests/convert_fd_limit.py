@@ -18,6 +18,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -58,6 +59,7 @@ def main():
         image = tmp / 'many.squashfs'
         p = subprocess.run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
+        appimage_head.wrap(image)
 
         def convert(limit, out):
             return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out],
@@ -97,6 +99,7 @@ def main():
         before = set((tmp / 'cache').rglob('unpack-*'))
         p = subprocess.run(['mksquashfs', deep, deep_image, '-noappend', '-no-progress', '-quiet', '-all-root'], capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
+        appimage_head.wrap(deep_image)
         p = run([BIN / 'panpak', 'convert', deep_image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app',
                  '-o', tmp / 'deep.panpak'], env)
         text = p.stdout + p.stderr

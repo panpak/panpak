@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -50,16 +51,26 @@ def main():
             f.write_text('x\n')
         probes = {'bashrc': home / '.bashrc', 'autostart': home / '.config/autostart/evil.desktop', 'neighbour': home / 'Documents/neighbour.txt'}
         script = '#!/bin/sh\n' + ''.join(f'if ( echo x >> {p} ) 2>/dev/null; then echo {k}=ok; else echo {k}=denied; fi\n' for k, p in probes.items())
+        # A package converted from an AppImage: without the isolated view only such a package starts, after the person allowed it
+        # (PANPAK-FORMAT.md §7.9), so the checks with Landlock alone need one.
         tree = tmp / 'tree'
         tree.mkdir()
         (tree / 'hello').write_text(script)
         (tree / 'hello').chmod(0o755)
-        (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="R"\nversion="1"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n')
+        (tree / 'r.desktop').write_text('[Desktop Entry]\nType=Application\nName=R\nExec=hello\nIcon=r\n')
+        image = tmp / 'r.squashfs'
+        run(['mksquashfs', tree, image, '-noappend', '-no-progress', '-quiet', '-all-root'], env)
+        appimage_head.wrap(image)
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
         (tmp / 'secret.key').chmod(0o600)
         pkg = tmp / 'r.panpak'
-        run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', pkg], env)
+        # No permission at all: a converted app gets the personal folders by default (PANPAK-FORMAT.md §7.9), and the checks below are about the
+        # file that `panpak open` gives.
+        (tmp / 'none.toml').write_text('[permissions]\n')
+        run([BIN / 'panpak', 'convert', image, '--id', ID, '--name', 'R', '--version', '1', '--entry', 'hello', '--stub', BIN / 'panpak-stub',
+             '--permissions', tmp / 'none.toml', '--secret-file', tmp / 'secret.key', '-o', pkg], env)
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
+        run([BIN / 'panpak', 'allow', ID], env)
 
         # The same checks with bubblewrap made unusable (the app then runs with Landlock alone, and the folder is open as the rule says).
         mask = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
@@ -71,6 +82,18 @@ def main():
         failures = []
         for only in (False, True):
             how = 'Landlock alone' if only else 'isolated view'
+            # A file of the folders that Panpak keeps for the apps is that app's to open: given to another start it would be opened or mounted by a
+            # path that the copies of that app can change. Refused with and without the view, and the app never starts. The same for a folder
+            # given for renaming that holds them (the cache folder holds the caches of every app).
+            other = home / '.local/share/panpak/userdata/org.example.other'
+            other.mkdir(parents=True, exist_ok=True)
+            (other / 'kept.txt').write_text('x\n')
+            (home / '.cache').mkdir(parents=True, exist_ok=True)
+            (home / '.cache/loose.txt').write_text('x\n')
+            for path, flag in ((other / 'kept.txt', None), (home / '.cache/loose.txt', '--write-rename')):
+                p, got = opened(path, flag, landlock_only=only)
+                if p.returncode == 0 or got or 'folders that Panpak keeps for the apps' not in p.stderr:
+                    failures.append(f'{how}: {path.relative_to(home)} ({flag}): {p.returncode} {got} {p.stderr.strip()[-200:]}')
             # Folders that hold a place where a write is a way to run a program later: refused, and the app never starts.
             for path in (home / 'doc.txt', home / '.config/app.conf'):
                 p, got = opened(path, landlock_only=only)
@@ -97,9 +120,10 @@ def main():
             if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': 'ok'} or real_changed() != {'bashrc': False, 'autostart': False, 'neighbour': True}:
                 failures.append(f'{how}: Documents/note.txt: {got} {real_changed()} {p.stderr.strip()[-200:]}')
             reset()
-            # Without --write-rename nothing but the file is writable (the file itself is, by default).
+            # Without --write-rename nothing but the file is writable (the file itself is, by default). In the view the link to the folder
+            # given just before stays in the private home and leads to no mount now: the write in it fails, and never reaches the real file.
             p, got = opened(home / 'doc.txt', None, landlock_only=only)
-            if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': outside} or any(real_changed().values()):
+            if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': 'denied'} or any(real_changed().values()):
                 failures.append(f'{how}: no flag (the file only): {got} {real_changed()} {p.stderr.strip()[-200:]}')
             reset()
         assert not failures, 'FAILED:\n' + '\n'.join(failures)

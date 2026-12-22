@@ -4,7 +4,7 @@
 
 Usage: python3 tests/privbus.py [work-directory]
        python3 tests/privbus.py --rawlat out.csv [work-directory]   (only the round trip of a Ping, with and without the layer; see docs/PRIVATE-BUS.md)
-Build release first (cargo build --release --target x86_64-unknown-linux-musl). Everything runs in a private session (tests/dbus_lab.py): a bus of
+Build the release for the tests first, with the feature that reads fake programs (`fake_programs.RELEASE_BUILD`). Everything runs in a private session (tests/dbus_lab.py): a bus of
 its own, the real xdg-desktop-portal, a fake backend, an isolated HOME. The only thing outside is the transient systemd scope of each start.
 
 Regression tests of the findings of docs/SOURCE-BUILD.md section 4 and docs/PRIVATE-BUS.md:
@@ -34,8 +34,10 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+# The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open.
+BIN = fake_programs.require(fake_programs.RELEASE)
 import dbus_lab  # noqa: E402
 import isolation  # noqa: E402
 
@@ -232,6 +234,9 @@ elif mode == "dialog":
     path = "/org/freedesktop/portal/desktop/request/" + res["unique"][1:].replace(".", "_") + "/dlg"
     c.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", path, None, Gio.DBusSignalFlags.NONE, lambda *a: answers.append(a[5].unpack()))
     opts = {"handle_token": GLib.Variant("s", "dlg"), "modal": GLib.Variant("b", True)}
+    # argv[6], when given, is a folder to start in ("f:<path>"), as a browser asks for its downloads folder.
+    if len(sys.argv) > 6 and sys.argv[6].startswith("f:"):
+        opts["current_folder"] = GLib.Variant("ay", sys.argv[6][2:].encode() + b"\0")
     r = call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser", method, ("x11:1f", "Pick", opts), "(ssa{sv})", timeout=20000)
     res["call"] = r[:120]
     ctx = GLib.MainContext.default()
@@ -394,13 +399,13 @@ class Lab:
         isolation.require_isolated_home(self.home, self.sess.home.parent)
         self.env = dict(self.sess.env)
         self.stub = BIN / 'panpak-stub'
-        # A stand-in for the system's xdg-open, first in the PATH of the stub: it records the address and fails for one that contains "fail".
-        fake = work / 'bin'
-        fake.mkdir(exist_ok=True)
+        # A stand-in for the system's xdg-open, in the folder of fake programs of the stub: it records the address and fails for one that
+        # contains "fail".
+        fake = fake_programs.folder(work / 'bin')
         self.opened = work / 'opened.txt'
-        (fake / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\ncase "$1" in *fail*) echo "no browser" >&2; exit 3;; esac\nexit 0\n')
-        (fake / 'xdg-open').chmod(0o755)
-        self.env['PATH'] = f'{fake}:' + self.env.get('PATH', '/usr/bin:/bin')
+        fake_programs.program(fake / 'xdg-open',
+                              f'#!/bin/sh\necho "$1" >> {self.opened}\ncase "$1" in *fail*) echo "no browser" >&2; exit 3;; esac\nexit 0\n')
+        self.env['PANPAK_TEST_TOOLS_DIR'] = str(fake)
         self.key = work / 'secret.key'
         out = self.cli('keygen', '-o', str(self.key)).stdout
         self.pub = next(line.split()[-1] for line in out.splitlines() if line.startswith('key:'))
@@ -754,6 +759,22 @@ def scenario_dialog(lab):
     answer.write_text(uri(docs / 'saved-by-app2.txt') + '\n')
     r = lab.run(app2, 'dialog', 'SaveFile', 0, 'h:' + str(docs / 'saved-by-app2.txt'), 'real path save\n')
     need(r.get('wrote') and (docs / 'saved-by-app2.txt').read_text() == 'real path save\n' and r.get('uri') == 'file://' + os.path.realpath(docs) + '/saved-by-app2.txt', f'D: the save of an app that can write the folder: {r}; {lab.last_out[-300:]}')
+    # The folder to start in: one that the user gave the app reaches the dialog as the real path of the host (a folder below it in a folder that the app can
+    # write: the given folder itself); a folder that the app was not given, and any folder for an app that was given none, are dropped.
+    (docs / 'sub').mkdir(exist_ok=True)
+
+    def started_in(app_id, folder):
+        answer.write_text('')
+        before = len(lab.sess.log.read_text())
+        lab.run(app_id, 'dialog', 'SaveFile', 0, 'h:' + str(docs / 'x.txt'), '', 'f:' + str(folder))
+        lines = [ln for ln in lab.sess.log.read_text()[before:].splitlines() if ln.startswith('SaveFile ')]
+        need(len(lines) == 1, f'D: the dialog with a folder to start in was not asked once: {lines}; {lab.last_out[-300:]}')
+        return lines[0].rsplit(' folder=', 1)[1]
+
+    need(started_in(app2, docs) == os.path.realpath(docs), f'D: the dialog of an app given Docs did not start there')
+    need(started_in(app2, docs / 'sub') == os.path.realpath(docs), f'D: a folder below a writable given folder did not start at the given folder')
+    need(started_in(app2, lab.home / '.hidden') == '-', f'D: a folder that the app was not given reached the dialog')
+    need(started_in(app, docs) == '-', f'D: a folder reached the dialog of an app given no folder')
     # The launcher starts an app with ONE existing file as `run <app> --panpak-open <file> <file>` (the older way of giving one file). With the document portal served the file is
     # shared as a document with the other arguments, the host path gets no rule of its own and nothing is said about one.
     store = lab.home / '.local/share/panpak'

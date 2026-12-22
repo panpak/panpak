@@ -4,7 +4,7 @@ use super::{image, recipe::Source};
 use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 pub struct Fetched {
     pub dir: PathBuf,
@@ -24,7 +24,8 @@ fn key_of(parts: &[&str]) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let o = Command::new("git")
+    let o = panpak_core::hostprog::command("git")
+        .ok_or_else(|| anyhow::anyhow!(panpak_core::hostprog::not_found("git")))?
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -1,0 +1,48 @@
+Subject: Do not trust the size of a file and an empty index of names
+
+Found by the fuzz target fuzz_dwarfs of Panpak:
+- ChunksReader::read_to_end reserved the whole size of the file, which comes from the image: a reserve that cannot be met aborts the
+  process. It reserves at most 1 MiB ahead, and chunks that do not add up to the size are an error instead of an assertion.
+- A compact string table with a symbol table and an empty index stopped on a debug assertion; an empty index stays empty.
+Not reported upstream yet.
+
+---
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -607,6 +607,10 @@
+                     let pos = u32::try_from(out_len).ok().context(msg_decode)?;
+                     out_index.push(pos);
+                 }
++                // Panpak: an empty index (no strings) stays empty; the published crate stopped on its assertion here.
++                if tbl.index.is_empty() {
++                    out_index.clear();
++                }
+                 debug_assert_eq!(out_index.len(), tbl.index.len());
+                 out_buf.truncate(out_len);
+ 
+@@ -1698,7 +1702,9 @@
+     out: &mut Vec<u8>,
+     size: usize,
+ ) -> std::io::Result<()> {
+-    out.reserve(size);
++    // Panpak: `size` comes from the image; reserve at most 1 MiB ahead, the vector grows with what is read. A reserve that cannot be met
++    // aborts the process, which no `catch_unwind` stops.
++    out.reserve(size.min(1 << 20));
+     let mut total_size = 0usize;
+     loop {
+         let chunk = rdr.fill_buf()?;
+@@ -1710,7 +1716,13 @@
+         total_size += len;
+         rdr.consume(len);
+     }
+-    assert_eq!(total_size, size, "short read should fail in Read impl");
++    // Panpak: chunks shorter than the size of the file are an error of the image, not a panic.
++    if total_size != size {
++        return Err(std::io::Error::new(
++            std::io::ErrorKind::InvalidData,
++            "the chunks of a file do not add up to its size",
++        ));
++    }
+     Ok(())
+ }
+ 

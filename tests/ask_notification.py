@@ -44,6 +44,9 @@ APP_SCOPE = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnom
 # A process that a menu entry started in the service of the shell: the portal refuses it in silence.
 SHELL_SERVICE = '0::/user.slice/user-1000.slice/user@1000.service/session.slice/org.gnome.Shell@user.service\n'
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/debug'
+sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+fake_programs.require(BIN)
 ID = 'org.example.askn'
 
 FAKE_PORTAL = r'''
@@ -274,7 +277,7 @@ def main():
         runtime = tmp / 'run'
         runtime.mkdir(mode=0o700)
         tools = tmp / 'notools'
-        tools.mkdir()
+        fake_programs.folder(tools)
         # A stand-in `notify-send`: it records its arguments (one JSON list per line). The notices that `panpak` says with it (what happened after "Go back") are read from there.
         told_log = tmp / 'told.log'
         (tools / 'notify-send').write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(told_log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")

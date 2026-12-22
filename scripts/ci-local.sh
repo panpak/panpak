@@ -39,8 +39,9 @@
 # build trees are large: not in /tmp). A test that makes a panpak store in the home of the run fails the run; the empty folders of the home are removed
 # at the end, and a home with files left is kept and named.
 #
-# Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: PANPAK_ZIG, `zig` on PATH,
-# the venv PANPAK_ZIG_VENV or `.venv-zig` at the root, or the wheel of `python3`; it must be the pinned version, checked before the first step.
+# Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: found by
+# scripts/zig-env.sh (PANPAK_ZIG, the venv PANPAK_ZIG_VENV, `zig` on PATH, the venvs `.venv-zig` and `target/zig-venv` at the root, the wheel of
+# `python3`); it must be the pinned version, checked before the first step.
 #
 # Priority limits: every heavy step runs under `nice -n 19` and `ionice -c 3`; PANPAK_LOWRUN=<wrapper> puts a wrapper in front instead (a systemd scope with a
 # memory cap, made with systemd-run). Never run it from a graphical terminal's tests by hand with another environment: the runners take the
@@ -133,30 +134,15 @@ fi
 # Zig. Without it --quick failed far down, in clippy, with an error of the C compiler.
 need_zig=true
 
-# The Zig that builds for musl: the one of the pinned wheel (scripts/zig-env.sh finds it); a venv of it on PATH is allowed, but not its python3 (it would hide the system one).
-# The venv is PANPAK_ZIG_VENV, else `.venv-zig` at the root of the repository when it is there.
-if [ -z "${PANPAK_ZIG_VENV:-}" ] && [ -x .venv-zig/bin/python ]; then
-	PANPAK_ZIG_VENV="$PWD/.venv-zig"
-fi
-# It goes on PATH at every level: clippy builds the C of the dependencies with `scripts/zig-cc` too.
-if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
-	if zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null); then
-		export PATH="$zigdir:$PATH"
-	elif [ "$need_zig" = true ]; then
-		echo "PANPAK_ZIG_VENV=$PANPAK_ZIG_VENV: no Python venv with the ziglang wheel there (make it with: python3 -m venv <folder> && <folder>/bin/pip install --require-hashes -r tools/requirements-zig.txt)." >&2
-		exit 2
-	fi
-fi
-# The steps that build for musl need the pinned Zig. Say it now, not at a step far down.
+# The Zig that builds for musl: scripts/zig-env.sh finds it (the order of the places is written there), exports it as PANPAK_ZIG for every
+# step, and says what is missing before the first step, not at a step far down.
 if [ "$need_zig" = true ]; then
-	if [ -z "${PANPAK_ZIG:-}" ] && ! command -v zig >/dev/null 2>&1 && ! python3 -c 'import ziglang' >/dev/null 2>&1; then
-		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. Every level needs it: clippy builds C with scripts/zig-cc." >&2
-		exit 2
-	fi
 	# zig-env.sh finds the root from $0: give it the path of this script from the root (the folder is already the root).
-	if ! bash -c '. scripts/zig-env.sh && zig_check' "$PWD/scripts/ci-local.sh"; then
+	if ! PANPAK_ZIG=$(bash -c '. scripts/zig-env.sh && zig_check && printf %s "$PANPAK_ZIG"' "$PWD/scripts/ci-local.sh"); then
+		echo "Every level needs it: clippy builds C with scripts/zig-cc." >&2
 		exit 2
 	fi
+	export PANPAK_ZIG
 fi
 
 lowrun() {
@@ -271,7 +257,7 @@ else
 fi
 
 if [ "$level" = round ]; then
-	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+	step "build for the tests that start the programs (debug, musl, with the fake programs of the tests)" lowrun cargo build --locked --target x86_64-unknown-linux-musl --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	crates=()
 	for c in panpak-core panpak-stub panpak panpak-icon; do
 		# po/ is compiled into panpak-core, testsupport/ and data/ into every test binary.
@@ -284,6 +270,13 @@ if [ "$level" = round ]; then
 	if [ "${#crates[@]}" -gt 0 ]; then
 		step "cargo test of the changed crates (${crates[*]}) (musl, with the canary bus)" lowrun python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl "${crates[@]}"
 	fi
+	# The release build that reads a folder of fake programs (tests/fake_programs.py), for the scripts that give the programs fakes.
+	if printf '%s\n' "$changed" | grep -q '^tests/.*\.py$'; then
+		step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
+	fi
+	if printf '%s\n' "$changed" | grep -qx 'tests/remove_race.py'; then
+		step "debug build of panpak, for tests/remove_race.py" lowrun cargo build --locked -p panpak
+	fi
 	# The scripts of tests/ that changed in the round, each as the workflow runs it (its own timeout).
 	ran=""
 	for t in $(grep -oE 'python3 tests/with_timeout\.py [0-9]+ tests/[a-z_0-9]+\.py' .github/workflows/ci.yml | awk '{print $3" "$4}' | awk '!seen[$2]++' | tr ' ' ':'); do
@@ -292,7 +285,7 @@ if [ "$level" = round ]; then
 		printf '%s\n' "$changed" | grep -qx "$script" || continue
 		ran="$ran$script"$'\n'
 		case "$script" in
-		tests/failpoints.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac
@@ -309,17 +302,21 @@ if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
 	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'export XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE"; lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
-	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+	step "build for the tests that start the programs (debug, musl, with the fake programs of the tests)" lowrun cargo build --locked --target x86_64-unknown-linux-musl --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	step "cargo test (musl, with the canary bus)" lowrun python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl
 	step "release build" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl
+	step "a release never reads a folder of fake programs; the build for the tests does" bash -c './scripts/check-no-fake-programs.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub && ./scripts/check-no-fake-programs.sh --expect target/x86_64-unknown-linux-musl/debug/panpak target/x86_64-unknown-linux-musl/debug/panpak-stub'
+	step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	step "curve25519-dalek without its AVX-512 backend (the exception of RUSTSEC-2026-0620)" ./scripts/check-dalek-backend.sh
+	# tests/remove_race.py needs the debug panpak of the host target (its test hook); the workflow builds it in the step before the script.
+	step "debug build of panpak, for tests/remove_race.py" lowrun cargo build --locked -p panpak
 	# The scripts that the workflow runs through the runner, in the order of the file, each once. The ones that need a tool this machine has not skip by themselves
 	# (the CI sets PANPAK_CI=1 and forbids that).
 	for t in $(grep -oE 'python3 tests/with_timeout\.py [0-9]+ tests/[a-z_0-9]+\.py' .github/workflows/ci.yml | awk '{print $3" "$4}' | awk '!seen[$2]++' | tr ' ' ':'); do
 		secs=${t%%:*}
 		script=${t##*:}
 		case "$script" in
-		tests/failpoints.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac

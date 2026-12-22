@@ -1,0 +1,126 @@
+===== system
+$ date -Is
+2026-12-15T21:43:05+01:00
+[exit 0]
+$ uname -r
+7.2.15-300.fc45.x86_64
+[exit 0]
+Fedora release 45 (Forty Five)
+landlock ABI: 10
+$ rpm -q libxcb xdpyinfo gvfs gvfs-fuse libreoffice-core plasma-workspace openssh-server
+libxcb-1.17.0-8.fc45.x86_64
+xdpyinfo-1.4.0-2.fc45.x86_64
+package gvfs is not installed
+package gvfs-fuse is not installed
+libreoffice-core-26.8.2.2-2.fc45.x86_64
+plasma-workspace-6.8.2-1.fc45.x86_64
+openssh-server-10.5p1-1.fc45.x86_64
+[exit 2]
+06819941c4d035e17ba0b76b258daf4eab62664893802d65f614107a83c43b3d  panpak
+4249924394d0a9995d6c2221b2224ef07277c6d7203cc6d5bfe50f3b0be775eb  panpak-stub
+6ee612b
+950108f1f9f893525429cb1119246d57990077cd935f9bef8b7e070847a6cf68  /home/user/panpak-bench/nv/probe.py
+87995cfd536f3241d73a3e9634e616c57d17bf827a29c663178e86949f90f40f  /home/user/panpak-bench/nv/conv-files.squashfs
+environment of the apps: the one of plasmashell (pid 1136), HOME and PATH replaced
+
+===== packages missing for the measure, from the archive of Fedora (the VM is reverted at the end)
+[dnf gvfs exit 0]
+$ rpm -q xdpyinfo gvfs gvfs-fuse
+xdpyinfo-1.4.0-2.fc45.x86_64
+gvfs-1.62.0-4.fc45.x86_64
+gvfs-fuse-1.62.0-4.fc45.x86_64
+[exit 0]
+
+===== the files: documents, a USB disk, a GVfs share
+ls: cannot access '/home/user/Documents': No such file or directory
+/home/user/Documenti
+--- a USB disk: a FAT image, mounted with sudo where the desktop mounts USB disks (/run/media/user/PPUSB)
+loop: /dev/loop0
+[mount exit 0]
+$ ls -la /run/media/user /run/media/user/PPUSB
+/run/media/user:
+total 16
+drwxr-xr-x. 3 root     root        60 Dec 15 21:43 .
+drwxr-xr-x. 3 root     root        60 Dec 15 21:43 ..
+drwxr-xr-x. 2 user user 16384 Jan  1  1970 PPUSB
+
+/run/media/user/PPUSB:
+total 18
+drwxr-xr-x. 2 user user 16384 Jan  1  1970 .
+drwxr-xr-x. 3 root     root        60 Dec 15 21:43 ..
+-rwxr-xr-x. 1 user user    21 Dec 15 21:43 usb-secret.txt
+[exit 0]
+--- a network share through GVfs: sftp to this machine
+[gio mount exit 0]
+$ gio mount -l
+Drive(0): VirtIO Disk
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+Drive(1): QEMU DVD-ROM
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+Volume(0): PPUSB
+  Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+  Mount(0): PPUSB -> file:///run/media/user/PPUSB
+    Type: GProxyMount (GProxyVolumeMonitorUDisks2)
+Mount(0): localhost -> sftp://localhost/
+  Type: GDaemonMount
+[exit 0]
+$ ls /run/user/1000/gvfs
+sftp:host=localhost
+[exit 0]
+$ cat /run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt
+file of the share
+[exit 0]
+
+===== 3b on Landlock V9 (ABI above), without the view (user.max_user_namespaces=0): a converted app
+--- convert and install org.panpaktest.ConvFiles (/home/user/panpak-bench/nv/conv-files.squashfs), build 6ee612b
+[convert exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+Full isolation
+What it can do:
+What it cannot do:
+  - It cannot use the internet or the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control other apps or the services of your desktop.
+  - It cannot record audio.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+WARNING: THIRD-PARTY CONVERTED package, not verified by the upstream author:
+installed: org.panpaktest.ConvFiles (runtime 2)
+runtime stubs of /home/user/panpak-bench/nv/h6: 4249924394d0a999 
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+{"process": {"NoNewPrivs": "1", "Seccomp": "2", "apparmor label": "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023\u0000", "in a view (/t exists)": false, "HOME": "/home/user/panpak-bench/nv/h6/.local/share/panpak/userdata/org.panpaktest.ConvFiles", "TMPDIR": "/home/user/panpak-bench/nv/h6/.cache/panpak/org.panpaktest.ConvFiles/tmp"}}
+{"landlock ABI": 10}
+{"list /media/<user>": "FileNotFoundError(2, No such file or directory)"}
+{"list /run/media/<user>": ["PPUSB"]}
+{"list $XDG_RUNTIME_DIR/gvfs": ["sftp:host=localhost"]}
+{"home document outside the granted folders (Documenti)": {"path": "/home/user/Documenti/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"home document outside the granted folders (Documents)": {"path": "/home/user/Documents/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"home document at the root of the home": {"path": "/home/user/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"document in Panpak's home, outside the granted folders (Documenti)": {"path": "/home/user/panpak-bench/nv/h6/Documenti/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"document at the root of Panpak's home": {"path": "/home/user/panpak-bench/nv/h6/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"USB disk (Ubuntu path)": {"path": "/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"USB disk (Fedora path)": {"path": "/run/media/user/PPUSB/usb-secret.txt", "read": "read ok: 'file of the USB disk'", "list folder": ["usb-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
+{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt", "read": "read ok: 'file of the share'", "list folder": ["net-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
+[launcher exit 0]
+
+===== the same converted app with the view (control)
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+{"process": {"NoNewPrivs": "1", "Seccomp": "2", "apparmor label": "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023\u0000", "in a view (/t exists)": true, "HOME": "/home/user/panpak-bench/nv/h6", "TMPDIR": "/var/tmp"}}
+{"landlock ABI": 10}
+{"list /media/<user>": "FileNotFoundError(2, No such file or directory)"}
+{"list /run/media/<user>": "FileNotFoundError(2, No such file or directory)"}
+{"list $XDG_RUNTIME_DIR/gvfs": "FileNotFoundError(2, No such file or directory)"}
+{"home document outside the granted folders (Documenti)": {"path": "/home/user/Documenti/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"home document outside the granted folders (Documents)": {"path": "/home/user/Documents/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"home document at the root of the home": {"path": "/home/user/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "OSError(30, Read-only file system)"}}
+{"document in Panpak's home, outside the granted folders (Documenti)": {"path": "/home/user/panpak-bench/nv/h6/Documenti/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"document at the root of Panpak's home": {"path": "/home/user/panpak-bench/nv/h6/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": [".cache", ".config", ".local"], "create a file beside": "created ok"}}
+{"USB disk (Ubuntu path)": {"path": "/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"USB disk (Fedora path)": {"path": "/run/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+[launcher exit 0]
+

@@ -35,10 +35,12 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   the same refusal. An AppImage converted
   with `panpak convert` needs what the AppImage was built against (Cura needs 2.38 in the compatibility tests). Hosts with another libc
   (Alpine) run only packages that carry glibc and its loader, or static programs.
-- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it the app runs with
-  Landlock alone: below Landlock 9 it can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and
-  `/tmp`, it has no process and IPC namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no
-  network permission can still send UDP. On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed: Ubuntu 26.04 has it turned on;
+- **bubblewrap** (`bwrap`, a program of the system as THREAT-MODEL.md §2.7 says, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it only an
+  app converted from an AppImage starts, and only without isolation, after the person allowed it (PANPAK-FORMAT.md §7.9); every other app refuses
+  to start (`PANPAK-E2009`). Such an app runs with Landlock and the seccomp filter and Panpak promises nothing about them: below Landlock 9 it
+  can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and `/tmp`, it has no process and IPC
+  namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no network permission can still
+  send UDP (THREAT-MODEL.md KL-4). On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed: Ubuntu 26.04 has it turned on;
   on Ubuntu 24.04 it comes with the package `apparmor-profiles`, which does not turn it on, so it has to be turned on once, with the commands that
   `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it). Apps with `inner_sandbox` (Chromium and Electron apps that keep their
   own sandbox) also need, on Ubuntu 24.04 and later, the sandbox helper: `/usr/libexec/panpak/sandbox-helper` and the AppArmor profiles
@@ -49,8 +51,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10). Not implemented yet (`PANPAK-FORMAT.md` §9.10).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:
   - the isolated view (bubblewrap);
-  - `xdg-dbus-proxy` 0.1.5 or newer at `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (a dependency of Flatpak, so
-    usually present where Flatpak is);
+  - `xdg-dbus-proxy` 0.1.5 or newer, a program of the system (THREAT-MODEL.md §2.7: in `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` or
+    `/run/current-system/sw/bin`, owned by root; a dependency of Flatpak, so usually present where Flatpak is);
   - a systemd user manager reachable on `$XDG_RUNTIME_DIR/bus`, which gives the app its own scope (the identity the portals read), and the
     session bus socket.
 
@@ -59,17 +61,25 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   1.21 and later check it). Without the bus the app has no session bus: no portals, notifications, tray icon or media keys, and its single-instance
   name is not shared between copies. Accessibility works when the host has the AT-SPI bus; if not, the app is not visible to screen readers.
 - **systemd** is therefore needed for the bus. Without the bus, the runtime does not need systemd: if it exists, the journal socket and the
-  systemd-resolved socket are made available to the app (the resolver only if the app asks for network), and `XDG_RUNTIME_DIR` is used for the sockets
-  and the shared `/tmp` of an app's copies.
-- **Also used:** `xdg-open` to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
+  systemd-resolved socket are made available to the app (the resolver only if the app asks for network), and `XDG_RUNTIME_DIR` is used for the sockets.
+  The `/tmp` and `/dev/shm` that the copies of an app share are in the system's `/dev/shm` (`/dev/shm` falls back to `XDG_RUNTIME_DIR`).
+- **The sound server** (pipewire-pulse or PulseAudio) serves the PulseAudio socket of `audio`. With PipeWire, the user's systemd and
+  `pw-config` (in `pipewire-utils` on Fedora, `pipewire-bin` on Debian and Ubuntu, `pipewire-tools` on openSUSE, `pipewire` on Arch), Panpak starts a
+  sound server of its own for the apps, where from PipeWire 1.1.81 they cannot change the volume or the output of other programs or load
+  modules, and where they can still stop the sound of other programs; below 1.1.81 they can load modules there, and through one an app
+  with network access can take full control of other apps' sound. Without one of them, or without `pipewire` among the programs of the
+  system, the apps use the socket of the session. `panpak doctor` says which of the two the apps get (PANPAK-FORMAT.md §9.2,
+  THREAT-MODEL.md KL-30).
+- **Also used:** `xdg-open` of the system (THREAT-MODEL.md §2.7) to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
-  with a SquashFS image (DwarFS images are not supported).
+  with a squashfs 4 image or a DwarFS image compressed with zstd (or not compressed).
 
 ## To build Panpak
 
 - `build.sh` (run as ./build.sh) does everything below and says what is missing. It needs `rustup` (the Rust toolchain of `rust-toolchain.toml`, 1.99.1, and the target
   `x86_64-unknown-linux-musl` are installed by it), `python3` with `venv` (Debian and Ubuntu: `python3-venv`) and network access (PyPI for Zig,
-  `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker, from the pinned wheel in `target/zig-venv`
+  `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker: the pinned one that
+  `scripts/zig-env.sh` finds (the one place that looks for it for every script), else the pinned wheel installed in `target/zig-venv`
   (`pip install --require-hashes -r ../tools/requirements-zig.txt`). `scripts/repro-build.sh` builds twice and compares the bytes; the
   reference hashes are in [../REPRODUCIBLE-HASHES.md](../REPRODUCIBLE-HASHES.md).
   At its end `build.sh` updates the panpak and the runtime installed for the user; `./build.sh --no-install` builds and leaves them as they are.

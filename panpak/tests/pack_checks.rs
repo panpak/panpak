@@ -9,6 +9,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn cli(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_panpak"))
         .env(
@@ -22,7 +30,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         // The texts that these tests read are the English ones, whatever the language of the person who runs them.
         .env_remove("LANGUAGE")
@@ -56,6 +64,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -64,8 +73,10 @@ fn lab(name: &str) -> Lab {
     let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("pack-checks-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
-    fs::create_dir_all(home.join("run")).unwrap();
-    fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&home));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(runtime_of(&home)).unwrap();
+    fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let keyfile = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", keyfile.to_str().unwrap()]);
     assert!(o.status.success());
@@ -621,43 +632,30 @@ fn a_library_that_only_a_module_asks_for_is_not_an_error_and_inspect_says_it_is_
 }
 
 #[test]
-fn inspect_says_in_one_line_when_a_script_of_a_converted_app_sets_the_library_path() {
+fn pack_refuses_an_origin_table_written_by_hand() {
     let l = lab("inspectscript");
     let origin = "[origin]\nconverted_from = \"x.AppImage\"\nversion = \"1\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsigned_by_upstream = false\n";
     let script = b"#!/bin/sh\nHERE=$(dirname \"$(readlink -f \"$0\")\")\nexport LD_LIBRARY_PATH=\"$HERE/lib\":$LD_LIBRARY_PATH\nexec \"$HERE/bin/app\" \"$@\"\n".to_vec();
-    let quiet = b"#!/bin/sh\n# export LD_LIBRARY_PATH=$HERE/lib\nexec true\n".to_vec();
     let app = ("bin/app", b"#!/bin/sh\nexec true\n".to_vec());
-    let inspect = |pkg: &Path| text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()]));
-    // Converted, with a script that sets it: one line, with the path of the script.
+    // Only `convert` writes [origin] (PANPAK-FORMAT.md §7.9): a package packed by hand cannot say that it was converted from an AppImage.
     let (o, pkg) = l.pack(
-        "withscript",
+        "withorigin",
         &[app.clone(), ("usr/bin/launcher", script.clone())],
         origin,
     );
-    assert!(o.status.success(), "{}", text(&o));
-    let t = inspect(&pkg);
-    let lines: Vec<&str> = t
-        .lines()
-        .filter(|ln| ln.contains("LD_LIBRARY_PATH"))
-        .collect();
-    assert_eq!(lines.len(), 1, "{t}");
     assert!(
-        lines[0].contains("usr/bin/launcher") && lines[0].contains("sets LD_LIBRARY_PATH"),
+        !o.status.success()
+            && text(&o).contains("PANPAK-E0007")
+            && text(&o).contains("[origin] is written only by `panpak convert`"),
         "{}",
-        lines[0]
+        text(&o)
     );
-    // Converted, with a script that only mentions it in a comment: nothing.
-    let (o, pkg) = l.pack(
-        "quietscript",
-        &[app.clone(), ("usr/bin/launcher", quiet)],
-        origin,
-    );
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(!inspect(&pkg).contains("LD_LIBRARY_PATH"));
-    // Not converted (a package made here): the line is for converted apps only.
+    assert!(!pkg.exists());
+    // Not converted (a package made here): the line on the scripts that set the library path is for converted apps only (the converted case is
+    // in convert_icons.rs).
     let (o, pkg) = l.pack("madehere", &[app, ("usr/bin/launcher", script)], "");
     assert!(o.status.success(), "{}", text(&o));
-    assert!(!inspect(&pkg).contains("LD_LIBRARY_PATH"));
+    assert!(!text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()])).contains("LD_LIBRARY_PATH"));
 }
 
 /// A minimal little-endian ELF64 shared object whose only dynamic entry is DT_NEEDED `name` (enough for the DT_NEEDED reader).

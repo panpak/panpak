@@ -4,7 +4,9 @@
 # Usage: scripts/check-spdx.sh [--fix]
 # Covered: *.rs (//), *.py *.sh *.yml *.toml and Dockerfile* (#).
 # Not covered: Cargo.toml/Cargo.lock (license field), generated files, binary
-# fixtures, fuzz corpus, historical bench JSON, documents (CC BY 4.0, see README).
+# fixtures, fuzz corpus, historical bench JSON, documents (CC BY 4.0, see README),
+# and third_party/ (copies of other projects, kept as their authors wrote them;
+# the license of each is in its folder).
 # Exit status: 0 ok, 1 a header is missing, 2 git or file access failure.
 set -eu
 cd "$(dirname "$0")/.."
@@ -22,7 +24,7 @@ fi
 bad=0
 while IFS= read -r f; do
   case "$f" in
-    fuzz/corpus/*|conformance/fixtures/*|bench/*|*/Cargo.toml|Cargo.toml|fuzz/Cargo.lock) continue ;;
+    fuzz/corpus/*|conformance/fixtures/*|bench/*|third_party/*|*/Cargo.toml|Cargo.toml|fuzz/Cargo.lock) continue ;;
   esac
   case "$f" in *.rs) c="//" ;; *) c="#" ;; esac
   # The header is the first line, or the second when a shebang comes first.

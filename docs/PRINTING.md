@@ -17,8 +17,8 @@ printing = true
 [ ] Normal     Print on the printers set up on this computer
 ```
 
-An update that adds it counts it as a new permission, as for any other row. `panpak convert` declares it by itself when a file of the AppImage
-is libcups or an ELF file of it needs libcups (`DT_NEEDED`), and it warns when a `--permissions` file leaves it out.
+An update that adds it counts it as a new permission, as for any other row. `panpak convert` declares it among the default permissions of a
+conversion (PANPAK-FORMAT.md §7.9), and it warns when a `--permissions` file leaves it out for an AppImage that uses libcups.
 
 The app sees a socket at `/run/cups/cups.sock`, where libcups looks first, so no setting is needed. Behind that socket is the router of the
 app's private bus (`docs/PRIVATE-BUS.md`), not cupsd:

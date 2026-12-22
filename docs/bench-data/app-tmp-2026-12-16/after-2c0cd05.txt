@@ -1,0 +1,88 @@
+
+===== system
+$ date -Is
+2026-12-16T00:00:12+01:00
+[exit 0]
+$ uname -r
+7.2.15-300.fc45.x86_64
+[exit 0]
+Fedora release 45 (Forty Five)
+landlock ABI: 10
+$ rpm -q libreoffice-core plasma-workspace kwin libxcb
+libreoffice-core-26.8.2.2-2.fc45.x86_64
+plasma-workspace-6.8.2-1.fc45.x86_64
+kwin-6.8.2-3.fc45.x86_64
+libxcb-1.17.0-8.fc45.x86_64
+[exit 0]
+66a9bccbc81a7db1fc25581db78a39ee5b3de77e25f54cd5d960b9d80f904ccf  panpak
+67e464c8e06c5fc6c4a2b97da1ccb50d67ae5a6f2ef8bed81599f19e135b4822  panpak-stub
+2c0cd05
+environment of the apps: the one of plasmashell (pid 1108), HOME and PATH replaced
+
+===== LibreOffice of the system in a package (no permission), installed
+[pack exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+Full isolation
+What it can do:
+What it cannot do:
+  - It cannot use the internet or the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+installed: org.panpaktest.LibreOffice (runtime 2)
+runtime stubs of /home/user/panpak-bench/nv/h1: 67e464c8e06c5fc6 
+
+===== M1: a first start; after 30 s a second start (--writer) while the first runs
+soffice.bin processes: 1
+   2364    2306 /usr/lib64/libreoffice/program/soffice.bin
+--- /tmp of the first copy (/proc/2364/root/tmp), from the host
+total 0
+drwx------.  3 user user  80 Dec 16 00:00 .
+drwxr-xr-x. 11 user user 320 Dec 16 00:00 ..
+srwxr-xr-x.  1 user user   0 Dec 16 00:00 OSL_PIPE_1000_SingleOfficeIPC_17a16c32979b56d34ce98313d5e28a80
+drwxr-xr-x.  2 user user  40 Dec 16 00:00 hsperfdata_user
+--- the mount of /tmp in the view of the first copy
+1002 459 0:27 /panpak-1000-tmp/org.panpaktest.LibreOffice /tmp rw,nosuid,nodev master:3 - tmpfs tmpfs rw,seclabel,inode64,usrquota
+--- the shared /tmp of the app, from the host
+total 0
+drwx------. 3 user user  60 Dec 16 00:00 .
+drwxrwxrwt. 4 root     root     120 Dec 16 00:00 ..
+drwx------. 3 user user  80 Dec 16 00:00 org.panpaktest.LibreOffice
+total 0
+drwx------. 3 user user 80 Dec 16 00:00 .
+drwx------. 3 user user 60 Dec 16 00:00 ..
+srwxr-xr-x. 1 user user  0 Dec 16 00:00 OSL_PIPE_1000_SingleOfficeIPC_17a16c32979b56d34ce98313d5e28a80
+drwxr-xr-x. 2 user user 40 Dec 16 00:00 hsperfdata_user
+second start ended after 2010 ms, exit 0
+soffice.bin processes: 1
+   2364    2306 /usr/lib64/libreoffice/program/soffice.bin
+--- windows of LibreOffice (KWin script 0)
+
+===== M4: a third start with a document of the app's home outside the granted folders, while the first runs
+third start ended after 1005 ms, exit 0
+soffice.bin processes: 1
+   2364    2306 /usr/lib64/libreoffice/program/soffice.bin
+--- windows of LibreOffice (KWin script 0)
+--- files of the first copy that name the letter
+16 00:01 31 -> /run/user/1000/doc/YlgHMczGY2Z8VAv8k2zoGA/m4-letter.txt (deleted)
+--- lo1 output
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+Failed to open display
+--- lo2 output
+--- lo3 output
+
+===== end: the process groups started here get TERM, then the last copy should empty the shared /tmp
+soffice.bin processes: 0
+--- the shared /tmp of the app, from the host
+total 0
+drwx------. 3 user user  60 Dec 16 00:00 .
+drwxrwxrwt. 4 root     root     120 Dec 16 00:00 ..
+drwx------. 2 user user  40 Dec 16 00:01 org.panpaktest.LibreOffice
+total 0
+drwx------. 2 user user 40 Dec 16 00:01 .
+drwx------. 3 user user 60 Dec 16 00:00 ..
+soffice.bin processes: 0

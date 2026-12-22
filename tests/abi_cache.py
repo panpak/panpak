@@ -12,7 +12,10 @@ import isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from incremental import BIN, PUBLIC, run
+from incremental import PUBLIC, run
+import fake_programs
+# The release build that reads a folder of fake programs: the stub takes `ldconfig` from there, and the fake records each run.
+BIN = fake_programs.require(fake_programs.RELEASE)
 
 
 def main():
@@ -31,20 +34,24 @@ def main():
         (tmp / 'secret.key').chmod(0o600)
         run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', pkg], env)
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
-        # A fake `ldconfig`, to see when the stub asks the system for the inventory: on a miss only.
+        # A fake `ldconfig`, to see when the stub asks the system for the inventory: on a miss only. It counts its runs.
         inventory = subprocess.run(['ldconfig', '-p'], capture_output=True, check=True).stdout
         (tmp / 'inventory').write_bytes(inventory)
-        tools = tmp / 'tools'
-        tools.mkdir()
-        (tools / 'ldconfig').write_text(f'#!/bin/sh\nexec /bin/cat "{tmp}/inventory"\n')
-        (tools / 'ldconfig').chmod(0o755)
-        env['PATH'] = str(tools) + ':' + env['PATH']
+        runs = tmp / 'ldconfig-runs'
+        tools = fake_programs.folder(tmp / 'tools')
+        fake_programs.program(tools / 'ldconfig', f'#!/bin/sh\necho run >> "{runs}"\nexec /bin/cat "{tmp}/inventory"\n')
+        env['PANPAK_TEST_TOOLS_DIR'] = str(tools)
+        count = lambda: len(runs.read_text().splitlines()) if runs.exists() else 0
         command = [BIN / 'panpak-stub', 'run', pkg]
         assert 'cache miss' in run(command, env).stderr
+        # The miss asked the fake: the checks below would hold with no fake at all otherwise.
+        assert count() >= 1, 'the stub did not run the fake ldconfig on a miss'
+        after_miss = count()
         assert 'cache hit' in run(command, env).stderr
         # A hit does not run `ldconfig`: other output from it changes nothing until /etc/ld.so.cache itself changes.
         with (tmp / 'inventory').open('ab') as f: f.write(b'\n')
         assert 'cache hit' in run(command, env).stderr
+        assert count() == after_miss, f'a hit ran ldconfig ({count() - after_miss} time(s))'
         data = pkg.read_bytes()
         damaged = bytearray(data)
         damaged[-81] ^= 1  # signature

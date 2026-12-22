@@ -184,9 +184,43 @@ def main():
         p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--full'], capture_output=True, text=True, cwd=repo,
                            env=dict(env, PANPAK_ZIG_VENV=str(repo / 'no-venv')), timeout=60)
         need(p.returncode == 2 and f'PANPAK_ZIG_VENV={repo / "no-venv"}: no Python venv with the ziglang wheel' in p.stderr, f'{p.returncode} {p.stderr}')
+        # scripts/zig-env.sh is the one place that finds Zig: the venv that build.sh makes (target/zig-venv) is found with no variable set, a
+        # Zig of another version earlier in the order is passed over, and with none of the pinned version it says what it saw and how to make it.
+        def venv(path, zig):
+            (path / 'bin').mkdir(parents=True, exist_ok=True)
+            py = path / 'bin/python'
+            py.write_text(f'#!/bin/sh\necho {zig}\n')
+            py.chmod(0o755)
+        def zig(path, version):
+            path.write_text(f'#!/bin/sh\necho {version}\n')
+            path.chmod(0o755)
+        def find(extra=None):
+            return subprocess.run(['bash', '-c', '. scripts/zig-env.sh && zig_check && printf %s "$PANPAK_ZIG"', str(repo / 'scripts/x')],
+                                  capture_output=True, text=True, cwd=repo, env=dict(bare, **(extra or {})), timeout=60)
+        if subprocess.run(['python3', '-c', 'import ziglang'], env=bare, capture_output=True).returncode == 0 or shutil.which('zig', path=bare['PATH']):
+            print('skipped: the finder of Zig with fake venvs (this machine has a Zig on PATH or the ziglang wheel of python3, which come first)')
+        else:
+            good, old = repo / 'zig-good', repo / 'zig-old'
+            zig(good, pinned)
+            zig(old, '0.0.1')
+            venv(repo / 'target/zig-venv', good)
+            p = find()
+            need(p.returncode == 0 and p.stdout == str(good), f'target/zig-venv: {p.returncode} {p.stdout} {p.stderr}')
+            venv(repo / 'other-venv', old)
+            p = find({'PANPAK_ZIG_VENV': str(repo / 'other-venv')})
+            need(p.returncode == 0 and p.stdout == str(good), f'a Zig of another version first: {p.returncode} {p.stdout} {p.stderr}')
+            venv(repo / 'target/zig-venv', old)
+            p = find()
+            need(p.returncode == 1 and f'Zig {pinned} is required' in p.stderr and f'{old}: version 0.0.1' in p.stderr
+                 and 'Make it with: python3 -m venv .venv-zig' in p.stderr, f'only another version: {p.returncode} {p.stderr}')
     # The output of the double build is written after it, through the descriptor of the run: `tee /dev/stderr` opened the file again from its
     # start and cut a log given with `2>log`.
     text = (ROOT / 'scripts/ci-local.sh').read_text()
+    # tests/domain_confirm.py needs the build with the test points, which ci-local does not make: it is skipped at both levels, as failpoints.py.
+    need(text.count('tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;') == 2,
+         'ci-local must skip tests/domain_confirm.py at the round and the full level')
+    # tests/remove_race.py needs target/debug/panpak, which the workflow builds in the step before it.
+    need(text.count('lowrun cargo build --locked -p panpak\n') == 2, 'ci-local must build the debug panpak for tests/remove_race.py')
     need('/dev/stderr' not in text and text.count('out=$(./scripts/repro-build.sh --update); printf "%s\\n" "$out" >&2;') == 2,
          'the double build must not reopen /dev/stderr')
     print('the levels of ci-local.sh: ok')

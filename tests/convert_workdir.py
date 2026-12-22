@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -41,6 +42,7 @@ def run(args, env, ok=True, timeout=600):
 
 def squash(src, out):
     run(['mksquashfs', src, out, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(out)
 
 
 def is_tmpfs(path):

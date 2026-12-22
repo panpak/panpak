@@ -9,6 +9,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 struct Lab {
     home: PathBuf,
 }
@@ -21,6 +29,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -38,8 +47,10 @@ impl Lab {
         let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("perm-cli-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(home.join("run")).unwrap();
-        fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = fs::remove_dir_all(runtime_of(&home));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(runtime_of(&home)).unwrap();
+        fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
         let l = Lab { home };
         let o = l.cli("C", &["keygen", "-o", l.home.join("k").to_str().unwrap()]);
         let pubkey = text(&o)
@@ -81,7 +92,7 @@ impl Lab {
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_DATA_HOME", self.home.join(".local/share"))
             .env("XDG_CONFIG_HOME", self.home.join(".config"))
-            .env("XDG_RUNTIME_DIR", self.home.join("run"))
+            .env("XDG_RUNTIME_DIR", runtime_of(&self.home))
             .env("PANPAK_OWN_RUNTIME", "off")
             .env_remove("PANPAK_SECRET_FILE")
             .env_remove("LANGUAGE")
@@ -167,21 +178,31 @@ enum System {
     AppsDoNotStart,
 }
 
-const NO_VIEW_REASON: &str =
-    "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
-const FEWER_REASON: &str = "this system does not offer some of the protections that Panpak uses";
+/// Without the view a package that is not converted from an AppImage does not start (the packages of these tests are made here).
+const NO_VIEW_DOES_NOT_START: &str = "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor";
+const FEWER_REASON: &str = "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session";
 const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
 
+/// The Landlock ABI that `doctor` reports: the line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a
+/// newer kernel would add.
+fn landlock_abi(doctor: &str) -> Option<u32> {
+    doctor
+        .lines()
+        .filter(|l| l.contains("kernel ") && l.contains(", Landlock "))
+        .find_map(|l| l.split(", Landlock V").nth(1))
+        .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse::<u32>().ok())
+}
+
 impl Lab {
+    /// The isolated view works here. Without it `inspect` says nothing of what the app cannot do (PANPAK-FORMAT.md §9.2).
+    fn has_view(&self) -> bool {
+        text(&self.cli("C", &["doctor"])).contains("OK   isolated view:")
+    }
+
     fn system(&self) -> System {
         let d = text(&self.cli("C", &["doctor"]));
-        // The line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a newer kernel would add.
-        let abi = d
-            .lines()
-            .filter(|l| l.contains("kernel ") && l.contains(", Landlock "))
-            .find_map(|l| l.split(", Landlock V").nth(1))
-            .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
-            .and_then(|n| n.parse::<u32>().ok());
+        let abi = landlock_abi(&d);
         if abi.is_none() || !d.contains("OK   seccomp:") {
             System::AppsDoNotStart
         } else if !d.contains("OK   isolated view:") {
@@ -199,7 +220,7 @@ fn first_line(sys: System, perms: &str) -> String {
     let why = match sys {
         System::All => return perms.to_string(),
         System::AppsDoNotStart => return NOT_AVAILABLE.to_string(),
-        System::NoView => NO_VIEW_REASON,
+        System::NoView => return NO_VIEW_DOES_NOT_START.to_string(),
         System::FewerProtections => FEWER_REASON,
     };
     match perms {
@@ -283,7 +304,7 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             pkg.to_str().unwrap(),
         ],
     ));
-    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can watch other apps (X11). The app can read the files in Notes."))), "{sys:?}: {t}");
+    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can see and control other X11 apps and read what you copy. The app can read the files in Notes."))), "{sys:?}: {t}");
     assert!(
         t.contains("[!!] High risk") && t.contains("[!] Attention") && t.contains("[ ] Normal"),
         "{t}"
@@ -301,12 +322,16 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             && t.contains("It asks for nothing beyond its own private folders."),
         "{sys:?}: {t}"
     );
-    // The file rules of Landlock are always on, so this sentence is true on every system that runs apps.
-    assert!(
-        t.contains("What it cannot do:")
-            && t.contains("It cannot see your documents, photos or other personal files."),
-        "{t}"
-    );
+    // In the view this sentence is true; without it nothing is said (PANPAK-FORMAT.md §9.2).
+    if l.has_view() {
+        assert!(
+            t.contains("What it cannot do:")
+                && t.contains("It cannot see your documents, photos or other personal files."),
+            "{t}"
+        );
+    } else {
+        assert!(!t.contains("What it cannot do:"), "{t}");
+    }
 }
 
 #[test]
@@ -318,7 +343,8 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     let label = match sys {
         System::All => "Partial isolation:",
         System::AppsDoNotStart => NOT_AVAILABLE,
-        _ => "Reduced isolation:",
+        System::NoView => NO_VIEW_DOES_NOT_START,
+        System::FewerProtections => "Reduced isolation:",
     };
     let (partial, high, cannot) = (
         self::it(label),
@@ -331,13 +357,17 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     );
     let plain = l.package("plain", "");
     let plain_out = text(&l.cli("it_IT.UTF-8", &["inspect", plain.to_str().unwrap()]));
-    assert!(
-        plain_out.contains(&cannot)
-            && plain_out.contains(&self::it(
-                "It cannot see your documents, photos or other personal files."
-            )),
-        "{plain_out}"
-    );
+    if l.has_view() {
+        assert!(
+            plain_out.contains(&cannot)
+                && plain_out.contains(&self::it(
+                    "It cannot see your documents, photos or other personal files."
+                )),
+            "{plain_out}"
+        );
+    } else {
+        assert!(!plain_out.contains(&cannot), "{plain_out}");
+    }
     assert!(
         it_out.contains('\u{26a0}'),
         "a UTF-8 locale gets the symbols: {it_out}"
@@ -457,12 +487,33 @@ fn the_table_is_printed_for_the_readme() {
     let l = Lab::new("table");
     let md = text(&l.cli("it_IT.UTF-8", &["permissions", "--markdown"]));
     assert!(
-        md.starts_with("| Level |") && md.contains("See what other apps show"),
+        md.starts_with("| Level |") && md.contains("See and control other X11 apps"),
         "the README table is in English whatever the locale: {md}"
     );
     let plain = text(&l.cli("C", &["permissions"]));
     assert!(
-        plain.contains("desktop-bus") && plain.contains("High risk"),
+        plain.contains("desktop-bus")
+            && plain.contains("High risk")
+            && plain.contains("Not isolated"),
+        "{plain}"
+    );
+    // The sentences start in one column, after the longest word of a level.
+    let col = |id: &str, sentence: &str| {
+        let line = plain
+            .lines()
+            .find(|l| l.starts_with(&format!("{id} ")))
+            .unwrap_or_else(|| panic!("{id}: {plain}"));
+        line.find(sentence)
+            .unwrap_or_else(|| panic!("{id}: {line}"))
+    };
+    assert_eq!(
+        col("outside", "Asks to run"),
+        col("notifications", "Show notifications"),
+        "{plain}"
+    );
+    assert_eq!(
+        col("x11", "See and control"),
+        col("notifications", "Show notifications"),
         "{plain}"
     );
 }

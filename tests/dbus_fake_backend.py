@@ -98,7 +98,8 @@ def method_call(conn, sender, path, iface, method, params, inv):
         inv.return_value(GLib.Variant('(u)', (0,)) if method == 'CreateMonitor' else None)
     elif iface == 'org.freedesktop.impl.portal.FileChooser':
         # The user's choice is scripted: the file `<log>.chooser` holds the addresses (one per line); an empty or missing file is a dialog the user closed.
-        log(f'{method} app_id={a[1]} parent={a[2]} keys={",".join(sorted(a[4]))}')
+        folder = bytes(a[4]['current_folder']).rstrip(b'\0').decode(errors='replace') if 'current_folder' in a[4] else '-'
+        log(f'{method} app_id={a[1]} parent={a[2]} keys={",".join(sorted(a[4]))} folder={folder}')
         try:
             uris = [u for u in open(LOG + '.chooser').read().split() if u]
         except OSError:

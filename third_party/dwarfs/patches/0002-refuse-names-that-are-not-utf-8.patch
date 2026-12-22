@@ -1,0 +1,39 @@
+Subject: Refuse an image with a name or a link target that is not UTF-8 (issue #5)
+
+Names and link targets are returned as &str with expect("validated"), but only the strings decoded with an FSST symtab were checked.
+A loose names/symlinks table, or a compact table without a symtab, could hold bytes that are not UTF-8, and DirEntry::name(),
+Dir::get() or Symlink::target() then panicked. Every string is now checked when the metadata is validated, and such an image is
+refused with an error, as the other validation errors are.
+
+---
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -629,6 +629,28 @@
+             "failed to decode compact_symlinks.buffer using symtab",
+         )?;
+ 
++        // Panpak: every name and every link target is UTF-8, as `get_from_string_table` takes it (dwarfs-rs issue #5); the tables
++        // decoded with a symtab are checked above, the others here.
++        for s in m.names.iter().chain(&m.symlinks) {
++            str::from_utf8(s)
++                .ok()
++                .context("a name or a link target is not UTF-8")?;
++        }
++        for tbl in [&m.compact_names, &m.compact_symlinks]
++            .into_iter()
++            .flatten()
++        {
++            for w in tbl.index.windows(2) {
++                let s = tbl
++                    .buffer
++                    .get(w[0] as usize..w[1] as usize)
++                    .context("invalid index of a string table")?;
++                str::from_utf8(s)
++                    .ok()
++                    .context("a name or a link target is not UTF-8")?;
++            }
++        }
++
+         // Validate contents, mostly about indexes.
+         // TODO: Maybe just cache the indirection result?
+         {

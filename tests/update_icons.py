@@ -45,8 +45,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-upd-icons-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(tmp / 'run'))
-        (tmp / 'run').mkdir(mode=0o700)
+        runtime = isolation.runtime_dir('updicons-rt-')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(runtime))
         s = socket.socket()
         s.bind(('127.0.0.1', 0))
         port = s.getsockname()[1]

@@ -924,6 +924,10 @@ mod tests {
                 ),
                 b => bail!("ListNames gave {b:?}"),
             }
+            ensure!(
+                !crate::dbus::manager_on_bus(&mut c)?,
+                "no systemd on a bus of its own"
+            );
             let e = c
                 .call(
                     "org.freedesktop.DBus",
