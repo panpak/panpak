@@ -150,9 +150,11 @@ def main():
         time.sleep(0.05)
     need(result.exists(), 'the app did not start: ' + (held.poll() is not None and held.communicate()[1] or ''))
     receiver = None
+    # Only a child of the app of this test: an app of Panpak that is open on the same computer has a receiver of its own, which outlives this test.
     for pid in filter(str.isdigit, os.listdir('/proc')):
         try:
-            if b'--panpak-receiver' in Path(f'/proc/{pid}/cmdline').read_bytes():
+            parent = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1]
+            if parent == str(held.pid) and b'--panpak-receiver' in Path(f'/proc/{pid}/cmdline').read_bytes():
                 receiver = pid
         except OSError:
             pass

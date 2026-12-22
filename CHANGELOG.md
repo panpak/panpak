@@ -12,6 +12,8 @@
   clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
+- Tests: `tests/hardening.py` looks only at the receiver of its own app (an app of Panpak that was open on the same computer could make it fail), and `tests/gtk_filechooser.py` looks for GTK 4 in a
+  process with no bus (GTK 4.22 connects to it when it is loaded).
 - **A screen reader that starts after an app can read it.** The two rules that let an app hear that a screen reader has started named the signal where the
   bus name of the sender goes, so the proxy of the accessibility bus dropped both signals. An app that was already open stayed silent in Orca until it was started again. A test
   now compares the whole text of the rules. Measured on Ubuntu 24.04 with Orca 46.1, three runs each, app first and Orca after: with a GTK 4 app and with a Qt 6
