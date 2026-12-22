@@ -152,6 +152,16 @@ fn bounded(v: &Value, depth: usize) -> bool {
 
 /// Read the call of the app. `doc_prefix` is `<runtime dir>/doc/`: the only place a folder or file the app names may be (the places the app already sees).
 pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
+    parse_call_with(raw, doc_prefix, &|_| None)
+}
+
+/// As `parse_call`, and a `current_folder` that is not a document path is given to `start`: the folder of the host where the dialog starts, or `None`
+/// to drop it (the dialog then starts where it likes). `start` decides which folders of the host the app may name (`HostCtx::start_folder`).
+pub fn parse_call_with(
+    raw: &[u8],
+    doc_prefix: &str,
+    start: &dyn Fn(&str) -> Option<String>,
+) -> Result<Call> {
     ensure!(raw.len() <= MAX_CALL, "the call is too large");
     let m: Message =
         parse_message(raw, 0, &Limits::default()).context("the call is not a D-Bus message")?;
@@ -207,9 +217,20 @@ pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
             "directory" => call.directory = matches!(**inner, Value::Bool(true)),
             "writable" => call.writable = !matches!(**inner, Value::Bool(false)),
             "current_folder" | "current_file" => {
-                // Only a place the app sees already: a document path. A path of the host is dropped (the dialog starts where it likes).
+                // A place the app sees already: a document path. A folder to start in may also be one that the user gave the app, as `start` says;
+                // any other path is dropped (the dialog starts where it likes).
                 match path_text(inner) {
                     Some(p) if p.starts_with(doc_prefix) && !p.split('/').any(|s| s == "..") => {}
+                    Some(p) if key == "current_folder" => {
+                        if let Some(host) = start(&p) {
+                            let mut b = host.into_bytes();
+                            b.push(0);
+                            let v =
+                                Value::Array("y".into(), b.into_iter().map(Value::Byte).collect());
+                            call.opts.push((key.clone(), v));
+                        }
+                        continue;
+                    }
                     _ => continue,
                 }
             }
@@ -586,6 +607,52 @@ mod tests {
         assert_eq!(folder("/home/user/secret\0"), 0);
         assert_eq!(folder("/run/user/1000/doc/../../../etc\0"), 0);
         assert_eq!(folder("/run/user/1000/doc/x\0y\0"), 0);
+    }
+
+    #[test]
+    fn a_folder_of_the_host_is_kept_only_as_the_rule_of_the_actor_maps_it() {
+        let start =
+            |p: &str| (p == "/panpak/home/Downloads").then(|| "/home/user/Downloads".to_string());
+        let call = |key: &str, p: &str| {
+            parse_call_with(
+                &raw(
+                    "SaveFile",
+                    "",
+                    vec![entry(key, bytes(format!("{p}\0").as_bytes()))],
+                ),
+                DOC,
+                &start,
+            )
+            .unwrap()
+            .opts
+        };
+        // Mapped: the folder of the host, as the portal reads it (bytes ending with a NUL).
+        let o = call("current_folder", "/panpak/home/Downloads");
+        assert_eq!(o.len(), 1);
+        assert_eq!(
+            (o[0].0.as_str(), path_text(&o[0].1).as_deref()),
+            ("current_folder", Some("/home/user/Downloads"))
+        );
+        assert_eq!(bytes_of(&o[0].1).unwrap().last(), Some(&0));
+        // Not mapped: dropped. A file to save is never mapped, only a document path passes.
+        assert!(call("current_folder", "/home/user/secret").is_empty());
+        assert!(call("current_file", "/panpak/home/Downloads").is_empty());
+        // A document path does not ask the rule.
+        let never = |_: &str| -> Option<String> { panic!("asked") };
+        let c = parse_call_with(
+            &raw(
+                "OpenFile",
+                "",
+                vec![entry(
+                    "current_folder",
+                    bytes(b"/run/user/1000/doc/ab12/dir\0"),
+                )],
+            ),
+            DOC,
+            &never,
+        )
+        .unwrap();
+        assert_eq!(c.opts.len(), 1);
     }
 
     #[test]

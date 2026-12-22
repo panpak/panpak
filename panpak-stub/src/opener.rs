@@ -46,18 +46,7 @@ pub fn is_opener_name(argv0: &str) -> bool {
         .is_some_and(|n| NAMES.contains(&n))
 }
 
-/// The first `name` in `path` (a `PATH` value) that is a file someone can execute.
-pub fn find_in_path(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path)
-        .filter(|d| d.is_absolute())
-        .map(|d| d.join(name))
-        .find(|p| {
-            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
-}
-
-/// The `xdg-open` of the system, found in the `PATH` of the outer stub at start and run with the
+/// The `xdg-open` of the system (`hostprog`), found by the outer stub at start and run with the
 /// environment of the outer stub: nothing that comes from the app.
 ///
 /// The process is detached from this one by construction: it has a session of its own (`setsid`, so
@@ -142,14 +131,7 @@ fn user_manager_data_dirs() -> Option<String> {
 
 #[cfg(not(test))]
 fn user_manager_data_dirs_now() -> Option<String> {
-    let exe = [
-        "/usr/bin/systemctl",
-        "/bin/systemctl",
-        "/run/current-system/sw/bin/systemctl",
-    ]
-    .into_iter()
-    .find(|p| Path::new(p).exists())?;
-    let out = Command::new(exe)
+    let out = panpak_core::hostprog::command("systemctl")?
         .args(["--user", "show-environment"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -520,10 +502,9 @@ pub fn serve_actor_with(
         .spawn(move || act_loop(sock, target, chooser))
 }
 
-/// The program that opens addresses, found in the `PATH` of this process.
+/// The program that opens addresses: `xdg-open` of the system (`hostprog`, THREAT-MODEL.md §2.7), never one found in `PATH`.
 pub fn system_target() -> Option<SystemXdgOpen> {
-    let path = std::env::var_os("PATH")?;
-    find_in_path("xdg-open", &path).map(SystemXdgOpen::new)
+    panpak_core::hostprog::find("xdg-open").map(SystemXdgOpen::new)
 }
 
 /// A target for an actor that has no `xdg-open`: every address fails with a message.
@@ -665,26 +646,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_search() {
+    fn names_and_the_program_of_the_system() {
         assert!(is_opener_name("xdg-open"));
         assert!(is_opener_name("/usr/bin/xdg-open"));
         assert!(is_opener_name("kde-open5"));
         assert!(!is_opener_name("panpak-stub"));
         assert!(!is_opener_name("xdg-open2"));
-        let dir = std::env::temp_dir().join(format!("panpak-opener-path-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("xdg-open"), b"#!/bin/sh\n").unwrap();
-        let path = std::env::join_paths([Path::new("relative"), dir.as_path()]).unwrap();
-        assert_eq!(find_in_path("xdg-open", &path), None, "not executable");
-        std::fs::set_permissions(
-            dir.join("xdg-open"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
-        assert_eq!(find_in_path("xdg-open", &path), Some(dir.join("xdg-open")));
-        assert_eq!(find_in_path("nothing-here", &path), None);
-        std::fs::remove_dir_all(&dir).unwrap();
+        // The `xdg-open` that is run is a program of root (`hostprog`), never one of a folder of the user in `PATH`.
+        if let Some(t) = system_target() {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                std::fs::metadata(&t.program).unwrap().uid(),
+                0,
+                "{}",
+                t.program.display()
+            );
+        }
     }
 
     #[test]

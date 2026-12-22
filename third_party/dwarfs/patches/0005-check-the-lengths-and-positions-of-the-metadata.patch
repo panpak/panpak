@@ -1,0 +1,209 @@
+Subject: Check the lengths and positions that the frozen metadata gives
+
+The frozen metadata gives the length of each list and map as a number of 32 bits, and positions in bits that the reader adds up. Found by
+the fuzz target fuzz_dwarfs of Panpak:
+- An element of 0 bits costs no byte of the image, so the length alone decided how much memory and time the reader spent: a fuzzed image
+  of 1269 bytes asked for 24 GB. A collection longer than 4,194,304 elements, or whose elements do not fit in the metadata after its start,
+  is refused, and its start is added with a check. The two maps that reserve their room from the size hint reserve at most 1024 places and
+  grow with what is read.
+- A schema that gives a field 0 made the field number wrap below 0 (a panic); it is refused.
+- Positions in bits are added with checks (or saturate, and the load that follows refuses them), and a value of 0 bits is 0 instead of a
+  call of load_bits, which takes 1 to 64 bits.
+Not reported upstream yet.
+
+---
+--- a/src/metadata.rs
++++ b/src/metadata.rs
+@@ -72,7 +72,8 @@
+                 A: de::MapAccess<'de>,
+             {
+                 // Keys start at 1.
+-                let len = map.size_hint().unwrap_or(0) + 1;
++                // Panpak: the size hint comes from the image; reserve at most 1024 places, the vector grows with what is read.
++                let len = map.size_hint().unwrap_or(0).min(1023) + 1;
+                 let mut vecmap = Vec::with_capacity(len);
+                 while let Some((k, v)) = map.next_entry::<i16, T>()? {
+                     let k = usize::try_from(k).map_err(|_| {
+@@ -361,7 +362,8 @@
+             where
+                 A: de::MapAccess<'de>,
+             {
+-                let mut v = Vec::with_capacity(map.size_hint().unwrap_or(0));
++                // Panpak: the size hint comes from the image; reserve at most 1024 places.
++                let mut v = Vec::with_capacity(map.size_hint().unwrap_or(0).min(1024));
+                 while let Some(pair) = map.next_entry()? {
+                     v.push(pair);
+                 }
+--- a/src/metadata/de_frozen.rs
++++ b/src/metadata/de_frozen.rs
+@@ -46,6 +46,29 @@
+     T::deserialize(de)
+ }
+ 
++/// Panpak: the most elements of one collection. An element of 0 bits costs no byte of the image, so the count alone would choose how much
++/// memory and time the reader spends (24 GB in a fuzzed image). Real images have far fewer (`panpak convert` takes at most 1,000,000 entries).
++const MAX_COLLECTION_LEN: u32 = 1 << 22;
++
++/// Panpak: refuse a collection longer than `MAX_COLLECTION_LEN`, or whose elements of `bits` bits do not fit in the bytes after
++/// `storage_start`.
++fn checked_len(
++    src: &Source<'_>,
++    storage_start: Offset,
++    len: u32,
++    elem: Option<&SchemaLayout>,
++) -> Result<u32> {
++    if len > MAX_COLLECTION_LEN {
++        return Err(de::Error::custom("a collection is too long"));
++    }
++    let bits = elem.map_or(0, |l| u64::try_from(l.bits).unwrap_or(u64::MAX));
++    let end = u64::from(storage_start) * 8 + u64::from(len).saturating_mul(bits);
++    if end > (src.bytes.len() as u64) * 8 {
++        return Err(de::Error::custom("a collection goes past the metadata"));
++    }
++    Ok(len)
++}
++
+ /// The input raw bytes with attached schema.
+ #[derive(Clone, Copy)]
+ struct Source<'a> {
+@@ -75,7 +98,11 @@
+         debug_assert!(bits > 0);
+         debug_assert!(bits <= 64);
+         let (byte_idx, bit_start) = (to_usize(base_bit) / 8, base_bit as u16 % 8);
+-        let last_byte_idx = (base_bit + Offset::from(bits) - 1) / 8;
++        // Panpak: checked, a position near the end of `Offset` must not wrap.
++        let last_byte_idx = base_bit
++            .checked_add(Offset::from(bits) - 1)
++            .ok_or_else(|| de::Error::custom("bits location overflow"))?
++            / 8;
+         if to_usize(last_byte_idx) >= self.bytes.len() {
+             return Err(de::Error::custom("bits location overflow"));
+         }
+@@ -132,11 +159,20 @@
+         Self {
+             src: self.src,
+             layout,
+-            bit_offset: self.bit_offset + Offset::from(offset_bits),
++            // Panpak: a position past the end saturates; the load that follows refuses it (`bit_at`).
++            bit_offset: self.bit_offset.saturating_add(Offset::from(offset_bits)),
+             storage_start: self.storage_start,
+         }
+     }
+ 
++    /// Panpak: the position of the value in bits, refused if it does not fit in an `Offset`.
++    fn bit_at(&self) -> Result<Offset> {
++        self.storage_start
++            .checked_mul(8)
++            .and_then(|b| b.checked_add(self.bit_offset))
++            .ok_or_else(|| de::Error::custom("bit location overflow"))
++    }
++
+     fn deserialize_field<T: de::Deserialize<'de>>(&self, i: i16) -> Result<T> {
+         de::Deserialize::deserialize(self.field_deserializer(i))
+     }
+@@ -161,10 +197,7 @@
+     where
+         V: de::Visitor<'de>,
+     {
+-        let b = self.layout.is_some()
+-            && self
+-                .src
+-                .load_bit(self.storage_start * 8 + self.bit_offset)?;
++        let b = self.layout.is_some() && self.src.load_bit(self.bit_at()?)?;
+         visitor.visit_bool(b)
+     }
+ 
+@@ -192,10 +225,11 @@
+         if !(0..=64).contains(&bits) {
+             return Err(de::Error::custom("too many bits for an unsigned int"));
+         }
+-        visitor.visit_u64(
+-            self.src
+-                .load_bits(self.storage_start * 8 + self.bit_offset, bits as u16)?,
+-        )
++        // Panpak: a value of 0 bits is 0 (`load_bits` takes 1 to 64).
++        if bits == 0 {
++            return visitor.visit_u64(0);
++        }
++        visitor.visit_u64(self.src.load_bits(self.bit_at()?, bits as u16)?)
+     }
+ 
+     fn deserialize_byte_buf<V>(self, visitor: V) -> Result<V::Value>
+@@ -233,12 +267,18 @@
+             let id = l.fields.get(3)?.layout_id;
+             Some(self.src.schema.layouts.get(id).expect("validated"))
+         });
++        // Panpak: the start of the elements, and their count, checked against the metadata.
++        let storage_start = self
++            .storage_start
++            .checked_add(distance)
++            .ok_or_else(|| <Error as de::Error>::custom("collection offset overflow"))?;
++        let len = checked_len(self.src, storage_start, len, elem_layout)?;
+         visitor.visit_seq(CollectionDeserializer {
+             elem_de: Self {
+                 src: self.src,
+                 layout: elem_layout,
+                 bit_offset: 0,
+-                storage_start: self.storage_start + distance,
++                storage_start,
+             },
+             len,
+         })
+@@ -254,12 +294,18 @@
+             let id = l.fields.get(3)?.layout_id;
+             Some(self.src.schema.layouts.get(id).expect("validated"))
+         });
++        // Panpak: the start of the elements, and their count, checked against the metadata.
++        let storage_start = self
++            .storage_start
++            .checked_add(distance)
++            .ok_or_else(|| <Error as de::Error>::custom("collection offset overflow"))?;
++        let len = checked_len(self.src, storage_start, len, elem_layout)?;
+         visitor.visit_map(CollectionDeserializer {
+             elem_de: Self {
+                 src: self.src,
+                 layout: elem_layout,
+                 bit_offset: 0,
+-                storage_start: self.storage_start + distance,
++                storage_start,
+             },
+             len,
+         })
+@@ -324,7 +370,10 @@
+         while self.field_id < fields.len() {
+             if fields[self.field_id].is_some() {
+                 // Map 1.. to 0.. for serde.
+-                let serde_field_id = self.field_id as u64 - 1;
++                // Panpak: field 0 does not exist; a schema that gives it is refused instead of a panic.
++                let serde_field_id = (self.field_id as u64)
++                    .checked_sub(1)
++                    .ok_or_else(|| de::Error::custom("a schema with a field 0"))?;
+                 return seed
+                     .deserialize(de::value::U64Deserializer::new(serde_field_id))
+                     .map(Some);
+@@ -366,7 +415,11 @@
+         let ret = seed.deserialize(self.elem_de);
+         self.len -= 1;
+         if let Some(layout) = self.elem_de.layout {
+-            self.elem_de.bit_offset += layout.bits as Offset;
++            // Panpak: saturates; the next load refuses a position past the end.
++            self.elem_de.bit_offset = self
++                .elem_de
++                .bit_offset
++                .saturating_add(layout.bits as Offset);
+         }
+         ret.map(Some)
+     }
+@@ -398,7 +451,11 @@
+     {
+         let ret = seed.deserialize(self.elem_de.field_deserializer(2));
+         if let Some(layout) = self.elem_de.layout {
+-            self.elem_de.bit_offset += layout.bits as Offset;
++            // Panpak: saturates; the next load refuses a position past the end.
++            self.elem_de.bit_offset = self
++                .elem_de
++                .bit_offset
++                .saturating_add(layout.bits as Offset);
+         }
+         ret
+     }

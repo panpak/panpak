@@ -451,28 +451,27 @@ fn mark(dir: &Path, name: &str) {
 fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
     let stub = std::env::current_exe().context("path of the stub")?;
     let canon = |q: &Path| fs::canonicalize(q).unwrap_or_else(|_| q.to_path_buf());
-    // The tree is mounted at its real path, and the script is given the path the stub gives the app (the links of the root layout lead from one to the
-    // other, as in the view of the app): the paths of the `.pyc` copy the paths of the sources as the app names them.
-    let mut binds = vec![
-        view::Bind {
-            path: canon(c.tree),
-            rw: false,
-        },
-        view::Bind {
-            path: canon(&stub),
-            rw: false,
-        },
-    ];
+    // The tree and the folders of the store are mounted where the view of the app shows them (below the folder of the mounts of the home when the
+    // store is in the home, `view::store_place`), and the script is given those paths: the paths of the `.pyc` copy the paths of the sources as the
+    // app reads them.
+    let home = dirs::home_dir()
+        .and_then(|h| fs::canonicalize(h).ok())
+        .filter(|h| h.is_dir() && h != Path::new("/"));
+    let alias = home.as_deref().and_then(view::home_alias);
+    let at = |q: &Path| view::store_place(home.as_deref(), alias.as_deref(), q);
+    let binds = vec![view::Bind {
+        path: canon(&stub),
+        rw: false,
+    }];
+    let mut mounts = vec![view::Mount::ro(canon(c.tree), at(&canon(c.tree)))];
     // A path below the tree is in the view with the tree, and is not resolved on the host (a link on its way could lead out of it).
-    binds.extend(
+    mounts.extend(
         c.store_paths
             .iter()
             .filter(|q| !q.starts_with(c.tree) && q.exists())
-            .map(|q| view::Bind {
-                path: canon(q),
-                rw: false,
-            }),
+            .map(|q| view::Mount::ro(canon(q), at(&canon(q)))),
     );
+    let mut binds = binds;
     binds.push(view::Bind {
         path: c.dir.clone(),
         rw: true,
@@ -486,7 +485,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     let job = view::Job {
         version: view::JOB_VERSION,
-        tree: c.tree.to_path_buf(),
+        tree: at(&canon(c.tree)),
         manifest: c.man.clone(),
         rw: vec![c.dir.clone()],
         ro: Vec::new(),
@@ -494,9 +493,12 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         allow_unfiltered: false,
         home_list: None,
         cameras: Vec::new(),
+        // No display in the view of the compile (no X11, no network): the scope of abstract sockets stays on (PANPAK-FORMAT.md §9).
+        x11_path: Some(String::new()),
+        sound_dir: None,
         exec: Vec::new(),
         open: None,
-        program: c.python.clone(),
+        program: at(&c.python),
         args: {
             let mut a: Vec<String> = vec![
                 "-I".into(),
@@ -504,7 +506,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
                 "-c".into(),
                 script(),
                 c.dir.to_string_lossy().into_owned(),
-                c.tree.to_string_lossy().into_owned(),
+                at(c.tree).to_string_lossy().into_owned(),
             ];
             a.extend(test_mode());
             a
@@ -526,25 +528,29 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         ro_run_dirs: Vec::new(),
         x11: Vec::new(),
         home: None,
+        home_alias: None,
         private_home: None,
         layers: view::Layers::default(),
         binds: view::merge_binds(binds),
-        mounts: Vec::new(),
+        mounts,
         symlinks: Vec::new(),
         tmp_size: view::TMP_SIZE,
+        shared_tmp: None,
         var_tmp: None,
         watch_tmp: None,
         shared_shm: None,
         x11_access: false,
         no_network: true,
-        tree_link: Some(c.tree.to_path_buf()),
+        tree_link: Some(at(&canon(c.tree))),
         cameras: Vec::new(),
         env: Vec::new(),
-        bwrap: panpak_core::BWRAP,
+        own_sandbox: false,
         stub,
         fd: job_fd.as_raw_fd(),
+        systemd_run: None,
     };
-    let mut cmd = Command::new(panpak_core::BWRAP);
+    plan.check()?;
+    let mut cmd = panpak_core::bwrap_command()?;
     cmd.args(view::bwrap_args(&plan))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

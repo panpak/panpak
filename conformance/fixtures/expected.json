@@ -317,6 +317,13 @@
   ],
   "ok": false
  },
+ "invalid-home-value.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "permissions.home"
+  ],
+  "ok": false
+ },
  "invalid-host-arch-unknown.panpak": {
   "err": [
    "update panpak"
@@ -344,6 +351,20 @@
  "invalid-host-display-unknown.panpak": {
   "err": [
    "update panpak"
+  ],
+  "ok": false
+ },
+ "invalid-host-files-reserved.panpak": {
+  "code": "PANPAK-E0002",
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
+ "invalid-host-files-value.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "permissions.host_files"
   ],
   "ok": false
  },
@@ -394,9 +415,23 @@
   ],
   "ok": false
  },
+ "invalid-host-malformed.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "permissions.host"
+  ],
+  "ok": false
+ },
  "invalid-host-unknown-key.panpak": {
   "err": [
    "host"
+  ],
+  "ok": false
+ },
+ "invalid-host-unknown.panpak": {
+  "code": "PANPAK-E0002",
+  "err": [
+   "update panpak"
   ],
   "ok": false
  },
@@ -570,6 +605,12 @@
  "invalid-printing-type.panpak": {
   "err": [
    "printing"
+  ],
+  "ok": false
+ },
+ "invalid-processes-not-boolean.panpak": {
+  "err": [
+   "processes"
   ],
   "ok": false
  },
@@ -990,6 +1031,54 @@
   "ok": true
  },
  "valid-multi.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-gh.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-final-dot.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-hex-ip.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-http.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-ip.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-one-field.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-port.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-ignored-tag-dot.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-other-type.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-zsync.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-outside-always.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-outside-never.panpak": {
   "err": [],
   "ok": true
  },

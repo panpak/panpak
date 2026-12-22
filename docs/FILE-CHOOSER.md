@@ -89,8 +89,17 @@ file is chosen. The user does, in a window of the desktop. The chain:
    per copy at a time (a second call is answered with `Response` 1 at once, "cancelled", as every dialog that gives no file); sizes are bounded.
 2. The router sends the actor a frame (`KIND_FILE_CHOOSER`, reserved in `frames.rs` today and answered "not done by this version"). The actor does not trust
    the frame: it parses it again, keeps only the option keys it knows (`accept_label`, `modal`, `multiple`, `directory`, `filters`, `current_filter`,
-   `choices`, `current_name`), and drops the rest. `handle_token` is the actor's own. `current_folder` and `current_file` are kept only when they resolve inside
-   a place the view shows (a granted folder, or a document path), so the dialog cannot be pointed at a folder for a reason other than the app already seeing it.
+   `choices`, `current_name`), and drops the rest. `handle_token` is the actor's own. `current_file` is kept only when it is a document path. `current_folder` is
+   kept when it is a document path, or a folder that the user gave the app (its user folders and its home paths) or a folder below one that the app
+   cannot write, named as the app sees it: by its path, or
+   in the view by its place below `/panpak/home`. The actor gives the portal the path of the host, resolved on the host, which must stay inside the given
+   folder (`HostCtx::start_folder`). In a folder that the app can write the dialog starts at the given folder itself, never below it: the app could put a
+   link there between the check and the dialog. The same holds for a resolved path that ends strictly below any folder that the app can write (such as
+   its own data inside a folder given read-only): the dialog starts at the given folder, and not at all when the given folder is itself below one. A
+   path with `.`, `..` or empty names, a file, a missing folder and any other folder are dropped, and the dialog starts where the desktop likes. So the
+   dialog cannot be pointed at a folder that the user did not give the app. The folder is resolved on the thread of the dialog, not on the thread that
+   reads the requests of the router: a mount that does not answer holds that dialog, and no other dialog of the copy starts until it ends; it never
+   holds the opening of addresses.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
 4. Each chosen path is opened by the actor (section 4) and shared; the actor builds the list of document paths itself.
@@ -326,9 +335,10 @@ A new module of the core, `panpak_core::permissions`, holds a table. Each row ha
 a longer sentence for "what this means", and the function that says which rows a manifest turns on and with which values (ports, folder, access, path, scheme).
 The result for a manifest is a list of items `{ id, level, icon, text, detail }` in the language of the user; nothing else formats a permission.
 
-Levels (names for the user: Normal, Attention, High risk; in code `Normal`, `Attention`, `High`): **Normal** is what a well-behaved app does and costs the user nothing
+Levels (names for the user: Normal, Attention, High risk, Not isolated; in code `Normal`, `Attention`, `High`, `NotIsolated`): **Normal** is what a well-behaved app does and costs the user nothing
 in privacy; **Attention** gives the app something of the user's (data, a device, the network); **High risk** gives it a power over other programs or over the whole
-session. The level can depend on the values (a folder read-only or read-write, a home path that is a secret).
+session; **Not isolated** (added with PANPAK-FORMAT.md §3.1.14) means that the app can leave the isolation: it asks to run with full access to the computer, or it
+has the bus of the whole desktop. The level can depend on the values (a folder read-only or read-write, a home path that is a secret).
 
 Proposed rows (the owner decides the levels; the sentences are the English source of the translation):
 
@@ -348,20 +358,20 @@ Proposed rows (the owner decides the levels; the sentences are the English sourc
 | `home-path-read` | Attention | home | Read {path} in your home folder |
 | `home-path-write` | Attention, High risk for a secret place (`.ssh`, `.gnupg`, shell start files, `.local/bin`, autostart, user services) | home | Read, change and delete {path} in your home folder |
 | `socket` | Attention | plug | Talk to the local service {socket} |
-| `desktop-bus` | High risk | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
-| `x11` | High risk | window | See what the other apps show and what you type in them (it uses X11) |
+| `desktop-bus` | Not isolated | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
+| `x11` | High risk | window | See and control other X11 apps, what you type in them, and what you copy (it uses X11) |
 
 `files-chosen` is shown for an app that gets the portal's file window (always, once step 11 is in); `launch-files` for an app whose menu entry takes files (a `%U`/`%F`
 entry or a MIME type). Nothing is shown for what every app has (its own folders, the private bus, the sandbox itself) or for what has no effect (`dbus_own`). The
 manifest keeps accepting `dbus_own` (old packages) and the format document says that it has no effect; it is no longer a permission that `update` asks about.
 
 Icons: each row has the name of a symbolic icon of the freedesktop theme (for the Panpak app of step 10b) and a glyph for the terminal and the README (a Unicode
-symbol; plain ASCII when the locale is not UTF-8 or `TERM` is `dumb`). The level has its own mark: `[ ]` Normal, `[!]` Attention, `[!!]` High risk in ASCII, and a colored dot
+symbol; plain ASCII when the locale is not UTF-8 or `TERM` is `dumb`). The level has its own mark: `[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Not isolated in ASCII, and a colored dot
 in a terminal that has colors (`NO_COLOR` is honored).
 
 ### 9.3 Where it is used
 
-- `panpak install` and `update`: the list, High risk first, one line each (`mark icon sentence`), then the questions as now. For an update only what is new, or what went to a
+- `panpak install` and `update`: the list, the highest level first, one line each (`mark icon sentence`), then the questions as now. For an update only what is new, or what went to a
   higher level, is listed ("This update asks for more"). The lines about `dbus_own` are gone.
 - `panpak list`: a column PERMISSIONS with the highest level and the number of items (`Attention, 4`); `--json` gets `permissions: [{ "id", "level", "params" }]` (ids and values,
   not sentences: they do not change with the language).

@@ -5,7 +5,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 /// The preload library, built by `build.rs`.
 const NOCHOWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nochown.so"));
@@ -171,7 +171,7 @@ impl Run {
     /// Run and capture the output.
     pub fn output(&self) -> Result<Output> {
         self.prepare()?;
-        Command::new("bwrap")
+        panpak_core::bwrap_command()?
             .args(self.args())
             .stdin(Stdio::null())
             .output()
@@ -185,7 +185,7 @@ impl Run {
         self.prepare()?;
         let out =
             std::fs::File::create(log).with_context(|| format!("create {}", log.display()))?;
-        let st = Command::new("bwrap")
+        let st = panpak_core::bwrap_command()?
             .args(self.args())
             .stdin(Stdio::null())
             .stdout(out.try_clone()?)

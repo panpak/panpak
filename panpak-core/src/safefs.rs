@@ -102,6 +102,21 @@ pub struct Dir {
     fd: OwnedFd,
 }
 
+/// The prefix of a folder moved aside after a partial removal (the shared folders of an app in the view): `.left-<pid>-<name>`. An app id
+/// never starts with a dot and a pid has no `-`, so such a name is never the folder of an app and says which folder it was.
+pub const LEFT: &str = ".left-";
+
+/// True if `entry` is a folder moved aside for `name`: `.left-<pid>-<name>`.
+pub fn is_left_of(entry: &OsStr, name: &OsStr) -> bool {
+    entry
+        .to_str()
+        .and_then(|s| s.strip_prefix(LEFT))
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(pid, of)| {
+            !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()) && OsStr::new(of) == name
+        })
+}
+
 /// What a deletion did.
 #[derive(Debug, Default, Clone)]
 pub struct Removed {

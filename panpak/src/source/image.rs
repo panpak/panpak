@@ -633,10 +633,10 @@ pub fn package_version(root: &Path, package: &str) -> Option<String> {
 /// `chmod -R u+rwX`: the cache must be removable.
 pub fn chmod_all(dir: &Path) -> Result<()> {
     if dir.exists() {
-        let _ = std::process::Command::new("chmod")
-            .args(["-R", "u+rwX"])
-            .arg(dir)
-            .status();
+        let Some(mut chmod) = panpak_core::hostprog::command("chmod") else {
+            anyhow::bail!("{}", panpak_core::hostprog::not_found("chmod"));
+        };
+        let _ = chmod.args(["-R", "u+rwX"]).arg(dir).status();
     }
     Ok(())
 }

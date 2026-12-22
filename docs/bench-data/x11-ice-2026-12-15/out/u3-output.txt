@@ -1,0 +1,16 @@
+DISPLAY=':0' case A: xwininfo: Window id: 0x232 (the root window) (has no name)
+DISPLAY=':0' case B: /usr/bin/xwininfo: error: unable to open display ":0"
+DISPLAY='unix:0' case A: xwininfo: Window id: 0x232 (the root window) (has no name)
+DISPLAY='unix:0' case B: /usr/bin/xwininfo: error: unable to open display "unix:0"
+DISPLAY='unix/:0' case A: xwininfo: Window id: 0x232 (the root window) (has no name)
+DISPLAY='unix/:0' case B: /usr/bin/xwininfo: error: unable to open display "unix/:0"
+DISPLAY='unix/unix:0' case A: xwininfo: Window id: 0x232 (the root window) (has no name)
+DISPLAY='unix/unix:0' case B: /usr/bin/xwininfo: error: unable to open display "unix/unix:0"
+DISPLAY='/tmp/.X11-unix/X0' case A: /usr/bin/xwininfo: error: unable to parse display name "/tmp/.X11-unix/X0"
+DISPLAY='/tmp/.X11-unix/X0' case B: /usr/bin/xwininfo: error: unable to parse display name "/tmp/.X11-unix/X0"
+DISPLAY='unix:/tmp/.X11-unix/X0' case A: /usr/bin/xwininfo: error: unable to parse display name "unix:/tmp/.X11-unix/X0"
+DISPLAY='unix:/tmp/.X11-unix/X0' case B: /usr/bin/xwininfo: error: unable to parse display name "unix:/tmp/.X11-unix/X0"
+$ every abstract Unix socket listening (/proc/net/unix, state 01)
+@/tmp/.ICE-unix/1470
+@/tmp/.X11-unix/X0
+@/tmp/.X11-unix/X1

@@ -281,19 +281,20 @@ fn resolve_in(
         }
     }
     trace("miss");
-    let t_b = std::time::Instant::now();
-    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
-    let bundled = abi::bundled_libs(&tree_fs);
-    trace(&format!(
-        "bundled inventory of the tree: {} us",
-        t_b.elapsed().as_micros()
-    ));
     let t_i = std::time::Instant::now();
     let inv = inventory();
     trace(&format!("host inventory: {} us", t_i.elapsed().as_micros()));
     // Without a reliable host inventory nothing is cached.
     let cacheable = inv.is_some();
     let host = inv.unwrap_or_else(abi::host_libs);
+    let t_b = std::time::Instant::now();
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
+    // A converted tree's own glibc is left out when the system's is enough (PANPAK-FORMAT.md §7.9).
+    let bundled = abi::bundled_for_start(&tree_fs, man, &host);
+    trace(&format!(
+        "bundled inventory of the tree: {} us",
+        t_b.elapsed().as_micros()
+    ));
     let key = key.filter(|_| cacheable);
     let cache_path = cache_path.filter(|_| cacheable);
     let started = std::time::Instant::now();

@@ -14,7 +14,7 @@ pub use auth::{ServerAuth, Step as AuthStep};
 pub use conn::{address_path, guard_real_bus, Connection, DbusError, Reply};
 pub use proxy::{
     find_proxy, parse_version, proxy_status, proxy_status_cached, proxy_version,
-    session_bus_exists, session_bus_path, ProxyStatus, MIN_PROXY, PROXY_PATHS,
+    session_bus_exists, session_bus_path, ProxyStatus, MIN_PROXY,
 };
 pub use route::{
     mpris_alias, ClientId, Config as RouterConfig, Msg, Out, Router,
@@ -24,8 +24,12 @@ pub use rules::{
     a11y_proxy_args, check_dbus_own, id_own_problem, mpris_alias_for, own_name_problem, proxy_args,
     router_config, BusNeeds, MAX_OWN, PORTAL, TRAY_WATCHER,
 };
+#[cfg(test)]
+pub use systemd::own_manager_name;
 pub use systemd::{
-    attach_processes, grant_document, portal_id_from_unit, scope_name, start_scope, DocumentGrant,
+    attach_processes, grant_document, manager_on_bus, portal_id_from_unit, scope_name,
+    service_properties, start_scope, start_service, unit_active_state, DocumentGrant, NO_SUCH_UNIT,
+    UNIT_EXISTS,
 };
 pub use wire::{
     check_elem, check_signature, check_single, encode_message, encode_with_body, message_len,

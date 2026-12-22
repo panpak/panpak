@@ -67,8 +67,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-gc-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        runtime = tmp / 'run'
-        runtime.mkdir(mode=0o700)
+        runtime = isolation.runtime_dir('gc-rt-')
         env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'),
                    XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_NO_BACKGROUND='1')
         env.pop('WAYLAND_DISPLAY', None)
@@ -162,7 +161,7 @@ def main():
             (serve / 'remote.panpak').write_bytes(v['3'])
             # Make a record unreachable again: stage nothing; instead copy the record of version 2 under another name and ask gc to keep it while a copy runs.
             stray.write_bytes((appdir / 'previous').resolve().read_bytes())
-            copies = runtime / 'panpak' / ID
+            copies = isolation.app_runtime_dir(runtime, ID)
             copies.mkdir(parents=True, exist_ok=True)
             copies.chmod(0o700)
             with open(copies / 'lock', 'a') as copy:

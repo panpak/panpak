@@ -1,0 +1,6 @@
+date: 2026-12-16T14:12:34+01:00
+kernel: 7.0.0-44-generic
+landlock abi: 8
+apparmor: AppArmor parser version 5.0.2
+bubblewrap: bubblewrap 0.11.1
+os: Ubuntu 26.04.1 LTS

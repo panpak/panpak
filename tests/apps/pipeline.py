@@ -114,11 +114,14 @@ def read_footer(d):
 
 
 def add_permissions(src, dst, extra, seed):
-    """Add a [permissions] block to a converted package and sign the manifest again. Lines that `convert` wrote itself (x11 for an xcb-only app) are kept
-    unless the block says something else about the same key."""
+    """Add a [permissions] block to a converted package and sign the manifest again. Lines that `convert` wrote itself (its default permissions, x11 for
+    an app that needs it) are kept unless the block says something else about the same key; the personal folders of `convert` give way to the block's
+    when it has some (each folder may be named once)."""
     d = Path(src).read_bytes()
     magic, ver, flags, ioff, ilen, moff, mlen, root = read_footer(d)
     man = d[moff:moff + mlen].decode()
+    if "[[permissions.xdg_dirs]]" in extra:
+        man = re.sub(r"\[\[permissions\.xdg_dirs\]\]\n(?:[^\[\n][^\n]*\n)*", "", man)
     m = re.search(r"\[permissions\]\n((?:[^\[\n][^\n]*\n)*)", man)
     if m:
         keep = [ln for ln in m.group(1).splitlines() if ln.split("=")[0].strip() not in extra]

@@ -52,8 +52,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-domain-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        runtime = tmp / 'run'
-        runtime.mkdir(mode=0o700)
+        runtime = isolation.runtime_dir('domainconf-rt-')
         tls_port, http_port = free_port(), free_port()
         env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'),
                    XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_NO_BACKGROUND='1', PANPAK_TEST_RESOLVE=f'{DOMAIN}=127.0.0.1:{tls_port}')

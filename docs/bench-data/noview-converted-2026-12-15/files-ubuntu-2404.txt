@@ -1,0 +1,102 @@
+===== system
+$ date -Is
+2026-12-15T21:40:17+01:00
+[exit 0]
+$ uname -r
+7.0.0-44-generic
+[exit 0]
+Ubuntu 24.04.5 LTS
+landlock ABI: 8
+$ dpkg-query -W apparmor bubblewrap gvfs-fuse gvfs-backends openssh-server dosfstools python3 xdg-desktop-portal
+apparmor	4.0.1really4.0.1-0ubuntu0.24.04.9
+bubblewrap	0.9.0-1ubuntu0.3
+dosfstools	4.2-1.1build1
+gvfs-backends	1.54.4-0ubuntu1~24.04.5
+gvfs-fuse	1.54.4-0ubuntu1~24.04.5
+openssh-server	1:9.6p1-3ubuntu13.20
+python3	3.12.3-0ubuntu2.1
+xdg-desktop-portal	1.18.4-1ubuntu2.24.04.3
+[exit 0]
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+user.max_user_namespaces = 18972
+06819941c4d035e17ba0b76b258daf4eab62664893802d65f614107a83c43b3d  panpak
+4249924394d0a9995d6c2221b2224ef07277c6d7203cc6d5bfe50f3b0be775eb  panpak-stub
+6ee612b
+089c94ccdf47bb15fcde80a2a546f3a99c7d3b2148565c758cbfcc3e9698d4d2  panpak
+237fa85b11f1a865de98d24083c51182ff76769550047280014c915a20d42297  panpak-stub
+176d0bc
+cc1cab979e9ab69dd96adadc4c14668964bc4a59f022a6b83865fc1d5e6435f1  /home/user/panpak-bench/nv/probe.py
+67f8b3ed2e2254a6d77f3052cadf4105efe11266a82064395b413a4306b2f25e  /home/user/panpak-bench/nv/conv-files.squashfs
+environment of the apps: the one of gnome-shell (pid 1475), HOME and PATH replaced
+
+===== the files: documents, a USB disk, a GVfs share
+ls: cannot access '/home/user/Documents': No such file or directory
+/home/user/Documenti
+--- a USB disk: a FAT image, mounted with sudo where the desktop mounts USB disks (/media/user/PPUSB)
+loop: /dev/loop10
+[mount exit 0]
+$ ls -la /media/user /media/user/PPUSB
+/media/user:
+total 24
+drwxr-xr-x 3 root     root      4096 Dec 15 21:40 .
+drwxr-xr-x 3 root     root      4096 Dec 15 21:40 ..
+drwxr-xr-x 2 user user 16384 Jan  1  1970 PPUSB
+
+/media/user/PPUSB:
+total 22
+drwxr-xr-x 2 user user 16384 Jan  1  1970 .
+drwxr-xr-x 3 root     root      4096 Dec 15 21:40 ..
+-rwxr-xr-x 1 user user    21 Dec 15 21:40 usb-secret.txt
+[exit 0]
+--- a network share through GVfs: sftp to this machine
+[gio mount exit 0]
+$ gio mount -l
+Drive(0): VirtIO Disk
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+Drive(1): QEMU DVD-ROM
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+Volume(0): PPUSB
+  Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+  Mount(0): PPUSB -> file:///media/user/PPUSB
+    Type: GProxyMount (GProxyVolumeMonitorUDisks2)
+Mount(0): localhost -> sftp://localhost/
+  Type: GDaemonMount
+[exit 0]
+$ ls /run/user/1000/gvfs
+sftp:host=localhost
+[exit 0]
+$ cat /run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt
+file of the share
+[exit 0]
+
+===== 3b on Landlock V8, without the view: a converted app (AppImage with the probe)
+--- convert and install org.panpaktest.ConvFiles (/home/user/panpak-bench/nv/conv-files.squashfs), build 6ee612b
+[convert exit 0]
+WARNING: installing UNSIGNED runtime (local builds only)
+Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer
+What it can do:
+isolation layers: Landlock abstract-socket scope (V6)
+NOTE: no isolated view: AppArmor does not let bubblewrap create a user namespace (kernel.apparmor_restrict_unprivileged_userns=1)
+WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated
+session bus: not given to the app, but not blocked - with no isolated view, the app can reach the whole session bus by its socket path
+WARNING: THIRD-PARTY CONVERTED package, not verified by the upstream author:
+installed: org.panpaktest.ConvFiles (runtime 2)
+panpak convert: WARNING: the desktop file has no StartupWMClass; the desktop may not group the app's windows under its entry (set [desktop] wm_class in panpak.toml if you know the class)
+panpak convert: WARNING: no usable PNG icon in the AppImage; the app will show the generic icon (give a PNG with --icon <file.png>)
+runtime stubs of /home/user/panpak-bench/nv/h6: 4249924394d0a999 
+{"process": {"NoNewPrivs": "1", "Seccomp": "2", "apparmor label": "unconfined", "in a view (/t exists)": false, "HOME": "/home/user/panpak-bench/nv/h6/.local/share/panpak/userdata/org.panpaktest.ConvFiles", "TMPDIR": "/home/user/panpak-bench/nv/h6/.cache/panpak/org.panpaktest.ConvFiles/tmp"}}
+{"landlock ABI": 8}
+{"list /media/<user>": "PermissionError(13, Permission denied)"}
+{"list /run/media/<user>": "FileNotFoundError(2, No such file or directory)"}
+{"list $XDG_RUNTIME_DIR/gvfs": ["sftp:host=localhost"]}
+{"home document outside the granted folders (Documenti)": {"path": "/home/user/Documenti/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"home document outside the granted folders (Documents)": {"path": "/home/user/Documents/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"home document at the root of the home": {"path": "/home/user/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"document in Panpak's home, outside the granted folders (Documenti)": {"path": "/home/user/panpak-bench/nv/h6/Documenti/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"document at the root of Panpak's home": {"path": "/home/user/panpak-bench/nv/h6/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"USB disk (Ubuntu path)": {"path": "/media/user/PPUSB/usb-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
+{"USB disk (Fedora path)": {"path": "/run/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt", "read": "read ok: 'file of the share'", "list folder": ["net-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
+[launcher exit 0]
+

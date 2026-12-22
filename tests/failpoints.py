@@ -84,8 +84,8 @@ class Lab:
         self.n += 1
         home = self.tmp / f'home{self.n}'
         home.mkdir()
-        (home / 'run').mkdir(mode=0o700)
-        env = dict(self.env, HOME=str(home), XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'), XDG_CONFIG_HOME=str(home / 'config'), XDG_RUNTIME_DIR=str(home / 'run'))
+        runtime = isolation.runtime_dir('fp-rt-')
+        env = dict(self.env, HOME=str(home), XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'), XDG_CONFIG_HOME=str(home / 'config'), XDG_RUNTIME_DIR=str(runtime))
         return env, home / 'data/panpak'
 
     def install_v1(self, env):

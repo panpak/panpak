@@ -173,8 +173,9 @@ Numbered Q1-Q5, so that they are not mistaken for D1-D7. Q1, Q2 and Q5 are about
 **Decision of 2026-12-10: the sandbox helper.** Way 1 stays (below), in this form. Panpak's system package installs the sandbox helper,
 `/usr/libexec/panpak/sandbox-helper`, and three AppArmor profiles in `/etc/apparmor.d/panpak-sandbox-helper`. The sandbox helper, in this
 order: sets `no_new_privs`; installs a seccomp filter that returns `ENOSYS` for the eight calls of the new mount API (428 to 433, 442, 467)
-and for the same numbers with the x32 bit, `EPERM` for every call of another architecture, and lets every other call pass; executes
-`/usr/bin/bwrap`, a path fixed in the program. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
+and for the same numbers with the x32 bit, `EPERM` for every call of another architecture, and lets every other call pass; checks
+`/usr/bin/bwrap`, a path fixed in the program, with the rules of every program of the system that Panpak runs (THREAT-MODEL.md §2.7; the
+maintainer, 2026-12-22), and executes it. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
 are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-15 only root and the
 accounts given the permission may run it: its folder `/usr/libexec/panpak/` and the file (root, both made with mode 0700) have one

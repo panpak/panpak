@@ -11,6 +11,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 const ID: &str = "org.example.prot";
 
 fn cli(home: &Path, args: &[&str]) -> Output {
@@ -25,7 +33,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env_remove("LANGUAGE")
@@ -57,6 +65,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -69,8 +78,10 @@ fn lab(name: &str) -> Lab {
         .arg(&home)
         .output();
     let _ = fs::remove_dir_all(&home);
-    fs::create_dir_all(home.join("run")).unwrap();
-    fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&home));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(runtime_of(&home)).unwrap();
+    fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let key = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", key.to_str().unwrap()]);
     assert!(o.status.success(), "{}", text(&o));
@@ -223,7 +234,9 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
     assert_eq!(floor_of(&appdir), "2");
     let list = text(&cli(&l.home, &["list"]));
     assert!(
-        list.contains("protected mode: no internet and no downloaded programs until updated"),
+        list.contains(
+            "protected mode until updated: no internet, and downloaded program files do not start"
+        ),
         "{list}"
     );
     let json = text(&cli(&l.home, &["list", "--json"]));
@@ -255,6 +268,89 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
         text(&cli(&l.home, &["protected", "--json", "org.example.other"])).trim(),
         "{\"protected\":false}"
     );
+    // A start that opens a file the app may change is not told that the app is kept in: without the document portal the file, and with a rename
+    // its folder, are given to the app directly. A start without a file still is.
+    let start = text(&cli(&l.home, &["protected-start", ID, "--with-file"]));
+    assert!(
+        start.contains("reported a serious problem") && !start.contains("no internet"),
+        "{start}"
+    );
+    let start = text(&cli(&l.home, &["protected-start", ID]));
+    assert!(
+        start.contains("is in protected mode: no internet."),
+        "{start}"
+    );
+    // While another copy of the app runs (it holds the lock of the copies, shared), a later start is not told that the app is kept in: one router
+    // serves all the copies, and that copy may not be kept in. A lock file that no copy holds changes nothing.
+    {
+        use std::os::unix::io::AsRawFd;
+        let dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&l.home), ID);
+        fs::create_dir_all(&dir).unwrap();
+        let running = fs::File::create(dir.join("lock")).unwrap();
+        // SAFETY: plain flock(2) on a descriptor of this test.
+        assert_eq!(
+            unsafe { libc::flock(running.as_raw_fd(), libc::LOCK_SH) },
+            0
+        );
+        let start = text(&cli(&l.home, &["protected-start", ID]));
+        assert!(
+            start.contains("reported a serious problem") && !start.contains("no internet"),
+            "{start}"
+        );
+        drop(running);
+        let start = text(&cli(&l.home, &["protected-start", ID]));
+        assert!(
+            start.contains("is in protected mode: no internet."),
+            "{start}"
+        );
+        // A copy that a runtime before the short folder name started holds only the lock of that time: it counts too.
+        let old = panpak_core::stalelocks::old_copies_lock_path(&runtime_of(&l.home), ID).unwrap();
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        let older = fs::File::create(&old).unwrap();
+        // SAFETY: plain flock(2) on a descriptor of this test.
+        assert_eq!(unsafe { libc::flock(older.as_raw_fd(), libc::LOCK_SH) }, 0);
+        let start = text(&cli(&l.home, &["protected-start", ID]));
+        assert!(!start.contains("no internet"), "{start}");
+        drop(older);
+        // A lock that cannot be looked at (a link in its place) counts as a copy.
+        fs::remove_file(dir.join("lock")).unwrap();
+        std::os::unix::fs::symlink(l.home.join("elsewhere"), dir.join("lock")).unwrap();
+        let start = text(&cli(&l.home, &["protected-start", ID]));
+        assert!(!start.contains("no internet"), "{start}");
+        fs::remove_dir_all(runtime_of(&l.home).join("panpak")).unwrap();
+    }
+    // Where the document portal may serve the app (its folder in the runtime folder), the files that the person gives it are a way out, and no
+    // text says "no internet"; a runtime folder that is not set counts as the portal.
+    let portal = runtime_of(&l.home).join("doc/by-app");
+    fs::create_dir_all(&portal).unwrap();
+    let list = text(&cli(&l.home, &["list"]));
+    assert!(
+        list.contains("protected mode until updated") && !list.contains("no internet"),
+        "{list}"
+    );
+    let state = text(&cli(&l.home, &["protected", "--json", ID]));
+    assert!(state.contains("\"reach\":\"partial\""), "{state}");
+    fs::remove_dir_all(runtime_of(&l.home).join("doc")).unwrap();
+    let mut unset = Command::new(env!("CARGO_BIN_EXE_panpak"));
+    unset
+        .args(["protected", "--json", ID])
+        .current_dir(&l.home)
+        .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
+        .env_remove("XDG_RUNTIME_DIR")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .env("PANPAK_TEST_LINK_STORE", "1")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null());
+    let state = text(&unset.output().unwrap());
+    assert!(state.contains("\"reach\":\"partial\""), "{state}");
+    let state = text(&cli(&l.home, &["protected", "--json", ID]));
+    assert!(state.contains("\"reach\":\"kept\""), "{state}");
     let entry = l
         .home
         .join(format!(".local/share/applications/panpak.{ID}.desktop"));

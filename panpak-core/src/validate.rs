@@ -167,6 +167,51 @@ fn check_devices(list: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The values of `permissions.host` that this panpak implements (PANPAK-FORMAT.md §3.1.14). A value of the right form that is not here
+/// needs a newer panpak: `"ask"` is expected to come so.
+pub const HOST_VALUES: &[&str] = &["never", "always"];
+
+/// `permissions.host`, `permissions.home` and `permissions.host_files` (§3.1.14). A malformed `host` is a bad field; a well formed one that this
+/// panpak does not implement is "update panpak", as for `inner_sandbox`. `host_files = "rw"` is reserved for a later version.
+fn check_outside(p: &crate::Permissions) -> Result<()> {
+    if let Some(v) = &p.host {
+        if v.is_empty()
+            || v.len() > 32
+            || !v
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(bad_field(
+                "permissions.host",
+                "must be 1 to 32 characters of a-z, 0-9 and -",
+            ));
+        }
+        if !HOST_VALUES.contains(&v.as_str()) {
+            return Err(coded(
+                ErrorCode::E0002,
+                format!("this package asks to run outside the isolation in a way ({v:?}) that this panpak does not know: update panpak to the latest version"),
+            ));
+        }
+    }
+    if let Some(v) = &p.home {
+        if v != "ro" && v != "rw" {
+            return Err(bad_field("permissions.home", "must be \"ro\" or \"rw\""));
+        }
+    }
+    if let Some(v) = &p.host_files {
+        if v == "rw" {
+            return Err(coded(
+                ErrorCode::E0002,
+                "permissions.host_files \"rw\" is reserved for a later version and does nothing in this one: update panpak to the latest version",
+            ));
+        }
+        if v != "ro" {
+            return Err(bad_field("permissions.host_files", "must be \"ro\""));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn bad_field(field: &str, why: &str) -> anyhow::Error {
     coded(
         ErrorCode::E0007,
@@ -496,6 +541,18 @@ fn desktop(d: &crate::Desktop) -> Result<()> {
 
 /// Validate every manifest field that is used as a path, a file name, text in a
 /// .desktop file or text printed to the user.
+/// The checks of a manifest that is about to be signed (`pack`, `convert`, `resign`): the checks of a Reader, and the fields that a Reader
+/// ignores when they break their rules, which a Writer never writes so (`origin.update_info`, PANPAK-FORMAT.md section 3.1.15).
+pub fn validate_manifest_to_sign(man: &Manifest) -> Result<()> {
+    validate_manifest(man)?;
+    if let Some(u) = man.origin.as_ref().and_then(|o| o.update_info.as_deref()) {
+        if let Err(e) = crate::updinfo::parse(u) {
+            return Err(bad_field("origin.update_info", &e.to_string()));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_manifest(man: &Manifest) -> Result<()> {
     validate_app_id(&man.app.id)?;
     display_text("app.name", &man.app.name, MAX_NAME_LEN)?;
@@ -610,6 +667,7 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         if let Some(d) = &p.devices {
             check_devices(d)?;
         }
+        check_outside(p)?;
         if let Err(e) = crate::dbus::check_dbus_own(
             p.dbus_own.as_deref().unwrap_or_default(),
             &man.app.id,
@@ -647,6 +705,8 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
                 "must be 64 lowercase hex digits",
             ));
         }
+        // origin.update_info is not checked here: a Reader ignores a text out of the rules of section 3.1.15 (`updinfo::shown`) and does
+        // not reject the package for it, so that a later version may widen the rules of a known type.
     }
     if let Some(u) = man.update.as_ref().and_then(|u| u.url.as_deref()) {
         if u.len() > MAX_URL_LEN || u.bytes().any(|b| b <= b' ' || b == 0x7f) {
@@ -686,6 +746,51 @@ mod tests {
         // And `pack` says why before it gets there.
         let e = crate::check_panpak_toml_schema("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = true\n").unwrap_err().to_string();
         assert!(e.contains("list of categories"), "{e}");
+    }
+
+    #[test]
+    fn outside_fields_take_their_values_and_an_unknown_host_needs_update_panpak() {
+        let man = |body: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\n{body}\n")).unwrap()
+        };
+        for ok in [
+            "host = \"never\"",
+            "host = \"always\"",
+            "home = \"ro\"",
+            "home = \"rw\"",
+            "host_files = \"ro\"",
+            "processes = true",
+            "ssh_agent = true",
+            "host = \"always\"\nhome = \"rw\"\nprocesses = true\nhost_files = \"ro\"\nssh_agent = true\ninner_sandbox = \"chromium\"",
+        ] {
+            assert!(validate_manifest(&man(ok)).is_ok(), "{ok}");
+        }
+        // PANPAK-FORMAT.md §3.1.14: a value of the right form that this panpak does not know ("ask" is expected later) needs a newer panpak,
+        // and so does the reserved write access to the files of the system.
+        for v in [
+            "host = \"ask\"",
+            "host = \"sometimes-2\"",
+            "host_files = \"rw\"",
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0002, "{v}");
+            assert!(e.to_string().contains("update panpak"), "{v}: {e}");
+        }
+        let e = validate_manifest(&man("host = \"ask\"")).unwrap_err();
+        assert_eq!(e.to_string(), "this package asks to run outside the isolation in a way (\"ask\") that this panpak does not know: update panpak to the latest version");
+        // A value of the wrong form is malformed.
+        for v in [
+            "host = \"\"",
+            "host = \"Always\"",
+            "host = \"a b\"",
+            &format!("host = \"{}\"", "a".repeat(33)),
+            "home = \"all\"",
+            "home = \"\"",
+            "host_files = \"yes\"",
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
+        }
     }
 
     #[test]
@@ -885,6 +990,7 @@ mod tests {
                 version: "1.0".into(),
                 sha256: sha.into(),
                 signed_by_upstream: false,
+                update_info: None,
             });
             m
         };
@@ -902,6 +1008,34 @@ mod tests {
                 "{f:?} {s:?}"
             );
         }
+        // The update information of the AppImage (section 3.1.15): a Reader keeps the package whatever the text says; the text is ignored
+        // when it breaks the rules (updinfo::shown says so).
+        let with_info = |u: &str| {
+            let mut m = origin("Foo-1.0-x86_64.AppImage", &sha);
+            m.origin.as_mut().unwrap().update_info = Some(u.into());
+            validate_manifest(&m)
+        };
+        assert!(with_info("zsync|https://example.org/Foo-x86_64.AppImage.zsync").is_ok());
+        assert!(with_info("gh-releases-zsync|o|r|latest|Foo-*-x86_64.AppImage.zsync").is_ok());
+        assert!(with_info("pling-v1-zsync|1234|Foo*.AppImage").is_ok());
+        for bad in [
+            "guess",
+            "zsync|Foo.AppImage.zsync",
+            "zsync|https://example.org/a\nb",
+        ] {
+            assert!(with_info(bad).is_ok(), "{bad:?}");
+            let mut m = origin("Foo-1.0-x86_64.AppImage", &sha);
+            m.origin.as_mut().unwrap().update_info = Some(bad.into());
+            assert_eq!(
+                code(validate_manifest_to_sign(&m)),
+                ErrorCode::E0007,
+                "{bad:?}"
+            );
+        }
+        let toml_text = format!(
+            "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1.0\"\nentry=\"bin/app\"\n[origin]\nconverted_from=\"A.AppImage\"\nversion=\"1\"\nsha256=\"{sha}\"\nsigned_by_upstream=false\nupdate_info=\"zsync|https://example.org/A.zsync\"\n"
+        );
+        assert!(crate::unknown_manifest_keys_in(toml_text.as_bytes()).is_empty());
     }
 
     fn with(extra: &str) -> Manifest {

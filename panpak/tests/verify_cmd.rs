@@ -10,6 +10,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 const ID: &str = "org.example.verifycmd";
 
 fn cli(home: &Path, args: &[&str]) -> Output {
@@ -24,7 +32,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env_remove("LANGUAGE")
@@ -54,6 +62,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -66,8 +75,10 @@ fn lab_with_app(name: &str) -> (Lab, PathBuf) {
         .arg(&home)
         .output();
     let _ = fs::remove_dir_all(&home);
-    fs::create_dir_all(home.join("run")).unwrap();
-    fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&home));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(runtime_of(&home)).unwrap();
+    fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let lab = Lab { home: home.clone() };
     let key = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", key.to_str().unwrap()]);

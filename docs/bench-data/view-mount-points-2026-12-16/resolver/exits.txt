@@ -1,0 +1,2 @@
+without fix exit=1
+with fix exit=0

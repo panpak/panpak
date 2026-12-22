@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 
 [features]
 failpoints = ["panpak-core/failpoints"]
+test-fake-programs = ["panpak-core/test-fake-programs"]
 
 [dependencies]
 anyhow = "1"
@@ -23,8 +24,15 @@ http = "1.5.0"
 libc = "0.2"
 landlock = "0.4"
 backhand = "0.25"
+# The DwarFS image of some AppImages (PANPAK-FORMAT.md §7.9): a pinned copy, zstd only.
+dwarfs = { path = "../third_party/dwarfs" }
 sha2 = "0.10"
 unicode-normalization = "0.1"
 tar = "0.4"
 flate2 = "1"
 mimalloc = "0.1.52"
+
+[dev-dependencies]
+# The tests of the command line give it fake tools (panpak_core::hostprog): `cargo test` turns the feature on for its build, `cargo build`
+# does not.
+panpak-core = { path = "../panpak-core", features = ["test-fake-programs"] }
