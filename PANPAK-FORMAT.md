@@ -767,7 +767,8 @@ Otherwise the package is not a continuation of the installed version (a fork or 
 downloaded record is taken away. Stable and beta are legitimate branches: each channel has its own history.
 
 **Protected mode.** A version that is installed and whose revision is below the floor that a client has seen for the app (from a package that
-entered, or was refused, or was staged) is not blocked: the person keeps the app and the data. The client MUST run it in protected mode:
+entered, or was refused, or was staged) is not blocked: the person keeps the app and the data. The client MUST run it in protected mode, also
+when `panpak open` starts it with a file:
 
 - **no network but the loopback of the app itself.** Not only TCP (Landlock covers nothing else): UDP, QUIC, name lookups and every other protocol
   too. In the isolated view this is the network namespace that an app with no network permission already has (only the loopback of the view); the
@@ -1528,7 +1529,9 @@ The cache folder of an app (the `XDG_CACHE_HOME` of the app, `$XDG_CACHE_HOME/pa
 A client keeps, for an installed app, the installed version, a staged version, and the *last good* version: the last version that worked, named by the link `apps/<id>/last_good`
 (the record, as `current` names one). The previous version (`previous`) is kept until the installed version has worked, and always when the person asked (the file
 `apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one;
-it is refused for a version below the floor (§3.1.10). A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never
+it is refused for a version below the floor (§3.1.10). A version that the pinned key did not sign (the author changed the key after it, §3.2) would be refused at every start: a client MUST NOT
+offer it in the question below, a rollback takes the previous version when that one is signed by the pinned key, and with neither it MUST be refused before any link moves
+(`PANPAK-E1004`), with the reason. A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never
 the installed or staged one).
 
 *The outcome of a start.* The process that holds the app counts how each start ended, in `apps/<id>/starts` (lines `root=<hex>`, `good=<n>`, `failed=<n>`; the counters are of the

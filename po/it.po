@@ -586,6 +586,9 @@ msgstr "Per riattivare internet per {name} serve una tua conferma, ma non c'è u
 msgid "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}"
 msgstr "Non c'è una versione precedente di {name} a cui tornare. Per tenerla dal prossimo aggiornamento in poi: panpak keep-previous {id}"
 
+msgid "Cannot go back to version {old} of {name}: the author has changed the key that signs the app. Version {now} stays installed."
+msgstr "Non si può tornare alla versione {old} di {name}: l'autore ha cambiato la chiave con cui firma l'app. Resta installata la {now}."
+
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr "Non c'è una finestra per chiedertelo. Per disattivare di nuovo internet per {name}, apri un terminale e scrivi: panpak allow-internet --undo {id}"
 

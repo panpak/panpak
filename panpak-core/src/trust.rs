@@ -395,6 +395,16 @@ pub fn read(appdir: &Path) -> Option<State> {
         .map(|t| State::parse(&t))
 }
 
+/// Whether the package of `man` is signed by the key pinned in `appdir` (either of the two while a key is replaced): the rule of every start. An app with no
+/// record pins nothing.
+pub fn is_pinned_key(appdir: &Path, man: &crate::Manifest) -> bool {
+    let key = man.trust.as_ref().and_then(|t| t.root.first());
+    match (read(appdir), key) {
+        (Some(s), Some(k)) => s.roots.iter().any(|r| r.trim() == k.trim()),
+        _ => false,
+    }
+}
+
 pub fn write(appdir: &Path, state: &State) -> Result<()> {
     crate::durable::write_file(&appdir.join(FILE), state.render().as_bytes(), 0o644)
 }

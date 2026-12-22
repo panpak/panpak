@@ -271,6 +271,15 @@ pub fn last_good(appdir: &Path) -> Option<PathBuf> {
     crate::durable::resolve_link(&appdir.join(LAST_GOOD)).ok()
 }
 
+/// The last version that worked, when a rollback can go to it: it is not the installed one, and it is signed by the key that the app pins now. After a change of the
+/// signing key the versions before it are refused at the start, so they are not offered.
+pub fn last_good_to_go_back(appdir: &Path) -> Option<PathBuf> {
+    let current = crate::durable::resolve_link(&appdir.join("current")).ok()?;
+    let good = last_good(appdir).filter(|g| *g != current)?;
+    let man = crate::record::open_verified(&good).ok()?.manifest;
+    crate::trust::is_pinned_key(appdir, &man).then_some(good)
+}
+
 /// A start of the installed version `root` ended: count it, and act on the event. `current` is the record that `current` names now. Returns the event, so that the
 /// caller can ask the person.
 pub fn record_end(appdir: &Path, root: &str, outcome: Outcome) -> Result<Event> {

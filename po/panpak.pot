@@ -91,6 +91,9 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Cannot go back to version {old} of {name}: the author has changed the key that signs the app. Version {now} stays installed."
+msgstr ""
+
 msgid "Checking {n} apps for updates…"
 msgstr ""
 

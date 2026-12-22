@@ -6,6 +6,12 @@
   bus name of the sender goes, so the proxy of the accessibility bus dropped both signals. An app that was already open stayed silent in Orca until it was started again. A test
   now compares the whole text of the rules. Measured on Ubuntu 24.04 with Orca 46.1, three runs each, app first and Orca after: with a GTK 4 app and with a Qt 6
   app Orca read the menus in 0 of 3 runs before and in 3 of 3 after.
+- **`panpak open` keeps an app in protected mode.** It did not start the app the way the menu does, so protected mode, an update that was ready, the early lock of the
+  copies and the count of the starts were skipped, and an app in protected mode had network access again. It now starts the app as the menu does.
+  `tests/protected_mode.py` checks protected mode.
+- **Going back to a version signed by an earlier key is refused before anything changes.** After a regular change of the author's key, `panpak rollback` and "Go
+  back to ..." succeeded and the app then refused every start (`PANPAK-E1004`). A rollback now takes a version that the pinned key signed; when there is none it
+  is refused with the reason, and the question after two failed starts does not offer it. New cases in `tests/trust_update.py`.
 - **Zig is found from a git worktree, and the tests that build with it say at once when it is missing.** `scripts/zig-env.sh`, the one
   place that looks for Zig, now also looks at the venvs `.venv-zig` and `target/zig-venv` at the root of the main working tree when the
   repository is a linked worktree, after those of the worktree itself. The tests that build small libraries with `scripts/zig-cc`

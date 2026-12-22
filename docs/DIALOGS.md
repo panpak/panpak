@@ -33,8 +33,8 @@ The button **Show details** opens the log with `xdg-open`, that is, with the pro
 
 A start that is refused before the app runs gets a notification too, with the same title. One such case: on a system without the isolated
 view, a package converted from an AppImage started from the menu, or with a file opened from the desktop, before the person allowed it to
-run without isolation (PANPAK-FORMAT.md §7.9). A start through `panpak open` with no terminal gets no notification: its error is in the
-standard error of that command. The text says "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}". The
+run without isolation (PANPAK-FORMAT.md §7.9). A start through `panpak open` is a start of the installed app, so with no terminal it
+gets the same notification. The text says "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}". The
 question itself is asked only on a terminal, not in a window: in a terminal the start asks it, with No as the default answer.
 
 ## After "Go back" (with or without those tools)

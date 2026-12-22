@@ -939,7 +939,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   the author withdrew for a serious problem does not come back this way. The outcome of the starts (counters in a file of the store) never leaves the computer. What is not solved: the
   data of the app (its settings) can have been changed by the newer version in a way the older one cannot read; the client says so (the line of `panpak rollback`, the documents) and does not
   try to undo it.
-- **A version below the floor of its author (protected mode, spec §3.1.10)**: it is not blocked. It runs with **no network but its own loopback**: in
+- **A version below the floor of its author (protected mode, spec §3.1.10)**: it is not blocked. It runs, from the menu and with `panpak open`, with **no network but its own loopback**: in
   the isolated view this is the network namespace of an app with no network permission, so no TCP, UDP (DNS and QUIC too), IPv6 or other protocol
   leaves it (tested with datagrams that a socket of the test must not receive); **without the view** the filter of the system calls makes every IPv4 and
   IPv6 socket fail, the loopback of the app included (unit test of the filter; `tests/protected_mode.py` masks the view with a built package, which

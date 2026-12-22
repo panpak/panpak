@@ -13,6 +13,7 @@ the script says whether each one arrived.
   2. a package of another channel with floor 2 is refused (and the floor is seen): the app is marked and the next start is in protected mode: no host TCP,
      no UDP, no DNS, no IPv6, no address opened, the loopback inside the app works, no written program is run; a start with nobody to ask writes one line
      with no instruction; `protected --json` says the state and the actions;
+     `panpak open` with a file is held to the same floor;
      The same two starts again with no isolated view (bubblewrap masked): a package made here does not start there (PANPAK-FORMAT.md §9.2). The
      filter of the system calls that takes the network away without the view is kept for a converted package, which `convert` makes without the
      floor of a release: this script does not reach it.
@@ -42,7 +43,8 @@ VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/'
 PROBE = r'''#!/bin/sh
 exec /usr/bin/python3 -I - "$@" <<'PY'
 import os, socket, subprocess, shutil, sys
-port, lport, uport, dport, u6port = (int(x) for x in sys.argv[1:6])
+ports = os.path.join(os.environ['XDG_DATA_HOME'], 'ports')
+port, lport, uport, dport, u6port = (int(x) for x in (open(ports).read().split() if os.path.exists(ports) else sys.argv[1:6]))
 out = []
 def attempt(name, fn):
     try:
@@ -292,6 +294,22 @@ def main():
         assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
         assert 'reported a serious problem in this version.' in err and 'without isolation' not in err and 'no internet' not in err, err
         print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
+
+        # `panpak open` starts the installed app as its launcher does. It gives the app the file alone, so the probe reads its
+        # ports from a file of its private home.
+        doc = work / 'doc.txt'
+        doc.write_text('x')
+        ports = lab.report_file().with_name('ports')
+        ports.write_text(' '.join(lab.args()))
+        lab.report_file().unlink(missing_ok=True)
+        lab.drain()
+        p = lab.cli('open', ID, doc)
+        rep = lab.read_report()
+        ports.unlink()
+        expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[], open='deny')
+        # With a file that the app may change, the line does not promise that the problem is kept away (`--with-file`).
+        assert 'reported a serious problem in this version.' in p.stderr, p.stderr
+        print('  below the floor, `panpak open` with a file has the same limits: ok')
 
         # 3. A program of the terminal, started from an interactive terminal: the question, one key, no Enter.
         rep, text = lab.start(stdin='tty', stderr='tty', keys=['n'])

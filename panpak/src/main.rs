@@ -1988,6 +1988,16 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
     // previous version, as before.
     let good = panpak_core::starts::last_good(&appdir)
         .filter(|g| g != &cur_t && fs::symlink_metadata(g).is_ok());
+    // A version signed by another key than the pinned one (the author changed the key after it) would be refused at every start: the previous version is taken
+    // instead when it is another one that can start, and else nothing is changed (below).
+    let signed_by_the_pin = |rec: &Path| {
+        panpak_core::record::open_verified(rec)
+            .is_ok_and(|o| panpak_core::trust::is_pinned_key(&appdir, &o.manifest))
+    };
+    let good = match (good, panpak_core::durable::resolve_link(&previous)) {
+        (Some(g), Ok(p)) if !signed_by_the_pin(&g) && p != cur_t && signed_by_the_pin(&p) => None,
+        (g, _) => g,
+    };
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
         Some(g) => (g, appdir.join(panpak_core::starts::LAST_GOOD)),
@@ -2050,6 +2060,25 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
                 &pman_for_floor.app.version,
                 &panpak_core::hex(&pft.root),
             )?;
+        }
+        // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
+        // trust record has no key to compare: it does not start with any version, and the start says why.
+        if panpak_core::trust::read(&appdir).is_some()
+            && !panpak_core::trust::is_pinned_key(&appdir, &pman_for_floor)
+        {
+            let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+            let now = panpak_core::record::open_verified(&cur_t)?.manifest;
+            return Err(panpak_core::coded(
+                ErrorCode::E1004,
+                panpak_core::i18n::fill(
+                    &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_KEY_CHANGED),
+                    &[
+                        ("name", clean(&now.app.name)),
+                        ("old", clean(&pman_for_floor.app.version)),
+                        ("now", clean(&now.app.version)),
+                    ],
+                ),
+            ));
         }
         (
             pft,
@@ -2336,7 +2365,7 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
     let appdir = store.join("apps").join(app_id);
     let cur =
         panpak_core::durable::resolve_link(&appdir.join("current")).context("missing current")?;
-    let Some(good) = panpak_core::starts::last_good(&appdir).filter(|g| g != &cur) else {
+    let Some(good) = panpak_core::starts::last_good_to_go_back(&appdir) else {
         // The situation of the question is gone (the version was proven, or there is nothing to go back to): a pending question is dropped.
         panpak_core::starts::clear_pending(&appdir);
         anyhow::bail!("no earlier version that worked");
@@ -2437,8 +2466,10 @@ fn cmd_open(app_id: &str, file: Option<&str>, readonly: bool, rename: bool) -> R
     panpak_core::validate_app_id(app_id)?;
     let store = store_dir()?;
     let current = store.join("apps").join(app_id).join("current");
-    let pkg = panpak_core::durable::resolve_link(&current)
-        .with_context(|| format!("{app_id} not installed: run `panpak install` first"))?;
+    ensure!(
+        fs::symlink_metadata(&current).is_ok(),
+        "{app_id} not installed: run `panpak install` first"
+    );
     let target: PathBuf = match file {
         Some(f) => std::fs::canonicalize(f)
             .context("check the path")
@@ -2454,7 +2485,12 @@ fn cmd_open(app_id: &str, file: Option<&str>, readonly: bool, rename: bool) -> R
     let (best_abi, runtime) = best_runtime(&store)?;
     let _ = best_abi;
     let mut cmd = std::process::Command::new(&runtime);
-    cmd.arg("run").arg(&pkg).arg("--panpak-open").arg(&target);
+    // The link of the installed app, as its launcher gives it: this is a start like the one from the menu (the question of protected mode, the update that is
+    // ready, the lock of the copies, the count of the starts).
+    cmd.arg("run")
+        .arg(&current)
+        .arg("--panpak-open")
+        .arg(&target);
     if readonly {
         cmd.arg("--panpak-open-readonly");
     }

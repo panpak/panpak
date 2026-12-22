@@ -430,6 +430,9 @@ pub const TMP_FULL_OWN: &str = "{app}: its temporary folder /tmp is full ({mib} 
 // `panpak rollback` with no version to go back to: the app was never updated, or the collection took the previous version out (PANPAK-FORMAT.md section 6.10).
 pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
+/// `panpak rollback` when no earlier version that is kept is signed by the key that the app pins now (PANPAK-E1004): the start would refuse it.
+pub const ROLLBACK_KEY_CHANGED: &str = "Cannot go back to version {old} of {name}: the author has changed the key that signs the app. Version {now} stays installed.";
+
 /// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
 /// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
 pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
@@ -644,6 +647,7 @@ pub const ALL: &[&str] = &[
     ROLLBACK_FAILED,
     ROLLED_BACK,
     ROLLBACK_NOTHING,
+    ROLLBACK_KEY_CHANGED,
     NEEDS_NEWER_TITLE,
     NEEDS_NEWER_BODY,
     DOCTOR_NEEDS_NEWER,

@@ -3152,10 +3152,7 @@ fn note_start_end(panpak: &Path, id: &str, root: &str, info: view::EndInfo, tail
             eprintln!("panpak: {id}: {}", starts::reason_text(reason));
         }
     }
-    let current = panpak_core::durable::resolve_link(&appdir.join("current")).ok();
-    let can_go_back =
-        matches!((starts::last_good(&appdir), current), (Some(good), Some(cur)) if good != cur);
-    if ev == Some(starts::Event::Ask) && can_go_back {
+    if ev == Some(starts::Event::Ask) && starts::last_good_to_go_back(&appdir).is_some() {
         // The second failure in a row with a version that worked: the question of the kept versions, with the reason in front of its sentence.
         spawn_detached(
             panpak,
@@ -3798,7 +3795,7 @@ fn real_main() -> Result<()> {
     without_view_refused(&man, &tree, &entries, in_view)?;
     own_sandbox_without_view_refused(&man, in_view)?;
     // The consent is kept only in the folder of the installed app in the store (`apps/<id>`, from the signed id), and only for an installed start,
-    // whose key was checked against the pin of that same folder above (a launcher, or a record started by `panpak open`). A package run from its
+    // whose key was checked against the pin of that same folder above (a launcher, or `panpak open`). A package run from its
     // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
     let consent_dir = installed_mode.then_some(app_dir.as_path());
     without_view_consent(&man, consent_dir, view_usable)?;

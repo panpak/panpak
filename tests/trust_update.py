@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Who may sign an app, over HTTP (PANPAK-FORMAT.md 3.2): `panpak key new`, the first install that has to say whom it trusts, the succession of the signing key
 (by the old key, and by the recovery key whose 24 words the author kept), what a thief of the signing key can and cannot do, and the note for a change of channel
-that takes the same revision with other bytes. Real binaries (build the release first), an isolated store, a local server with Range support.
+that takes the same revision with other bytes; going back to an earlier version across a change of the key. Real binaries (build the release first), an isolated store, a local server with Range support.
 """
 import os
 from pathlib import Path
@@ -124,10 +124,19 @@ def main():
         server = subprocess.Popen([sys.executable, ROOT / 'tests/range_server.py', serve, str(port), 'normal'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             time.sleep(0.4)
-            # 2. The same key: an ordinary update.
+            # 2. The same key: an ordinary update, and an ordinary way back.
+            run([BIN / 'panpak', 'keep-previous', ID], env)
+            start = lambda ok=True: run([tmp / '.local/bin' / ID], env, ok=ok)
+            rollback = lambda ok=True: run([BIN / 'panpak', 'rollback', ID], env, ok=ok)
+            links = lambda: tuple(os.readlink(appdir / n) for n in ('current', 'previous'))
             v2 = pack('v2', 'a', extra=['--previous', v1])
             serving(v2)
             assert 'updated' in update().stdout
+            v2_record = (appdir / 'current').resolve()
+            rollback()
+            assert start().stdout == 'v1\n'
+            rollback()
+            assert start().stdout == 'v2\n'
             # 3. The author changes the signing key: the old key signs the new one, and the recovery commitment stays.
             # Without the succession the new key is refused (made first: once a succession is made, the chain is kept beside the key and every package carries it).
             v3bare = pack('v3bare', 'b', extra=['--recovery', rec_a], release='[release]\nrevision = 3\n')
@@ -147,14 +156,35 @@ def main():
             assert st['root'] == pub_b and st['recovery'] == rec_a, st
             print('a succession by the old key moves the pin, the recovery commitment stays, and later releases carry the chain with no option PASS')
 
+            # 3b. The versions before the change of the key would be refused at every start: going back to one is refused before a link moves, with the reason.
+            before = links()
+            p = rollback(ok=False)
+            assert 'PANPAK-E1004' in p.stderr and 'Cannot go back to version v2 of Trust: the author has changed the key that signs the app. Version v3c stays installed.' in p.stderr, p.stderr
+            assert links() == before and start().stdout == 'v3c\n', 'a refused rollback changed the app'
+            # The question after two failed starts offers the last version that worked: not one that could not start.
+            os.symlink(os.path.relpath(v2_record, appdir), appdir / 'last_good')
+            p = run([BIN / 'panpak', 'rollback', '--ask', ID], env, ok=False)
+            assert 'no earlier version that worked' in p.stderr, p.stderr
+            # With a previous version of the same key, that one is taken instead of the last good one of the old key.
+            v3d = pack('v3d', 'b', extra=['--previous', v3c])
+            serving(v3d)
+            update()
+            os.path.lexists(appdir / 'last_good') or os.symlink(os.path.relpath(v2_record, appdir), appdir / 'last_good')
+            rollback()
+            assert start().stdout == 'v3c\n'
+            rollback()
+            assert start().stdout == 'v3d\n'
+            (appdir / 'last_good').unlink()
+            print('going back across a change of the key is refused with the reason and changes nothing; with a version of the same key it works PASS')
+
             # 4. A thief of the signing key b: he can sign a succession to his own key that keeps the commitment (that is what the key is for), but never one that
             # changes the commitment.
-            greedy = pack('v4greedy', 't', extra=['--previous', v3c, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_t])
+            greedy = pack('v4greedy', 't', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_t])
             serving(greedy)
             p = update(ok=False)
             assert 'PANPAK-E1005' in p.stderr and 'recovery commitment' in p.stderr, p.stderr
             assert state()['root'] == pub_b
-            thief = pack('v4thief', 't', extra=['--previous', v3c, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_a])
+            thief = pack('v4thief', 't', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_a])
             serving(thief)
             update()
             assert state()['root'] == pub_t and state()['recovery'] == rec_a
@@ -184,11 +214,11 @@ def main():
             # 6. A change of channel that takes the same revision with other bytes is told by `doctor`, with the note kept in the trust record.
             serving(pack('v7', 'c', extra=['--previous', back]))
             update()
-            installed_rev = 8  # v1 to v3c are revisions 1 to 5, v4thief 6, v5 7 (`--previous`); v6 was refused; v7 is revision 8
+            installed_rev = 9  # v1 to v3d are revisions 1 to 6, v4thief 7, v5 8 (`--previous`); v6 was refused; v7 is revision 9
             same = pack('v7beta', 'c', release=f'[release]\nrevision = {installed_rev}\nchannel = "beta"\n')
             serving(same)
             update(['--switch-channel'])
-            assert 'switch_note=stable to beta at revision 8' in (appdir / 'trust').read_text(), (appdir / 'trust').read_text()
+            assert 'switch_note=stable to beta at revision 9' in (appdir / 'trust').read_text(), (appdir / 'trust').read_text()
             doctor = run([BIN / 'panpak', 'doctor'], env).stdout
             assert 'with the same number as the one you had' in doctor and 'error of the author' in doctor and 'stable to beta at revision' in doctor, doctor
             print('a change of channel with the same revision and other bytes is noted and doctor says so PASS')
