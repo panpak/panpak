@@ -3510,8 +3510,8 @@ them, uses `bwrap` of the system. A build for the tests with the feature `test-f
 fake programs when one is given, never the installed one; the build that users run has no such feature (`scripts/check-no-fake-programs.sh`). The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`mktemp`, `head`, `sha256sum`, `install`,
-`chown`, `stat`, `getfacl`, `setfacl`, `mv`, `rm`, `apparmor_parser`). One password covers its steps because `pkexec` runs one program,
-`/bin/sh`, with a script of fixed text whose only values are the lengths and the hashes of the two files. Where the sandbox helper and its
+`chown`, `stat`, `getfacl`, `setfacl`, `mv`, `rm`, `apparmor_parser`). `pkexec` is found by the same search as every program of the system (THREAT-MODEL.md §2.7). One password covers its steps because `pkexec` runs one program,
+`/bin/sh`, which passes the same checks at that path and is run by that name, with a script of fixed text whose only values are the lengths and the hashes of the two files. Where the sandbox helper and its
 profile file are already there, owned by root and not links (the system package, or an earlier "Allow"), the step only gives the entry and
 loads the profiles from the file that is there: the files of the user's account are not used. Each ACL is set in one call, with the mask
 `--x` and no right for the group and the other accounts, the folder first: a step that fails leaves every entry at `--x` at most. Otherwise the files reach the

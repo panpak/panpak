@@ -3,6 +3,9 @@
 //! sandbox helper and its AppArmor profiles, gives the person's account an entry in the ACL of the folder and of the file, and loads the
 //! profiles, after one password.
 //!
+//! `pkexec` is taken by the one search of the programs of the system (`hostprog`, THREAT-MODEL.md §2.7); `/bin/sh` passes the same checks
+//! at its fixed path and is run by that name, the one that the password window of the system shows.
+//!
 //! One password covers every step because `pkexec` runs one program, `/bin/sh`, with a script of fixed text: only programs of the system run
 //! as root (`mktemp`, `head`, `sha256sum`, `install`, `chown`, `stat`, `getfacl`, `setfacl`, `mv`, `rm`, `apparmor_parser`), never a program
 //! of Panpak. Where the sandbox helper and its profile file are already there (the system package, or an earlier "Allow"), the script only
@@ -26,7 +29,7 @@ const HELPER_DIR: &str = panpak_core::hostprog::PANPAK_PROGRAMS_DIR;
 const PROFILE_FILE: &str = "/etc/apparmor.d/panpak-sandbox-helper";
 /// The text of the three profiles, the same file as `data/apparmor/` (decision 0010).
 pub const PROFILES: &str = include_str!("../../data/apparmor/panpak-sandbox-helper");
-const PKEXEC: &str = "/usr/bin/pkexec";
+/// The shell of the step as root: checked as every program of the system, run by this name.
 const SH: &str = "/bin/sh";
 
 /// The sandbox helper that comes with this program: the file `panpak-sandbox-helper` in the folder of the running `panpak` (the release
@@ -94,9 +97,18 @@ apparmor_parser -r "$p"
 /// gives the entry where the files are already there. `Ok` when the files are in place and the profiles loaded; the error says why not
 /// (the password was not given, or a step failed, with its message on the terminal).
 pub fn run(helper: Option<&Path>) -> Result<()> {
-    if !Path::new(PKEXEC).is_file() {
-        bail!("{PKEXEC} is not installed");
+    // A build for the tests that is given fake programs never reaches the real password window.
+    let Some(pkexec) = panpak_core::hostprog::find_only_fake_when_set("pkexec") else {
+        bail!("{}", panpak_core::hostprog::not_found("pkexec"));
+    };
+    if panpak_core::hostprog::at_fixed_path(Path::new(SH)).is_none() {
+        bail!("cannot run {SH}: it is missing, or it is not a program that only root can change");
     }
+    run_with(&pkexec, helper)
+}
+
+/// [`run`] with the program that asks for the password given.
+fn run_with(pkexec: &Path, helper: Option<&Path>) -> Result<()> {
     let bytes = match helper {
         Some(h) => {
             if !std::fs::symlink_metadata(h)?.file_type().is_file() {
@@ -106,13 +118,13 @@ pub fn run(helper: Option<&Path>) -> Result<()> {
         }
         None => Vec::new(),
     };
-    let mut child = Command::new(PKEXEC)
+    let mut child = Command::new(pkexec)
         .arg(SH)
         .arg("-c")
         .arg(script(&bytes, PROFILES.as_bytes()))
         .stdin(Stdio::piped())
         .spawn()
-        .with_context(|| format!("start {PKEXEC}"))?;
+        .with_context(|| format!("start {}", pkexec.display()))?;
     // A cancelled password ends pkexec before it reads: the write then fails, and the status says why.
     if let Some(mut input) = child.stdin.take() {
         let _ = input
@@ -208,5 +220,15 @@ mod tests {
         bad[5] = 8;
         assert!(!run(&bad, &h, &p).0);
         assert!(!run(&whole[..whole.len() - 1], &h, &p).0);
+    }
+
+    #[test]
+    fn the_program_that_asks_for_the_password_runs_the_shell_by_its_name_with_the_script() {
+        // `env` stands for pkexec: it runs `/bin/sh -c <script>` as this account, without `PKEXEC_UID`, and the script stops at its first
+        // check with status 1, before any step.
+        let e = run_with(Path::new("/usr/bin/env"), None).unwrap_err();
+        assert_eq!(e.to_string(), "the step as root failed (status 1)");
+        let e = run_with(Path::new("/nonexistent/pkexec"), None).unwrap_err();
+        assert_eq!(e.to_string(), "start /nonexistent/pkexec");
     }
 }

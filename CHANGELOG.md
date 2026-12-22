@@ -30,7 +30,8 @@
   profiles from its standard input into a folder of root, installs them (folder and file mode 0700, the profiles 0644), copies the ACL of the
   folder to the file, gives the account named by `pkexec` an entry on both (mask `--x`), and loads the profiles; where the sandbox helper and
   its profile file are already there (the system package, or an earlier "Allow"), it only gives the entry and loads the profiles of the file
-  that is there. The start then goes on through the sandbox helper. A release and `panpak install` put `panpak-sandbox-helper` beside the `panpak` of the store. Not yet: the dialog of Ubuntu 24.04 as
+  that is there. `pkexec` is found by the one search of the programs of the system, and `/bin/sh` passes the same checks at that path and is
+  run by that name (THREAT-MODEL.md §2.7). The start then goes on through the sandbox helper. A release and `panpak install` put `panpak-sandbox-helper` beside the `panpak` of the store. Not yet: the dialog of Ubuntu 24.04 as
   shipped, and the dialog coming back when a newer `panpak` brings a different sandbox helper.
 - **Files can be dragged onto an app** (docs/FILE-CHOOSER.md §11, PANPAK-FORMAT.md §9.5, THREAT-MODEL.md KL-7). An app in the view got
   nothing from a drop of files from Files or Dolphin: the toolkit asks the document portal for the files of the drag (`RetrieveFiles`), and

@@ -457,7 +457,7 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   isolated view and the builds from source, `xdg-dbus-proxy` for the bus, `pipewire` and `pw-config` for the sound server of Panpak,
   `xdg-open` for the links an app opens, `ldconfig` to read the library cache, `gsettings` and `systemctl` at a start, `zenity`,
   `kdialog`, `notify-send` and `gdbus` for the questions and notices of the command line, `lpstat`, `update-desktop-database` and
-  `update-mime-database`, and `git`, `systemd-run` and `chmod` for the builds from source. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
+  `update-mime-database`, `git`, `systemd-run` and `chmod` for the builds from source, and `pkexec` for the dialog of the system permission. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
   `/run/current-system/sw/bin` (NixOS), in this order, a folder that is the same as an earlier one looked in once, and only when the file,
   after its links, is a regular executable file that belongs to root and that neither its group nor others can write, in folders that
   belong to root and that others cannot write (a folder that others can write is accepted with the sticky bit, as `/nix/store`, where they
@@ -468,7 +468,10 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   `panpak doctor` names it; where it only skips a step (`update-desktop-database`, `gsettings`, `ldconfig`, `lpstat`, `systemctl`, the
   notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing. The sandbox helper
   (`PANPAK-FORMAT.md` §9.10) runs only `/usr/bin/bwrap`, the path that its AppArmor profile names, and checks that file and its folders
-  with the same rules before it runs it. The programs of Panpak that root installs (today the sandbox helper) are taken only from
+  with the same rules before it runs it. The dialog of the system permission (`PANPAK-FORMAT.md` §9.10) runs `pkexec` with `/bin/sh`:
+  `/bin/sh` passes the same checks at that path and is run by that name, because the password window of the system shows the command it
+  runs; the script runs as root and finds its programs in its fixed `PATH` of the folders of the system (`/usr/sbin`, `/usr/bin`, `/sbin`,
+  `/bin`), which only root can change. The programs of Panpak that root installs (today the sandbox helper) are taken only from
   `/usr/libexec/panpak`, with the same rules, never through a link (its profile attaches by path), and that folder may not be writable by
   others even with the sticky bit (another account could put there a hard link to another file of root); it is not looked in for any
   other program. A folder of root that this account cannot enter (the ACL of the sandbox helper has no entry for it) is told apart from a
