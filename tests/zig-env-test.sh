@@ -50,6 +50,11 @@ check "a worktree finds the venv of the main working tree" "$main/target/zig-ven
 fake_venv "$tmp/wt/.venv-zig"
 check "the venv of the worktree comes first" "$tmp/wt/.venv-zig/zig/zig" "$(search "$tmp/wt")"
 check "the main working tree finds its own venv" "$main/target/zig-venv/zig/zig" "$(search "$main")"
+not_taken() {
+  local got
+  got=$(search "$3" || true)
+  if [ "$got" = "$2" ]; then echo "FAIL $1 (took $got)"; fail=1; else echo "ok   $1"; fi
+}
 # A copy that is not a repository of its own, inside another repository with a venv at its root: not a worktree, the venv is not taken.
 outer="$tmp/outer"
 mkdir -p "$outer/copy/scripts" "$outer/copy/tools"
@@ -62,4 +67,17 @@ case "$out" in
   "$outer/.venv-zig/zig/zig") echo "FAIL a copy inside another repository took the venv of that repository"; fail=1 ;;
   *) echo "ok   a copy inside another repository does not take the venv of that repository" ;;
 esac
+# Each of the two conditions alone, so that the test fails when either is removed.
+# A copy in a subfolder of the worktree: the git folders differ, but the root is not the top of the work tree.
+mkdir -p "$tmp/wt/sub/copy/scripts" "$tmp/wt/sub/copy/tools"
+cp "$here/scripts/zig-env.sh" "$tmp/wt/sub/copy/scripts/"
+cp "$here/tools/requirements-zig.txt" "$tmp/wt/sub/copy/tools/"
+not_taken "a copy inside a worktree does not take the venv of the main working tree" "$main/target/zig-venv/zig/zig" "$tmp/wt/sub/copy"
+# A repository whose git folder is elsewhere (--separate-git-dir): the root is the top, but the git folder is the common one.
+mkdir -p "$tmp/sep/scripts" "$tmp/sep/tools" "$tmp/gitdirs/x"
+cp "$here/scripts/zig-env.sh" "$tmp/sep/scripts/"
+cp "$here/tools/requirements-zig.txt" "$tmp/sep/tools/"
+git init -q --separate-git-dir="$tmp/gitdirs/x/.git" "$tmp/sep"
+fake_venv "$tmp/gitdirs/x/.venv-zig"
+not_taken "a repository with its git folder elsewhere is not a worktree" "$tmp/gitdirs/x/.venv-zig/zig/zig" "$tmp/sep"
 if [ "$fail" = 0 ]; then echo "zig-env PASS"; else echo "zig-env FAIL"; exit 1; fi
