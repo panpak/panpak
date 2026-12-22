@@ -22,6 +22,7 @@ mkdir -p "$rel"
 printf '#!/bin/sh\necho "$* refresh=${PANPAK_REFRESH_STORE:-}" >>"%s.panpak"\n' "$FAKE_LOG" >"$rel/panpak"
 chmod +x "$rel/panpak"
 echo stub >"$rel/panpak-stub"
+echo helper >"$rel/panpak-sandbox-helper"
 EOS
 chmod +x "$tmp/zig" "$tmp/fake/rustup" "$tmp/fake/cargo"
 fail=0
