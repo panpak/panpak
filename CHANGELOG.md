@@ -6,9 +6,11 @@
 - **The sandbox helper of Ubuntu is built, not used yet** (PANPAK-FORMAT.md §9.10, decision 0010). A new crate, `panpak-sandbox-helper`, makes
   the static program that root installs as `/usr/libexec/panpak/sandbox-helper`: it checks that it runs from that path, sets `no_new_privs`,
   installs a filter that returns `ENOSYS` for the eight calls of the new mount API (also with the x32 bit) and `EPERM` for a call of another
-  architecture, and executes `/usr/bin/bwrap`. The eight calls are one list in `panpak-core` (`seccomp::NEW_MOUNT_API`) for this filter and
+  architecture, and executes `/usr/bin/bwrap` once it passes the checks of every program of the system (`hostprog::at_fixed_path`: root's,
+  and only root can change it and the folders on its way). The eight calls are one list in `panpak-core` (`seccomp::NEW_MOUNT_API`) for this filter and
   the filter of every app. Its three AppArmor profiles are in `data/apparmor/panpak-sandbox-helper`, with the text of decision 0010; a test
-  compares the two, and another has `apparmor_parser` compile the file. `build.sh` and `scripts/repro-build.sh` build it, and
+  compares the two, and another has `apparmor_parser` compile the file. `build.sh` and `scripts/repro-build.sh` build it, check that it does
+  not read a folder of fake programs (as `ci-local` and the CI), and
   `REPRODUCIBLE-HASHES.md` has its hash. Nothing runs it yet: the use in the view, the dialogs and `doctor` come in the next pull request.
 - **Zig is found in one place, for every script.** `scripts/zig-env.sh` looks for it for `build.sh`, `scripts/ci-local.sh`,
   `scripts/repro-build.sh`, `scripts/zig-cc` and `scripts/zig-ar`: `PANPAK_ZIG`, the venv `PANPAK_ZIG_VENV`, `zig` on `PATH`, the venvs

@@ -466,7 +466,9 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   Panpak looks for, and Panpak would run it outside the sandbox. A program that is not found this way is not run. Where its absence
   changes what Panpak does (bubblewrap, `xdg-dbus-proxy`, `pipewire`, `pw-config`, `xdg-open`, the programs of the builds), the message or
   `panpak doctor` names it; where it only skips a step (`update-desktop-database`, `gsettings`, `ldconfig`, `lpstat`, `systemctl`, the
-  notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing.
+  notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing. The sandbox helper
+  (`PANPAK-FORMAT.md` §9.10) runs only `/usr/bin/bwrap`, the path that its AppArmor profile names, and checks that file and its folders
+  with the same rules before it runs it.
   Each search reads the metadata of the file and of every folder on its way: measured 2026-12-20 on commit 56ade91c of this change, 8 to 14 µs for one,
   warm (Ryzen 7 7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
   A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.
@@ -1188,7 +1190,7 @@ Status of the project: pre-beta.
   removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account with an entry: a program
   that wants these rights can have them through it. The administration of a network namespace needs `net_admin`, which `panpak-inner`
   refuses (measured: `ip link add` refused with a DENIED line). Measured on Ubuntu 24.04 and 26.04
-  (`docs/bench-data/0010/sandbox-helper-2026-12-10/`). The sandbox helper executes only `/usr/bin/bwrap` (a fixed path) and is static;
+  (`docs/bench-data/0010/sandbox-helper-2026-12-10/`). The sandbox helper executes only `/usr/bin/bwrap` (a fixed path), after the checks of §2.7, and is static;
   `LD_PRELOAD` is dropped by the secure `exec` of the change of profile (measured; the other variables that the loader trusts are dropped
   the same way, not measured). Where the restriction does not exist (Debian, Fedora), the sandbox helper gives nothing that unprivileged
   user namespaces do not already give. Panpak's profiles have no `deny mount` rule: with AppArmor parser 4.0.1 (Ubuntu 24.04) such a rule

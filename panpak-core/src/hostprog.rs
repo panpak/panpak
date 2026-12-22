@@ -88,6 +88,16 @@ pub fn refused(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The program of the system at the fixed path `p`, with the checks of [`find`] (its real path, after the links), never a fake program of the
+/// tests: for a program that runs another one at a path that cannot change, as the sandbox helper runs `/usr/bin/bwrap` (its AppArmor profile
+/// names that path).
+pub fn at_fixed_path(p: &Path) -> Option<PathBuf> {
+    if !p.is_absolute() {
+        return None;
+    }
+    checked(p, 0, None)
+}
+
 /// A command for the program `name` of the system, with `name` as its `argv[0]` (some programs choose what to do by the name they are
 /// started with), or None when it is not there.
 pub fn command(name: &str) -> Option<std::process::Command> {
@@ -281,6 +291,22 @@ mod tests {
         );
         for bad in ["", ".", "..", "a/tool", "../usr/tool", "to\nol"] {
             assert_eq!(find_here(bad, &d), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_at_a_fixed_path_has_the_checks_of_the_programs_of_the_system() {
+        // A file of root in folders of root passes; the real path after the links is given.
+        let sh = at_fixed_path(Path::new("/bin/sh")).expect("/bin/sh of the system");
+        assert!(sh.is_absolute() && sh == std::fs::canonicalize("/bin/sh").unwrap());
+        assert_eq!(at_fixed_path(Path::new("bin/sh")), None);
+        assert_eq!(at_fixed_path(Path::new("/nonexistent/bwrap")), None);
+        // A file of another owner than root is refused.
+        if uid() != 0 {
+            let base = scratch("fixed");
+            let mine = program(&base, "bwrap", 0o755);
+            assert_eq!(at_fixed_path(&mine), None);
+            let _ = std::fs::remove_dir_all(&base);
         }
     }
 

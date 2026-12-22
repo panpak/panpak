@@ -135,7 +135,8 @@ done
 # The reference is made only from builds that users run: never from one that reads a folder of fake programs (the feature test-fake-programs).
 "$SRC/scripts/check-no-fake-programs.sh" "$work"/a/target/x86_64-unknown-linux-musl/release/panpak \
   "$work"/a/target/x86_64-unknown-linux-musl/release/panpak-stub "$work"/b/target/x86_64-unknown-linux-musl/release/panpak \
-  "$work"/b/target/x86_64-unknown-linux-musl/release/panpak-stub || { echo "a build for the tests cannot be the reproducible reference"; exit 1; }
+  "$work"/b/target/x86_64-unknown-linux-musl/release/panpak-stub "$work"/a/target/x86_64-unknown-linux-musl/release/panpak-sandbox-helper \
+  "$work"/b/target/x86_64-unknown-linux-musl/release/panpak-sandbox-helper || { echo "a build for the tests cannot be the reproducible reference"; exit 1; }
 
 echo "== sha256 =="
 programs="panpak-stub panpak panpak-sandbox-helper"
