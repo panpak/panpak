@@ -1308,7 +1308,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let store_path = crate::store_dir()?;
     if facts.in_apps {
         let appdir = store_path.join("apps").join(id);
-        if let Err(e) = panpak_core::owners::before_removal(&store_path, id, &appdir) {
+        // The data are of the key that the app has at the end of a change that was stopped half way, not of the one that was replaced.
+        let finished = crate::finish_key_change(id, &appdir);
+        let noted = panpak_core::owners::before_removal(&store_path, id, &appdir);
+        if let Err(e) = finished.and(noted) {
             if appdir.join("current").symlink_metadata().is_ok() {
                 // The error of a damaged key record says how to remove the app, which is what is being done.
                 let (why, then) = match panpak_core::code_of(&e, ErrorCode::E2000) {

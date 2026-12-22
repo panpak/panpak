@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A change of the author's key that was stopped half way is completed** by the next command on the app, or beside its next start. Stopped at one point (the computer went off, for example), it left the key
+  that was replaced accepted beside the new one until a later update. New cases in `tests/failpoints.py`.
 - **Panpak remembers which app its data belongs to after the app is removed** (PANPAK-FORMAT.md §6.11). The key of an app went away with it, so a package of another author with the same id was given the
   data that had stayed. The key is now kept beside the data, in `userdata/.owners`. `panpak install` gives the data only to a package of the same key, or of one that continues it, or after a yes at the terminal or
   `--use-existing-data`; otherwise nothing is installed (`PANPAK-E2013`). Apps that are installed already get the file by themselves: no data are read, copied or moved. A damaged file never opens

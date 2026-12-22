@@ -200,10 +200,30 @@ def main():
             there = {**env, 'HOME': str(copy), 'XDG_DATA_HOME': str(copy / 'data'), 'XDG_CACHE_HOME': str(copy / 'cache'), 'XDG_CONFIG_HOME': str(copy / 'config')}
             _, rec_d = new_key('d')
             serving(pack('v5low', 'd', release='[release]\nrevision = 3\nfloor = 2\n', extra=['--recover-with', tmp / 'a.words', '--recovery', rec_d]))
+            pinned = copy / 'data/panpak/apps' / ID / 'trust'
+            of_thief = pinned.read_text()
             run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], there)
             low = dict(l.split('=', 1) for l in (copy / 'data/panpak/apps' / ID / 'trust').read_text().splitlines() if '=' in l)
             assert low['floor'] == '2' and low['recovery'] == rec_d and low['seen_revision'] == '3', low
             assert 'floor=2\n' in (copy / 'data/panpak/userdata/.owners' / ID).read_text()
+            # The same change stopped once the new version was in place: the record still names the thief's key first, with his floor. The next command completes it.
+            pinned.write_text(of_thief.replace(f'root={pub_t}\n', f'root={pub_t}\nroot={low["root"]}\n'))
+            assert pinned.read_text().count('root=') == 2
+            p = run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', ID], there)
+            assert 'took control of the app back' in p.stderr + p.stdout, p.stdout + p.stderr
+            text = pinned.read_text()
+            after = dict(l.split('=', 1) for l in text.splitlines() if '=' in l)
+            assert pub_t not in text and all(after[k] == low[k] for k in ('root', 'recovery', 'floor', 'seen_revision')), text
+            # A recovery that keeps the key and changes only the commitment, stopped at the same point: the two keys of the record are the same one.
+            _, rec_e = new_key('e')
+            before = pinned.read_text()
+            serving(pack('v5same', 'd', release='[release]\nrevision = 4\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', '--recover-with', tmp / 'd.words', '--recovery', rec_e]))
+            run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', ID], there)
+            assert f'recovery={rec_e}\n' in pinned.read_text(), pinned.read_text()
+            pinned.write_text(before.replace(f'root={low["root"]}\n', f'root={low["root"]}\n' * 2))
+            run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', ID], there)
+            text = pinned.read_text()
+            assert text.count('root=') == 1 and f'recovery={rec_e}\n' in text and rec_d not in text, text
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
             serving(back)
             p = update()

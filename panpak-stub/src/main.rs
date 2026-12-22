@@ -3887,12 +3887,14 @@ fn real_main() -> Result<()> {
         // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
         // the app was installed). An app installed with --force-host is not refused for them.
         start_host_check(&man, state.forced_host)?;
-        // An app from before the file of the owner (`owners`): written once, beside this start and never before it. Its data stay where they are.
+        // An app from before the file of the owner (`owners`): written once, beside this start and never before it. Its data stay where they are. The same command
+        // ends a change of the key that was stopped half way (two keys); it does nothing while an update is changing it.
         let panpak = store.join("bin/panpak");
-        if state.space.is_none()
+        if (state.space.is_none() || state.roots.len() > 1)
             && std::env::var_os("PANPAK_NO_BACKGROUND").is_none()
             && panpak.exists()
-            && panpak_core::owners::failures(&store, &man.app.id) < panpak_core::owners::TRIES
+            && (state.roots.len() > 1
+                || panpak_core::owners::failures(&store, &man.app.id) < panpak_core::owners::TRIES)
         {
             spawn_detached(&panpak, &["sync-owner", &man.app.id]);
         }

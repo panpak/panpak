@@ -42,12 +42,16 @@ def points():
     return sorted(names)
 
 
+# A change of the key of the author stopped half way, and what comes next: the update again, a start, or another command with nothing staged.
+ROTATED = ['rotate', 'rotate_start', 'rotate_rollback', 'rotate_install', 'rotate_remove', 'rotate_beside']
+
+
 def commands_for(name):
     kind = name.split('.')[0]
     if name == 'apply.pin_both':
-        return ['rotate']
+        return ROTATED
     return {'install': ['install', 'install_over'], 'update': ['update'], 'rollback': ['rollback'], 'repair': ['repair'],
-            'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start', 'install_over'],
+            'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start', 'install_over', *ROTATED],
             'owners': ['install', 'rotate', 'adopt'],
             'prepare': ['install', 'update', 'stage', 'repair'], 'durable': ['install', 'update', 'stage']}[kind]
 
@@ -166,6 +170,7 @@ def main():
         base = dict(env, XDG_DATA_HOME=str(tmp / 'pack-data'), HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         v1 = resign(pack(tmp, base, '1'), '1.0', port)
         v2 = resign(pack(tmp, base, '2'), '1.1', port)
+        v9 = resign((tmp / 'packed2.panpak').read_bytes(), '1.8', port)
         (tmp / 'v1.panpak').write_bytes(v1)
         (tmp / 'v2.panpak').write_bytes(v2)
         # A version that asks for more, which nobody accepts: it waits while another one is installed, and must never start.
@@ -274,6 +279,41 @@ def main():
                         run(args, e)
                         assert not stray.exists() and not orphan.exists() and not blob.exists() and not gone.is_symlink(), f'{name}: the second run finishes the collection'
                         assert whole(store, e, {'version 2'}) == 'version 2'
+                    elif cmd in ROTATED[1:]:
+                        # Nothing staged is what a panpak without this check left.
+                        (serve / 'remote.panpak').write_bytes(vr)
+                        lab.install_v1(e)
+                        trust = store / 'apps' / ID / 'trust'
+                        keys = lambda: [l.split('=', 1)[1] for l in trust.read_text().split() if l.startswith('root=')]
+                        old_key = keys()
+                        p = run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', ID], dict(e, **fp), ok=False)
+                        fired = f'failpoint {name}' in p.stderr
+                        if fired:
+                            linked = name in ('apply.current_linked', 'apply.pending_removed')
+                            assert keys() == old_key + [f'ed25519:{pub2}'] or name == 'apply.pending_removed', (name, keys())
+                            if cmd == 'rotate_start':
+                                assert run([stub, 'run', store / 'apps' / ID / 'current'], e).stdout.strip() == 'version 2', f'{name}: the start did not finish the update'
+                                assert keys() == [f'ed25519:{pub2}'], f'{name}: a start left the key that was replaced: {keys()}'
+                            else:
+                                for f in (store / 'apps' / ID).glob('pending*'):
+                                    f.unlink()
+                                if cmd == 'rotate_rollback':
+                                    run([BIN / 'panpak', 'rollback', ID], e, ok=False)
+                                elif cmd == 'rotate_install':
+                                    # A newer package of the key that was replaced: refused once the new version is in place, an update like any other before.
+                                    (tmp / 'v9.panpak').write_bytes(v9)
+                                    p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', tmp / 'v9.panpak'], e, ok=False)
+                                    assert ('PANPAK-E1004' in p.stderr) == linked, f'{name}: {p.stderr}'
+                                elif cmd == 'rotate_beside':
+                                    run([BIN / 'panpak', 'sync-owner', ID], e)
+                                else:
+                                    run([BIN / 'panpak', 'remove', '--yes', ID], e)
+                                    owner = (store / 'userdata/.owners' / ID).read_text()
+                                    assert '\nkey=' + (f'ed25519:{pub2}' if linked else old_key[0]) + '\n' in owner, f'{name}: {owner}'
+                                    hit[name].append(cmd)
+                                    continue
+                                assert keys() == ([f'ed25519:{pub2}'] if linked else old_key), f'{name}: rollback left {keys()}'
+                                whole(store, e, {'version 2'} if linked else {'version 1', 'version 2'})
                     elif cmd == 'rotate':
                         (serve / 'remote.panpak').write_bytes(vr)
                         lab.install_v1(e)
