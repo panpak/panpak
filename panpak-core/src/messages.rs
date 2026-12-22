@@ -19,6 +19,38 @@ pub const NO_DIALOG_TOOL: &str = "There is no dialog tool (zenity or kdialog) to
 pub const IS_OPEN: &str = "{name} is open. Close it and try again.";
 pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again.";
 
+// A drag that the runtime refuses (docs/FILE-CHOOSER.md 11): the destination is checked, never a link, which the sender has already followed.
+pub const DROP_REFUSED_TITLE: &str = "Panpak blocked the files";
+pub const DROP_SYSTEM: &str = "{name} cannot receive {place}: it is part of the system.";
+pub const DROP_HIDDEN: &str =
+    "{name} cannot receive {place}: it is hidden or inside a hidden folder, where settings and keys are often kept.";
+pub const DROP_PROGRAM_DATA: &str =
+    "{name} cannot receive {place}: programs keep their settings and data there.";
+pub const DROP_PATH: &str =
+    "{name} cannot receive {place}: it is in a folder of programs that your system runs.";
+pub const DROP_HOME: &str =
+    "{name} cannot receive your whole home folder, or a folder that contains it.";
+pub const DROP_MAIN: &str =
+    "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
+pub const DROP_WIDE: &str =
+    "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs.";
+pub const DROP_HOLDS: &str = "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder.";
+pub const DROP_HERE: &str = "{name} cannot receive {place}: it is on a network share of this same computer. Drag or paste it from its own folder instead.";
+pub const DROP_LINK: &str =
+    "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file.";
+pub const DROP_DOC_OLD: &str =
+    "{name} cannot receive {place}: it was shared through the document portal, and this version of the portal does not say which real file it is.";
+pub const DROP_NOT_RECEIVED: &str = "{name} did not receive the files: {reason}.";
+pub const DROP_WHY_HOME: &str = "Panpak cannot find your home folder";
+pub const DROP_WHY_USER: &str = "Panpak cannot find your user name";
+pub const DROP_WHY_SESSION: &str = "Panpak cannot find the folder of your session";
+pub const DROP_WHY_TOO_MANY: &str = "there are more than 4096 of them";
+pub const DROP_WHY_NO_FOLDERS: &str = "the document portal of this system cannot pass folders";
+pub const DROP_WHY_GONE: &str = "the file no longer exists";
+pub const DROP_WHY_PORTAL: &str = "the document portal did not answer";
+pub const DROP_WHY_OPEN: &str = "Panpak cannot open one of the files";
+pub const DROP_WHY_MOVED: &str = "one of the files was moved while it was being passed";
+
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
 pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
@@ -647,6 +679,28 @@ pub const ALL: &[&str] = &[
     PROXY_REMEDY_MISSING,
     SOUND_LATE_TITLE,
     SOUND_LATE_BODY,
+    DROP_REFUSED_TITLE,
+    DROP_SYSTEM,
+    DROP_HIDDEN,
+    DROP_PROGRAM_DATA,
+    DROP_PATH,
+    DROP_HOME,
+    DROP_MAIN,
+    DROP_WIDE,
+    DROP_HOLDS,
+    DROP_HERE,
+    DROP_LINK,
+    DROP_DOC_OLD,
+    DROP_NOT_RECEIVED,
+    DROP_WHY_HOME,
+    DROP_WHY_USER,
+    DROP_WHY_SESSION,
+    DROP_WHY_TOO_MANY,
+    DROP_WHY_NO_FOLDERS,
+    DROP_WHY_GONE,
+    DROP_WHY_PORTAL,
+    DROP_WHY_OPEN,
+    DROP_WHY_MOVED,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
     VIEW_REMEDY_REFUSED,

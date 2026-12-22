@@ -1,0 +1,62 @@
+== 0. system: Fedora Linux 45.20261119.1 (Silverblue), kernel 7.3.4-300.fc45.x86_64, xdg-desktop-portal-1.22.1-2.fc45.x86_64 flatpak-1.19.0^really1.18.4-1.fc45.x86_64 bubblewrap-0.13.1-1.fc45.x86_64 
+   binaries: panpak bbf2d8c227890603 panpak-stub 4bbc73b28aca144c; load 0.17 0.38 0.18
+   install-runtime rc=0: 37d649ec6e0b6e98 4bbc73b28aca144c 
+   install A rc=0: isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)|session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the per
+   install B rc=0: isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)|session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the per
+   running stub: /var/home/user/.local/share/panpak/runtimes/2/panpak-stub 4bbc73b28aca144c
+== 1. the bus questions of a toolkit, from inside app A
+   NameHasOwner: (true,)
+   GetNameOwner: (':panpak.documents',)
+   StartServiceByName: (uint32 2,)
+== 2. a drag of a file outside the view, retrieved by app A
+   key from the sender: XZdI7F... (22 chars)
+   A RetrieveFiles: (['/run/user/1000/doc/tN7ZWbPrw3_RKJKbrvnUhw/dropped.txt'],)
+   A reads it in the view: dropped file
+   A writes it in the view: written
+   on the host: id: tN7ZWbPrw3_RKJKbrvnUhw|origin: /var/home/user/panpak-bench/ft/outside/dropped.txt|permissions:| panpak.org.panpaktest.DropProbeA read, write|
+   A saves into it as an editor does (write, then read back): saved by the app
+   by-app entries of A: 0 -> 1; content of the file now: dropped file
+x
+saved by the app
+   the same key again, app B: rc=1 panpak: drag: RetrieveFiles: org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the files of the drag could not be given to the app|
+   the same key again, Flatpak Decibels: Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|
+== 2b. a file the user cannot write (chmod 444)
+   A RetrieveFiles: (['/run/user/1000/doc/rFOUk2yiWlNs2zDMEkfh4g/ro.txt'],)
+   A reads it: read only for the user
+   A writes it: sh: line 1: /run/user/1000/doc/rFOUk2yiWlNs2zDMEkfh4g/ro.txt: Permission denied
+   on the host: id: rFOUk2yiWlNs2zDMEkfh4g|origin: /var/home/user/panpak-bench/ft/outside/ro.txt|permissions:| panpak.org.panpaktest.DropProbeA read|; content now: read only for the user
+== 3. a drag meant for a Flatpak app, retrieved first by the Flatpak app, then tried by app A
+   Flatpak Decibels: (['/run/user/1000/doc/k0ZSarZO_1KiQaKCus98Hw/second.txt'],)|
+   then app A: rc=1 panpak: drag: RetrieveFiles: org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the files of the drag could not be given to the app|
+   app A reads the document of the Flatpak app: cat: /run/user/1000/doc/k0ZSarZO_1KiQaKCus98Hw/second.txt: No such file or directory
+== 3b. the same, in the other order: app A first, then the Flatpak app
+   app A: (['/run/user/1000/doc/k0ZSarZO_1KiQaKCus98Hw/second.txt'],)
+   then Flatpak Decibels: Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|
+== 4. keys that are not of a running drag
+   an invented key: rc=1 panpak: drag: RetrieveFiles: org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the files of the drag could not be given to the app|
+   a key of the wrong shape (a/b): rc=1 Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: RetrieveFiles takes (key, options)|
+   by-app entries of A: 3 -> 3
+== 5. the other calls of FileTransfer from inside app A
+   StartTransfer: Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: this runtime serves only RetrieveFiles of the document portal
+   AddFiles: Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: this runtime serves only RetrieveFiles of the document portal
+   StopTransfer: Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: this runtime serves only RetrieveFiles of the document portal
+== 6. a folder dropped
+   A RetrieveFiles: (['/run/user/1000/doc/8h9nSTqzFopcQxebMjJ77Q/folder'],)
+   A lists it: inside.txt 
+   A writes in it: written
+== 7. two files in one drag, and a call addressed to the owner the router gave (as GDBusProxy sends it)
+   A RetrieveFiles to :panpak.documents: (['/run/user/1000/doc/tN7ZWbPrw3_RKJKbrvnUhw/dropped.txt', '/run/user/1000/doc/k0ZSarZO_1KiQaKCus98Hw/second.txt'],)
+== 8. 25 invented keys from one copy of app A (limit: 20 a minute per copy)
+   lines of the runtime: 20 RetrieveFiles errors from the portal, 5 refused by the limit
+   first lines:       5 panpak: drag refused: too many in a minute|     20 panpak: drag: RetrieveFiles: org.freedesktop.DBus.Error.AccessDenied: Invalid transfer|
+== 9. the same drag with Flatpak Brave for comparison (its permissions)
+   Brave filesystem permissions: filesystems=host-etc;~/.config/kioslaverc;/tmp;~/.local/share/applications:create;/run/.heim_org.h5l.kcm-socket;~/.config/dconf:ro;~/.local/share/icons:create;xdg-download;xdg-run/dconf;xdg-run/pipewi
+   Flatpak Brave: (['/run/user/1000/doc/tN7ZWbPrw3_RKJKbrvnUhw/dropped.txt'],)
+== done
+== 9. 500 files in one drag (the limit is 4096)
+   A RetrieveFiles: 500 document paths, 500 paths in all, in .198331857 s (the start of a copy of A included)
+   first and last: '/run/user/1000/doc/vYGuBcPN8_nzZUs3QHhXdA/f001.txt' '/run/user/1000/doc/TaEstXufcx9ZIk3AXaZmYA/f500.txt'
+   A reads the last: file 500
+== 10. a key retrieved after the sender is gone
+   A RetrieveFiles: (['/run/user/1000/doc/tN7ZWbPrw3_RKJKbrvnUhw/dropped.txt'],)
+== end

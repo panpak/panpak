@@ -403,6 +403,32 @@ impl Process {
                         self.apply(more);
                     }
                 }
+                Out::Retrieve { client, token, key } => {
+                    let ctl = self.conns.get(&client).map(|c| c.control);
+                    let sent = u32::try_from(token)
+                        .ok()
+                        .zip(ctl)
+                        .and_then(|(_, k)| self.controls.get_mut(&k))
+                        .filter(|c| c.actor.is_some())
+                        .and_then(|c| {
+                            let frame = frames::encode_request(
+                                frames::KIND_FILE_TRANSFER,
+                                &panpak_core::filechooser::request_payload(
+                                    token as u32,
+                                    key.as_bytes(),
+                                ),
+                            )
+                            .ok()?;
+                            c.actor_out.extend_from_slice(&frame);
+                            c.choosing.push(token);
+                            Some(())
+                        });
+                    if sent.is_none() {
+                        self.log("a drag: no actor");
+                        let more = self.router.choose_done(token, 2, None);
+                        self.apply(more);
+                    }
+                }
                 Out::Choose {
                     client,
                     token,
@@ -938,7 +964,10 @@ impl Process {
                                 // The answer to a file dialog: its own token, whatever the order.
                                 match panpak_core::filechooser::parse_response_text(&r.text) {
                                     Some((t, code, dict)) if c.choosing.contains(&(t as u64)) => {
-                                        c.choosing.retain(|x| *x != t as u64);
+                                        // A part of the files of a drag: more frames follow with the same token.
+                                        if code != panpak_core::filechooser::PART {
+                                            c.choosing.retain(|x| *x != t as u64);
+                                        }
                                         chosen.push((t as u64, code, dict));
                                     }
                                     _ => {

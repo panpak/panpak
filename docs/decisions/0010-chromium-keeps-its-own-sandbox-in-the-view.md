@@ -177,7 +177,7 @@ and for the same numbers with the x32 bit, `EPERM` for every call of another arc
 `/usr/bin/bwrap`, a path fixed in the program, with the rules of every program of the system that Panpak runs (THREAT-MODEL.md §2.7; the
 maintainer, 2026-12-22), and executes it. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
-are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-15 only root and the
+are loaded in enforce mode; every other app uses `bwrap` of the system as before (`PANPAK-FORMAT.md` §9.10; since 2026-12-22 found by the one search of the programs of the system, THREAT-MODEL.md §2.7). Since 2026-12-15 only root and the
 accounts given the permission may run it: its folder `/usr/libexec/panpak/` and the file (root, both made with mode 0700) have one
 ACL entry `u:<account>:--x` for each such account, and the system package copies the ACL of the folder to the file after each update
 (Costs, below; from 2026-12-14 to 2026-12-15 it was the group `panpak`).

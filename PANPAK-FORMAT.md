@@ -3071,7 +3071,9 @@ listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) i
 the calls below and the `Properties` calls on the portal object) and passes each one on unchanged, except as below, to the proxy of the copy, or answers
 it from the state it keeps:
 
-- `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's;
+- `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's,
+  and `GetNameOwner`, `NameHasOwner` and `StartServiceByName` for `org.freedesktop.portal.Documents` where it serves the file dialog, with the calls of
+  `org.freedesktop.portal.FileTransfer` to it, whose body it reads (*Files dropped on the app*, below);
   delivery of calls, replies and signals between the connections of all copies (a second launch finds the first by the app's id);
 - the identity: after `Hello` the router calls `org.freedesktop.host.portal.Registry.Register("panpak.<id>", {})` on that connection, as the first call, and
   keeps the reply from the app. A call of the app to that interface MUST be refused (`AccessDenied`). The portal accepts the identity only when
@@ -3116,8 +3118,71 @@ cannot read or command other applications); `AT_SPI_BUS_ADDRESS` points to it. I
 
 *Documents.* When `$XDG_RUNTIME_DIR/doc/by-app` exists the runtime mounts `$XDG_RUNTIME_DIR/doc/by-app/panpak.<id>` in the
 view as `$XDG_RUNTIME_DIR/doc`, from the start, read-write. The Landlock rule for the runtime folder covers
-documents added later. The app never gets the document portal on the bus and never gets another folder of `doc`: the outer runtime
-grants a file with `Documents.AddFull` for the app id `panpak.<id>`.
+documents added later. The app never reaches the document portal of the host on the bus (the router answers for it and serves only
+`RetrieveFiles`, *Files dropped on the app*, below) and never gets another folder of `doc`: the outer runtime grants a file with
+`Documents.AddFull` for the app id `panpak.<id>`.
+
+*Files dropped on the app.* A toolkit takes the files of a drag and drop with `RetrieveFiles` of `org.freedesktop.portal.FileTransfer` on the
+document portal, with the key that the drop gave it. Where the router serves the file dialog (the folder `by-app` exists), it serves that one
+call too, and answers for the document portal on the bus: `NameHasOwner`, `GetNameOwner` (a name of its own, `:panpak.documents`) and
+`StartServiceByName` for `org.freedesktop.portal.Documents`, so that a toolkit that checks for the portal finds it. The router MUST refuse every
+other call to that interface (`StartTransfer`, `AddFiles`, `StopTransfer`: the app cannot start a drag through the portal), a key that is
+not 1 to 64 letters, digits or `_`, a call with descriptors, and more than 4 calls of one connection waiting. It passes the key to the actor
+(kind 4, below), which retrieves the files on the host as a host caller and gives each to the app as the file dialog does: a file under a
+folder the app can write as its own path, any other as a document of `panpak.<id>` for the session (`AddFull` with `reuse_existing`, without
+`persistent`), `read`, and `write` where the user can write the file. The portal does not tell a host caller whether the sender opened the
+transfer for writing (GTK does, and Qt from 6.12; Chromium and the apps of KDE Frameworks, such as Dolphin, do not), so a read-only transfer is given as
+writable too (THREAT-MODEL.md, KL-7).
+
+The portal gives the path of what the sender opened, as the kernel shows it, with no link in it. The actor MUST open that path with no link
+followed at any step, and MUST give nothing of the drag when it finds a link there (one put in place after the sender offered the file). It
+MUST decide from the destination, on the object it has opened. For a file or folder that the app does not reach in a folder it can write, it
+MUST give nothing of the drag, and SHOULD say why in a notification, when the destination:
+
+- is a place of the system: `/proc`, `/sys`, `/dev`, the runtime folder of the user (`$XDG_RUNTIME_DIR`, and `/run/user/<uid>`), the rest of
+  `/run` apart from `/run/media`, or a folder of the user in `/tmp` or `/var/tmp` that holds a socket (read through the descriptor that was
+  checked; a folder that cannot be read, or holds more than 4096 entries, counts as one);
+- has a name that starts with `.` anywhere in its path (a hidden file or folder, or anything inside one, at any depth, on drives and shares
+  too);
+- is where programs keep their settings and data, or inside it: `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+  `GNUPGHOME` and `PASSWORD_STORE_DIR` (or their default places), wherever they are, and `~/.var/app`;
+- is in a folder of programs that the system runs: a folder of the home on the `PATH` of the session, `~/bin`, `~/.local/bin` or
+  `~/Applications`; or is a `.desktop` file directly in the desktop folder (`XDG_DESKTOP_DIR`, also when it names the home folder; when
+  `user-dirs.dirs` is there but cannot be read whole, the home folder and every folder directly in it), a launcher that the desktop runs;
+- is the home folder or a folder that holds it (both `$HOME` and the home of the password database);
+- is one of the main folders as a whole (`DESKTOP`, `DOCUMENTS`, `DOWNLOAD`, `MUSIC`, `PICTURES`, `VIDEOS` of `user-dirs.dirs`, wherever the
+  file puts them, or their default names when it does not name them; when the file is there but cannot be read whole, every folder directly in
+  the home folder);
+- is, as a whole, a folder that holds far more than one task needs: `/tmp`, `/var/tmp`, `/media`, `/media/<user>`, `/mnt`, `/run/media`,
+  `/run/media/<user>`, `/etc`, `/usr`, `/opt`, `/snap`, `/boot`, `/srv`, `/var`, `/nix`, `/nix/store`, `/sysroot`, `/ostree`, each also as it
+  is resolved (on atomic systems `/mnt`, `/opt` and `/srv` are links into `/var`), or the root of a share;
+- is a folder that holds, below its top, a main folder, a folder of programs of the PATH rule above or a folder of program data (a disk with
+  the music folder on it, a project with a folder on the `PATH`).
+
+The work folders of File Roller (`.fr-` and six characters, directly in the cache folder, a home folder or `/tmp`, where it puts the files
+taken out of an archive to be dragged) pass whatever the rules above say, apart from hidden names inside them.
+
+A tree of shares (GVfs in `$XDG_RUNTIME_DIR/gvfs` or `~/.gvfs`, kio-fuse in `$XDG_RUNTIME_DIR/kio-fuse-*`) counts only when the table of
+mounts shows it as a FUSE mount of the user at that folder (for GVfs, of type `fuse.gvfsd-fuse`); the folder itself is not touched. Its files and
+folders pass; the tree itself is a place of the system, the root of each share (`<mount>` of GVfs, `<protocol>/<host>` of kio-fuse,
+`smb/<host>/<share>` for SMB) is too wide, and hidden names are refused at any depth. A share of this machine is refused with all it
+holds, as any user and on any port: the share follows links on the other side without showing them, so its paths do not say where they lead,
+and the same files can be dragged from their own folder. It is an sftp share of GVfs, or an sftp, fish or `file` share of kio-fuse, whose
+host is `localhost` or a name below `.localhost`, another name of the loopback address (`localhost4`, `localhost6`, each also with its
+`localdomain`, `ip6-localhost`, `ip6-loopback`), a name of the machine, a loopback or unspecified address (also as `::ffff:a.b.c.d` and in the short forms of inet_aton, `127.1`), or an address of an interface of the machine, read at the
+drag. The names of the machine are compared whole, with no regard to case or to a final dot: the host name, whole and up to its first dot;
+that short name in `.local`; when the host name has no dot, that name in each search domain of `/etc/resolv.conf`; and the names that
+`/etc/hosts` gives to an address of the machine (one of these two files that is not text, or is over 1 MiB, gives no names). The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
+the tree of documents counts when the table of mounts shows `$XDG_RUNTIME_DIR/doc` as a FUSE mount of the user of type `fuse.portal`, and a file
+on its device is a document only below `doc/<id>/` or `doc/by-app/<app>/<id>/` (the folders of the tree itself are places of the system: the portal
+would name for them the folder that holds the file). The actor MUST read the real path from the attribute `user.document-portal.host-path` of the
+node (xdg-desktop-portal 1.19 and later), open it with no link followed, refuse it when it is in the tree of documents again, judge it as any
+other destination, and give it read only. Without that attribute it MUST give nothing. Without a known home folder, name of the user or runtime
+folder it MUST give nothing. A drag that gives nothing for another reason (more than 4096 files, a file deleted, moved or that the user cannot
+read meanwhile, a folder with a portal that cannot pass folders, an error or no answer of the portal) SHOULD also be told in a notification;
+a key that the portal does not know is not. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The
+same key works once when the sender starts the transfer with `autostop` (GTK, Chromium, Qt from 6.12): the first caller that retrieves the
+files ends it. KDE Frameworks starts it without, and ends it when the data of the drag or of the clipboard goes away.
 
 The runtime reports the state of this layer in `doctor`.
 
@@ -3194,9 +3259,12 @@ A request frame is `"PKRQ"`, a version byte (1), a kind byte, a 16-bit length in
 that many bytes. Kind 1 is "open an address" (the payload is the address). Kind 2 is "show a file dialog": the payload is a token of
 the router (4 bytes) and the call of the app (`OpenFile`, `SaveFile` or `SaveFiles` of `org.freedesktop.portal.FileChooser`) as a D-Bus message of at
 most 24 KiB; the actor parses it again and keeps only the options it knows (docs/FILE-CHOOSER.md). Kind 3 (browser for a sign-in) is reserved and
-answered `unsupported` until it is defined; every other kind is `unsupported`, and so is a kind 2 whose payload has no token. A response frame
+answered `unsupported` until it is defined; every kind other than 1, 2 and 4 is `unsupported`, and so is a kind 2 or 4 whose payload has no token. A response frame
 is `"PKRS"`, the version, a status byte (0 done, 1 refused, 2 failed, 3 unsupported, 4 file dialog), a 16-bit length (at most 256, and at most
-60000 for status 4) and printable ASCII text. The actor answers each request of kind 1 with one response, in order. The answer to a file dialog is
+60000 for status 4) and printable ASCII text. Kind 4 is "the files of a drag": the payload is a token of the router and the key of the transfer;
+the answer is the one of a file dialog, in several frames when the files do not fit one: each frame but the last has the code 3 and a part of
+the addresses (at most 64), the last has the code 0, and the router answers the app only after it. The actor serves one drag of a copy at a
+time and at most 20 a minute, apart from the file dialogs. The actor answers each request of kind 1 with one response, in order. The answer to a file dialog is
 status 4, sent when the user has chosen (so out of order), and its text is `<token> <code> [<hex>]`: the token of the request, the code of the
 `Response` (0 done, 1 the user closed the dialog, 2 anything else; the router tells the app 1 with `uris` = an empty list for every code but 0) and, for code 0, the `a{sv}` of the answer in D-Bus encoding as hexadecimal
 digits (the document addresses, and `choices` and `current_filter` when the portal gave them). The router checks the dictionary again. No frame carries a descriptor.
@@ -3434,11 +3502,12 @@ lists the accounts that the ACL lets through, names such an entry as an account 
 `setfacl` fails, the step stops with that error, and the state stays the one of an account without an entry. What the sandbox helper gives to an account with an entry, and what the ACL does not close, is in THREAT-MODEL.md,
 KL-41. The runtime finds the sandbox helper as it finds every program of the system that it runs (THREAT-MODEL.md §2.7), with one more
 folder that is looked in only for the programs of Panpak that root installs, `/usr/libexec/panpak`: the file, not a link, owned by root and
-writable by no other account, in folders with the same properties up to `/`. The stub and `panpak doctor` use the same search. The runtime
+writable by no other account, in that folder, which no other account may write either (not even with the sticky bit), and in folders up to
+`/` that pass the checks of §2.7. The stub and `panpak doctor` use the same search. The runtime
 starts the view of an app with `inner_sandbox` through the sandbox helper only when the file passes, the three profiles are loaded in enforce
 mode (read from `/sys/kernel/security/apparmor/policy/profiles/`), and this account may run the file. Every other app, and that app without
-them, uses `bwrap` of the system. A build for the tests with the feature `test-fake-programs` takes the sandbox helper from the folder of fake
-programs when one is given, as every other program; the build that users run has no such feature (`scripts/check-no-fake-programs.sh`). The
+them, uses `bwrap` of the system. A build for the tests with the feature `test-fake-programs` takes the sandbox helper only from the folder of
+fake programs when one is given, never the installed one; the build that users run has no such feature (`scripts/check-no-fake-programs.sh`). The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`mktemp`, `head`, `sha256sum`, `install`,
 `chown`, `stat`, `getfacl`, `setfacl`, `mv`, `rm`, `apparmor_parser`). One password covers its steps because `pkexec` runs one program,

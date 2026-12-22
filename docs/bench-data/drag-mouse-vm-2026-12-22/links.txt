@@ -1,0 +1,30 @@
+== 0. 2026-12-21T22:57:58Z, Fedora Linux 45.20261119.1 (Silverblue), xdg-desktop-portal-1.22.1-2.fc45.x86_64 gvfs-1.62.0-4.fc45.x86_64 flatpak-1.19.0^really1.18.4-1.fc45.x86_64 , load 0.20 0.34 0.16
+   runtime 2: 9293ec6a03815b5e; share mounts: sftp:host=localhost sftp:host=sftpbox.local,port=2222,user=remote 
+   running stub: /var/home/<user>/.local/share/panpak/runtimes/2/panpak-stub 9293ec6a03815b5e
+   running stub: /var/home/<user>/.local/share/panpak/runtimes/2/panpak-stub 9293ec6a03815b5e
+   the remote account, seen on the share: .secret.txt .ssh shared 
+== 1. Panpak app: the folder shared of the container, dragged
+   RetrieveFiles: (['/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared'],)
+   lists it: document.txt sub 
+   reads document.txt: Document in the share of the container.
+   makes a link to /home/remote/.secret.txt: ln: failed to create symbolic link '/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared/p-absolute': Input/output error
+   makes a link to ../.secret.txt: ln: failed to create symbolic link '/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared/p-relative': Input/output error
+   reads through the absolute link: SECRET OF THE REMOTE ACCOUNT (hidden file outside the shared folder)
+   reads through the relative link: SECRET OF THE REMOTE ACCOUNT (hidden file outside the shared folder)
+   makes a link to the folder .ssh and lists it: ln: failed to create symbolic link '/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared/p-ssh': Input/output error 
+   in the container: p-absolute -> /home/remote/.secret.txt;p-relative -> ../.secret.txt;p-ssh -> /home/remote/.ssh;
+== 2. Flatpak app (Decibels): the same folder, dragged
+   RetrieveFiles: (['/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared'],)|
+   lists it: document.txt p-absolute p-relative p-ssh sub 
+   reads document.txt: Document in the share of the container.
+   makes a link to /home/remote/.secret.txt: ln: failed to create symbolic link '/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared/f-absolute': Input/output error
+   makes a link to ../.secret.txt: ln: failed to create symbolic link '/run/user/1000/doc/UME3MSaP8YQg3Ar0hmUnLA/shared/f-relative': Input/output error
+   reads through the absolute link: SECRET OF THE REMOTE ACCOUNT (hidden file outside the shared folder)
+   reads through the relative link: SECRET OF THE REMOTE ACCOUNT (hidden file outside the shared folder)
+   reads through the link the Panpak app made: SECRET OF THE REMOTE ACCOUNT (hidden file outside the shared folder)
+   in the container: f-absolute -> /home/remote/.secret.txt;f-relative -> ../.secret.txt;p-absolute -> /home/remote/.secret.txt;p-relative -> ../.secret.txt;p-ssh -> /home/remote/.ssh;
+== 3. Panpak app: a file and the share root of this machine (sftp to localhost), dragged
+   sftp:host=localhost/var/home/<user>/panpak-bench/test/test.txt: rc=1 panpak: drag: Drop Probe A cannot receive /run/user/1000/gvfs/sftp:host=localhost/var/home/<user>/panpak-bench/test/test.txt: it is on a network share of this same computer. Drag or paste it from its own folder instead.|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the dragged file
+   sftp:host=localhost/var/home/<user>/panpak-bench/test/folder: rc=1 panpak: drag: Drop Probe A cannot receive /run/user/1000/gvfs/sftp:host=localhost/var/home/<user>/panpak-bench/test/folder: it is on a network share of this same computer. Drag or paste it from its own folder instead.|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the dragged files
+   sftp:host=sftpbox.local,port=2222,user=remote: rc=1 panpak: drag: Drop Probe A cannot receive all of /run/user/1000/gvfs/sftp:host=sftpbox.local,port=2222,user=remote: it holds far more than one task needs. Drag or paste only the files or folders it needs.|Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: the dragged files could not be give
+   notifications sent by the runtime: see the screen; journal lines:

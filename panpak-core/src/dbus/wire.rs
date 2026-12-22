@@ -10,6 +10,19 @@
 
 use anyhow::{bail, ensure, Result};
 
+/// A message has an array with more elements than the limit (`Limits::max_array_elems`). A type of its own, so that a caller can tell the user
+/// why a long answer was refused.
+#[derive(Debug)]
+pub struct TooManyElements;
+
+impl std::fmt::Display for TooManyElements {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("array with more elements than the limit")
+    }
+}
+
+impl std::error::Error for TooManyElements {}
+
 /// Limits applied while reading. The defaults are far below the protocol maximum (128 MiB).
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -469,10 +482,9 @@ impl<'a> Reader<'a> {
                     end.ok_or_else(|| anyhow::anyhow!("array runs past the end of the message"))?;
                 let mut items = Vec::new();
                 while self.pos < end {
-                    ensure!(
-                        items.len() < self.lim.max_array_elems,
-                        "array with more elements than the limit"
-                    );
+                    if items.len() >= self.lim.max_array_elems {
+                        return Err(TooManyElements.into());
+                    }
                     items.push(self.value(elem, depth + 1)?);
                 }
                 ensure!(

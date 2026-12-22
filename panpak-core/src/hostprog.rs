@@ -119,9 +119,15 @@ pub fn panpak_program(name: &str) -> Place {
     place_in(Path::new(PANPAK_PROGRAMS_DIR), name, 0, None)
 }
 
-/// [`panpak_program`] with the folder, the owner and the top of the check of the folders as parameters (the tests).
+/// [`panpak_program`] with the folder, the owner and the top of the check of the folders as parameters (the tests). The folder that holds the
+/// program may not be writable by others at all, not even with the sticky bit: there another account could put a hard link to another file
+/// of root under the name of the program while it is missing.
 pub(crate) fn place_in(dir: &Path, name: &str, owner: u32, top: Option<&Path>) -> Place {
     if !plain(name) {
+        return Place::Missing;
+    }
+    let own_dir = std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && m.mode() & 0o022 == 0);
+    if !own_dir {
         return Place::Missing;
     }
     let p = dir.join(name);
@@ -405,10 +411,21 @@ mod tests {
                 .unwrap();
             assert_eq!(place_in(&base, "sandbox-helper", 0, None), Place::Missing);
             let real_base = base.canonicalize().unwrap();
+            std::fs::set_permissions(&real_base, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert_eq!(
                 place_in(&real_base, "sandbox-helper", uid(), Some(&real_base)),
                 Place::Found(mine)
             );
+            // The folder of the program writable by others, even with the sticky bit: never.
+            for mode in [0o1777, 0o1775, 0o775] {
+                std::fs::set_permissions(&real_base, std::fs::Permissions::from_mode(mode))
+                    .unwrap();
+                assert_eq!(
+                    place_in(&real_base, "sandbox-helper", uid(), Some(&real_base)),
+                    Place::Missing,
+                    "{mode:o}"
+                );
+            }
             let _ = std::fs::remove_dir_all(&base);
         }
         // A folder of root that this account cannot enter: hidden, not missing (`/root` on the usual systems; nothing to check elsewhere).
