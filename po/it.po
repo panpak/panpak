@@ -5,6 +5,9 @@ msgstr ""
 "Language: it\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it."
+msgstr "Un file o una cartella che trascini sull'app le viene dato fino alla fine della sessione, e l'app può modificarlo se puoi farlo tu. In alcuni gestori di file, come File di GNOME, un file che copi può arrivarle allo stesso modo mentre è in primo piano, anche se non lo incolli."
+
 msgid "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file."
 msgstr "Un file che apri con questa app (Apri con, un doppio clic, la riga di comando) le viene dato, e solo quel file."
 
@@ -40,6 +43,9 @@ msgstr "Connettersi alla rete sulle porte {subject}"
 
 msgid "Full isolation"
 msgstr "Isolamento completo"
+
+msgid "Get the files you drag onto it"
+msgstr "Ricevere i file che trascini su di essa"
 
 msgid "High risk"
 msgstr "Rischio alto"
@@ -124,6 +130,9 @@ msgstr "Panpak non è riuscito a ritirare i file dati a {name} ({why}). Non è s
 
 msgid "Panpak: app removed"
 msgstr "Panpak: app rimossa"
+
+msgid "Panpak blocked the files"
+msgstr "Panpak ha bloccato i file"
 
 msgid "Panpak: nothing was removed"
 msgstr "Panpak: non è stato rimosso nulla"
@@ -286,6 +295,69 @@ msgstr "La protezione delle pagine web di {name} non è attiva. Per attivarla, P
 
 msgid "Start without protection"
 msgstr "Avvia senza protezione"
+
+msgid "{name} cannot receive {place}: it is part of the system."
+msgstr "{name} non può ricevere {place}: è una parte del sistema."
+
+msgid "{name} cannot receive {place}: it is hidden or inside a hidden folder, where settings and keys are often kept."
+msgstr "{name} non può ricevere {place}: è un elemento nascosto o sta in una cartella nascosta, dove spesso ci sono impostazioni e chiavi."
+
+msgid "{name} cannot receive {place}: programs keep their settings and data there."
+msgstr "{name} non può ricevere {place}: lì i programmi tengono impostazioni e dati."
+
+msgid "{name} cannot receive {place}: it is in a folder of programs that your system runs."
+msgstr "{name} non può ricevere {place}: è in una cartella di programmi che il sistema esegue."
+
+msgid "{name} cannot receive your whole home folder, or a folder that contains it."
+msgstr "{name} non può ricevere l'intera cartella home, né una cartella che la contiene."
+
+msgid "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr "{name} non può ricevere l'intera cartella {folder}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
+msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
+msgstr "{name} non può ricevere tutto {place}: contiene molto più di quanto serve. Trascina o incolla solo i file o le cartelle che le servono."
+
+msgid "{name} cannot receive all of {place}: it holds {inner}. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
+msgstr "{name} non può ricevere tutto {place}: contiene {inner}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
+
+msgid "{name} cannot receive {place}: it is on a network share of this same computer. Drag or paste it from its own folder instead."
+msgstr "{name} non può ricevere {place}: è in una condivisione di rete di questo stesso computer. Trascinalo o incollalo dalla sua cartella."
+
+msgid "{name} cannot receive {place}: it was replaced by a link while it was being passed, and the link could lead to another file."
+msgstr "{name} non può ricevere {place}: è stato sostituito da un collegamento mentre veniva passato, e il collegamento potrebbe portare a un altro file."
+
+msgid "{name} cannot receive {place}: it was shared through the document portal, and this version of the portal does not say which real file it is."
+msgstr "{name} non può ricevere {place}: è stato condiviso tramite il portale dei documenti, e questa versione del portale non dice a quale file vero corrisponde."
+
+msgid "{name} did not receive the files: {reason}."
+msgstr "{name} non ha ricevuto i file: {reason}."
+
+msgid "Panpak cannot find your home folder"
+msgstr "Panpak non trova la tua cartella home"
+
+msgid "Panpak cannot find your user name"
+msgstr "Panpak non trova il tuo nome utente"
+
+msgid "Panpak cannot find the folder of your session"
+msgstr "Panpak non trova la cartella della tua sessione"
+
+msgid "there are more than 4096 of them"
+msgstr "sono più di 4096"
+
+msgid "the document portal of this system cannot pass folders"
+msgstr "il portale dei documenti di questo sistema non può passare cartelle"
+
+msgid "the file no longer exists"
+msgstr "il file non esiste più"
+
+msgid "the document portal did not answer"
+msgstr "il portale dei documenti non ha risposto"
+
+msgid "Panpak cannot open one of the files"
+msgstr "Panpak non riesce ad aprire uno dei file"
+
+msgid "one of the files was moved while it was being passed"
+msgstr "uno dei file è stato spostato mentre veniva passato"
 
 msgid "{name} started without its web page protection, for this start only."
 msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."

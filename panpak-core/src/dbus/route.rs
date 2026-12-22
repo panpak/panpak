@@ -47,6 +47,14 @@ const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 pub const REGISTRY_IFACE: &str = "org.freedesktop.host.portal.Registry";
 pub const OPENURI_IFACE: &str = "org.freedesktop.portal.OpenURI";
 const REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
+/// The object of the document portal, for the files of a drag and drop.
+const DOCUMENTS_PATH: &str = "/org/freedesktop/portal/documents";
+const FILE_TRANSFER_IFACE: &str = "org.freedesktop.portal.FileTransfer";
+/// The owner the router gives for the document portal's name: the proxy does not show the real one, and only `RetrieveFiles` is served, by the
+/// router (a toolkit that resolves the name sends its calls to this one).
+const DOCUMENTS_OWNER: &str = ":panpak.documents";
+/// Drags whose files wait for the actor, for one connection.
+const MAX_RETRIEVALS: usize = 4;
 pub const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 
 /// Largest message the router passes (the protocol allows 128 MiB; apps do not send more than a few MiB on the session bus).
@@ -170,6 +178,12 @@ pub enum Out<F> {
         client: ClientId,
         token: u64,
         call: Vec<u8>,
+    },
+    /// Hand the key of a drag to the actor, which retrieves its files on the host and shares them with the app; answer with `choose_done(token, ...)`.
+    Retrieve {
+        client: ClientId,
+        token: u64,
+        key: String,
     },
     /// End this connection (the app sent something that is not D-Bus, or too much).
     Close(ClientId, String),
@@ -377,6 +391,12 @@ struct Client {
     creating: std::collections::BTreeMap<u32, bool>,
 }
 
+/// The key of a transfer of the document portal: from xdg-desktop-portal 1.22.1, 16 random bytes in base64 with `_` for `+` and `/`; before, a
+/// number in decimal digits. Both are short words of letters, digits and `_`.
+pub fn key_shape_ok(k: &str) -> bool {
+    !k.is_empty() && k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 /// A path where the input method portals keep their input contexts.
 fn context_path(p: &str) -> bool {
     p.starts_with(IBUS_CONTEXTS)
@@ -404,6 +424,8 @@ pub struct Router<F> {
     opens: HashMap<u64, (ClientId, u32, String)>,
     /// File dialogs waiting for the user: the connection, and the handle the app was given.
     choosers: HashMap<u64, (ClientId, String)>,
+    /// `RetrieveFiles` calls waiting for the actor: the connection, the call to answer, and the paths of the parts that came.
+    retrievals: HashMap<u64, (ClientId, Message, Vec<Value>)>,
     /// Calls to a closed portal interface that wait for the answer to `Register`.
     held: HashMap<ClientId, Vec<Msg<F>>>,
     next_client: ClientId,
@@ -434,6 +456,7 @@ impl<F> Router<F> {
             names: HashMap::new(),
             opens: HashMap::new(),
             choosers: HashMap::new(),
+            retrievals: HashMap::new(),
             held: HashMap::new(),
             next_client: 1,
             next_token: 1,
@@ -841,6 +864,7 @@ impl<F> Router<F> {
             }
         }
         self.opens.retain(|_, (id, _, _)| *id != c);
+        self.retrievals.retain(|_, (id, _, _)| *id != c);
         self.held.remove(&c);
         outs
     }
@@ -1235,6 +1259,13 @@ impl<F> Router<F> {
                     self.choose(c, &h, &msg, &mut outs);
                     return outs;
                 }
+                if self.cfg.file_chooser.is_some()
+                    && iface == FILE_TRANSFER_IFACE
+                    && matches!(dest.as_deref(), Some(DOCUMENTS | DOCUMENTS_OWNER))
+                {
+                    self.retrieve(c, &h, &msg, &mut outs);
+                    return outs;
+                }
                 if iface == REQUEST_IFACE && m.member.as_deref() == Some("Close") {
                     if let Some(path) = m.path.as_deref() {
                         if self.close_chooser(c, &m, path, &mut outs) {
@@ -1392,6 +1423,21 @@ impl<F> Router<F> {
                 let Some(name) = s(0) else {
                     return self.bad_args(c, m, outs);
                 };
+                // The document portal, for the files of a drag: there when the runtime serves its `RetrieveFiles` (the proxy hides the real name).
+                if name == DOCUMENTS
+                    && self.cfg.file_chooser.is_some()
+                    && member != "ListQueuedOwners"
+                {
+                    let (sig, body) = match member {
+                        "GetNameOwner" => ("s", vec![Value::str(DOCUMENTS_OWNER)]),
+                        "NameHasOwner" => ("b", vec![Value::Bool(true)]),
+                        _ => ("u", vec![Value::U32(2)]), // already running
+                    };
+                    if let Some(raw) = self.reply_msg(c, m, sig, body) {
+                        outs.push(app(c, raw));
+                    }
+                    return;
+                }
                 if self.names.contains_key(&name) {
                     let reply = match member {
                         "GetNameOwner" => self
@@ -1573,7 +1619,11 @@ impl<F> Router<F> {
         // A call with no interface field is dispatched by member name: it is as closed as the interfaces are (the bus daemon excepted).
         let portal_call =
             iface.starts_with(PORTAL_IFACE_PREFIX) || (iface.is_empty() && dest != Some(BUS));
-        if !portal_call || OPEN_WITHOUT_IDENTITY.contains(&iface) || dest == Some(DOCUMENTS) {
+        if !portal_call
+            || OPEN_WITHOUT_IDENTITY.contains(&iface)
+            || dest == Some(DOCUMENTS)
+            || dest == Some(DOCUMENTS_OWNER)
+        {
             return Gate::Pass;
         }
         if dest.is_some_and(|d| self.names.contains_key(d) || self.by_unique.contains_key(d)) {
@@ -1893,6 +1943,129 @@ impl<F> Router<F> {
         });
     }
 
+    // ---- FileTransfer (drag and drop) ------------------------------------------------------------------------------------
+
+    /// A call of `FileTransfer` to the document portal. Only `RetrieveFiles` on its object is served: the key is checked for its shape and handed to the
+    /// actor, which retrieves the files on the host and shares them with the app; the answer comes in `choose_done`. Everything else is refused here:
+    /// `StartTransfer` and `AddFiles` would let the app hand files to other apps.
+    fn retrieve(&mut self, c: ClientId, h: &Head, msg: &Msg<F>, outs: &mut Vec<Out<F>>) {
+        let m = &h.msg;
+        let refuse = |r: &mut Self, outs: &mut Vec<Out<F>>, text: &str| {
+            if let Some(raw) = r.error_msg(c, m, "org.freedesktop.DBus.Error.AccessDenied", text) {
+                outs.push(app(c, raw));
+            }
+        };
+        if m.interface.as_deref() != Some(FILE_TRANSFER_IFACE)
+            || m.member.as_deref() != Some("RetrieveFiles")
+            || m.path.as_deref() != Some(DOCUMENTS_PATH)
+        {
+            refuse(
+                self,
+                outs,
+                "only RetrieveFiles of the document portal is available here",
+            );
+            outs.push(Out::Log(format!(
+                "a call to the document portal refused: {}.{}",
+                m.interface.as_deref().unwrap_or(""),
+                m.member.as_deref().unwrap_or("")
+            )));
+            return;
+        }
+        let key = match parse_message(&msg.raw, msg.fds.len(), &self.lim) {
+            Ok(f) if f.signature == "sa{sv}" && msg.fds.is_empty() && msg.raw.len() <= 4096 => {
+                match f.body.first() {
+                    Some(Value::Str(k)) if key_shape_ok(k) => Some(k.clone()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let Some(key) = key else {
+            refuse(self, outs, "RetrieveFiles takes (key, options)");
+            return;
+        };
+        let waiting = self.retrievals.values().filter(|(x, _, _)| *x == c).count();
+        if waiting >= MAX_RETRIEVALS {
+            refuse(self, outs, "too many drags are waiting for their files");
+            return;
+        }
+        let t = self.next_token;
+        self.next_token += 1;
+        self.retrievals.insert(t, (c, m.clone(), Vec::new()));
+        outs.push(Out::Retrieve {
+            client: c,
+            token: t,
+            key,
+        });
+    }
+
+    /// The actor answered a `RetrieveFiles`: a part of the paths the app reaches (`PART`, more follow), the last part (0), or an error.
+    fn retrieve_done(&mut self, token: u64, code: u32, dict: Option<Value>) -> Vec<Out<F>> {
+        let mut outs = Vec::new();
+        let paths: Option<Vec<Value>> = match (
+            code,
+            dict.as_ref()
+                .and_then(crate::filechooser::check_result_dict),
+        ) {
+            (0 | crate::filechooser::PART, Some(Value::Array(_, entries))) => {
+                entries.iter().find_map(|e| match e {
+                    Value::Entry(k, v) if matches!(&**k, Value::Str(k) if k == "uris") => {
+                        match &**v {
+                            Value::Variant(inner) => match &**inner {
+                                Value::Array(_, items) => items
+                                    .iter()
+                                    .map(|i| match i {
+                                        Value::Str(u) => crate::filechooser::file_uri_to_path(u)
+                                            .ok()
+                                            .and_then(|p| p.to_str().map(Value::str)),
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => None,
+                            },
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        };
+        let more = code == crate::filechooser::PART;
+        let full = match (paths, self.retrievals.get_mut(&token)) {
+            (Some(p), Some((_, _, got)))
+                if got.len() + p.len() <= crate::chooserhost::MAX_DROP_FILES =>
+            {
+                got.extend(p);
+                if more {
+                    return outs;
+                }
+                true
+            }
+            (_, None) => return outs,
+            _ => false,
+        };
+        let Some((c, m, got)) = self.retrievals.remove(&token) else {
+            return outs;
+        };
+        if !self.clients.contains_key(&c) {
+            return outs;
+        }
+        if full && !got.is_empty() {
+            if let Some(raw) = self.reply_msg(c, &m, "as", vec![Value::Array("s".into(), got)]) {
+                outs.push(app(c, raw));
+            }
+        } else if let Some(raw) = self.error_msg(
+            c,
+            &m,
+            "org.freedesktop.DBus.Error.AccessDenied",
+            "the dragged files could not be given to the app",
+        ) {
+            outs.push(app(c, raw));
+        }
+        self.number_up(outs)
+    }
+
     fn response_signal(
         &mut self,
         c: ClientId,
@@ -1982,6 +2155,9 @@ impl<F> Router<F> {
     /// docs/FILE-CHOOSER.md section 5), and with the key they treat 1 and 2 alike as "dismissed". The reason is in the log of the runtime and in a notification, not in the answer. A result for a dialog that was closed
     /// by the app, or whose connection is gone, is dropped.
     pub fn choose_done(&mut self, token: u64, code: u32, dict: Option<Value>) -> Vec<Out<F>> {
+        if self.retrievals.contains_key(&token) {
+            return self.retrieve_done(token, code, dict);
+        }
         let mut outs = Vec::new();
         let Some((c, handle)) = self.choosers.remove(&token) else {
             return outs;
@@ -4312,5 +4488,204 @@ mod tests {
             40
         ));
         assert_eq!(ups(&r.from_app(b, msg(get(41, &path(501)))), b).len(), 1);
+    }
+
+    // ---- drag and drop ----
+
+    fn retrieve_call(serial: u32, dest: &str, member: &str, key: &str) -> Vec<u8> {
+        call(
+            serial,
+            dest,
+            DOCUMENTS_PATH,
+            FILE_TRANSFER_IFACE,
+            member,
+            "sa{sv}",
+            vec![Value::str(key), Value::Array("{sv}".into(), vec![])],
+        )
+    }
+
+    fn retrieves(outs: &[Out<()>]) -> Vec<(u64, String)> {
+        outs.iter()
+            .filter_map(|o| match o {
+                Out::Retrieve { token, key, .. } => Some((*token, key.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_document_portal_is_there_for_a_drag_only_when_the_dialog_is_served() {
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        let outs = r.from_app(
+            c,
+            msg(bus_call(
+                30,
+                "NameHasOwner",
+                "s",
+                vec![Value::str(DOCUMENTS)],
+            )),
+        );
+        assert!(ups(&outs, c).is_empty());
+        assert_eq!(apps(&outs, c)[0].body, vec![Value::Bool(true)]);
+        let outs = r.from_app(
+            c,
+            msg(bus_call(
+                31,
+                "GetNameOwner",
+                "s",
+                vec![Value::str(DOCUMENTS)],
+            )),
+        );
+        assert_eq!(apps(&outs, c)[0].body, vec![Value::str(DOCUMENTS_OWNER)]);
+        // Without the document portal the question goes to the host (where the proxy hides the name).
+        let mut r = R::new(Config {
+            file_chooser: None,
+            ..config()
+        });
+        let c = connect(&mut r, 6);
+        let outs = r.from_app(
+            c,
+            msg(bus_call(
+                30,
+                "NameHasOwner",
+                "s",
+                vec![Value::str(DOCUMENTS)],
+            )),
+        );
+        assert_eq!(ups(&outs, c).len(), 1);
+    }
+
+    #[test]
+    fn retrieve_files_goes_to_the_actor_and_its_paths_come_back() {
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        for (serial, dest) in [(40, DOCUMENTS), (41, DOCUMENTS_OWNER)] {
+            let outs = r.from_app(
+                c,
+                msg(retrieve_call(serial, dest, "RetrieveFiles", "AbC_12")),
+            );
+            assert!(ups(&outs, c).is_empty(), "{dest}");
+            let got = retrieves(&outs);
+            assert_eq!(got.len(), 1);
+            assert_eq!(got[0].1, "AbC_12");
+            let outs = r.choose_done(
+                got[0].0,
+                0,
+                Some(dict(&["file:///run/user/1000/doc/ab12/a%20b.txt"])),
+            );
+            let reply = &apps(&outs, c)[0];
+            assert_eq!(reply.reply_serial, Some(serial));
+            assert_eq!(
+                reply.body,
+                vec![Value::Array(
+                    "s".into(),
+                    vec![Value::str("/run/user/1000/doc/ab12/a b.txt")]
+                )]
+            );
+        }
+        // The actor could not give the files: an error, not an empty list.
+        let outs = r.from_app(c, msg(retrieve_call(42, DOCUMENTS, "RetrieveFiles", "k")));
+        let t = retrieves(&outs)[0].0;
+        let outs = r.choose_done(t, 2, None);
+        assert_eq!(apps(&outs, c)[0].kind, ERROR);
+    }
+
+    #[test]
+    fn only_retrieve_files_of_the_document_portal_is_served() {
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        for (serial, member, key) in [
+            (50, "StartTransfer", "k"),
+            (51, "AddFiles", "k"),
+            (52, "StopTransfer", "k"),
+            (53, "RetrieveFiles", "a/b"),
+            (54, "RetrieveFiles", ""),
+            (55, "RetrieveFiles", &"k".repeat(65)),
+        ] {
+            let outs = r.from_app(c, msg(retrieve_call(serial, DOCUMENTS, member, key)));
+            assert!(retrieves(&outs).is_empty(), "{member} {key}");
+            assert!(ups(&outs, c).is_empty(), "{member} {key}");
+            assert_eq!(apps(&outs, c)[0].kind, ERROR, "{member} {key}");
+        }
+        // Another interface of the document portal goes its old way: to the host, where the proxy decides.
+        let outs = r.from_app(
+            c,
+            msg(call(
+                56,
+                DOCUMENTS,
+                DOCUMENTS_PATH,
+                "org.freedesktop.portal.Documents",
+                "Add",
+                "s",
+                vec![Value::str("x")],
+            )),
+        );
+        assert_eq!(ups(&outs, c).len(), 1);
+        assert!(retrieves(&outs).is_empty());
+    }
+
+    #[test]
+    fn a_connection_has_few_drags_waiting() {
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        for i in 0..MAX_RETRIEVALS as u32 {
+            let outs = r.from_app(
+                c,
+                msg(retrieve_call(60 + i, DOCUMENTS, "RetrieveFiles", "k")),
+            );
+            assert_eq!(retrieves(&outs).len(), 1);
+        }
+        let outs = r.from_app(c, msg(retrieve_call(70, DOCUMENTS, "RetrieveFiles", "k")));
+        assert!(retrieves(&outs).is_empty());
+        assert_eq!(apps(&outs, c)[0].kind, ERROR);
+    }
+
+    #[test]
+    fn the_files_of_a_drag_come_in_parts_and_have_a_ceiling() {
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        let outs = r.from_app(c, msg(retrieve_call(80, DOCUMENTS, "RetrieveFiles", "k")));
+        let t = retrieves(&outs)[0].0;
+        let part = |n: usize, from: usize| {
+            dict(
+                &(from..from + n)
+                    .map(|i| format!("file:///run/user/1000/doc/d{i}/f{i}"))
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        // Parts give nothing to the app; the last one gives every path, in order.
+        assert!(apps(
+            &r.choose_done(t, crate::filechooser::PART, Some(part(64, 0))),
+            c
+        )
+        .is_empty());
+        assert!(apps(
+            &r.choose_done(t, crate::filechooser::PART, Some(part(64, 64))),
+            c
+        )
+        .is_empty());
+        let outs = r.choose_done(t, 0, Some(part(3, 128)));
+        let Value::Array(_, got) = &apps(&outs, c)[0].body[0] else {
+            panic!("not a list")
+        };
+        assert_eq!(got.len(), 131);
+        assert_eq!(got[130], Value::str("/run/user/1000/doc/d130/f130"));
+        // More than the ceiling: an error, and the parts after it are dropped.
+        let outs = r.from_app(c, msg(retrieve_call(81, DOCUMENTS, "RetrieveFiles", "k")));
+        let t = retrieves(&outs)[0].0;
+        let mut seen = Vec::new();
+        for k in 0..crate::chooserhost::MAX_DROP_FILES / 64 + 1 {
+            seen.extend(apps(
+                &r.choose_done(t, crate::filechooser::PART, Some(part(64, k * 64))),
+                c,
+            ));
+        }
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].kind, ERROR);
+        assert!(apps(&r.choose_done(t, 0, Some(part(1, 0))), c).is_empty());
     }
 }

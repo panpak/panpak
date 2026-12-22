@@ -560,6 +560,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let file_chooser = req.runtime_dir.join("doc/by-app").is_dir().then_some(4);
     let chooser_ctx = file_chooser.map(|_| panpak_core::chooserhost::HostCtx {
         app_id: format!("panpak.{}", man.app.id),
+        app_name: man.app.name.clone(),
         runtime_dir: req.runtime_dir.to_string_lossy().into_owned(),
         writable_roots: req.writable_roots.clone(),
         granted: req.granted.clone(),

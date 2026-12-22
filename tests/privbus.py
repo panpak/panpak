@@ -25,7 +25,9 @@ Regression tests of the findings of docs/SOURCE-BUILD.md section 4 and docs/PRIV
 """
 import json
 import signal
+import socket
 import os
+import pwd
 from pathlib import Path
 import shutil
 import tempfile
@@ -308,6 +310,60 @@ elif mode == "args":
             res["wrote"] = True
     except OSError as e:
         res["io_error"] = str(e)[:100]
+elif mode == "drag":
+    # The files of a drag, as a toolkit takes them: is the document portal there, then RetrieveFiles with the key the drop gave (argv[4], "k:<key>");
+    # each file is read, and written when argv[5] has a text. Then the calls that start a drag, which the app must not make.
+    key, text = sys.argv[4][2:], sys.argv[5] if len(sys.argv) > 5 else ""
+    D, DP, FT = "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.FileTransfer"
+    res["has_owner"] = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", (D,), "(s)")
+    res["owner"] = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", (D,), "(s)")
+    try:
+        r = c.call_sync(D, DP, FT, "RetrieveFiles", GLib.Variant("(sa{sv})", (key, {})), GLib.VariantType("(as)"), Gio.DBusCallFlags.NONE, 30000, None)
+        paths = r.unpack()[0]
+        res["count"] = len(paths)
+        res["paths"] = paths[:3]
+        res["in_doc_folder"] = all(x.startswith(os.environ["XDG_RUNTIME_DIR"] + "/doc/") for x in paths)
+        first = paths[0]
+        if os.path.isdir(first):
+            res["listing"] = sorted(os.listdir(first))[:5]
+            target = os.path.join(first, "new.txt")
+        else:
+            res["content"] = open(first).read()[:100]
+            res["last"] = open(paths[-1]).read()[:100]
+            target = first
+        if text:
+            try:
+                with open(target, "a") as f:
+                    f.write(text)
+                res["wrote"] = True
+            except OSError as e:
+                res["write_error"] = (e.strerror or str(e))[:60]
+    except GLib.Error as e:
+        res["error"] = e.message[:160]
+    res["start"] = call(D, DP, FT, "StartTransfer", ({},), "(a{sv})")
+    res["stop"] = call(D, DP, FT, "StopTransfer", (key,), "(s)")
+    # The methods that name or list documents (the identifiers the portal makes), and those that add one: none reaches the portal from the app.
+    DI = "org.freedesktop.portal.Documents"
+
+    def call_fd(member, args, sig):
+        fds = Gio.UnixFDList.new()
+        fd = os.open("/etc/hostname", os.O_RDONLY)
+        fds.append(fd)
+        os.close(fd)
+        try:
+            c.call_with_unix_fd_list_sync(D, DP, DI, member, GLib.Variant(sig, args), None, Gio.DBusCallFlags.NONE, 3000, fds, None)
+            return "ok"
+        except GLib.Error as e:
+            return "error " + e.message[:120]
+    res["documents_calls"] = {
+        "Add": call_fd("Add", (0, True, False), "(hbb)"),
+        "AddNamed": call_fd("AddNamed", (0, "x", True, False), "(hsbb)"),
+        "AddFull": call_fd("AddFull", ([0], 0, "", []), "(ahusas)"),
+        "List": call(D, DP, DI, "List", ("",), "(s)"),
+        "Lookup": call(D, DP, DI, "Lookup", ("/etc/hostname",), "(s)"),
+        "Info": call(D, DP, DI, "Info", ("0",), "(s)"),
+        "GetMountPoint": call(D, DP, DI, "GetMountPoint", (), "()"),
+    }
 elif mode == "lat":
     # Round trips: Settings.ReadOne at the portal (through the router and the proxy) and Peer.Ping to a name of the app itself (answered by the router).
     request_name(name, 4)
@@ -829,6 +885,383 @@ def scenario_dialog(lab):
     print('D   the file dialog: open, close, save and a refused link, through the real portal and the document folder (a link to an ordinary file is followed, one to a hidden place is refused); remove takes the grants back: ok')
 
 
+SENDER = r'''
+# A file manager that starts a drag, as GTK 4 and Qt 6.12 do: StartTransfer (writable, autostop), AddFiles in groups of 16 descriptors; then it keeps its
+# connection (the portal ends a transfer whose sender is gone) until its standard input closes. Prints the key. argv: writable (0 or 1), the paths.
+import os, sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+N, P, I = "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.FileTransfer"
+opts = {"writable": GLib.Variant("b", sys.argv[1] == "1"), "autostop": GLib.Variant("b", True)}
+key = bus.call_sync(N, P, I, "StartTransfer", GLib.Variant("(a{sv})", (opts,)), GLib.VariantType("(s)"), 0, 10000, None).unpack()[0]
+paths = sys.argv[2:]
+for i in range(0, len(paths), 16):
+    fdl, idx = Gio.UnixFDList(), []
+    for p in paths[i:i + 16]:
+        fd = os.open(p, os.O_PATH | os.O_CLOEXEC)
+        idx.append(fdl.append(fd))
+        os.close(fd)
+    bus.call_with_unix_fd_list_sync(N, P, I, "AddFiles", GLib.Variant("(saha{sv})", (key, idx, {})), None, 0, 10000, fdl, None)
+print(key, flush=True)
+sys.stdin.read()
+'''
+
+
+DOC_ADD = r'''
+# Make a document of the portal for a file, as an app of Flatpak holds one: Documents.Add from the host. Prints the id. argv: the path.
+import os, sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+fdl = Gio.UnixFDList()
+fd = os.open(sys.argv[1], os.O_PATH | os.O_CLOEXEC)
+idx = fdl.append(fd)
+os.close(fd)
+r, _ = bus.call_with_unix_fd_list_sync("org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.Documents", "Add",
+                                       GLib.Variant("(hbb)", (idx, True, False)), GLib.VariantType("(s)"), 0, 10000, fdl, None)
+print(r.unpack()[0], flush=True)
+'''
+
+
+def scenario_drag(lab):
+    """G: files dropped on the app (drag and drop): a sender as GTK starts the transfer on the host, the app retrieves the files through the router and the actor."""
+    rt = Path(lab.sess.rt)
+    lab.sess.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.StartServiceByName', 'org.freedesktop.portal.Documents', '0')
+    for _ in range(100):
+        if (rt / 'doc/by-app').is_dir():
+            break
+        time.sleep(0.1)
+    if not (rt / 'doc/by-app').is_dir():
+        return print('G   the document portal has no FUSE folder here: skipped')
+    app = 'org.panpaktest.Drop'
+    lab.install(app)
+    src = lab.home / 'Dragged'
+    (src / 'folder').mkdir(parents=True, exist_ok=True)
+    (src / 'a.txt').write_text('dragged from the host\n')
+    (src / 'ro.txt').write_text('read only for the user\n')
+    (src / 'ro.txt').chmod(0o444)
+    (src / 'b.txt').write_text('sent read only\n')
+    (src / 'folder' / 'inside.txt').write_text('in a folder\n')
+    many = src / 'many'
+    many.mkdir(exist_ok=True)
+    for i in range(300):
+        (many / f'f{i:03}.txt').write_text(f'file {i}\n')
+    sender_py = lab.work / 'sender.py'
+    sender_py.write_text(SENDER)
+
+    def drag(writable, *paths):
+        p = subprocess.Popen([sys.executable, '-I', str(sender_py), '1' if writable else '0', *map(str, paths)], env=lab.env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        key = p.stdout.readline().strip()
+        need(key, f'G: the sender gave no key: {p.stderr.read() if p.poll() is not None else "still running"}')
+        return p, key
+
+    def end(p):
+        p.stdin.close()
+        p.wait(timeout=10)
+
+    # One file outside the view: the app gets a path in its document folder, reads the file and, since the user can write it, saves into it (as an
+    # app of Flatpak may with a drag of GTK or Qt 6.12; the portal does not tell the runtime what the transfer asked, THREAT-MODEL.md).
+    p, key = drag(True, src / 'a.txt')
+    # The shape of the key says which portal this is: decimal digits before xdg-desktop-portal 1.22.1, 22 characters of base64 from it (THREAT-MODEL.md KL-7).
+    print(f'G   the key of a drag on this portal: {len(key)} characters, {"decimal digits only" if key.isdigit() else "not only digits"}')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('has_owner') == 'ok (True,)' and r.get('owner') == "ok (':panpak.documents',)", f'G: the document portal for the app: {r}')
+    need(r.get('count') == 1 and r.get('in_doc_folder') and r.get('content') == 'dragged from the host\n', f'G: one file: {r}; the runtime said: {lab.last_out[-400:]}')
+    need(r.get('wrote') and (src / 'a.txt').read_text() == 'dragged from the host\nappended by the app\n', f'G: the app could not save into a file the user can write: {r}')
+    need(r.get('start', '').startswith('error') and r.get('stop', '').startswith('error'), f'G: StartTransfer and StopTransfer were not refused: {r}')
+    need(all('ServiceUnknown' in str(v) for v in r.get('documents_calls', {'x': 'missing'}).values()), f'G: a method of the document portal that names or adds documents was not refused by the proxy: {r.get("documents_calls")}')
+    print('G   the naming methods of the document portal, from the app:', '; '.join(f'{k}: {str(v)[:90]}' for k, v in r['documents_calls'].items()))
+    # The same key again: the transfer stopped at the first retrieval (autostop).
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('error' in r and 'count' not in r, f'G: the same key twice: {r}')
+    end(p)
+    # A transfer the sender opened read only, of a file the user can write: the app can write it too. The portal does not tell a host caller what
+    # the sender asked, so the runtime follows the file dialog (a known limit, THREAT-MODEL.md KL-7; Flatpak would give it read only).
+    p, key = drag(False, src / 'b.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('in_doc_folder') and r.get('wrote') and (src / 'b.txt').read_text() == 'sent read only\nappended by the app\n', f'G: a read-only transfer of a writable file: {r}')
+    end(p)
+    # A file the user cannot write: read only for the app too.
+    p, key = drag(False, src / 'ro.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    need(r.get('content') == 'read only for the user\n' and not r.get('wrote') and r.get('write_error'), f'G: a file the user cannot write: {r}')
+    need((src / 'ro.txt').read_text() == 'read only for the user\n', 'G: a read-only file changed')
+    end(p)
+    # A folder: the app lists it and makes a file in it.
+    p, key = drag(True, src / 'folder')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'new in the folder\n')
+    need(r.get('count') == 1 and r.get('listing') == ['inside.txt'], f'G: a folder: {r}; the runtime said: {lab.last_out[-400:]}')
+    need(r.get('wrote') and (src / 'folder' / 'new.txt').read_text() == 'new in the folder\n', f'G: a file made in a dropped folder: {r}')
+    end(p)
+    # Three hundred files in one drag: they come in several parts and groups of descriptors, in order.
+    files = sorted(many.iterdir())
+    p, key = drag(False, *files)
+    t0 = time.monotonic()
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '', timeout=120)
+    print(f'G   300 files in one drag: {time.monotonic() - t0:.2f} s for the start of the app and the retrieval')
+    need(r.get('count') == 300 and r.get('in_doc_folder') and r.get('content') == 'file 0\n' and r.get('last') == 'file 299\n', f'G: 300 files: {r}; the runtime said: {lab.last_out[-3000:]}')
+    end(p)
+    # A key that is not of a drag: nothing is given.
+    before = len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir()))
+    r = lab.run(app, 'drag', '-', 0, 'k:Nn0tAKeyOfAnyDrag0000', '')
+    need('error' in r and len(list((rt / 'doc/by-app' / f'panpak.{app}').iterdir())) == before, f'G: an invented key: {r}')
+    # The destination decides, never a link (the sender has already followed it): a link the app could have planted, to a hidden file, to a hidden folder or to a
+    # whole main folder, gives nothing; so does the whole main folder itself. The runtime says why on its standard error (and in a notification, not seen here).
+    (lab.home / '.hidden-g' / 'conf').mkdir(parents=True, exist_ok=True)
+    (lab.home / '.hidden-g' / 'secret.txt').write_text('secret\n')
+    (lab.home / 'Pictures').mkdir(exist_ok=True)
+    (lab.home / 'Pictures' / 'p.txt').write_text('a picture\n')
+    for name, target, said in (('to-hidden-file', lab.home / '.hidden-g' / 'secret.txt', 'hidden or inside a hidden folder'), ('to-hidden-folder', lab.home / '.hidden-g' / 'conf', 'hidden or inside a hidden folder'),
+                               ('to-pictures', lab.home / 'Pictures', 'whole Pictures folder'), (None, lab.home / 'Pictures', 'whole Pictures folder'),
+                               (None, lab.home, 'whole home folder')):
+        path = target
+        if name:
+            path = src / f'link-{name}'
+            if not path.is_symlink():
+                path.symlink_to(target)
+        p, key = drag(True, path)
+        r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+        need('count' not in r and 'error' in r, f'G: {path} -> {target} was given: {r}')
+        need(said in lab.last_out, f'G: the runtime did not say why {path} was refused: {lab.last_out[-400:]}')
+        end(p)
+    # An app that can write Pictures (its permission `xdg_dirs` pictures rw) gets the whole folder: it reaches it already.
+    lab.install('org.panpaktest.DropPics', '[[permissions.xdg_dirs]]\nname = "pictures"\naccess = "rw"\n')
+    p, key = drag(True, lab.home / 'Pictures')
+    r = lab.run('org.panpaktest.DropPics', 'drag', '-', 0, 'k:' + key, '')
+    need(r.get('count') == 1 and r.get('listing') == ['p.txt'], f'G: Pictures for an app that can write it: {r}; the runtime said: {lab.last_out[-400:]}')
+    end(p)
+    # A drag of 20 files whose 18th is refused (a link to a hidden file) gives nothing: not even the first 17, though the files go to the portal
+    # 16 at a time.
+    part = src / 'part'
+    part.mkdir(exist_ok=True)
+    for k in range(20):
+        f = part / f'p{k:02}.txt'
+        if k == 17:
+            if not f.is_symlink():
+                f.symlink_to(lab.home / '.hidden-g' / 'secret.txt')
+        else:
+            f.write_text(f'part {k}\n')
+    docs_before = sorted(x.name for x in (rt / 'doc/by-app' / f'panpak.{app}').iterdir())
+    p, key = drag(True, *sorted(part.iterdir()))
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'error' in r, f'G: a drag with a refused 18th file gave files: {r}')
+    need(sorted(x.name for x in (rt / 'doc/by-app' / f'panpak.{app}').iterdir()) == docs_before, 'G: a refused drag left documents for the app')
+    end(p)
+    # A folder the app has read only is refused whole: the drag would give it write.
+    lab.install('org.panpaktest.DropPicsRo', '[[permissions.xdg_dirs]]\nname = "pictures"\naccess = "ro"\n')
+    p, key = drag(True, lab.home / 'Pictures')
+    r = lab.run('org.panpaktest.DropPicsRo', 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'whole Pictures folder' in lab.last_out, f'G: Pictures for an app that has it read only: {r}; {lab.last_out[-300:]}')
+    end(p)
+    # The runtime folder of the user and all it holds are part of the system: a file there is refused.
+    (rt / 'dragged-from-run.txt').write_text('in the runtime folder\n')
+    p, key = drag(True, rt / 'dragged-from-run.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'part of the system' in lab.last_out, f'G: a file of the runtime folder was given: {r}; {lab.last_out[-300:]}')
+    end(p)
+    # The gvfs folder of the runtime folder counts as a tree of shares only when it is a FUSE mount (GVfs): a plain folder with that name is part
+    # of the runtime folder, refused with all it holds. A real share is tested on a VM (docs/bench-data/drag-and-drop-2026-12-21).
+    share = rt / 'gvfs' / 'sftp:host=localhost'
+    share.mkdir(parents=True, exist_ok=True)
+    (share / 'remote.txt').write_text('on a share\n')
+    for path in (share / 'remote.txt', rt / 'gvfs'):
+        p, key = drag(True, path)
+        r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+        need('count' not in r and 'part of the system' in lab.last_out, f'G: {path} in a plain gvfs folder was given: {r}; {lab.last_out[-300:]}')
+        end(p)
+    # A file on a removable drive passes (/run/media/<user> or /media/<user>, when a drive the user can write is mounted there; else skipped).
+    user = os.environ.get('USER') or pwd.getpwuid(os.getuid()).pw_name
+    media = next((d for base in (Path('/run/media') / user, Path('/media') / user)
+                  if base.is_dir() for d in sorted(base.iterdir()) if d.is_dir() and os.access(d, os.W_OK)), None)
+    if media is None:
+        print('G   a file on a removable drive: skipped (no drive the user can write under /run/media or /media)')
+    else:
+        f = media / f'panpak-drag-test-{os.getpid()}.txt'
+        f.write_text('on a removable drive\n')
+        try:
+            p, key = drag(True, f)
+            r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+            need(r.get('count') == 1 and r.get('content') == 'on a removable drive\n', f'G: a file on a removable drive: {r}; {lab.last_out[-300:]}')
+            end(p)
+        finally:
+            f.unlink()
+    # A file inside a main folder passes.
+    p, key = drag(True, lab.home / 'Pictures' / 'p.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need(r.get('count') == 1 and r.get('content') == 'a picture\n', f'G: a file in a main folder: {r}; the runtime said: {lab.last_out[-400:]}')
+    end(p)
+    def refused(path, said, what, writable=True):
+        p, key = drag(writable, path)
+        r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+        need('count' not in r and 'error' in r, f'G: {what} ({path}) was given: {r}')
+        need(said in lab.last_out, f'G: {what} ({path}): the runtime did not say {said!r}: {lab.last_out[-400:]}')
+        end(p)
+
+    def given(path, content, what):
+        p, key = drag(True, path)
+        r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+        # The app reads the start of a file only: a longer file is compared on that start.
+        got = r.get('content')
+        need(r.get('count') == 1 and got and content.startswith(got) and (got == content or len(got) >= 64), f'G: {what} ({path}): {r}; the runtime said: {lab.last_out[-400:]}')
+        end(p)
+
+    def put(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    hidden, programs, system, wide = 'hidden or inside a hidden folder', 'programs keep their settings and data there', 'part of the system', 'far more than one task needs'
+    # Rows 7, 8, 21: a hidden name at any depth (a project's .env, the trash folder of a drive), not only in the home folder.
+    refused(put(src / 'project' / '.env', 'TOKEN=x\n'), hidden, 'a hidden file in a project')
+    refused(put(src / 'drive' / '.Trash-1000' / 'files' / 'old.txt', 'deleted\n'), hidden, 'a file in the trash of a drive')
+    # Row 10: the visible parts of ~/snap pass, the hidden ones do not.
+    given(put(lab.home / 'snap' / 'firefox' / 'common' / 'Downloads' / 'got.txt', 'downloaded by a snap\n'), 'downloaded by a snap\n', 'a visible file in ~/snap')
+    refused(put(lab.home / 'snap' / 'firefox' / 'common' / '.mozilla' / 'key4.db', 'keys\n'), hidden, 'a hidden folder in ~/snap')
+    # Rows 9 and 11: where programs keep their data: ~/.var/app (also its visible parts) and the data folder of the user, Panpak's own included.
+    refused(put(lab.home / '.var' / 'app' / 'org.example.App' / 'Documents' / 'work.txt', 'work\n'), programs, 'a file in ~/.var/app')
+    refused(put(lab.home / '.local' / 'share' / 'panpak' / 'g-data.txt', 'data\n'), programs, 'a file of the data folder')
+    # Row 33: folders whose programs the system runs, files inside included.
+    refused(put(lab.home / 'bin' / 'tool', '#!/bin/sh\n'), 'a folder of programs that your system runs', 'a file in ~/bin')
+    refused(put(lab.home / 'Applications' / 'x.AppImage', 'image\n'), 'a folder of programs that your system runs', 'a file in ~/Applications')
+    # Row 6: the home folder and every folder that holds it, the root included.
+    for path in (lab.home.parent, Path('/')):
+        refused(path, 'whole home folder, or a folder that contains it', 'a folder that holds the home folder')
+    # Rows 17, 22, 32: folders that hold far more than a task needs, as a whole; their files pass.
+    refused(Path('/var/tmp'), wide, '/var/tmp as a whole')
+    refused(Path('/etc'), wide, '/etc as a whole')
+    if Path('/mnt').is_dir():
+        refused(Path('/mnt'), wide, '/mnt as a whole')
+    given(Path('/etc/os-release'), Path('/etc/os-release').read_text(), 'a file of /etc')
+    # Rows 23, 30, 31: the runtime folder as a whole, the rest of /run, the kernel and the devices.
+    for path in (rt, Path('/run/lock'), Path('/proc/version'), Path('/dev/shm')):
+        refused(path, system, 'a place of the system')
+    # Row 19: a folder of the user in /tmp that holds a socket (here in the lab's home folder, when it is under /tmp).
+    if str(lab.home).startswith(('/tmp/', '/var/tmp/')):
+        socks = src / 'agent-sockets'
+        socks.mkdir(exist_ok=True)
+        sock = socket.socket(socket.AF_UNIX)
+        if not (socks / 'agent.sock').exists():
+            sock.bind(str(socks / 'agent.sock'))
+        refused(socks, system, 'a folder of sockets in /tmp')
+        sock.close()
+    else:
+        print('G   a folder of sockets in /tmp: skipped (the home folder of the lab is not under /tmp)')
+    # P1: a main folder that is a link to another disk: the sender opens it through the link, the portal gives the real path, the files pass and
+    # the folder as a whole is refused as a main folder. A file swapped for a link after the sender offered it is refused.
+    disk = lab.home / 'disk' / 'Music'
+    put(disk / 'song.txt', 'a song\n')
+    if not (lab.home / 'Music').is_symlink():
+        (lab.home / 'Music').symlink_to(disk)
+    given(lab.home / 'Music' / 'song.txt', 'a song\n', 'a file of a main folder that is a link')
+    refused(lab.home / 'Music', 'whole Music folder', 'a main folder that is a link')
+    swap = put(src / 'swapped.txt', 'the file the sender offered\n')
+    p, key = drag(True, swap)
+    swap.unlink()
+    swap.symlink_to(lab.home / '.hidden-g' / 'secret.txt')
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'it was replaced by a link while it was being passed' in lab.last_out, f'G: a file swapped for a link: {r}; {lab.last_out[-400:]}')
+    end(p)
+    swap.unlink()
+    # P5: a file deleted after the sender offered it, and more than 4096 files: nothing is given, and the runtime says why.
+    gone = put(src / 'gone.txt', 'soon deleted\n')
+    p, key = drag(True, gone)
+    gone.unlink()
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'did not receive the files: the file no longer exists' in lab.last_out, f'G: a deleted file: {r}; {lab.last_out[-400:]}')
+    end(p)
+    lots = src / 'lots'
+    lots.mkdir(exist_ok=True)
+    for i in range(4097):
+        f = lots / f'{i:04}'
+        if not f.exists():
+            f.write_text('x')
+    p, key = drag(False, *sorted(lots.iterdir()))
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '', timeout=300)
+    need('count' not in r and 'there are more than 4096 of them' in lab.last_out, f'G: 4097 files: {r}; {lab.last_out[-400:]}')
+    end(p)
+    # H6: a file the runtime cannot open (its mode changed after the sender offered it): nothing is given, and the runtime says why.
+    locked = put(src / 'locked.txt', 'soon unreadable\n')
+    p, key = drag(False, locked)
+    locked.chmod(0)
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'did not receive the files: Panpak cannot open one of the files' in lab.last_out, f'G: a file that cannot be opened: {r}; {lab.last_out[-400:]}')
+    end(p)
+    locked.chmod(0o600)
+    # H1: a folder that holds a protected place below its top is not given whole: a main folder (Music on ~/disk, above), a folder of programs on
+    # PATH, a folder of program data moved there (here PASSWORD_STORE_DIR: the data folder cannot move in the lab, Panpak keeps its apps there; the
+    # rule reads both the same way). Their other files and folders pass.
+    refused(lab.home / 'disk', 'it holds ~/disk/Music', 'a folder that holds a main folder')
+    tools_bin = lab.home / 'src' / 'tools' / 'bin'
+    put(tools_bin / 'run.sh', '#!/bin/sh\n')
+    put(lab.home / 'src' / 'tools' / 'README', 'tools\n')
+    put(lab.home / 'sync' / 'pass' / 'site.gpg', 'a password\n')
+    put(lab.home / 'sync' / 'notes' / 'n.txt', 'a note\n')
+    saved = dict(lab.env)
+    lab.env['PATH'] = f'{lab.env.get("PATH", "/usr/bin:/bin")}:{tools_bin}'
+    lab.env['PASSWORD_STORE_DIR'] = str(lab.home / 'sync' / 'pass')
+    try:
+        refused(lab.home / 'src' / 'tools', 'it holds ~/src/tools/bin', 'a folder that holds a folder of programs on PATH')
+        refused(lab.home / 'src', 'it holds ~/src/tools/bin', 'a folder above a folder of programs on PATH')
+        refused(tools_bin / 'run.sh', 'a folder of programs that your system runs', 'a file in a folder of programs on PATH')
+        given(lab.home / 'src' / 'tools' / 'README', 'tools\n', 'a file next to a folder of programs')
+        refused(lab.home / 'sync', 'it holds ~/sync/pass', 'a folder that holds moved program data')
+        refused(lab.home / 'sync' / 'pass' / 'site.gpg', programs, 'a file of moved program data')
+        given(lab.home / 'sync' / 'notes' / 'n.txt', 'a note\n', 'a file next to moved program data')
+    finally:
+        lab.env.clear()
+        lab.env.update(saved)
+    # H2: launchers directly on the desktop are run by the desktop: refused; other files there pass.
+    refused(put(lab.home / 'Desktop' / 'g-app.desktop', '[Desktop Entry]\nType=Application\nExec=true\n'), 'a folder of programs that your system runs', 'a launcher on the desktop')
+    given(put(lab.home / 'Desktop' / 'g-note.txt', 'on the desktop\n'), 'on the desktop\n', 'a file on the desktop')
+    # Row 16: a work folder of File Roller (made here by hand): its files pass, hidden names in it do not.
+    given(put(lab.home / '.fr-AbC123' / 'photo.txt', 'out of an archive\n'), 'out of an archive\n', 'a file in a work folder of File Roller')
+    refused(put(lab.home / '.fr-AbC123' / '.secret', 'hidden\n'), hidden, 'a hidden file in a work folder of File Roller')
+    # Rows 17, 18, 22: /tmp, /media and /run/media as a whole (the lab's home under /tmp makes /tmp a folder that holds the home folder); a file of
+    # /var/tmp passes.
+    refused(Path('/tmp'), 'whole home folder' if str(lab.home).startswith('/tmp/') else wide, '/tmp as a whole')
+    for path in (Path('/media'), Path('/run/media'), Path('/media') / user, Path('/run/media') / user):
+        if path.is_dir():
+            refused(path, wide, f'{path} as a whole')
+    vt = Path('/var/tmp') / f'panpak-drag-test-{os.getpid()}.txt'
+    vt.write_text('in /var/tmp\n')
+    try:
+        given(vt, 'in /var/tmp\n', 'a file of /var/tmp')
+    finally:
+        vt.unlink()
+    # Row 27: a document of the portal (a drag from an app of Flatpak) stands for its real file: a document of a plain file passes, read only; one of
+    # a hidden file is refused. Portals before 1.19 do not say the real file: refused.
+    doc_add = lab.work / 'doc_add.py'
+    doc_add.write_text(DOC_ADD)
+    def document(path):
+        out = subprocess.run([sys.executable, '-I', str(doc_add), str(path)], env=lab.env, capture_output=True, text=True, timeout=30)
+        need(out.returncode == 0, f'G: the document portal did not add {path}: {out.stderr}')
+        return rt / 'doc' / out.stdout.strip() / path.name
+    plain = put(src / 'shared-by-flatpak.txt', 'shared through the portal\n')
+    via_doc = document(plain)
+    old_portal = 'this version of the portal does not say which real file it is'
+    p, key = drag(True, via_doc)
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, 'appended by the app\n')
+    if old_portal in lab.last_out:
+        print('G   a document of the portal: refused, this portal is older than 1.19 (the real path is not given)')
+        end(p)
+    else:
+        need(r.get('count') == 1 and r.get('content') == 'shared through the portal\n' and not r.get('wrote'), f'G: a document of a plain file: {r}; {lab.last_out[-400:]}')
+        need(plain.read_text() == 'shared through the portal\n', 'G: a document given read only was changed')
+        end(p)
+        refused(document(lab.home / '.hidden-g' / 'secret.txt'), hidden, 'a document of a hidden file')
+        # M1: a folder of the portal's own tree (the folder of one document) is part of the system: the portal would name for it the folder that
+        # holds the file.
+        refused(via_doc.parent, system, 'the folder of a document in the tree of the portal')
+    print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
+          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file of the runtime folder refused, a plain gvfs folder and its files refused, a file on a removable drive given (or skipped, above), a file in a main folder given,'
+          ' hidden names at any depth, ~/snap, ~/.var/app, the data folder, ~/bin and ~/Applications, the folders that hold the home, /var/tmp, /etc and /mnt whole, a file of /etc, the runtime folder, /run/lock, /proc and /dev, a folder of sockets, a main folder that is a link, a file swapped for a link, a deleted file, 4097 files, a file that cannot be opened,'
+          ' folders that hold a main folder, a folder of programs on PATH or moved program data, a launcher on the desktop, a work folder of File Roller, /tmp, /media and /run/media whole, a file of /var/tmp, documents of the portal and the folder of a document')
+
+
 def scenario_editor(lab):
     """T: a text editor with no folder permission, through the document portal: open, change, save, save as, close and open it again from its recent files; the
     second document in the same folder stays out of reach."""
@@ -1105,7 +1538,7 @@ def bench_rawlat(lab, csv_path, rounds=3):
 
 
 def main():
-    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, M, K, X. Default: all.
+    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, P, D, G (drag and drop), T, M, K, X. Default: all.
     args = sys.argv[1:]
     only = None
     if args[:1] == ['--only']:
@@ -1152,7 +1585,7 @@ def main():
             print(p.communicate(timeout=60)[0][-3000:])
             return skip(f'the app got no bus here (no systemd user session for its scope, or no xdg-dbus-proxy): {smoke}')
         for key, fn in (('A', scenario_a), ('B', scenario_b), ('C', scenario_c), ('F', scenario_f22_f23_f11), ('S', scenario_single_instance),
-                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('T', scenario_editor), ('M', scenario_mpris),
+                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('G', scenario_drag), ('T', scenario_editor), ('M', scenario_mpris),
                         ('K', scenario_printing)):
             if want(key):
                 fn(lab)

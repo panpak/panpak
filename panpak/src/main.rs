@@ -9249,7 +9249,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     }
     // The file dialog and the files given at the start need the folder of the document portal (xdg-document-portal, started by the desktop's portal).
     if panpak_core::permissions::documents_available() {
-        println!("OK   file dialog: the document portal folder is there; apps open and save the files you choose in the dialog of your desktop, and get the files they are started with");
+        println!("OK   file dialog: the document portal folder is there; apps open and save the files you choose in the dialog of your desktop, and receive the files they are opened with and the files you drag onto them");
     } else {
         println!("NOTE file dialog: no document portal folder ($XDG_RUNTIME_DIR/doc/by-app); apps use their own dialog, which sees only the folders they were granted");
     }

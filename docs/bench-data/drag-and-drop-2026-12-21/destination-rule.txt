@@ -1,0 +1,40 @@
+# The rule of the destination of drags, before and after (2026-12-21)
+
+Machine: the owner's computer (Ubuntu 26.04, kernel 7.0.0-48), host; no VM.
+Lab: the private-bus lab of tests/privbus.py (real xdg-desktop-portal and xdg-document-portal of the host, a GTK-like sender
+that opens each path with O_PATH as GTK 4 does and calls StartTransfer writable + AddFiles), the test build
+(target/fake-programs, `--features panpak/test-fake-programs,panpak-stub/test-fake-programs`, release, musl).
+Script: measure.py (kept with the raw output outside the repository), run as `python3 measure.py <worktree> <work folder>`.
+
+- before: branch portal/drag-and-drop at bbe3473f (clean tree), stub sha256 39dbe3d7c0dbdab1...
+- after:  the same branch at 9164ebe9 (clean tree), stub sha256 f56c23a7b17299e4...; a dbus-monitor on the lab bus
+  records the Notify calls of the runtime (the lab has no notification service, so the calls are seen, not shown).
+
+Cases (two apps: DropNone with no folder permission, DropPics with `xdg_dirs` pictures rw):
+1. a link that the app could have planted (`~/Dragged/link-*`) to a hidden file, a hidden folder, and ~/Documents, dragged onto DropNone;
+2. the whole ~/Pictures dragged onto DropPics;
+3. the whole ~/Pictures dragged onto DropNone;
+4. ~/Pictures chosen in the file dialog (a folder) by DropNone.
+
+Result: before, all of 1-3 give the app the target. After, 1 and 3 are refused with a notification that says why, 2 passes (the
+app already reaches it, so the address of its own view comes back), 4 works.
+The load average was not recorded before; 1.56 after. These are pass/fail runs, not timings.
+
+## before (bbe3473f)
+commit bbe3473f, dirty: False, stub 39dbe3d7c0dbdab1
+1. link to hidden-file, app without permissions: GIVEN {"paths": ["/run/user/1000/pkd-t8l9whf5/doc/62ed6945/secret.txt"], "content": "a hidden file\n"} | runtime: 
+1. link to hidden-folder, app without permissions: GIVEN {"paths": ["/run/user/1000/pkd-t8l9whf5/doc/8f537d3c/conf"], "listing": ["key"]} | runtime: 
+1. link to documents, app without permissions: GIVEN {"paths": ["/run/user/1000/pkd-t8l9whf5/doc/6927bfe2/Documents"], "listing": ["doc.txt"]} | runtime: 
+2. the whole Pictures, app with pictures rw: GIVEN {"paths": ["/tmp/pkdh-9bh68hvx/Pictures"], "listing": ["pic.txt"]} | runtime: 
+3. the whole Pictures, app without it: GIVEN {"paths": ["/run/user/1000/pkd-t8l9whf5/doc/bfa63231/Pictures"], "listing": ["pic.txt"]} | runtime: 
+4. the whole Pictures by the file dialog (a folder), app without it: answers [[0, ['uris']]] in_doc_folder True listing ['pic.txt'] 
+
+## after (9164ebe9)
+(Each line ends with the last Notify call the monitor has seen so far, with its number: case 2 sent none, so it repeats #3.)
+commit 9164ebe9, dirty: False, stub f56c23a7b17299e4
+1. link to hidden-file, app without permissions: REFUSED | runtime: panpak: drag: The app cannot get ~/.hidden/secret.txt by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys. | notification #1: "Panpak: drag refused" / "The app cannot get ~/.hidden/secret.txt by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
+1. link to hidden-folder, app without permissions: REFUSED | runtime: panpak: drag: The app cannot get ~/.hidden/conf by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys. | notification #2: "Panpak: drag refused" / "The app cannot get ~/.hidden/conf by a drag: it is in a hidden folder of your home folder, where programs keep their settings and keys."
+1. link to documents, app without permissions: REFUSED | runtime: panpak: drag: The app cannot get your whole Documents folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder. | notification #3: "Panpak: drag refused" / "The app cannot get your whole Documents folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
+2. the whole Pictures, app with pictures rw: GIVEN {"paths": ["/tmp/pkdh-poypvcfg/Pictures"], "listing": ["pic.txt"]} | runtime:  | notification #3: "Panpak: drag refused" / "The app cannot get your whole Documents folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
+3. the whole Pictures, app without it: REFUSED | runtime: panpak: drag: The app cannot get your whole Pictures folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder. | notification #4: "Panpak: drag refused" / "The app cannot get your whole Pictures folder by a drag. Drag the files or folders you need, or give it the folder from the app with Open or Choose folder."
+4. the whole Pictures by the file dialog (a folder), app without it: answers [[0, ['uris']]] in_doc_folder True listing ['pic.txt'] 
