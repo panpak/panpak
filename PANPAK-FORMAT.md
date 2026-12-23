@@ -1261,6 +1261,7 @@ Reference-implementation layout (paths under
   trees/<root_hash>.langs  # the groups of translations that the tree has (§7.8)
   farms/<root_hash>/     # ABI symlink farm: one link per SONAME (host or bundle, §7)
   runtimes/<abi>/panpak-stub  # installed runtimes (`panpak install-runtime`)
+  runtimes/release        # the version of the last release that `install-runtime` put in, written before its files (RELEASE.md)
   bin/panpak-stub -> ../runtimes/<abi>/panpak-stub  # the best installed ABI; launchers use this path
   bin/panpak              # the CLI, for the menu action "Uninstall"; written by `install-runtime`
   packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; a record with other bytes for the same three (the same files published again with another manifest) gets `@<first 16 hex of the BLAKE3 of the record>` before `.rec`, and a record is never replaced by another one; the store keeps no copy of the package
@@ -1292,7 +1293,7 @@ Outside the store: launcher `~/.local/bin/<id>` (`exec <store>/bin/panpak-stub r
 <store>/apps/<id>/current "$@"`) and `~/.local/share/applications/panpak.<id>.desktop`, whose `Icon=` names a file of the tree (§3.1.3; earlier versions also wrote icons to the user's `hicolor`).
 
 `install-runtime` installs the stub of the runtime, switches `bin/panpak-stub` to the best ABI with one `rename` of a new link, and,
-from a release tarball, replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
+from a release tarball, which MUST NOT be older than the installed version without `--allow-downgrade` (`PANPAK-E4001`, RELEASE.md), replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
 `rename`, so an app that is running keeps its old file and the next start uses the new one. From a single stub it only moves the
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
 at every command that changes the installation below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`panpak install-runtime` refuses a release of Panpak older than the installed one** (`PANPAK-E4001`), says both versions and installs nothing of it. An older release has a good signature too, so whoever
+  serves the files could bring back a corrected fault. `--allow-downgrade` installs it.
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after

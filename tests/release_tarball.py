@@ -7,6 +7,7 @@
 - A `.sha256` that does not match (zeros, or the SHA-256 of other bytes) refuses the tarball, and nothing is installed.
 - The `.sig` is a signature with a label, for one archive, version and target: a signature of the bytes alone, the signature of a package with the same key, and a good one with another version, target
   or archive are refused, and nothing is installed, not even the pin. So is a release for another architecture, and an archive whose VERSION is not the signed one.
+- An older release is refused with both versions, and nothing changes, unless `--allow-downgrade` is given; the same version and a newer one go in.
 """
 import hashlib
 import io
@@ -157,6 +158,73 @@ def main():
         assert (store / 'runtimes/release-key').read_text().strip() == public, p.stdout
         assert (store / 'bin/panpak').read_bytes() == (BIN / 'panpak').read_bytes()
         print('install-runtime installs a release checked with SHA-256 and its signature PASS')
+
+        def release(version):
+            # Each release has a `panpak` of its own bytes, so that the test sees which one is in the store.
+            (rel / 'panpak').write_bytes((BIN / 'panpak').read_bytes() + version.encode())
+            run([BIN / 'panpak', 'release', '--version', version, '--secret-file', tmp / 'release.key', '--target', TARGET, '--out-dir', out], env, cwd=work)
+            return out / f'panpak-{version}-{TARGET}.tar.gz'
+
+        def state():
+            # Not `panpak.version`: every command that may change the installation writes it when it is missing (what the copy in the store says of itself).
+            return {str(p.relative_to(store)): (p.read_bytes(), p.stat().st_ino) for p in store.rglob('*')
+                    if p.is_file() and not p.is_symlink() and p.name != 'panpak.version'}
+
+        def install(version, *options, ok=True):
+            return run([BIN / 'panpak', 'install-runtime', releases[version], *options], env, ok=ok)
+
+        def inside():
+            return (store / 'bin/panpak').read_bytes()[len((BIN / 'panpak').read_bytes()):].decode(), (store / 'runtimes/release').read_text()
+
+        def refused_as_older(version, have):
+            before = state()
+            p = install(version, ok=False)
+            assert f'this is Panpak {version}, older than the installed one ({have}): nothing was installed' in p.stderr, p.stderr
+            assert 'PANPAK-E4001' in p.stderr and '--allow-downgrade' in p.stderr, p.stderr
+            assert state() == before, 'a refused release changed the store'
+
+        releases = {v: release(v) for v in ('9.9.10-rc1', '9.9.8', '9.9.10', '0.0.9')}
+        releases['9.9.9'] = tar
+        assert (store / 'runtimes/release').read_text() == '9.9.9\n'
+        refused_as_older('9.9.8', '9.9.9')
+        install('9.9.9')
+        install('9.9.10')
+        assert inside() == ('9.9.10', '9.9.10\n'), inside()
+        refused_as_older('9.9.9', '9.9.10')
+        refused_as_older('9.9.10-rc1', '9.9.10')
+        install('9.9.8', '--allow-downgrade')
+        assert inside() == ('9.9.8', '9.9.8\n'), inside()
+        install('9.9.9')     # from the older one, a newer one goes in without the option
+        # The option opens this check only: a bad signature stays refused.
+        good_sig = Path(f"{releases['9.9.8']}.sig").read_text()
+        Path(f"{releases['9.9.8']}.sig").write_text(good_sig.replace('version=9.9.8', 'version=9.9.7'))
+        assert 'invalid release signature' in install('9.9.8', '--allow-downgrade', ok=False).stderr
+        # Without the record (an installation of before), or with one that cannot be read or says less, the programs say their version.
+        program = run([BIN / 'panpak', '--version'], env).stdout.split()[1]
+        for record in (None, b'\xff\xfe', b'../x\n', b'', b'0.0.1\n'):
+            (store / 'runtimes/release').unlink(missing_ok=True)
+            if record is not None:
+                (store / 'runtimes/release').write_bytes(record)
+            run([store / 'bin/panpak', 'list'], env)
+            refused_as_older('0.0.9', program)
+        # A copy in the store newer than the record and than the `panpak` that runs: a build from the sources, or a downgrade that stopped half way.
+        (store / 'bin/panpak.version').write_text('9.9.10 1\n')
+        refused_as_older('9.9.10-rc1', '9.9.10')
+        install('9.9.10')
+        assert inside() == ('9.9.10', '9.9.10\n'), inside()
+        # The first use, in an empty store: older than the `panpak` that runs is refused too, and no key is pinned.
+        empty = dict(env, HOME=str(tmp / 'new'), XDG_DATA_HOME=str(tmp / 'new/data'))
+        (tmp / 'new').mkdir()
+        p = run([BIN / 'panpak', 'install-runtime', releases['0.0.9'], '--release-key', public], empty, ok=False)
+        assert f'this is Panpak 0.0.9, older than the installed one ({program})' in p.stderr, p.stderr
+        assert not (tmp / 'new/data/panpak/runtimes').exists(), 'nothing installed, no pin'
+        # A stop at the first file (a folder in its place): the version is written already, so an older release does not go over a half of this one.
+        abi = next(p.parent.name for p in (store / 'runtimes').glob('*/panpak-stub'))
+        (tmp / 'new/data/panpak/runtimes' / abi / 'panpak-stub/x').mkdir(parents=True)
+        run([BIN / 'panpak', 'install-runtime', releases['9.9.10'], '--release-key', public], empty, ok=False)
+        assert (tmp / 'new/data/panpak/runtimes/release').read_text() == '9.9.10\n'
+        assert 'PANPAK-E4001' in run([BIN / 'panpak', 'install-runtime', releases['9.9.9']], empty, ok=False).stderr
+        print('an older release is refused and changes nothing, without --allow-downgrade PASS')
 
 
 if __name__ == '__main__':

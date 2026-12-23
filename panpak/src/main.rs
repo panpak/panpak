@@ -49,7 +49,7 @@ use std::{
 
 fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
-  panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
+  panpak install-runtime <release.tar.gz> --release-key <ed25519:...> [--allow-downgrade]
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
@@ -4802,7 +4802,12 @@ fn own_stub_for_build() -> Result<PathBuf> {
 /// `runtimes/release-key` pin), staging extraction and stub install;
 /// or a single binary (local builds only), which requires explicit
 /// --allow-unsigned. Paths inside the tarball are validated (no absolutes/..).
-fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bool) -> Result<()> {
+fn cmd_install_runtime(
+    src: &Path,
+    release_key: Option<&str>,
+    allow_unsigned: bool,
+    allow_downgrade: bool,
+) -> Result<()> {
     let store = store_dir()?;
     let magic = {
         use std::io::Read;
@@ -4882,6 +4887,13 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         sig.target,
         std::env::consts::ARCH
     );
+    let have = installed_panpak_version(&store);
+    ensure_code!(
+        allow_downgrade || cmp_versions(&sig.version, &have).is_ge(),
+        ErrorCode::E4001,
+        "this is Panpak {}, older than the installed one ({have}): nothing was installed. To install it anyway, add --allow-downgrade",
+        sig.version
+    );
     // Confined extraction into an empty staging dir.
     let stage = store.join("runtimes").join(".stage");
     let _ = fs::remove_dir_all(&stage);
@@ -4940,6 +4952,12 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         fs::write(&pin_path, format!("{}\n", key.trim()))?;
         println!("release key pin registered");
     }
+    // Before the files: after a stop half way an older release is still refused, and this one goes in again.
+    panpak_core::durable::write_file(
+        &release_record(&store),
+        format!("{}\n", sig.version).as_bytes(),
+        0o644,
+    )?;
     let dest = store.join("runtimes").join(abi.to_string());
     fs::create_dir_all(&dest)?;
     install_file_atomically(&stub, &dest.join("panpak-stub"), 0o755)?;
@@ -4971,6 +4989,38 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         src.display()
     );
     Ok(())
+}
+
+/// The version of the last release that `install-runtime` put in, or began to.
+fn release_record(store: &Path) -> PathBuf {
+    store.join("runtimes").join("release")
+}
+
+/// The version that a release is compared with: the highest of this program, of the last release put in and of the copy of panpak in the store, which a build
+/// from the sources may have replaced since.
+fn installed_panpak_version(store: &Path) -> String {
+    let release = fs::read_to_string(release_record(store))
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|v| panpak_core::releasesig::plain(v));
+    let stored = dsk::stable_panpak(store);
+    // The file beside the copy is not about a link that the person put in its place.
+    let copy = fs::symlink_metadata(&stored)
+        .is_ok_and(|m| m.is_file())
+        .then(|| read_store_copy_version(store))
+        .flatten()
+        .map(|(v, _)| v)
+        .or_else(|| reported_version(&stored));
+    release
+        .into_iter()
+        .chain(copy)
+        .fold(env!("CARGO_PKG_VERSION").to_string(), |a, b| {
+            if cmp_versions(&b, &a).is_gt() {
+                b
+            } else {
+                a
+            }
+        })
 }
 
 fn find_in(dir: &Path, name: &str) -> Result<PathBuf> {
@@ -9100,7 +9150,7 @@ fn cmd_install(
     if let Some(rt) = runtime_opt {
         // --runtime points at a local build: like --allow-unsigned (warning included).
         eprintln!("panpak: --runtime accepts an unverified local build (use only in development)");
-        cmd_install_runtime(rt, None, true)?;
+        cmd_install_runtime(rt, None, true, false)?;
     }
     mark("runtime ready");
     // From a file, the whole package is read; from an address, the footer, the manifest, the signature and the index now, and later only the chunks of
@@ -11341,6 +11391,7 @@ fn real_main() -> Result<()> {
             let mut src: Option<&String> = None;
             let mut key = None;
             let mut allow_unsigned = false;
+            let mut allow_downgrade = false;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -11350,6 +11401,10 @@ fn real_main() -> Result<()> {
                     }
                     "--allow-unsigned" => {
                         allow_unsigned = true;
+                        i += 1;
+                    }
+                    "--allow-downgrade" => {
+                        allow_downgrade = true;
                         i += 1;
                     }
                     "--yes" => {
@@ -11364,7 +11419,12 @@ fn real_main() -> Result<()> {
                 }
             }
             let src = src.ok_or_else(|| coded(ErrorCode::E5002, "install-runtime <file> (a stub or a release .tar.gz, not a folder)"))?;
-            cmd_install_runtime(Path::new(src), key.as_deref(), allow_unsigned)?;
+            cmd_install_runtime(
+                Path::new(src),
+                key.as_deref(),
+                allow_unsigned,
+                allow_downgrade,
+            )?;
             Ok(())
         }
         Some("release") => {
