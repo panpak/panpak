@@ -443,9 +443,11 @@ jobs:
       - name: An update against a footer that lies (PP-03)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/update_footer.py
-      - name: The release table over HTTP (revision, floor, channel, history, the security number)
-        timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/release_update.py
+      - name: The release table over HTTP (revision, floor, channel, history, the security number), and an install over an installed app
+        timeout-minutes: 5
+        run: |
+          python3 tests/with_timeout.py 120 tests/release_update.py
+          python3 tests/with_timeout.py 120 tests/install_over.py
       - name: Who may sign an app (key new, the first install, the succession of the key, the recovery key, a thief, a change of channel)
         timeout-minutes: 5
         run: python3 tests/with_timeout.py 120 tests/trust_update.py

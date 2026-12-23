@@ -3,8 +3,8 @@
 """Every command stopped at every named point (`panpak_core::failpoint!`, compiled only in a test build), and the store is whole afterwards.
 
 The points are read from the sources, so a point that is added is run without a change here. For each point and each command in which it can be hit
-(`install`, `update`, `gc`, `update --stage`, the start that applies a staged update, an update that replaces the key, the first command after an app was
-installed by a panpak from before the file of the owner, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
+(`install`, `install` over an older version, `update`, `gc`, `update --stage`, the start that applies a staged update, an update that replaces the key, the first
+command after an app was installed by a panpak from before the file of the owner, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
 
 - the app is not installed, or `current` names a record whose tree is complete and whose app starts, and `previous` too if it exists
   (for `repair`: the tree is whole or the start says PANPAK-E2007 and `panpak repair`);
@@ -46,8 +46,8 @@ def commands_for(name):
     kind = name.split('.')[0]
     if name == 'apply.pin_both':
         return ['rotate']
-    return {'install': ['install'], 'update': ['update'], 'rollback': ['rollback'], 'repair': ['repair'],
-            'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start'],
+    return {'install': ['install', 'install_over'], 'update': ['update'], 'rollback': ['rollback'], 'repair': ['repair'],
+            'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start', 'install_over'],
             'owners': ['install', 'rotate', 'adopt'],
             'prepare': ['install', 'update', 'stage', 'repair'], 'durable': ['install', 'update', 'stage']}[kind]
 
@@ -59,12 +59,12 @@ def run(args, env, ok=True, timeout=120):
     return p
 
 
-def pack(tmp, env, version):
+def pack(tmp, env, version, permissions=''):
     tree = tmp / f'tree{version}'
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "version {version}"\n')
     (tree / 'hello').chmod(0o755)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n')
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n{permissions}[update]\nkey="ed25519:{PUBLIC}"\n')
     rng = random.Random(5)
     for i in range(FILES):
         data = bytearray(rng.randbytes(120_000))
@@ -167,6 +167,9 @@ def main():
         v1 = resign(pack(tmp, base, '1'), '1.0', port)
         v2 = resign(pack(tmp, base, '2'), '1.1', port)
         (tmp / 'v1.panpak').write_bytes(v1)
+        (tmp / 'v2.panpak').write_bytes(v2)
+        # A version that asks for more, which nobody accepts: it waits while another one is installed, and must never start.
+        asks = resign(pack(tmp, base, '3', '[permissions]\nnetwork = true\n'), '1.2', port)
         serve = tmp / 'serve'
         serve.mkdir()
         (serve / 'remote.panpak').write_bytes(v1)
@@ -195,6 +198,19 @@ def main():
                             run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], e)
                             assert entry.exists() and launcher.exists(), f'{name}: install again did not write both'
                         assert whole(store, e, {'version 1'}) == 'version 1', f'{name}: install again did not finish'
+                    elif cmd == 'install_over':
+                        lab.install_v1(e)
+                        (serve / 'remote.panpak').write_bytes(asks)
+                        run([BIN / 'panpak', 'update', '--stage', '--allow-insecure-http', '--timeout', '5', ID], e)
+                        args = [BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v2.panpak']
+                        p = run(args, dict(e, **fp), ok=False)
+                        fired = f'failpoint {name}' in p.stderr
+                        if fired:
+                            whole(store, e, {'version 1', 'version 2'})  # a start applies what is staged
+                            run(args, e)
+                        assert whole(store, e, {'version 2'}) == 'version 2', f'{name}: install again over the older version did not finish'
+                        before = store / 'apps' / ID / 'previous'
+                        assert '@1.0@' in os.readlink(before), f'{name}: the version before was not kept: {os.readlink(before)}'
                     elif cmd == 'update':
                         (serve / 'remote.panpak').write_bytes(v2)
                         lab.install_v1(e)

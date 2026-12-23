@@ -288,6 +288,10 @@ pub const DOMAIN_KEY_HIDDEN: &str =
 
 // Kept versions: the question after two failed starts, and the line of `panpak rollback` (PANPAK-FORMAT.md 6.10).
 pub const NO_START_TITLE: &str = "{name} doesn't start";
+/// An install over an app whose installed version cannot be read: nobody knows what it could do, so every permission is asked.
+pub const REPAIR_ASKS: &str =
+    "The installed version is damaged and cannot be read. This package asks for:";
+pub const REPAIR_NO: &str = "If you do not accept, nothing is installed.";
 pub const NO_START_BODY: &str = "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are.";
 pub const NO_START_GO_BACK: &str = "Go back to {old}";
 pub const NO_START_TRY_AGAIN: &str = "Try again";
@@ -678,6 +682,8 @@ pub const ALL: &[&str] = &[
     DOMAIN_PRIVACY,
     DOMAIN_KEY_HIDDEN,
     NO_START_TITLE,
+    REPAIR_ASKS,
+    REPAIR_NO,
     NO_START_BODY,
     NO_START_GO_BACK,
     NO_START_TRY_AGAIN,

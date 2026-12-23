@@ -3081,7 +3081,7 @@ fn apply_staged_update(pkg: &Path) {
     if fs::symlink_metadata(panpak_core::pending::link_path(&appdir)).is_err() {
         return;
     }
-    if panpak_core::pending::read_state(&appdir).is_some_and(|s| s.needs_accept && !s.accepted) {
+    if panpak_core::pending::read_state(&appdir).is_some_and(|s| s.waits()) {
         return;
     }
     let Some(store) = apps.parent() else { return };

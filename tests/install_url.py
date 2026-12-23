@@ -5,7 +5,7 @@
 Two apps share three large files (as two GTK apps of one image share GTK, GLib and their translations). Checked:
 - an install from an address makes the app as an install from the file does, and does not download the program at the start of the package;
 - a second app from an address downloads only what the store does not have (its own file), not the shared files;
-- the same files and version published again (another revision): the record is replaced, as from a file;
+- the same files and version published again (another revision): a record of its own, as from a file;
 - a blob of the store that is damaged: the install downloads the chunks of that file and makes it right (never worse than a whole download);
 - an update does not download a file that another app has put in the store, and makes it right when that blob is damaged;
 - a package of another key than the expected one: nothing is written in the store;
@@ -148,17 +148,19 @@ def main():
             assert (tb / "extra").read_bytes() == extra
             run([BIN / "panpak", "verify", "org.example.b"], env1)
 
-            # 2b. The same files and version published again with a higher revision: the record has the same name and other bytes, and is replaced, as
-            # from a file (the installed version must follow the manifest that was accepted).
+            # 2b. The same files and version published again with a higher revision: another record, beside the first one, which stays as it is (the installed
+            # version must follow the manifest that was accepted, and only a link moves).
             rec = (store1 / "apps/org.example.b/current").resolve()
             old_rec = rec.read_bytes()
             run([BIN / "panpak", "resign", b1, "--secret-file", tmp / "secret.key", "--id", "org.example.b", "--version", "1.0", "--revision", "7",
                  "--update-url", f"http://127.0.0.1:{port}/b.panpak", "-o", www / "b.panpak"], env)
             install_url(env1, "b")
             downloaded(log)
-            assert (store1 / "apps/org.example.b/current").resolve() == rec, "the same name"
-            assert rec.read_bytes() != old_rec, "the record of the new publication"
-            assert b"revision = 7" in rec.read_bytes(), "the manifest that was accepted"
+            now = (store1 / "apps/org.example.b/current").resolve()
+            assert now != rec and now.name.startswith(rec.name.removesuffix(".rec") + "@"), now
+            assert rec.read_bytes() == old_rec and (store1 / "apps/org.example.b/previous").resolve() == rec, "the version before, unchanged"
+            assert b"revision = 7" in now.read_bytes(), "the manifest that was accepted"
+            run([BIN / "panpak", "verify", "org.example.b"], env1)
             (www / "b.panpak").write_bytes(b1.read_bytes())
 
             # 3. A damaged blob of the store: the install of an app that needs it downloads the chunks of that file and makes it right.

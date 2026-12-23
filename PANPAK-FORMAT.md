@@ -752,6 +752,11 @@ check again, because the floor may have risen):
 5. A later revision enters, and its history is checked.
 6. **A rollback** (`panpak rollback`) to a version whose revision is below the floor is refused (`PANPAK-E4003`).
 
+`install` of a package over another installed version is an update: when its checks have passed and the person accepted the new permissions, the package is staged and applied as §6.6 says.
+So the version before stays in `previous`, and while a copy of the app runs the installed version MUST stay: the new one enters at the next start with no copy open. The same package again
+leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
+record of the installed version cannot be read, the package takes its place at once, with no copy open: that is a repair, where the floor holds and every permission is asked as new.
+
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
 revisions from 1, the hash being the BLAKE3 of the message that the signature of that release covers (§3.0), in lowercase hex, and a newline
@@ -863,7 +868,7 @@ runs the command. An install over ssh, from a script or in the build of an image
   system and MUST refuse a package that the system cannot run, with every requirement that is not met, each with what is needed, what is there and what to do
   (`PANPAK-E2009`; `PANPAK-E2005` for the glibc). They MUST NOT refuse for a key of the session. The option `--force-host` of `install` and `update` goes on; it says what is
   missing, and the client keeps the choice (`forced_host=1` in the state of the app, §3.2): `doctor` reports the requirements of the machine that are still not met, an
-  update of the app does not need the option again, and a version that the system can run clears the choice.
+  update of the app does not need the option again, and a version that the system can run clears the choice; a rollback to a version that needs it sets it again, because that version was installed already.
 - The start of an app (installed, or run from a file) checks `display`, `portals` and `landlock` in the session that starts it, and MUST refuse with the same three
   parts when one is not met. `bus = "private"` is not a refusal: where there is no session bus, or no `xdg-dbus-proxy`, the app starts without any bridge to the
   session, and the client MUST say, at the start and in `doctor`, what that costs (what goes through the bus: the portals and the notifications). A key of the session is not forced: `--force-host` is for the machine. An app that was installed with `--force-host` is not refused for
@@ -1258,7 +1263,7 @@ Reference-implementation layout (paths under
   runtimes/<abi>/panpak-stub  # installed runtimes (`panpak install-runtime`)
   bin/panpak-stub -> ../runtimes/<abi>/panpak-stub  # the best installed ABI; launchers use this path
   bin/panpak              # the CLI, for the menu action "Uninstall"; written by `install-runtime`
-  packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; the store keeps no copy of the package
+  packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; a record with other bytes for the same three (the same files published again with another manifest) gets `@<first 16 hex of the BLAKE3 of the record>` before `.rec`, and a record is never replaced by another one; the store keeps no copy of the package
   abi-cache/             # the cached resolutions (§7)
   captured/<root_hash>.toml  # the environment of the start script of that tree, or why there is none, or the faults of its probes (§7.5); 0600, folder 0700
   pyc/<root_hash>/            # the compiled Python files of that tree, and the mark .complete or .stopped (§7.6); read-only for the app
@@ -1413,7 +1418,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
   `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds (then `PANPAK-E2008`). It goes with the process: a command that is killed never
   leaves it held. It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing.
   `update` lets it go while the chunks come and takes it again before it publishes, and checks that `current` is still what it started from.
-- **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove` and `repair` take it exclusively and
+- **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair` and an `install` that repairs a damaged app take it exclusively and
   do not wait for it: a command that finds a copy running stops. A start does not take the lock of the app, only the lock of the tree it builds.
 - **The tree** has its own lock, `trees/<root>.lock`, taken while a tree is made (several starts or installs that need the same tree wait, and the
   second finds it done).
@@ -1445,8 +1450,8 @@ needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. Th
 
 1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or its files are gone, the link is taken away and nothing else is done;
 2. the key of the staged version is the pin or a chain that leads from the pin to it (§3.2, checked again here, not trusted from the staging); a key that replaces the pin is written to `trust` as two `root` lines (the old key, the new) so that a stop between the next steps leaves a start that works (the stub accepts either line);
-3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version;
-4. the exclusive lock of the copies of the app is tried: **no copy of the app may be running** (two versions of one app never run at once); if one is, the update stays staged;
+3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version, unless the person accepted it already while a copy of the app was running. That yes is `accepted=<hash>:<hash>` in `pending-state`, the BLAKE3 of the staged record and of the installed one, written after the link `pending`: it holds for those two records only, so after another staging, a rollback or a stop between two writes the question MUST be asked again;
+4. the exclusive lock of the copies of the app is tried: **no copy of the app may be running** (two versions of one app never run at once); if one is, the update stays staged. A version that enters only by `--allow-downgrade` or `--switch-channel` is refused instead (`PANPAK-E2002`) and its staging is taken away, because the next start has no such option; for the same reason `update --stage` refuses the two (`PANPAK-E5001`);
 5. `previous` is made to name the installed record, then `current` the staged one (each link written as a temporary link and renamed, then synced), the pin is written with the new key alone, `pending` and its state are removed, then the launcher, the entry, the icons and the pinned user folders of the new version are written.
 
 At the start of an installed app the stub looks for `apps/<id>/pending` (one `lstat`) and, when it is there and does not wait for the user, runs `panpak apply --at-start <id>`: it takes the locks without
@@ -1522,7 +1527,7 @@ always after the command has let go of its own store lock; `userdata/` and the d
 
 The cache folder of an app (the `XDG_CACHE_HOME` of the app, `$XDG_CACHE_HOME/panpak/<id>` on the host) holds only what the app can make again. Some caches take a file for stale only when it is newer than the cache (KDE's ksycoca keeps the latest time of the files it saw; GTK and Qt drop an icon cache that is older than its folder), and the times of a tree come from its content (§6, *Times in the tree*), so a file that changed in an update, or came back with a rollback, may have an older time than a cache made from the other version. So:
 
-- `panpak update`, `panpak repair` and `panpak rollback` empty the cache folder of the app when they have changed the installed version, unless a copy of the app is running (the lock of the copies, §6.4), in which case they leave it;
+- `panpak update`, `panpak install` over another version, `panpak repair` and `panpak rollback` empty the cache folder of the app when they have changed the installed version, unless a copy of the app is running (the lock of the copies, §6.4), in which case they leave it;
 - the first copy that starts alone (no other copy runs) compares the file `.panpak-cache-of` of the cache folder with the root hash of the tree that it starts; when it is another one, or the file is not there, it empties the folder and writes the file. This covers a copy that was running when the command ran, and a tree that came by any other way;
 - never emptied: `tmp` (the app's `TMPDIR`, which the runtime empties by its own rule, §9.4) and `.panpak-cache-of`. A link in the folder is removed itself and never followed. The data of the app (`data`, `config`, `state`, the folders that the user granted) are never touched.
 
@@ -2889,7 +2894,7 @@ on its own and gets no rule of its own (the grant gives it).
 Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
 socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once. Only
 `audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
-cannot do say what that socket allows.
+cannot do say what that socket allows. An update that goes from `audio = true` to such an entry alone MUST count it as new.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs

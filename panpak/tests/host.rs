@@ -300,6 +300,17 @@ fn a_package_that_the_system_cannot_run_is_refused_with_what_is_needed_what_is_t
             .contains("forced_host"),
         "a package that the system can run clears the choice"
     );
+    // Back to the version that was forced: it is allowed again, because it was installed that way; then forward.
+    assert!(cli(&l.home, &["rollback", "org.example.hostlab"])
+        .status
+        .success());
+    assert!(fs::read_to_string(l.appdir().join("trust"))
+        .unwrap()
+        .contains("forced_host=1"));
+    assert!(cli(&l.home, &["rollback", "org.example.hostlab"])
+        .status
+        .success());
+    assert!(l.install(&v3, &[], &[]).status.success());
     // And without the flag an app that was never forced is refused again.
     let v4 = l.pack_ok("4", "[host]\nkernel = \"99.1\"\n", Some(&v3));
     assert!(!l.install(&v4, &[], &[]).status.success());

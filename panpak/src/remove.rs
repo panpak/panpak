@@ -363,16 +363,14 @@ impl Ctx {
                                     .file_name()
                                     .map(|n| n.to_string_lossy().into_owned())
                             });
-                        let waits = read_text(&d, OsStr::new(panpak_core::pending::STATE))
-                            .is_some_and(|t| t.lines().any(|l| l.trim() == "needs_accept=1"));
+                        let state = crate::protected::appdir_of(id)
+                            .ok()
+                            .and_then(|d| panpak_core::pending::read_state(&d));
                         if let (Some(t), Some(p)) = (target, self.packages.as_ref()) {
                             if let Some(i) = read_pkg(p, OsStr::new(&t)) {
-                                f.pending = Some((i.version, waits));
-                                f.pending_accepted =
-                                    read_text(&d, OsStr::new(panpak_core::pending::STATE))
-                                        .is_some_and(|t| {
-                                            t.lines().any(|l| l.trim() == "accepted=1")
-                                        });
+                                f.pending =
+                                    Some((i.version, state.is_some_and(|s| s.needs_accept)));
+                                f.pending_accepted = state.is_some_and(|s| s.accepted);
                             }
                         }
                     }

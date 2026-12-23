@@ -942,13 +942,12 @@ fn cmd_update(
         // The record of the new version, then the tree and the resolution, then the link that stages it.
         let packages = store.join("packages");
         fs::create_dir_all(&packages)?;
-        let dest = packages.join(panpak_core::record::record_name(
-            app_id,
-            &man.app.version,
-            &root_hex,
-        ));
-        ensure!(dest.starts_with(&packages), "path outside the store");
         let record = panpak_core::record::record_bytes(&index_comp, &man_b, &sig_b, ft.root);
+        let dest =
+            panpak_core::record::place(&packages, app_id, &man.app.version, &root_hex, &record)?;
+        ensure!(dest.starts_with(&packages), "path outside the store");
+        // A record that was here already (of the version before, after a rollback) is not ours to take away.
+        let was_here = dest.exists();
         panpak_core::durable::write_file(&dest, &record, 0o644)?;
         panpak_core::failpoint!("stage.record_written");
         let stub_for_prepare = stable_stub_link(&store)?;
@@ -983,7 +982,9 @@ fn cmd_update(
         if let Err(e) = prepared {
             // The record is not named by any link yet: it goes, and so does what was downloaded (a chunk that came damaged would be found there
             // again by the next try; the stub checks every chunk against its hash only now).
-            let _ = fs::remove_file(&dest);
+            if !was_here {
+                let _ = fs::remove_file(&dest);
+            }
             let _ = fs::remove_dir_all(store.join("staging").join(app_id));
             // If the installed files themselves are damaged, say so: that is `repair`, not another update.
             let (installed_idx, installed_entries) = panpak_core::parse_index(&old_raw)?;
@@ -1006,34 +1007,36 @@ fn cmd_update(
                 panpak_core::release::check_continuity(&installed, rel.revision, h.as_deref())
             });
             if let Err(e) = continued {
-                let _ = fs::remove_file(&dest);
+                if !was_here {
+                    let _ = fs::remove_file(&dest);
+                }
                 let _ = fs::remove_dir_all(store.join("staging").join(app_id));
                 return Err(e);
             }
         }
         // The icons of the new version, from its tree, are checked before anything is staged.
         icons::read_from_tree(&new_tree, &man)?;
-        // Staged: the state first, then the link (the link is what an apply looks for).
+        // Staged: the state first, then the link (the link is what an apply looks for), and the yes last: a stop between them leaves a version that asks.
         panpak_core::pending::write_state(
             &appdir,
-            panpak_core::pending::State {
-                needs_accept: stage_only && !added.is_empty(),
-                security: panpak_core::record::open_verified(&dest).is_ok_and(|o| {
-                    panpak_core::record::security_mark(
-                        &o,
-                        old_man.release.as_ref().map_or(0, |r| r.revision),
-                    )
-                }),
-                accepted: false,
-            },
+            !added.is_empty(),
+            is_security_update(&dest, &old_man),
         )?;
+        panpak_core::failpoint!("stage.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
+        // Asked above, before the download.
+        if !stage_only && !added.is_empty() {
+            panpak_core::pending::accept(&appdir)?;
+        }
         panpak_core::failpoint!("stage.pending_linked");
         let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     }
     if stage_only {
+        // The person may have said yes to this version already: then the next start applies it.
+        let ready = added.is_empty()
+            || panpak_core::pending::read_state(&appdir).is_some_and(|s| !s.waits());
         if !quiet {
-            if added.is_empty() {
+            if ready {
                 println!("staged {app_id} {} -> {} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`", old_man.app.version, man.app.version);
             } else {
                 println!("staged {app_id} {} -> {}: it asks for permissions that {} does not have; it waits for you: `panpak update --accept-new-permissions {app_id}`", old_man.app.version, man.app.version, old_man.app.version);
@@ -1041,7 +1044,7 @@ fn cmd_update(
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
         warn_if_built_without_view(&man, &ft.root, &index_raw);
-        return Ok(if added.is_empty() {
+        return Ok(if ready {
             UpdateOutcome::Ready {
                 old: old_v,
                 new: new_v,
@@ -1097,6 +1100,13 @@ fn cmd_update(
     }
 }
 
+/// Whether the record at `dest` is a security update over the installed version `old`.
+fn is_security_update(dest: &Path, old: &panpak_core::Manifest) -> bool {
+    panpak_core::record::open_verified(dest).is_ok_and(|o| {
+        panpak_core::record::security_mark(&o, old.release.as_ref().map_or(0, |r| r.revision))
+    })
+}
+
 /// What `apply` did.
 enum Applied {
     Done {
@@ -1149,6 +1159,22 @@ fn cmd_apply(
         }
         Err(e) => return Err(e),
     };
+    apply_staged(&store, app_id, yes, accept_new, at_start, allow, None)
+}
+
+/// `cmd_apply` for a command that already holds the lock of the store and the one of the app (`install` over an installed app). `seen_protected`: whether the app was in
+/// protected mode before that command saw the floor of the new version; `None` when this is the first to see it.
+fn apply_staged(
+    store: &Path,
+    app_id: &str,
+    yes: bool,
+    accept_new: bool,
+    at_start: bool,
+    allow: panpak_core::release::Allow,
+    seen_protected: Option<bool>,
+) -> Result<Applied> {
+    let appdir = store.join("apps").join(app_id);
+    let skip = |why: &str| -> Result<Applied> { Ok(Applied::Skipped(why.to_string())) };
     let Some(staged) = panpak_core::pending::staged_record(&appdir) else {
         return skip("no update is staged");
     };
@@ -1202,6 +1228,8 @@ fn cmd_apply(
     // The staged version enters over the installed one by the same rules as when it was staged (the floor may have risen since): a refusal takes
     // the staging away, so that it is not tried again at every start.
     let mut switch_note: Option<String> = None;
+    // The staged version enters only because the person said so with an option of this command, which the next start would not have.
+    let mut by_option = false;
     // Whether the app was in protected mode before this command saw the floor of the staged version: the end of the mode is told only then.
     let mut was_protected = false;
     {
@@ -1210,7 +1238,8 @@ fn cmd_apply(
             .as_ref()
             .context("the staged record has no [release]")?;
         let checked = (|| -> Result<panpak_core::release::Standing> {
-            was_protected = panpak_core::release::is_marked_protected(&appdir);
+            was_protected = seen_protected
+                .unwrap_or_else(|| panpak_core::release::is_marked_protected(&appdir));
             panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
             if panpak_core::release::sync_protected(
                 &appdir,
@@ -1219,7 +1248,7 @@ fn cmd_apply(
                 refresh_menu_entry(app_id);
             }
             let mut installed = installed_release(
-                &store,
+                store,
                 &appdir,
                 &current_rec,
                 old_man,
@@ -1244,6 +1273,11 @@ fn cmd_apply(
                 )?;
                 panpak_core::release::check_continuity(&installed, rel.revision, h.as_deref())?;
             }
+            by_option = matches!(
+                standing,
+                panpak_core::release::Standing::Older
+                    | panpak_core::release::Standing::Switch { .. }
+            );
             Ok(standing)
         })();
         match checked {
@@ -1274,9 +1308,10 @@ fn cmd_apply(
         }
     }
     let added = panpak_core::permissions::added(old_man, man);
-    // The person may have accepted the new permissions already, in the dialog of protected mode, while a copy of the app ran: the next start applies it.
+    // The person may have accepted the new permissions of this version already (at the terminal, or in the dialog of protected mode) while a copy of the app ran: nobody asks
+    // again, and the next start applies it.
     let accepted = state.is_some_and(|s| s.accepted);
-    if !added.is_empty() && !(at_start && accepted) {
+    if !added.is_empty() && !accepted {
         if at_start {
             return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
         }
@@ -1290,8 +1325,8 @@ fn cmd_apply(
         );
         print_isolation(man, x11);
         accept_new_permissions(&added, yes, accept_new, "update")?;
-    } else if state.is_some_and(|s| s.needs_accept) && at_start {
-        // It asked for permissions when it was staged, and no longer does (the installed version changed meanwhile): nothing to wait for.
+        // A copy may be running (below): the yes is kept with the versions it was given for.
+        panpak_core::pending::accept(&appdir)?;
     }
     let launcher = dirs::home_dir()
         .context("no home dir")?
@@ -1306,12 +1341,20 @@ fn cmd_apply(
     // No copy of the app may be running: two versions of one app must not run at once.
     let _copies = match remove::lock_no_copies(app_id, "the update") {
         Ok(l) => l,
-        Err(e) if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E2002 => {
+        Err(e) if panpak_core::code_of(&e, ErrorCode::E2000) != ErrorCode::E2002 => return Err(e),
+        // `--allow-downgrade` and `--switch-channel` are a choice of now: later it would be refused.
+        Err(e) if by_option => {
+            panpak_core::pending::clear(&appdir)?;
+            return Err(e);
+        }
+        Err(_) if std::env::var_os("XDG_RUNTIME_DIR").is_none() => {
+            return skip("XDG_RUNTIME_DIR is not set, so Panpak cannot tell whether a copy of the app is running; it is applied at the next start when none is")
+        }
+        Err(_) => {
             return skip(
                 "a copy of the app is running; it is applied at the next start when none is",
             )
         }
-        Err(e) => return Err(e),
     };
     let new_tree = store.join("trees").join(&new_root);
     icons::read_from_tree(&new_tree, man)?;
@@ -1361,12 +1404,15 @@ fn cmd_apply(
     panpak_core::pending::clear(&appdir)?;
     panpak_core::failpoint!("apply.pending_removed");
     protected::mode_ended(&appdir, man, was_protected);
-    let (best_abi, _) = best_runtime(&store)?;
-    let stub = stable_stub_link(&store)?;
-    ensure_stable_panpak(&store)?;
+    let (best_abi, _) = best_runtime(store)?;
+    let stub = stable_stub_link(store)?;
+    ensure_stable_panpak(store)?;
     // The user folders and the URL schemes of the new version.
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(man);
-    print_xdg_dirs(&xdg_found, &xdg_problems);
+    // (`install` has shown them.)
+    if seen_protected.is_none() {
+        print_xdg_dirs(&xdg_found, &xdg_problems);
+    }
     write_xdg_pin(&appdir, &xdg_found)?;
     let desktop = desktop_path(app_id)?;
     let schemes = manifest_schemes(man);
@@ -1379,7 +1425,7 @@ fn cmd_apply(
         fs::create_dir_all(desktop.parent().unwrap())?;
         let twin = twin_state(man);
         // The stable link names the icon of the new tree before the entry is written (the entry itself does not change when only the version does).
-        let new_icon = panpak_core::desktop::point_icon(&store, app_id, &new_tree, man)
+        let new_icon = panpak_core::desktop::point_icon(store, app_id, &new_tree, man)
             .unwrap_or_else(|e| {
                 eprintln!(
                     "panpak: the icon of {app_id} was not linked: {}",
@@ -1388,7 +1434,7 @@ fn cmd_apply(
                 None
             });
         let text = entry_text(
-            &store,
+            store,
             app_id,
             &man.app.name,
             &launcher,
@@ -1408,7 +1454,7 @@ fn cmd_apply(
             refresh_desktop_database(desktop.parent().unwrap());
         }
         // The entry names the icon of the new tree now: the copies that an earlier panpak made in the user's hicolor are no longer used.
-        icons::forget_legacy_told(&store, app_id);
+        icons::forget_legacy_told(store, app_id);
     }
     // The launcher after the entry (when the update writes one), as at the install.
     write_replacing(
@@ -2162,6 +2208,12 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
     panpak_core::durable::replace_symlink(&cur_t, &previous)?;
+    // A version that was installed with `--force-host`: it starts again, as it did.
+    if let Ok(back) = panpak_core::record::open_verified(&prev_t) {
+        if check_host(&back.manifest, true)? {
+            panpak_core::trust::modify(&appdir, |st| st.forced_host = true)?;
+        }
+    }
     panpak_core::starts::reset_failed(&appdir);
     // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
     if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
@@ -8623,11 +8675,11 @@ fn accept_new_permissions(
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
     println!(
         "{}",
-        if what == "update" {
-            tr("This update asks for more than the version you have:")
-        } else {
-            tr("This package asks for more than the version you have:")
-        }
+        tr(match what {
+            "update" => "This update asks for more than the version you have:",
+            "repair" => panpak_core::messages::REPAIR_ASKS,
+            _ => "This package asks for more than the version you have:",
+        })
     );
     for a in added {
         println!(
@@ -8637,7 +8689,11 @@ fn accept_new_permissions(
     }
     println!(
         "{}",
-        tr("If you do not accept, you stay on the current version.")
+        tr(if what == "repair" {
+            panpak_core::messages::REPAIR_NO
+        } else {
+            "If you do not accept, you stay on the current version."
+        })
     );
     if accept {
         return Ok(());
@@ -8951,8 +9007,8 @@ fn install_from_remote(
     let langs_arg = langs.to_arg();
     let staging = store.join("staging").join(&man.app.id).join(&root_hex);
     // The tree is made from a record of this publication under a work name in `packages/` (`<record>.tmp<pid>`, which `gc` takes out if the process
-    // dies). The record itself is written only when the tree, the icons and the history are checked: the record of this version may be there already,
-    // named by `current` (the same version installed again, or the same files published again with another manifest), and it must not change before.
+    // dies). The record itself is written only when the tree, the icons and the history are checked: the same record may be there already, named by `current` (the same
+    // version installed again).
     let record =
         panpak_core::record::record_bytes(index_comp, &remote.man_b, &remote.sig_b, remote.ft.root);
     let mut work_name = dest.as_os_str().to_os_string();
@@ -9107,8 +9163,8 @@ fn cmd_install(
     mark("package verified");
     panpak_core::failpoint!("install.verified");
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
-    let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
-    let _app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
+    let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
     warn_unknown_fields(&match (&mut file, &remote) {
         (Some(f), _) => panpak_core::unknown_manifest_keys(f, &ft),
         (None, r) => r
@@ -9206,6 +9262,8 @@ fn cmd_install(
     let mut new_pin = false;
     // Whether a person gave the data that are there to the package.
     let mut agreed = first.use_data;
+    // The person accepted permissions that the installed version does not have.
+    let mut accepted = false;
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
@@ -9270,11 +9328,24 @@ fn cmd_install(
                     rel.revision
                 ));
             }
+            let added = panpak_core::permissions::added(&old, &man);
+            accept_new_permissions(&added, yes, accept_new, "package")?;
+            accepted = !added.is_empty();
+        } else if appdir.join("current").symlink_metadata().is_ok() {
+            // A repair: the record of the installed version cannot be read, so nobody knows what it could do. The floor holds as always, and every permission is asked.
+            let rel = man
+                .release
+                .as_ref()
+                .context("the package has no [release]")?;
+            panpak_core::release::check_floor(&appdir, rel)?;
+            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            let mut nothing = man.clone();
+            nothing.permissions = None;
             accept_new_permissions(
-                &panpak_core::permissions::added(&old, &man),
+                &panpak_core::permissions::added(&nothing, &man),
                 yes,
                 accept_new,
-                "package",
+                "repair",
             )?;
         }
     } else {
@@ -9414,12 +9485,32 @@ fn cmd_install(
     let stub = stable_stub_link(&store)?;
     let packages = store.join("packages");
     fs::create_dir_all(&packages)?;
-    let dest = packages.join(panpak_core::record::record_name(
+    let record = match (&mut file, &remote) {
+        (Some(f), _) => panpak_core::record::make_record(f, &ft)?,
+        (None, Some(r)) => {
+            panpak_core::record::record_bytes(&index_comp, &r.man_b, &r.sig_b, r.ft.root)
+        }
+        (None, None) => unreachable!("an origin is a file or an address"),
+    };
+    let dest = panpak_core::record::place(
+        &packages,
         &man.app.id,
         &man.app.version,
         &panpak_core::hex(&ft.root),
-    ));
+        &record,
+    )?;
     ensure!(dest.starts_with(&packages), "path outside the store");
+    // The installed version, and whether this package replaces it as an update does: not when it is the same record (the same package again), and not when the installed record
+    // cannot be read (`revision_before`), because then this install repairs the app.
+    let current = appdir.join("current");
+    let before = panpak_core::durable::resolve_link(&current).ok();
+    let replaces = before.as_ref().is_some_and(|b| *b != dest);
+    let over = replaces && revision_before.is_some();
+    let _copies = if replaces && !over {
+        Some(remove::lock_no_copies(&man.app.id, "the install")?)
+    } else {
+        None
+    };
     match (pkg_path, &remote) {
         (Some(pkg), _) => {
             let langs = install_langs(&store, &ft.root).to_arg();
@@ -9483,12 +9574,19 @@ fn cmd_install(
         panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
     } else {
         panpak_core::trust::modify(&appdir, |st| {
-            st.switch_note = switch_note.clone();
-            st.forced_host = host_forced;
+            // Over another version the note is written when that one is replaced (`apply_staged`).
+            if !over {
+                st.switch_note = switch_note.clone();
+            }
+            // While the installed version stays (a copy of it runs), it keeps what it was allowed.
+            st.forced_host = host_forced || (over && st.forced_host);
         })?;
     }
     panpak_core::failpoint!("install.pin_written");
-    write_xdg_pin(&appdir, &xdg_found)?;
+    // The folders of the new version count from when it replaces the installed one.
+    if !over {
+        write_xdg_pin(&appdir, &xdg_found)?;
+    }
     if let Some(url) = man.update.as_ref().and_then(|u| u.url.clone()) {
         panpak_core::durable::write_file(
             &appdir.join("update.url"),
@@ -9499,17 +9597,61 @@ fn cmd_install(
 
     // One copy of the content: the tree. What stays of the package is its record (index, manifest, signature), written whole and synced
     // before `current` names it; the tree it describes was synced by `prepare`. From an address the record was written before `prepare`.
-    if let Some(f) = file.as_mut() {
-        panpak_core::durable::write_file(&dest, &panpak_core::record::make_record(f, &ft)?, 0o644)?;
+    if file.is_some() {
+        panpak_core::durable::write_file(&dest, &record, 0o644)?;
     }
     panpak_core::failpoint!("install.record_written");
     // Installing over an installed app: the copies of icons that an earlier panpak made for the version being replaced go now, while that version is still
     // named by `current` (after the switch its bytes are no longer known).
-    icons::forget_legacy_told(&store, &man.app.id);
+    // (Over a version that stays while a copy runs they are still used: they go below, when `previous` names that version.)
+    if !over {
+        icons::forget_legacy_told(&store, &man.app.id);
+    }
+    // Over an installed version this is an update: the package is staged and applied as one, so the version before stays in `previous`, and while a copy of the app runs the
+    // installed version stays too: two versions of one app never run at once (PANPAK-FORMAT.md 6.6).
+    if over {
+        let old = installed_manifest(&appdir).context("missing current: reinstall")?;
+        // The state, the link, and the yes last: a stop between them leaves a version that asks.
+        panpak_core::pending::write_state(&appdir, accepted, is_security_update(&dest, &old))?;
+        panpak_core::failpoint!("install.state_written");
+        panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
+        if accepted {
+            panpak_core::pending::accept(&appdir)?;
+        }
+        panpak_core::failpoint!("install.pending_linked");
+        match apply_staged(
+            &store,
+            &man.app.id,
+            yes,
+            accept_new,
+            false,
+            allow,
+            Some(was_protected),
+        ) {
+            Ok(Applied::Done { .. }) => {
+                panpak_core::trust::modify(&appdir, |st| st.forced_host = host_forced)?;
+            }
+            // Anything but a copy that runs took the staging away: the package is not installed.
+            Ok(Applied::Skipped(why)) if panpak_core::pending::staged_record(&appdir).is_none() => {
+                bail_code!(ErrorCode::E2000, "{} was not installed: {why}", man.app.id)
+            }
+            Ok(Applied::Skipped(why)) => {
+                println!(
+                    "{} {} is staged and not applied yet: {why}",
+                    man.app.id, man.app.version
+                );
+                warn_if_built_without_view(&man, &ft.root, &raw_index);
+                return Ok(launcher);
+            }
+            Err(e) => {
+                panpak_core::pending::clear(&appdir)?;
+                return Err(e);
+            }
+        }
+    }
     // current -> record: launchers follow it, update/rollback move it.
-    let current = appdir.join("current");
-    if let Some(rel) = &man.release {
-        panpak_core::release::entered(&appdir, rel.floor)?; // before the version is in place, as in `cmd_apply`
+    if let (false, Some(rel)) = (over, &man.release) {
+        panpak_core::release::entered(&appdir, rel.floor)?; // before the version is in place, as in `apply_staged`
     }
     panpak_core::durable::replace_symlink(&dest, &current)?;
     panpak_core::starts::reset_failed(&appdir);
@@ -9524,7 +9666,7 @@ fn cmd_install(
     if let Some(apps) = appdir.parent() {
         panpak_core::durable::fsync_dir(apps)?;
     }
-    if revision_before.is_some() {
+    if revision_before.is_some() && !over {
         protected::mode_ended(&appdir, &man, was_protected);
     }
 
@@ -9589,6 +9731,19 @@ fn cmd_install(
         }
     }
     warn_if_built_without_view(&man, &ft.root, &raw_index);
+    if over {
+        // As after an update: what nothing names any more goes, with this command's locks let go, and the cache of the app is emptied (PANPAK-FORMAT.md section 6.9).
+        drop(app_lock);
+        drop(store_lock);
+        gc::after(&store, &[]);
+        if let Err(e) = panpak_core::cachewipe::after_change(&man.app.id) {
+            eprintln!(
+                "panpak: the cache of {} was not emptied: {}",
+                man.app.id,
+                panpak_core::err_text(&e)
+            );
+        }
+    }
     Ok(launcher)
 }
 
@@ -11748,6 +11903,9 @@ fn real_main() -> Result<()> {
                 }
             }
             let allow = panpak_core::release::Allow { downgrade: allow, switch_channel, force_host };
+            if stage && !all && (allow.downgrade || allow.switch_channel) {
+                bail_code!(ErrorCode::E5001, "--stage waits for the next start, which has no --allow-downgrade and no --switch-channel: close the app and run the update without --stage");
+            }
             if all {
                 // The choices of trust are made one app at a time: new permissions, an older version, another channel, a glibc older than the package asks,
                 // a new key that its domain does not confirm. The first one given is said.

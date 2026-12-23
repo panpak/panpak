@@ -184,6 +184,9 @@ msgstr ""
 msgid "If the new version gives you trouble, you can go back to {version}."
 msgstr ""
 
+msgid "If you do not accept, nothing is installed."
+msgstr ""
+
 msgid "If you do not accept, you stay on the current version."
 msgstr ""
 
@@ -533,6 +536,9 @@ msgid "The folder is the one of your user-dirs.dirs, not a copy."
 msgstr ""
 
 msgid "The folder is the one of your user-dirs.dirs. The app cannot change it."
+msgstr ""
+
+msgid "The installed version is damaged and cannot be read. This package asks for:"
 msgstr ""
 
 msgid "The internet is back on for {name}, until you update."

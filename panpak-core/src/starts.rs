@@ -304,10 +304,10 @@ pub fn record_end(appdir: &Path, root: &str, outcome: Outcome) -> Result<Event> 
     Ok(ev)
 }
 
-/// The root (hex) in the name of a record, `<id>@<version>@<root>.rec`; `None` for any other name.
+/// The root (hex) in the name of a record, `<id>@<version>@<root>.rec` (or with a part more, `record::place`); `None` for any other name.
 fn record_root(rec: &Path) -> Option<&str> {
     let name = rec.file_name()?.to_str()?.strip_suffix(".rec")?;
-    let root = name.rsplit('@').next()?;
+    let root = name.split('@').nth(2)?;
     (root.len() == 64 && root.bytes().all(|b| b.is_ascii_hexdigit())).then_some(root)
 }
 
@@ -491,6 +491,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let rec = d.join(format!("org.x@1.0@{R2}.rec"));
+        assert_eq!(record_root(&rec), Some(R2));
+        assert_eq!(
+            record_root(Path::new(&format!("org.x@1.0@{R2}@0123456789abcdef.rec"))),
+            Some(R2)
+        );
         std::fs::write(&rec, b"r").unwrap();
         crate::durable::replace_symlink(&rec, &d.join("current")).unwrap();
         // The installed version is R2: a failure of R is not counted and writes nothing.

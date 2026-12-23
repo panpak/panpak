@@ -352,7 +352,7 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
     fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
     let app = l.app();
     assert_eq!(app["waiting"][0]["kind"], "new_permissions");
-    fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=1\n").unwrap();
+    panpak_core::pending::accept(&l.appdir(ID)).unwrap();
     let app = l.app();
     assert_eq!(app["updates"]["state"], "ready");
     assert!(app["waiting"].as_array().unwrap().is_empty());
