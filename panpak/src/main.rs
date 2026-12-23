@@ -8772,19 +8772,28 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         owners::Found::Owner(o) => Some(o),
         _ => None,
     };
-    let (floor, version) = match (&man, &owner) {
-        (Some(_), _) => trust::read(&appdir).map_or((0, None), |s| {
-            (
-                owners::effective(s.floor, s.waived_floor),
-                s.floor_version.clone(),
-            )
-        }),
-        (None, Some(o)) => (
+    // The pin holds the floor also when the installed record cannot be read, and after a first install that was stopped: an install looks at it there. With no pin it
+    // looks at the file beside the data.
+    let pinned = trust::read(&appdir).filter(|s| s.pin().is_some());
+    let by_data = man.is_none() || pinned.is_none();
+    let of_app = pinned.as_ref().map(|s| {
+        (
+            owners::effective(s.floor, s.waived_floor),
+            s.floor_version.clone(),
+        )
+    });
+    // There the two files may differ: the higher floor is the one that is told.
+    let of_data = owner.as_ref().filter(|_| by_data).map(|o| {
+        (
             owners::effective(o.floor, o.waived_floor),
             o.floor_version.clone(),
-        ),
-        (None, None) => (0, None),
-    };
+        )
+    });
+    let (floor, version) = of_app
+        .into_iter()
+        .chain(of_data)
+        .max_by_key(|(f, _)| *f)
+        .unwrap_or((0, None));
     if floor == 0 && !owners::any_kept_holds(&store, app_id) {
         bail!(
             "{}",
@@ -8806,8 +8815,10 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         println!("{question}");
     }
     confirm(&question, yes, ErrorCode::E1003, "removal of the warning")?;
-    if let Some(x) = &man {
+    if pinned.is_some() {
         trust::modify(&appdir, |s| s.waived_floor = s.floor)?;
+    }
+    if let Some(x) = &man {
         panpak_core::release::set_internet_back_on(&appdir, false)?;
         panpak_core::release::sync_protected(
             &appdir,
@@ -8816,7 +8827,8 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         refresh_menu_entry(app_id);
         // The word of the person is in the trust record: the file beside the data follows, now or at a later command.
         let _ = owners::sync(&store, app_id);
-    } else if let Some(o) = owner.as_mut() {
+    }
+    if let Some(o) = owner.as_mut().filter(|_| by_data) {
         o.waived_floor = o.floor;
         owners::write(&store, o)?;
     }
@@ -9264,6 +9276,18 @@ fn cmd_install(
     let mut agreed = first.use_data;
     // The person accepted permissions that the installed version does not have.
     let mut accepted = false;
+    let below_warning = || {
+        coded(
+            ErrorCode::E4003,
+            fill(
+                &tr(panpak_core::messages::UNSAFE_REFUSED),
+                &[
+                    ("name", remove::clean(&man.app.name)),
+                    ("id", man.app.id.clone()),
+                ],
+            ),
+        )
+    };
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
@@ -9331,22 +9355,32 @@ fn cmd_install(
             let added = panpak_core::permissions::added(&old, &man);
             accept_new_permissions(&added, yes, accept_new, "package")?;
             accepted = !added.is_empty();
-        } else if appdir.join("current").symlink_metadata().is_ok() {
-            // A repair: the record of the installed version cannot be read, so nobody knows what it could do. The floor holds as always, and every permission is asked.
+        } else {
+            // A version that cannot be read (this is a repair), or none: a first install was stopped after the pin. The floor holds as always.
             let rel = man
                 .release
                 .as_ref()
                 .context("the package has no [release]")?;
-            panpak_core::release::check_floor(&appdir, rel)?;
+            panpak_core::release::check_floor(&appdir, rel).map_err(|_| below_warning())?;
             panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
-            let mut nothing = man.clone();
-            nothing.permissions = None;
-            accept_new_permissions(
-                &panpak_core::permissions::added(&nothing, &man),
-                yes,
-                accept_new,
-                "repair",
-            )?;
+            if appdir.join("current").symlink_metadata().is_ok() {
+                // Nobody knows what the version that is there could do: every permission is asked.
+                let mut nothing = man.clone();
+                nothing.permissions = None;
+                accept_new_permissions(
+                    &panpak_core::permissions::added(&nothing, &man),
+                    yes,
+                    accept_new,
+                    "repair",
+                )?;
+            } else if !agreed
+                && panpak_core::owners::data_for(&store, &man)?
+                    == panpak_core::owners::Data::Unproven
+            {
+                // Another package may have written data since that install was stopped.
+                ask_for_data(&man.app.id, yes)?;
+                agreed = true;
+            }
         }
     } else {
         // What the author said of the versions of this app holds after a removal too, and nobody is asked anything for a version that does not enter.
@@ -9355,16 +9389,7 @@ fn cmd_install(
             .as_ref()
             .context("the package has no [release]")?;
         if rel.revision < panpak_core::owners::floor_without_app(&store, &man)? {
-            return Err(coded(
-                ErrorCode::E4003,
-                fill(
-                    &tr(panpak_core::messages::UNSAFE_REFUSED),
-                    &[
-                        ("name", remove::clean(&man.app.name)),
-                        ("id", man.app.id.clone()),
-                    ],
-                ),
-            ));
+            return Err(below_warning());
         }
         let data_state = panpak_core::owners::data_for(&store, &man)?;
         println!("app: {} {} ({})", man.app.id, man.app.name, man.app.version);
@@ -9501,11 +9526,11 @@ fn cmd_install(
     )?;
     ensure!(dest.starts_with(&packages), "path outside the store");
     // The installed version, and whether this package replaces it as an update does: not when it is the same record (the same package again), and not when the installed record
-    // cannot be read (`revision_before`), because then this install repairs the app.
+    // cannot be read (`revision_before`) or the app has no pin, because then this install repairs the app.
     let current = appdir.join("current");
     let before = panpak_core::durable::resolve_link(&current).ok();
     let replaces = before.as_ref().is_some_and(|b| *b != dest);
-    let over = replaces && revision_before.is_some();
+    let over = replaces && revision_before.is_some() && !new_pin;
     let _copies = if replaces && !over {
         Some(remove::lock_no_copies(&man.app.id, "the install")?)
     } else {
@@ -9533,17 +9558,18 @@ fn cmd_install(
     }
     mark("prepared");
     panpak_core::failpoint!("install.prepared");
+    // The questions and the download took time: a package file started by itself may have written data meanwhile.
+    if (new_pin || current.symlink_metadata().is_err())
+        && !agreed
+        && panpak_core::owners::data_for(&store, &man)? == panpak_core::owners::Data::Unproven
+    {
+        return Err(data_refused(&man.app.id));
+    }
     if new_pin {
         let rel = man
             .release
             .as_ref()
             .context("the package has no [release]")?;
-        // The questions and the download took time: a package file started by itself may have written data meanwhile.
-        if !agreed
-            && panpak_core::owners::data_for(&store, &man)? == panpak_core::owners::Data::Unproven
-        {
-            return Err(data_refused(&man.app.id));
-        }
         // What was known of this owner before the app was removed. The file of another owner goes now, before the pin: a stop here leaves data that nobody claims,
         // and the next install asks.
         let known = match panpak_core::owners::read(&store, &man.app.id) {
@@ -9666,7 +9692,8 @@ fn cmd_install(
     if let Some(apps) = appdir.parent() {
         panpak_core::durable::fsync_dir(apps)?;
     }
-    if revision_before.is_some() && !over {
+    // After a repair too: what the person chose for the mode ends with it.
+    if !over {
         protected::mode_ended(&appdir, &man, was_protected);
     }
 

@@ -280,6 +280,59 @@ def floors(lab, a1):
     print('  allow-unsafe-versions: only the warning of that moment; a higher one, or a version that carries it, brings it back PASS')
 
 
+def broken_states(lab, a1):
+    """An app whose installed record is damaged, and one whose first install was stopped after the pin: the warning holds, and can be set aside, there too."""
+    five = lab.pack('A5', 'a', 5, floor=5)
+    for state in ('damaged', 'stopped'):
+        lab.cli('remove', '--yes', '--purge-data', ID, ok=None)
+        for d in (lab.owner.parent, lab.floors):
+            for f in d.glob('*'):
+                f.unlink()
+        lab.install(five)
+        if state == 'damaged':
+            record = (lab.app / 'current').resolve()
+            record.chmod(0o644)
+            record.write_bytes(record.read_bytes()[:-9])
+        else:
+            (lab.app / 'current').unlink()
+        accept = ['--accept-new-permissions'] if state == 'damaged' else []
+        p = lab.install(a1, *accept, ok=False)
+        assert 'PANPAK-E4003' in p.stderr and f'panpak allow-unsafe-versions {ID}' in p.stderr, (state, p.stderr)
+        assert 'before 5.0' in lab.cli('allow-unsafe-versions', '--yes', ID).stdout, state
+        lab.install(a1, *accept)
+        assert 'network open' in lab.start().stdout and lab.fields()['waived_floor'] == '5', (state, lab.fields())
+    # The floor of a package that enters over a damaged record is remembered, and what the person chose for protected mode ends with it.
+    lab.install(lab.pack('A6beta', 'a', 6, floor=6, channel='channel="beta"\n'), ok=False)
+    lab.cli('allow-internet', '--yes', ID)
+    assert (lab.app / 'protected-net').exists()
+    record = (lab.app / 'current').resolve()
+    record.chmod(0o644)
+    record.write_bytes(record.read_bytes()[:-9])
+    lab.install(lab.pack('A7', 'a', 7, floor=7), '--accept-new-permissions')
+    assert lab.fields()['floor'] == '7', lab.fields()
+    assert not (lab.app / 'protected-net').exists(), 'the internet stays on for the next warning'
+    # Data that came between the stopped install and the next one are not opened without a word.
+    (lab.app / 'current').unlink()
+    lab.owner.unlink()
+    (lab.data / 'foreign').write_text('of another package')
+    eight = lab.pack('A8', 'a', 8, floor=8)
+    assert 'PANPAK-E2013' in lab.install(eight, ok=False).stderr
+    assert not (lab.app / 'current').exists()
+    lab.install(eight, '--use-existing-data')
+    assert lab.fields()['floor'] == '8', lab.fields()
+    # The pin is lost, and the version that is there can be read: the command that the refusal names works there too.
+    (lab.app / 'trust').unlink()
+    assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
+    assert 'before 8.0' in lab.cli('allow-unsafe-versions', '--yes', ID).stdout
+    # A package of another author, given the data by the person, takes the place of that version whole: the pin and the version agree.
+    (lab.app / 'trust').unlink(missing_ok=True)
+    lab.install(lab.pack('B8', 'b', 8), '--use-existing-data')
+    assert 'B8 finds' in lab.start().stdout
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    lab.install(a1)
+    print('  a damaged app and an install that was stopped: the warning holds, can be set aside, and foreign data are not opened PASS')
+
+
 def first_use(lab, a1):
     lab.cli('remove', '--yes', '--purge-data', ID)
     for f in lab.owner.parent.glob('*'):
@@ -339,6 +392,7 @@ def main():
         a1, pub = migration(lab)
         damaged(lab, a1, pub)
         floors(lab, a1)
+        broken_states(lab, a1)
         first_use(lab, a1)
         by_a_start(lab)
     print('data owner PASS')

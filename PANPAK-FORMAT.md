@@ -1609,7 +1609,7 @@ key (a hash of the id, and of the id with the key; who knows an id can check it)
 *Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor
 holds again, and so does this one when a version that carries it is installed; a check of the updates that sees the same floor again changes nothing. It is also the way out for a person
 whose author lost the key to a thief who set a floor above every version. When a succession by the recovery key is applied, the floors before it do not hold, the one that the installed version carries
-included: the one of the new package counts.
+included: the one of the new package counts. All of this holds also where the installed version cannot be read (damaged), and after a first install that was stopped before the version was in place.
 
 *Known limits.* Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file that is started by itself still opens the data of its id when they are of another key (§6.1).
 
