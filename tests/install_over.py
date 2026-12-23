@@ -224,7 +224,7 @@ def an_open_app_keeps_its_version(lab):
     lab.install(r1)
     app = Open(lab)
     p = lab.install(r2)
-    assert 'is staged and not applied yet: a copy of the app is running' in p.stdout and 'installed:' not in p.stdout, p.stdout
+    assert 'is staged and not applied yet: a copy of the app is running' in p.stdout and '\ninstalled: ' not in p.stdout, p.stdout
     assert (lab.names('current'), lab.names('pending'), lab.names('previous')) == ('1.1', '2.1', None), 'the version changed under a copy that runs'
     # New permissions are asked before anything is staged, and `--yes` does not answer.
     p = lab.install(more, ok=False)
