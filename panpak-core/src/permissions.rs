@@ -516,6 +516,13 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
         items_in(lang, new),
     );
     let mut out = Vec::new();
+    // The row of sound has one word for two things, and going from the lesser to the greater is new: the sound server of Panpak (`audio = true`), or the socket of the
+    // session, named in `sockets_allow` alone, which reaches more (PANPAK-FORMAT.md §9.2).
+    let session_sound = |m: &Manifest, items: &[Item]| {
+        items.iter().any(|i| i.id == "audio")
+            && m.permissions.as_ref().and_then(|p| p.audio) != Some(true)
+    };
+    let more_sound = session_sound(new, &n) && !session_sound(old, &o);
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
     // The two lists come from the same manifest, so they have the same rows in the same order; a row that sorted or merged translated subjects would break that.
@@ -541,7 +548,9 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
         };
         if it.subjects.is_empty() {
             // A read of the whole home after a write of it goes down, so it is not new.
-            if !has(it.id, "") && !covered_by(it.id).is_some_and(|c| has(c, "")) {
+            if (it.id == "audio" && more_sound)
+                || !has(it.id, "") && !covered_by(it.id).is_some_and(|c| has(c, ""))
+            {
                 out.push(show);
             }
             continue;
@@ -2081,6 +2090,28 @@ mod tests {
         assert!(added(&whole, &ports).is_empty());
         assert_eq!(added(&man(""), &old).len(), 3);
         assert!(added(&old, &man("")).is_empty());
+    }
+
+    #[test]
+    fn an_update_from_the_sound_of_panpak_to_the_one_of_the_session_asks() {
+        let ours = man("[permissions]\naudio = true\n");
+        let session = man("[permissions]\nsockets_allow = [\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        let both = man(
+            "[permissions]\naudio = true\nsockets_allow = [\"$XDG_RUNTIME_DIR/pulse/native\"]\n",
+        );
+        let ids = |a: &Manifest, b: &Manifest| added(a, b).iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids(&ours, &session), ["audio"]);
+        // `audio = true` gets the server of Panpak also when the socket is listed.
+        assert_eq!(ids(&both, &session), ["audio"]);
+        assert_eq!(ids(&man(""), &session), ["audio"]);
+        for (a, b) in [
+            (&session, &ours),
+            (&session, &session),
+            (&ours, &both),
+            (&ours, &ours),
+        ] {
+            assert!(ids(a, b).is_empty());
+        }
     }
 
     #[test]

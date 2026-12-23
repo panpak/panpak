@@ -6,6 +6,8 @@
   an update, the versions that nothing names any more are removed and the cache of the app is emptied. **With a copy of the app open the installed version stays**, and the new one enters at the next start when no
   copy is open: two versions could run at once on the same data. The yes to the new permissions of a version that waits is kept, for `install` and for `update` (before, the next start left that version
   waiting for the same yes); a rollback takes the yes back.
+- **An update that moves from the sound server of Panpak to the sound socket of the session asks now** (`audio = true` to `pulse/native` in `sockets_allow`): both have the same row, so the new version was
+  applied without a question, and it could change the sound of other programs.
 - **The JSON of `panpak` is a contract with a version** (docs/JSON.md), for the Panpak app and for scripts: one envelope for every command, errors as documents, texts in the language of the person, a
   serializer (`serde_json`). `list`, `inspect`, `verify` and `protected` have a new form; the old one is gone. New: `panpak version --json`, `panpak start --json <id>`, `panpak icon --json <id>` (the picture of an app, checked). An option that answers in the place of
   the person is refused with `--json` (`PANPAK-E5012`). For scripts that read the old form: everything is below `data`; `list --json` has no more `packages`, `permissions` and sizes (the last two are in
