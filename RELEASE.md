@@ -20,7 +20,21 @@ Sidecar files (same directory, same name + suffix):
 
 - `.sha256`: the SHA-256 of the tarball, one line in `sha256sum` format (`<hex>  <filename>`): `sha256sum -c panpak-X.Y.Z-<target>.tar.gz.sha256`
   checks a download. `install-runtime` checks the same SHA-256 before the signature (BLAKE3 is used only inside the store).
-- `.sig`: 64 raw bytes = Ed25519 signature of the tarball (release key).
+- `.sig`: the signature of the release key, a text of five lines, always in this order:
+
+  ```
+  panpak/release/v1
+  version=1.4.0
+  target=x86_64-unknown-linux-musl
+  sha256=<64 lowercase hex: the SHA-256 of the tarball>
+  signature=<128 lowercase hex: Ed25519>
+  ```
+
+  What is signed is not the tarball alone but this message: the bytes `panpak/release/v1` and a zero byte (the label), the length of the version as two bytes, least
+  significant first, and the version, the same for the target, then the 32 bytes of the SHA-256. So a signature holds for one archive, one version and one target, and the
+  signature of a package or of a change of key, which have labels of their own, is never good for a release, also with the same key (`panpak-core/src/signed.rs` has the list,
+  and a test puts each kind in the place of every other). A signature of the tarball without the label is refused. Whoever checks a release with another program makes the
+  same message first (`tests/release_tarball.py` does it in Python).
 
 Creation (after `cargo build --release --target <triple>`):
 
@@ -30,12 +44,12 @@ panpak release --version 1.4.0 --secret-file release.key \
 ```
 
 `panpak install-runtime <tarball> --release-key <ed25519:...>`
-verifies, in order: presence of the sidecar files, SHA-256, signature
-against the key (pinned in
-`~/.local/share/panpak/runtimes/release-key` after first use),
-extracts to staging (validated paths: no absolutes/`..`), asks the
-binary for the ABI (`panpak-stub --abi-version`) and installs into
-`runtimes/<abi>/panpak-stub`. Any failure = nothing installed.
+verifies, in order: the SHA-256 (`.sha256`), the form of the signature (`.sig`), the signature
+against the key (the pinned one, when there is a pin) and that the target is the architecture of this computer.
+Then it extracts to staging (only plain files below `panpak-<version>-<target>/`, no links, no `..`), checks that the `VERSION` inside is
+the signed version and asks the binary for the ABI (`panpak-stub --abi-version`). If a check fails, nothing is installed
+and no key is pinned. At the end it pins the key at the first use (`~/.local/share/panpak/runtimes/release-key`) and
+installs into `runtimes/<abi>/panpak-stub` and `bin/`.
 
 ## Release key: separate channel
 

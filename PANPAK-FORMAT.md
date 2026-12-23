@@ -140,7 +140,8 @@ ends where the footer starts.
 
 Every signed object of Panpak starts with an ASCII label that ends in a
 NUL, so that a signature made for one kind of object can never be read as
-another one (the same key signs packages and successions). The signature
+another one (the same key signs packages and successions; the archive of a release of
+Panpak itself has a label too, RELEASE.md). The signature
 of a package covers:
 
 ```

@@ -4757,6 +4757,11 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         PathBuf::from(s)
     };
     let raw = fs::read(src)?;
+    ensure!(
+        raw.starts_with(&magic),
+        "{} changed while it was read: nothing was installed",
+        src.display()
+    );
     let sha_line = fs::read_to_string(&sha_path)
         .with_context(|| format!("missing {} (sidecar .sha256 required)", sha_path.display()))?;
     let expect = sha_line
@@ -4769,9 +4774,15 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         got == expect.to_lowercase(),
         "tarball SHA-256 mismatch: corrupt or tampered download"
     );
-    let sig_raw = fs::read(&sig_path)
-        .with_context(|| format!("missing {} (sidecar .sig required)", sig_path.display()))?;
-    ensure!(sig_raw.len() == 64, "release signature: expected 64 bytes");
+    let sig = {
+        use std::io::Read;
+        let f = File::open(&sig_path)
+            .with_context(|| format!("missing {} (sidecar .sig required)", sig_path.display()))?;
+        let mut b = Vec::new();
+        f.take(panpak_core::releasesig::MAX_LEN + 1)
+            .read_to_end(&mut b)?;
+        panpak_core::releasesig::ReleaseSignature::parse(&b)?
+    };
     // Release key: argument or pin; never silent TOFU.
     let pin_path = store.join("runtimes").join("release-key");
     let key = match (release_key, pin_path.exists()) {
@@ -4788,25 +4799,27 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         );
     }
     let vk = panpak_core::parse_pubkey(key.trim()).context("invalid release-key")?;
-    let sig = ed25519_dalek::Signature::from_bytes(
-        sig_raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("truncated signature"))?,
+    sig.verify(&vk, &sha256_of(&raw))?;
+    // The version, the target and the hash are the author's now.
+    ensure_code!(
+        sig.target.split('-').next() == Some(std::env::consts::ARCH),
+        ErrorCode::E2009,
+        "this release is for {}, and this computer is {}: nothing was installed",
+        sig.target,
+        std::env::consts::ARCH
     );
-    let mut msg = Vec::with_capacity(raw.len());
-    msg.extend_from_slice(&raw);
-    vk.verify_strict(&msg, &sig)
-        .context("invalid release signature")?;
-    if !pin_path.exists() {
-        fs::create_dir_all(pin_path.parent().unwrap())?;
-        fs::write(&pin_path, format!("{}\n", key.trim()))?;
-        println!("release key pin registered");
-    }
     // Confined extraction into an empty staging dir.
     let stage = store.join("runtimes").join(".stage");
     let _ = fs::remove_dir_all(&stage);
+    struct Staging(PathBuf);
+    impl Drop for Staging {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _staging = Staging(stage.clone());
     fs::create_dir_all(&stage)?;
+    let folder = format!("panpak-{}-{}", sig.version, sig.target);
     {
         use flate2::read::GzDecoder;
         let gz = GzDecoder::new(&raw[..]);
@@ -4816,10 +4829,16 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             let rel = entry.path().context("entry without path")?.into_owned();
             ensure!(
                 !rel.is_absolute()
+                    && rel.starts_with(&folder)
+                    // A link could lead the entries after it anywhere.
+                    && matches!(
+                        entry.header().entry_type(),
+                        tar::EntryType::Regular | tar::EntryType::Directory
+                    )
                     && !rel
                         .components()
                         .any(|c| matches!(c, std::path::Component::ParentDir)),
-                "entry outside root: {}",
+                "entry outside {folder}, or not a plain file: {}",
                 rel.display()
             );
             let dst = store.join("runtimes").join(".stage").join(&rel);
@@ -4831,21 +4850,35 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
                 .with_context(|| format!("extract {}", rel.display()))?;
         }
     }
-    let stub = find_in(&stage, "panpak-stub").context("panpak-stub missing in release")?;
+    let top = stage.join(&folder);
+    let said = fs::read_to_string(top.join("VERSION")).unwrap_or_default();
+    ensure!(
+        said == sig.version,
+        "the archive is not the release {} for {} that its signature names: nothing was installed",
+        sig.version,
+        sig.target
+    );
+    let stub = find_in(&top, "panpak-stub").context("panpak-stub missing in release")?;
     let abi = stub_abi(&stub)?;
+    // Everything is checked: the key that the person gave is kept, and the release goes in.
+    if !pin_path.exists() {
+        fs::create_dir_all(pin_path.parent().unwrap())?;
+        fs::write(&pin_path, format!("{}\n", key.trim()))?;
+        println!("release key pin registered");
+    }
     let dest = store.join("runtimes").join(abi.to_string());
     fs::create_dir_all(&dest)?;
     install_file_atomically(&stub, &dest.join("panpak-stub"), 0o755)?;
     fs::write(dest.join("origin"), "release\n")?; // verified with the release key: `ensure_own_runtime` does not replace it by one of the same ABI
                                                   // The stable stub link, then the stable `panpak` (the release has both binaries): launchers and the menu action use these.
     stable_stub_link(&store)?;
-    match find_in(&stage, "panpak") {
+    match find_in(&top, "panpak") {
         Ok(cli) => {
             fs::create_dir_all(dsk::stable_panpak(&store).parent().unwrap())?;
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
             // The next command asks the new copy what it is.
             let _ = fs::remove_file(store_copy_version_path(&store));
-            if let Ok(helper) = find_in(&stage, "panpak-sandbox-helper") {
+            if let Ok(helper) = find_in(&top, "panpak-sandbox-helper") {
                 install_file_atomically(
                     &helper,
                     &dsk::stable_panpak(&store).with_file_name("panpak-sandbox-helper"),
@@ -4858,9 +4891,9 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             dsk::stable_panpak(&store).display()
         ),
     }
-    let _ = fs::remove_dir_all(&stage);
     println!(
-        "runtime {abi} installed from verified release ({})",
+        "runtime {abi} installed from verified release {} ({})",
+        sig.version,
         src.display()
     );
     Ok(())
@@ -4932,14 +4965,18 @@ fn install_runtime_stub(stub: &Path, store: &Path) -> Result<()> {
     Ok(())
 }
 
+fn sha256_of(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(data).into()
+}
+
 /// The SHA-256 of a release tarball, in lower-case hex: the line of the `.sha256` file beside it, in the format of `sha256sum`.
 fn release_sha256(data: &[u8]) -> String {
-    use sha2::Digest;
-    panpak_core::hex(&sha2::Sha256::digest(data))
+    panpak_core::hex(&sha256_of(data))
 }
 
 /// Create a release: tarball panpak-<v>-<target>.tar.gz with panpak+panpak-stub,
-/// .sha256 and .sig files (raw Ed25519 signature of the tarball). Binaries must
+/// .sha256 and .sig files (`panpak_core::releasesig`). Binaries must
 /// already exist compiled (target/<triple>/release/).
 fn cmd_release(
     version: &str,
@@ -4955,6 +4992,10 @@ fn cmd_release(
             && !version.is_empty(),
         "invalid version"
     );
+    ensure!(
+        panpak_core::releasesig::plain(version),
+        "a version has at most 64 characters"
+    );
     let target = target.map(|s| s.to_string()).unwrap_or_else(|| {
         let m = std::env::consts::ARCH;
         let a = if m == "x86_64" {
@@ -4966,6 +5007,7 @@ fn cmd_release(
         };
         format!("{a}-unknown-linux-musl")
     });
+    ensure!(panpak_core::releasesig::plain(&target), "invalid target");
     let rel = std::env::current_dir()?
         .join("target")
         .join(&target)
@@ -5022,9 +5064,8 @@ fn cmd_release(
         format!("{sha}  {stem}\n"),
     )?;
     let sk = parse_secret(secret)?;
-    use ed25519_dalek::Signer;
-    let sig = sk.sign(&tar_bytes);
-    fs::write(out_dir.join(format!("{stem}.sig")), sig.to_bytes())?;
+    let sig = panpak_core::releasesig::sign(&sk, version, &target, sha256_of(&tar_bytes));
+    fs::write(out_dir.join(format!("{stem}.sig")), sig.render())?;
     println!(
         "release: {} ({} bytes) + .sha256 + .sig",
         tar_path.display(),

@@ -5,14 +5,21 @@
 - The `.sha256` beside the tarball is SHA-256 in the format of `sha256sum`: `sha256sum -c` accepts it.
 - `install-runtime <tarball> --release-key <key>` installs it in an isolated store.
 - A `.sha256` that does not match (zeros, or the SHA-256 of other bytes) refuses the tarball, and nothing is installed.
+- The `.sig` is a signature with a label, for one archive, version and target: a signature of the bytes alone, the signature of a package with the same key, and a good one with another version, target
+  or archive are refused, and nothing is installed, not even the pin. So is a release for another architecture, and an archive whose VERSION is not the signed one.
 """
 import hashlib
+import io
+import tarfile
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import isolation
 
@@ -62,6 +69,88 @@ def main():
             assert not (store / 'runtimes').exists() and not (store / 'bin').exists(), 'nothing installed'
         sidecar.write_text(good)
         print('a .sha256 that does not match refuses the tarball and installs nothing PASS')
+
+        # The signature: one label, one archive, one version, one target.
+        sig = Path(str(tar) + '.sig')
+        text = sig.read_text()
+        lines = dict(line.split('=') for line in text.splitlines()[1:])
+        assert text.startswith('panpak/release/v1\n') and lines['version'] == '9.9.9' and lines['target'] == TARGET, text
+        assert lines['sha256'] == hashlib.sha256(tar.read_bytes()).hexdigest(), text
+        sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex((tmp / 'release.key').read_text().strip()))
+
+        def message(version, target, sha):
+            m = b'panpak/release/v1\0'
+            for s in (version, target):
+                m += struct.pack('<H', len(s)) + s.encode()
+            return m + bytes.fromhex(sha)
+
+        assert sk.sign(message('9.9.9', TARGET, lines['sha256'])).hex() == lines['signature'], 'the message of RELEASE.md'
+
+        def refused(new, why, path=tar):
+            Path(str(path) + '.sig').write_bytes(new if isinstance(new, bytes) else new.encode())
+            p = run([BIN / 'panpak', 'install-runtime', path, '--release-key', public], env, ok=False)
+            assert why in p.stderr, (why, p.stderr)
+            assert not (tmp / 'data/panpak/runtimes').exists(), 'nothing installed, no pin'
+
+        def with_signature(b):
+            return text.replace(lines['signature'], b.hex())
+
+        raw = tar.read_bytes()
+        refused(sk.sign(raw), 'not of the form')                                        # the form of before
+        refused(with_signature(sk.sign(raw)), 'invalid release signature')              # the bytes alone, without a label
+        refused(with_signature(sk.sign(bytes.fromhex(lines['sha256']))), 'invalid release signature')
+        tree = tmp / 'tree'
+        tree.mkdir()
+        (tree / 'app').write_text('#!/bin/sh\n')
+        (tree / 'app').chmod(0o755)
+        (tree / 'panpak.toml').write_text('[app]\nid = "org.example.sig"\nname = "Sig"\nversion = "1"\nentry = "app"\n')
+        run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'release.key', '-o', tmp / 'p.panpak'], env)
+        package = (tmp / 'p.panpak').read_bytes()
+        of_package = package[-80 - 64:-80]
+        man_off, man_len = struct.unpack('<QQ', package[-80 + 32:-80 + 48])
+        version, flags = struct.unpack('<II', package[-80 + 8:-80 + 16])
+        sk.public_key().verify(of_package, b'panpak/package/v1\0' + struct.pack('<II', version, flags) + package[-32:] + package[man_off:man_off + man_len])
+        refused(with_signature(of_package), 'invalid release signature')     # the signature of a package, with the same key
+        refused(text.replace('version=9.9.9', 'version=9.9.8'), 'invalid release signature')
+        refused(text.replace(TARGET, 'aarch64-unknown-linux-musl'), 'invalid release signature')
+        refused(text.replace(lines['sha256'], '0' * 64), 'of another archive')
+        # Signed for real, but for another machine, or for a version that the archive is not.
+        for version, target, why in (('9.9.9', 'riscv64-unknown-linux-musl', 'this release is for riscv64'), ('1.0.0', TARGET, 'entry outside panpak-1.0.0-')):
+            new = text.replace('9.9.9', version).replace(TARGET, target).replace(lines['signature'], sk.sign(message(version, target, lines['sha256'])).hex())
+            sig.write_text(new)
+            p = run([BIN / 'panpak', 'install-runtime', tar, '--release-key', public], env, ok=False)
+            assert why in p.stderr, (why, p.stderr)
+            left = tmp / 'data/panpak/runtimes'
+            assert not left.exists() or not list(left.iterdir()), f'something stayed: no runtime, no pin, no staging: {list(left.iterdir())}'
+        sig.write_text(text)
+        # Signed for real too, but the archive says another version inside its folder, has a file beside the folder, or a link that leads out of it.
+        for what, why in (('version', 'is not the release 9.9.9'), ('beside', 'entry outside panpak-9.9.9-'), ('link', 'or not a plain file')):
+            other = tmp / what / tar.name
+            other.parent.mkdir()
+            with tarfile.open(tar) as old, tarfile.open(other, 'w:gz') as new:
+                if what == 'link':
+                    link = tarfile.TarInfo(f'panpak-9.9.9-{TARGET}')
+                    link.type, link.linkname = tarfile.SYMTYPE, str(tmp / 'outside')
+                    (tmp / 'outside').mkdir()
+                    new.addfile(link)
+                for m in old.getmembers():
+                    data = old.extractfile(m).read() if m.isfile() else b''
+                    if what == 'version' and m.name.endswith('/VERSION'):
+                        data = b'1.0.0'
+                        m.size = len(data)
+                    new.addfile(m, io.BytesIO(data))
+                    if what == 'beside' and m.name.endswith('/panpak-stub'):
+                        m.name = 'panpak-stub'
+                        new.addfile(m, io.BytesIO(data))
+            sha = hashlib.sha256(other.read_bytes()).hexdigest()
+            Path(f'{other}.sha256').write_text(f'{sha}  {other.name}\n')
+            Path(f'{other}.sig').write_text(text.replace(lines['sha256'], sha).replace(lines['signature'], sk.sign(message('9.9.9', TARGET, sha)).hex()))
+            p = run([BIN / 'panpak', 'install-runtime', other, '--release-key', public], env, ok=False)
+            assert why in p.stderr, (why, p.stderr)
+            left = tmp / 'data/panpak/runtimes'
+            assert not left.exists() or not list(left.iterdir()), f'something stayed: {list(left.iterdir())}'
+            assert what != 'link' or not list((tmp / 'outside').iterdir()), 'a file was written through the link'
+        print('a signature without the label, of a package, or of another archive, version or target is refused PASS')
 
         p = run([BIN / 'panpak', 'install-runtime', tar, '--release-key', public], env)
         store = tmp / 'data/panpak'
