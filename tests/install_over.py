@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""`panpak install` of a package over an installed app is an update (PANPAK-FORMAT.md 6.1 and 6.6): the version before stays in `previous`, so that
-`panpak rollback` can go back to it. Real binaries (build the release first), an isolated home and store, a small app of ours.
+"""`panpak install` of a package over an installed app is an update (PANPAK-FORMAT.md 6.6): the version before stays in `previous`, so that `panpak rollback`
+can go back to it, and while a copy of the app runs the installed version stays: the new one enters at the next start with no copy open. Real binaries (build the release first), an isolated home and store, a small app of ours.
 
 Usage: python3 tests/install_over.py
 """
@@ -61,6 +61,9 @@ class Lab:
     def start(self):
         return subprocess.run([str(self.tmp / '.local/bin' / ID)], env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
 
+    def start_in_background(self):
+        return subprocess.Popen([str(self.tmp / '.local/bin' / ID)], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
 
 def the_version_before_is_kept(lab):
     r1, r2, r3 = (lab.pack(f'{n}.0', n) for n in (1, 2, 3))
@@ -86,6 +89,72 @@ def the_version_before_is_kept(lab):
     print('install over an app keeps the version before PASS')
 
 
+def an_open_app_keeps_its_version(lab):
+    r1 = lab.pack('1.1', 1, '', 'touch "$XDG_DATA_HOME/open"\nn=0; while [ ! -e "$XDG_DATA_HOME/close" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done')
+    r2 = lab.pack('2.1', 2)
+    more = lab.pack('3.1', 3, '[permissions]\nnetwork = true\n')
+    lab.install(r1)
+    data = lab.tmp / 'data/panpak/userdata'
+
+    def open_app():
+        p = subprocess.Popen([str(lab.tmp / '.local/bin' / ID)], env=lab.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for _ in range(150):
+            found = list(data.rglob('open'))
+            if found:
+                found[0].unlink()
+                return p, found[0].parent
+            time.sleep(0.1)
+        p.kill()
+        raise AssertionError('the app did not open: ' + p.communicate()[0])
+
+    app, home = open_app()
+    p = lab.install(r2)
+    assert 'is staged and not applied yet: a copy of the app is running' in p.stdout and 'installed:' not in p.stdout, p.stdout
+    assert (lab.names('current'), lab.names('pending'), lab.names('previous')) == ('1.1', '2.1', None), 'the version changed under a copy that runs'
+    # New permissions are asked before anything is staged, and `--yes` does not answer.
+    p = lab.install(more, ok=False)
+    assert 'PANPAK-E5004' in p.stderr and lab.names('pending') == '2.1', p.stdout + p.stderr
+    # A second copy started now is of the same version: two versions never run together.
+    second = lab.start_in_background()
+    time.sleep(1)
+    (home / 'close').touch()
+    assert '1.1 starts' in second.communicate(timeout=60)[0]
+    assert '1.1 ends' in app.communicate(timeout=60)[0]
+    (home / 'close').unlink()
+    out = lab.start()
+    assert '2.1 starts' in out.stdout, out.stdout + out.stderr
+    assert (lab.names('current'), lab.names('pending'), lab.names('previous')) == ('2.1', None, '1.1')
+    print('install over an open app waits for the next start PASS')
+
+    # The yes to new permissions, said while a copy runs, is kept: the next start does not ask again.
+    lab.panpak('rollback', ID)
+    app, home = open_app()
+    p = lab.install(more, '--accept-new-permissions')
+    assert 'not applied yet' in p.stdout and lab.names('pending') == '3.1', p.stdout
+    (home / 'close').touch()
+    app.communicate(timeout=60)
+    (home / 'close').unlink()
+    out = lab.start()
+    assert '3.1 starts' in out.stdout and lab.names('current') == '3.1', out.stdout + out.stderr
+    print('the yes to the new permissions is kept for that version PASS')
+
+    # After a rollback the new version may ask for more than what was accepted: the yes does not count any more.
+    lab.panpak('remove', '--yes', ID)
+    lab.install(r1)
+    lab.install(r2)
+    lab.panpak('rollback', ID)
+    app, home = open_app()
+    lab.install(more, '--accept-new-permissions')
+    (home / 'close').touch()
+    app.communicate(timeout=60)
+    (home / 'close').unlink()
+    lab.panpak('rollback', ID)
+    out = lab.start()
+    assert '2.1 starts' in out.stdout and lab.names('pending') == '3.1', out.stdout + out.stderr
+    print('a rollback takes the yes back PASS')
+    lab.panpak('remove', '--yes', ID)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='panpak-over-') as tmp:
         tmp = Path(tmp)
@@ -94,6 +163,7 @@ def main():
         lab = Lab(tmp, runtime)
         lab.panpak('install-runtime', BIN / 'panpak-stub', '--allow-unsigned')
         the_version_before_is_kept(lab)
+        an_open_app_keeps_its_version(lab)
 
 
 if __name__ == '__main__':

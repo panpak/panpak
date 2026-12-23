@@ -752,8 +752,9 @@ check again, because the floor may have risen):
 5. A later revision enters, and its history is checked.
 6. **A rollback** (`panpak rollback`) to a version whose revision is below the floor is refused (`PANPAK-E4003`).
 
-`install` of a package over an installed app keeps the replaced version in `previous`, as an update does (§6.6, step 5), so that `panpak rollback` can go back to it; the same package
-again leaves `previous` as it is.
+`install` of a package over another installed version is an update: when its checks have passed and the person accepted the new permissions, the package is staged and applied as §6.6 says.
+So the version before stays in `previous`, and while a copy of the app runs the installed version MUST stay: the new one enters at the next start with no copy open. The same package again
+leaves `previous` as it is. A package with the version and the files of the installed one and another manifest is written in its place, and MUST be refused while a copy runs (`PANPAK-E2002`).
 
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
@@ -1433,7 +1434,7 @@ checks that the store is whole and that the command run again finishes. A releas
 `panpak update --stage <app id>` does everything of an update except the last step: it checks the remote version as `update` does (the signature against the
 pin or a succession that the pin signed, the id, the runtime, the glibc, a version that is not older), downloads the chunks the installed version does not have into
 `staging/<id>/<root>/`, writes the record, makes the tree and the resolution (`panpak-stub prepare`), and then names the record with the link
-`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have). `current` is
+`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have and nobody accepted them yet). `current` is
 not changed, so a running copy and a start see the installed version until the staged one is applied. A version that is already staged is not downloaded again.
 
 `panpak update --all [--stage]` runs the update (or with `--stage`, the staging) of every installed app in turn, and an error on one app MUST NOT stop the
@@ -1446,7 +1447,7 @@ needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. Th
 
 1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or its files are gone, the link is taken away and nothing else is done;
 2. the key of the staged version is the pin or a chain that leads from the pin to it (§3.2, checked again here, not trusted from the staging); a key that replaces the pin is written to `trust` as two `root` lines (the old key, the new) so that a stop between the next steps leaves a start that works (the stub accepts either line);
-3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version;
+3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version, unless the person accepted it already, for this version, while a copy of the app was running (`accepted=1` in `pending-state`); a rollback takes that yes back, because the version that comes back may have fewer permissions;
 4. the exclusive lock of the copies of the app is tried: **no copy of the app may be running** (two versions of one app never run at once); if one is, the update stays staged;
 5. `previous` is made to name the installed record, then `current` the staged one (each link written as a temporary link and renamed, then synced), the pin is written with the new key alone, `pending` and its state are removed, then the launcher, the entry, the icons and the pinned user folders of the new version are written.
 

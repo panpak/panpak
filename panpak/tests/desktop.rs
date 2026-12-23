@@ -97,9 +97,23 @@ impl Drop for Env {
     }
 }
 
+/// A runtime that says its level and makes the trees as the real one, which an install over another version reads (`cargo build -p panpak-stub` first).
 fn script_stub(home: &Path, name: &str, abi: u32) -> PathBuf {
     let stub = home.join(name);
-    fs::write(&stub, format!("#!/bin/sh\necho {abi}\n")).unwrap();
+    let real = Path::new(env!("CARGO_BIN_EXE_panpak")).with_file_name("panpak-stub");
+    assert!(
+        real.is_file(),
+        "{} is missing: build it first",
+        real.display()
+    );
+    fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = prepare ] && exec '{}' \"$@\"\necho {abi}\n",
+            real.display()
+        ),
+    )
+    .unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
     stub
 }
