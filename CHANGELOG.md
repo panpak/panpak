@@ -17,6 +17,8 @@
 - **The signature of a release archive has a label of its own** (`panpak/release/v1`), as those of a package and of a change of key have, and names the version, the target and the SHA-256 of the archive (RELEASE.md).
   It was a signature of the bytes of the archive, which only the form of the file kept apart from the others. `install-runtime` refuses the old form, a release for another architecture, and an archive that is not
   the version that was signed. A test puts every kind of signature in the place of every other, with one key for all, and another one stops at a new use of a key that is not in the list.
+- **`panpak pack --recover` asks for the 24 words of the recovery key at the terminal**, one at a time, without showing them; a word that is not in the list is asked again at once. `--recover-with <file>` stays, for a
+  script. Words of a recovery phrase on the command line are refused, and no message repeats a word any more: the error of a wrong one printed it.
 - **The JSON of `panpak` is a contract with a version** (docs/JSON.md), for the Panpak app and for scripts: one envelope for every command, errors as documents, texts in the language of the person, a
   serializer (`serde_json`). `list`, `inspect`, `verify` and `protected` have a new form; the old one is gone. New: `panpak version --json`, `panpak start --json <id>`, `panpak icon --json <id>` (the picture of an app, checked). An option that answers in the place of
   the person is refused with `--json` (`PANPAK-E5012`). For scripts that read the old form: everything is below `data`; `list --json` has no more `packages`, `permissions` and sizes (the last two are in

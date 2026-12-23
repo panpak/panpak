@@ -1001,7 +1001,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 - **Keys and succession** (spec §3.2): the root key signs the packages; the recovery key (24 words of BIP-39 on paper, only its commitment in the package, from the first release)
   takes the app back. A chain of at most 8 successions, each signed by the key that was and bound to the app id, moves the pin; a succession of the root cannot change
   the recovery commitment, and one of the recovery key wins over any of the root, so a thief of the signing key can move the pin (he signs what the key is for) but only until
-  the author uses the words. No delay is imposed (a clock is something to attack). The first install has to say whom it trusts (the domain of the author confirms the key, or `--expect-key`, or `--trust-first-key`;
+  the author uses the words. No delay is imposed (a clock is something to attack). `pack --recover` asks the words at the terminal without showing them, repeats none in a message, and
+  its process leaves no core file and its memory cannot be read by other programs of the person (root can); a program that already records the keyboard or the terminal sees them, a word typed after the command was stopped from outside and continued may be shown, and words written on a command line stay in the history of the shell although Panpak refuses them. The first install has to say whom it trusts (the domain of the author confirms the key, or `--expect-key`, or `--trust-first-key`;
   `--yes` alone is refused unless the domain confirms; a domain that contradicts refuses it, §1.1), a new root is asked of the domain too, and updates are accepted from the author's own source only (`source=author` in `apps/<id>/trust`). Without a valid chain a key change =
   remove and install again.
 
