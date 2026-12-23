@@ -23,6 +23,7 @@ mod helper_install;
 mod icons;
 mod image;
 mod json;
+mod phrase;
 mod protected;
 mod ranges;
 mod remove;
@@ -47,7 +48,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
+    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
@@ -2189,13 +2190,20 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     })
 }
 
-fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
+/// `asked`: the installed version that the question to the person was about; when another one is installed by now, nothing is changed.
+fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::validate_app_id(app_id)?;
     let _store_lock =
         panpak_core::applock::store_shared(&store_dir()?, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
     let appdir = store_dir()?.join("apps").join(app_id);
     let store = store_dir()?;
+    ensure!(
+        asked.is_none_or(|a| {
+            panpak_core::durable::resolve_link(&appdir.join("current")).is_ok_and(|c| c == a)
+        }),
+        "another version is installed now: nothing was changed"
+    );
     let Back {
         now: cur_t,
         back: prev_t,
@@ -2204,6 +2212,21 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         ..
     } = rollback_target(&store, &appdir, app_id)?;
     let (current, previous) = (appdir.join("current"), appdir.join("previous"));
+    // Two versions of one app never run at once on the same data. Unlike an update, a rollback does not wait for the next start: it is asked for now, and a version that waits
+    // must be newer (`release::check_entering`).
+    let copies = remove::lock_no_copies(app_id, "the rollback").map_err(|e| {
+        if !app_is_open(app_id) {
+            return e;
+        }
+        let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+        coded(
+            ErrorCode::E2002,
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_RUNNING),
+                &[("name", clean(&back_name)), ("old", clean(&back_version))],
+            ),
+        )
+    })?;
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
@@ -2215,7 +2238,8 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         }
     }
     panpak_core::starts::reset_failed(&appdir);
-    // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
+    drop(copies); // `after_change` looks at the same lock
+                  // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
     if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
@@ -2253,6 +2277,17 @@ fn rollback_notice(
         name,
         old,
         done,
+    )
+}
+
+/// The body of that notification when the app is open: nothing was changed, and the question comes back.
+fn rollback_later(cat: Option<&panpak_core::i18n::Catalog>, name: &str, old: &str) -> String {
+    panpak_core::i18n::fill(
+        &panpak_core::i18n::tr_in(cat, panpak_core::messages::ROLLBACK_LATER),
+        &[
+            ("name", crate::remove::markup_safe(name)),
+            ("old", crate::remove::markup_safe(old)),
+        ],
     )
 }
 
@@ -2469,6 +2504,16 @@ fn start_log_to_open(appdir: &Path, mut held: fs::File) -> Option<PathBuf> {
     }
 }
 
+/// How long the answer "Go back" waits for an app that is open: a start that lasts longer did not fail (`panpak_core::starts`).
+const ROLLBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether a copy of the app runs, as far as Panpak can see.
+fn app_is_open(app_id: &str) -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|r| {
+        panpak_core::stalelocks::copies_alive(Path::new(&r), app_id).unwrap_or(false)
+    })
+}
+
 /// `panpak rollback --ask <app-id>`: the window that the stub opens when the installed version failed to start twice in a row (`panpak_core::starts`) and an
 /// earlier version that worked is still there. "Go back" is `panpak rollback`; "Try again" starts the app again. No window tool, or no earlier version: nothing happens.
 fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -> Result<()> {
@@ -2536,8 +2581,24 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
         crate::dialog::Answer::Yes => {
             // The lock on the pending file is kept until the version is changed back, and the file is cleared after that: a second process that was started for the same failure finds
             // the lock and ends, instead of asking the same question again between the answer and the change.
-            let done = cmd_rollback(app_id);
-            panpak_core::starts::clear_pending(&appdir);
+            let refused = |d: &Result<PathBuf>| {
+                d.as_ref()
+                    .is_err_and(|e| panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E2002)
+            };
+            let mut done = cmd_rollback(app_id, Some(&cur));
+            // The start that made the question may still be ending, or a new one that fails like it: a short wait, longer than a failed start.
+            let since = std::time::Instant::now();
+            while refused(&done) && app_is_open(app_id) && since.elapsed() < ROLLBACK_WAIT {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if !app_is_open(app_id) {
+                    done = cmd_rollback(app_id, Some(&cur));
+                }
+            }
+            // The app is open: nothing was changed, the question stays, and the next start asks it again.
+            let open = refused(&done) && app_is_open(app_id);
+            if !refused(&done) {
+                panpak_core::starts::clear_pending(&appdir);
+            }
             // The lock is let go before the notification: a slow tool must not hold it.
             drop(_waiting);
             // The person pressed a button and sees a spinner: tell them how it ended (nothing is told after "Try again": the app itself is the answer). The version in the
@@ -2547,11 +2608,14 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
                 .ok()
                 .and_then(|p| panpak_core::record::open_verified(p).ok())
                 .map(|o| clean(&o.manifest.app.version));
-            let (title, body) = rollback_notice(
+            let (title, mut body) = rollback_notice(
                 &vals[0].1,
                 restored.as_deref().unwrap_or(&vals[2].1),
                 done.as_ref().map(|_| ()),
             );
+            if open {
+                body = rollback_later(panpak_core::i18n::current(), &vals[0].1, &vals[2].1);
+            }
             crate::remove::notify(&title, &body);
             done?;
         }
@@ -2721,7 +2785,7 @@ fn cmd_key_new(out: &Path) -> Result<()> {
     println!("RECOVERY PHRASE: write these 24 words on paper and keep them away from this computer. They are shown once and are not kept.");
     println!("They are what takes your apps back if the signing key is ever stolen or lost; anyone who has them can do that, so they are as secret as the key.");
     println!();
-    println!("Panpak recovery phrase: this is not a wallet seed. Keep it on paper, offline; Panpak will never ask for it.");
+    println!("Panpak recovery phrase: this is not a wallet seed. Keep it on paper, offline; Panpak asks for it only when you run `panpak pack --recover`.");
     for line in panpak_core::trust::phrase_of(&rec).chunks(6) {
         println!("    {}", line.join(" "));
     }
@@ -2776,13 +2840,21 @@ fn load_personal_secret(flag: Option<&str>) -> Result<(String, PathBuf)> {
     Ok((panpak_core::read_secret_file(&path)?, path))
 }
 
+/// Where the 24 words of the recovery key come from.
+enum Recover {
+    /// The person types them (`phrase::ask`).
+    Terminal,
+    /// A file, for a script.
+    File(String),
+}
+
 /// What the package says about trust, for the key in `secret_path`: the recovery commitment (from `--recovery` or the file `<key>.recovery` that `key new` made), and the
 /// succession to carry, if one is asked for.
 fn trust_args(
     secret_path: &Path,
     recovery: Option<&str>,
     rotate_from: Option<&str>,
-    recover_with: Option<&str>,
+    recover: Option<Recover>,
 ) -> Result<TrustArgs> {
     // The commitment: `--recovery`, else `PANPAK_RECOVERY` (like `PANPAK_SECRET_FILE`: for a script or a CI that signs with a key it holds), else the file that `key new` wrote.
     let from_env = std::env::var("PANPAK_RECOVERY")
@@ -2802,14 +2874,16 @@ fn trust_args(
     panpak_core::trust::parse_commitment(&recovery)
         .map_err(|e| coded(ErrorCode::E1000, format!("the recovery commitment: {e}")))?;
     ensure_code!(
-        rotate_from.is_none() || recover_with.is_none(),
+        rotate_from.is_none() || recover.is_none(),
         ErrorCode::E5002,
-        "--rotate-from-file and --recover-with are two ways to make a succession: give one"
+        "--rotate-from-file and --recover are two ways to make a succession: give one"
     );
-    let rotation = match (rotate_from, recover_with) {
+    let rotation = match (rotate_from, recover) {
         (Some(f), _) => Some(Rotation::Root(panpak_core::read_secret_file(Path::new(f))?)),
-        (_, Some(f)) => {
-            let text = fs::read_to_string(f).with_context(|| format!("read {f}"))?;
+        (_, Some(Recover::Terminal)) => Some(Rotation::Recovery(panpak_core::hex(&phrase::ask()?))),
+        (_, Some(Recover::File(f))) => {
+            // The name is not repeated: it may be a mistyped word.
+            let text = fs::read_to_string(&f).context("read the file given to --recover-with")?;
             Some(Rotation::Recovery(panpak_core::hex(
                 &panpak_core::trust::secret_of(&text)?,
             )))
@@ -4775,6 +4849,11 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         PathBuf::from(s)
     };
     let raw = fs::read(src)?;
+    ensure!(
+        raw.starts_with(&magic),
+        "{} changed while it was read: nothing was installed",
+        src.display()
+    );
     let sha_line = fs::read_to_string(&sha_path)
         .with_context(|| format!("missing {} (sidecar .sha256 required)", sha_path.display()))?;
     let expect = sha_line
@@ -4787,9 +4866,15 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         got == expect.to_lowercase(),
         "tarball SHA-256 mismatch: corrupt or tampered download"
     );
-    let sig_raw = fs::read(&sig_path)
-        .with_context(|| format!("missing {} (sidecar .sig required)", sig_path.display()))?;
-    ensure!(sig_raw.len() == 64, "release signature: expected 64 bytes");
+    let sig = {
+        use std::io::Read;
+        let f = File::open(&sig_path)
+            .with_context(|| format!("missing {} (sidecar .sig required)", sig_path.display()))?;
+        let mut b = Vec::new();
+        f.take(panpak_core::releasesig::MAX_LEN + 1)
+            .read_to_end(&mut b)?;
+        panpak_core::releasesig::ReleaseSignature::parse(&b)?
+    };
     // Release key: argument or pin; never silent TOFU.
     let pin_path = store.join("runtimes").join("release-key");
     let key = match (release_key, pin_path.exists()) {
@@ -4806,25 +4891,27 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         );
     }
     let vk = panpak_core::parse_pubkey(key.trim()).context("invalid release-key")?;
-    let sig = ed25519_dalek::Signature::from_bytes(
-        sig_raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("truncated signature"))?,
+    sig.verify(&vk, &sha256_of(&raw))?;
+    // The version, the target and the hash are the author's now.
+    ensure_code!(
+        sig.target.split('-').next() == Some(std::env::consts::ARCH),
+        ErrorCode::E2009,
+        "this release is for {}, and this computer is {}: nothing was installed",
+        sig.target,
+        std::env::consts::ARCH
     );
-    let mut msg = Vec::with_capacity(raw.len());
-    msg.extend_from_slice(&raw);
-    vk.verify_strict(&msg, &sig)
-        .context("invalid release signature")?;
-    if !pin_path.exists() {
-        fs::create_dir_all(pin_path.parent().unwrap())?;
-        fs::write(&pin_path, format!("{}\n", key.trim()))?;
-        println!("release key pin registered");
-    }
     // Confined extraction into an empty staging dir.
     let stage = store.join("runtimes").join(".stage");
     let _ = fs::remove_dir_all(&stage);
+    struct Staging(PathBuf);
+    impl Drop for Staging {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _staging = Staging(stage.clone());
     fs::create_dir_all(&stage)?;
+    let folder = format!("panpak-{}-{}", sig.version, sig.target);
     {
         use flate2::read::GzDecoder;
         let gz = GzDecoder::new(&raw[..]);
@@ -4834,10 +4921,16 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             let rel = entry.path().context("entry without path")?.into_owned();
             ensure!(
                 !rel.is_absolute()
+                    && rel.starts_with(&folder)
+                    // A link could lead the entries after it anywhere.
+                    && matches!(
+                        entry.header().entry_type(),
+                        tar::EntryType::Regular | tar::EntryType::Directory
+                    )
                     && !rel
                         .components()
                         .any(|c| matches!(c, std::path::Component::ParentDir)),
-                "entry outside root: {}",
+                "entry outside {folder}, or not a plain file: {}",
                 rel.display()
             );
             let dst = store.join("runtimes").join(".stage").join(&rel);
@@ -4849,21 +4942,35 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
                 .with_context(|| format!("extract {}", rel.display()))?;
         }
     }
-    let stub = find_in(&stage, "panpak-stub").context("panpak-stub missing in release")?;
+    let top = stage.join(&folder);
+    let said = fs::read_to_string(top.join("VERSION")).unwrap_or_default();
+    ensure!(
+        said == sig.version,
+        "the archive is not the release {} for {} that its signature names: nothing was installed",
+        sig.version,
+        sig.target
+    );
+    let stub = find_in(&top, "panpak-stub").context("panpak-stub missing in release")?;
     let abi = stub_abi(&stub)?;
+    // Everything is checked: the key that the person gave is kept, and the release goes in.
+    if !pin_path.exists() {
+        fs::create_dir_all(pin_path.parent().unwrap())?;
+        fs::write(&pin_path, format!("{}\n", key.trim()))?;
+        println!("release key pin registered");
+    }
     let dest = store.join("runtimes").join(abi.to_string());
     fs::create_dir_all(&dest)?;
     install_file_atomically(&stub, &dest.join("panpak-stub"), 0o755)?;
     fs::write(dest.join("origin"), "release\n")?; // verified with the release key: `ensure_own_runtime` does not replace it by one of the same ABI
                                                   // The stable stub link, then the stable `panpak` (the release has both binaries): launchers and the menu action use these.
     stable_stub_link(&store)?;
-    match find_in(&stage, "panpak") {
+    match find_in(&top, "panpak") {
         Ok(cli) => {
             fs::create_dir_all(dsk::stable_panpak(&store).parent().unwrap())?;
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
             // The next command asks the new copy what it is.
             let _ = fs::remove_file(store_copy_version_path(&store));
-            if let Ok(helper) = find_in(&stage, "panpak-sandbox-helper") {
+            if let Ok(helper) = find_in(&top, "panpak-sandbox-helper") {
                 install_file_atomically(
                     &helper,
                     &dsk::stable_panpak(&store).with_file_name("panpak-sandbox-helper"),
@@ -4876,9 +4983,9 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             dsk::stable_panpak(&store).display()
         ),
     }
-    let _ = fs::remove_dir_all(&stage);
     println!(
-        "runtime {abi} installed from verified release ({})",
+        "runtime {abi} installed from verified release {} ({})",
+        sig.version,
         src.display()
     );
     Ok(())
@@ -4950,14 +5057,18 @@ fn install_runtime_stub(stub: &Path, store: &Path) -> Result<()> {
     Ok(())
 }
 
+fn sha256_of(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(data).into()
+}
+
 /// The SHA-256 of a release tarball, in lower-case hex: the line of the `.sha256` file beside it, in the format of `sha256sum`.
 fn release_sha256(data: &[u8]) -> String {
-    use sha2::Digest;
-    panpak_core::hex(&sha2::Sha256::digest(data))
+    panpak_core::hex(&sha256_of(data))
 }
 
 /// Create a release: tarball panpak-<v>-<target>.tar.gz with panpak+panpak-stub,
-/// .sha256 and .sig files (raw Ed25519 signature of the tarball). Binaries must
+/// .sha256 and .sig files (`panpak_core::releasesig`). Binaries must
 /// already exist compiled (target/<triple>/release/).
 fn cmd_release(
     version: &str,
@@ -4973,6 +5084,10 @@ fn cmd_release(
             && !version.is_empty(),
         "invalid version"
     );
+    ensure!(
+        panpak_core::releasesig::plain(version),
+        "a version has at most 64 characters"
+    );
     let target = target.map(|s| s.to_string()).unwrap_or_else(|| {
         let m = std::env::consts::ARCH;
         let a = if m == "x86_64" {
@@ -4984,6 +5099,7 @@ fn cmd_release(
         };
         format!("{a}-unknown-linux-musl")
     });
+    ensure!(panpak_core::releasesig::plain(&target), "invalid target");
     let rel = std::env::current_dir()?
         .join("target")
         .join(&target)
@@ -5040,9 +5156,8 @@ fn cmd_release(
         format!("{sha}  {stem}\n"),
     )?;
     let sk = parse_secret(secret)?;
-    use ed25519_dalek::Signer;
-    let sig = sk.sign(&tar_bytes);
-    fs::write(out_dir.join(format!("{stem}.sig")), sig.to_bytes())?;
+    let sig = panpak_core::releasesig::sign(&sk, version, &target, sha256_of(&tar_bytes));
+    fs::write(out_dir.join(format!("{stem}.sig")), sig.render())?;
     println!(
         "release: {} ({} bytes) + .sha256 + .sig",
         tar_path.display(),
@@ -11336,6 +11451,7 @@ fn may_update_store(args: &[String]) -> bool {
 
 fn real_main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().collect();
+    phrase::refuse_words(&args)?;
     json::prepare(&mut args)?;
     // Help does nothing else: before anything is read from or written to the store, the configuration or the home (`convert --help` used to make the personal key).
     let is_help = |a: Option<&String>| matches!(a.map(String::as_str), Some("--help" | "-h"));
@@ -11418,7 +11534,7 @@ fn real_main() -> Result<()> {
             let mut stub = None;
             let mut secret_file = None;
             let mut rotate_from = None;
-            let (mut recover_with, mut recovery, mut sign_command, mut public_key) = (None::<String>, None::<String>, None::<String>, None::<String>);
+            let (mut recover, mut recovery, mut sign_command, mut public_key) = (None::<Recover>, None::<String>, None::<String>, None::<String>);
             let mut previous: Option<String> = None;
             let mut level = ZSTD_LEVEL;
             let mut out = None;
@@ -11437,8 +11553,15 @@ fn real_main() -> Result<()> {
                         rotate_from = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--rotate-from-file <f>"))?.clone());
                         i += 2;
                     }
+                    "--recover" | "--recover-with" if recover.is_some() => {
+                        bail_code!(ErrorCode::E5002, "--recover and --recover-with are two ways to give the 24 words: give one, once");
+                    }
+                    "--recover" => {
+                        recover = Some(Recover::Terminal);
+                        i += 1;
+                    }
                     "--recover-with" => {
-                        recover_with = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--recover-with <file with the 24 words>"))?.clone());
+                        recover = Some(Recover::File(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--recover-with <file with the 24 words> (or --recover, which asks for them)"))?.clone()));
                         i += 2;
                     }
                     "--recovery" => {
@@ -11465,13 +11588,15 @@ fn real_main() -> Result<()> {
                         out = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "-o <out>"))?.as_str());
                         i += 2;
                     }
+                    // Not repeated: after --recover it may be a mistyped word.
+                    x if !x.starts_with('-') => bail_code!(ErrorCode::E5001, "an argument that is not an option after the folder\n{usage}", usage = usage()),
                     x => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
                 }
             }
             let out_p = out.map(PathBuf::from);
             let (secret, trust) = match sign_command {
                 Some(cmd) => {
-                    ensure_code!(secret_file.is_none() && rotate_from.is_none() && recover_with.is_none(), ErrorCode::E5002, "--sign-command signs with the key of the command: no --secret-file, --rotate-from-file or --recover-with with it\n{usage}", usage = usage());
+                    ensure_code!(secret_file.is_none() && rotate_from.is_none() && recover.is_none(), ErrorCode::E5002, "--sign-command signs with the key of the command: no --secret-file, --rotate-from-file, --recover or --recover-with with it\n{usage}", usage = usage());
                     let public = public_key.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --public-key ed25519:<the key the command signs with>"))?;
                     let recovery = recovery.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --recovery blake3:<the commitment of your recovery key> (it is in the file `<secret key>.recovery` that `panpak key new` made)"))?;
                     panpak_core::trust::parse_commitment(&recovery).map_err(|e| coded(ErrorCode::E5002, format!("--recovery: {e}")))?;
@@ -11480,7 +11605,14 @@ fn real_main() -> Result<()> {
                 None => {
                     ensure_code!(public_key.is_none(), ErrorCode::E5002, "--public-key is for --sign-command\n{usage}", usage = usage());
                     let (secret, path) = load_personal_secret(secret_file.as_deref())?;
-                    let trust = trust_args(&path, recovery.as_deref(), rotate_from.as_deref(), recover_with.as_deref())?;
+                    if matches!(recover, Some(Recover::Terminal)) {
+                        // What can be told before is told before, not after 24 words.
+                        let s = stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?;
+                        for f in [Path::new(dir).join("panpak.toml"), PathBuf::from(s)] {
+                            ensure_code!(f.is_file(), ErrorCode::E5001, "{} is not there", f.display());
+                        }
+                    }
+                    let trust = trust_args(&path, recovery.as_deref(), rotate_from.as_deref(), recover)?;
                     (secret, trust)
                 }
             };
@@ -11577,7 +11709,7 @@ fn real_main() -> Result<()> {
                 return cmd_rollback_ask(id, reason);
             }
             let id = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "rollback <app-id>"))?;
-            cmd_rollback(id)?;
+            cmd_rollback(id, None)?;
             Ok(())
         }
         Some("keep-previous") => {
@@ -13860,6 +13992,18 @@ mod tests {
         assert_eq!(
             rollback_notice_in(None, &[], "A", "1", Err(&ctl)).1,
             "A could not go back to version 1: a[31mb"
+        );
+        // open: a sentence of its own; when Panpak cannot tell, the real reason, and never that the app is open
+        assert_eq!(
+            rollback_later(None, "<b>X</b>", "1.0"),
+            "&lt;b&gt;X&lt;/b&gt; is open, so it cannot go back to version 1.0 now. Close it: Panpak asks again the next time you open it."
+        );
+        let unknown = coded(ErrorCode::E2002, "XDG_RUNTIME_DIR is not set: cannot tell");
+        let (_, b) = rollback_notice_in(None, &[], "A", "1", Err(&unknown));
+        assert!(
+            b.starts_with("A could not go back to version 1: ")
+                && b.contains("XDG_RUNTIME_DIR is not set"),
+            "{b}"
         );
         // the name is chosen by the author: markup is written as entities in the body, not in the title; a path of the store is not shown
         let (t, b) = rollback_notice_in(None, &[], "<b>X</b> & Y", "1.0", Ok(()));

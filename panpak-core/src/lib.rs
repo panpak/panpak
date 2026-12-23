@@ -44,10 +44,12 @@ pub mod printfilter;
 pub mod pyfirst;
 pub mod record;
 pub mod release;
+pub mod releasesig;
 pub mod removal;
 pub mod safefs;
 pub mod sbom;
 pub mod seccomp;
+pub mod signed;
 #[cfg(test)]
 #[path = "../../testsupport/skip.rs"]
 mod skip;

@@ -850,6 +850,12 @@ msgstr "Mostra dettagli"
 msgid "{name} is back to version {old}. Your documents stay as they are."
 msgstr "{name} è tornata alla versione {old}. I tuoi documenti restano come sono."
 
+msgid "{name} cannot go back to version {old} while it is open: close all its windows and background processes, and try again."
+msgstr "{name} non può tornare alla versione {old} mentre è aperta: chiudi tutte le sue finestre e i processi in secondo piano, poi riprova."
+
+msgid "{name} is open, so it cannot go back to version {old} now. Close it: Panpak asks again the next time you open it."
+msgstr "{name} è aperta, quindi ora non può tornare alla versione {old}. Chiudila: Panpak te lo chiederà di nuovo alla prossima apertura."
+
 msgid "{name} could not go back to version {old}: {reason}"
 msgstr "{name} non è potuta tornare alla versione {old}: {reason}"
 
@@ -1331,7 +1337,7 @@ msgstr[0] "{n} app"
 msgstr[1] "{n} app"
 
 msgid "The installed version is damaged and cannot be read. This package asks for:"
-msgstr "La versione installata è rovinata e non si può leggere. Questo pacchetto chiede:"
+msgstr "La versione installata è danneggiata e non si può leggere. Questo pacchetto chiede:"
 
 msgid "If you do not accept, nothing is installed."
-msgstr "Se non accetti, non si installa niente."
+msgstr "Se non accetti, non viene installato niente."

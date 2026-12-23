@@ -472,7 +472,13 @@ pub fn phrase_of(secret: &[u8; 32]) -> Vec<String> {
         .collect()
 }
 
-/// The key of a phrase; the check catches a word that was written wrong.
+/// Whether a word is one of the list that the phrases are made of.
+pub fn is_phrase_word(w: &str) -> bool {
+    WORDS.lines().any(|x| x == w)
+}
+
+/// The key of a phrase; the check catches a word that was written wrong. An error names a word by its number, never by itself: it may be right but for a letter, and what a
+/// command prints ends in logs.
 pub fn secret_of(phrase: &str) -> Result<[u8; 32]> {
     let words: Vec<String> = phrase
         .split_whitespace()
@@ -486,10 +492,10 @@ pub fn secret_of(phrase: &str) -> Result<[u8; 32]> {
     let index: std::collections::HashMap<&str, usize> =
         WORDS.lines().enumerate().map(|(i, w)| (w, i)).collect();
     let mut bits: Vec<bool> = Vec::with_capacity(264);
-    for w in &words {
+    for (n, w) in words.iter().enumerate() {
         let i = *index
             .get(w.as_str())
-            .with_context(|| format!("{w:?} is not a word of the recovery phrase"))?;
+            .with_context(|| format!("word {} is not in the list of the recovery words", n + 1))?;
         for k in (0..11).rev() {
             bits.push(i >> k & 1 == 1);
         }

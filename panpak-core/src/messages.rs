@@ -319,6 +319,9 @@ pub const DOCTOR_ENTRY_HIDDEN: &str = "{name} was hidden by a menu editor, so it
 pub const DOCTOR_LAUNCHER_MISSING: &str = "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix";
 pub const ROLLBACK_DONE: &str = "{name} is back to version {old}. Your documents stay as they are.";
 pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {reason}";
+pub const ROLLBACK_RUNNING: &str = "{name} cannot go back to version {old} while it is open: close all its windows and background processes, and try again.";
+/// After "Go back", when the app is open and stays open.
+pub const ROLLBACK_LATER: &str = "{name} is open, so it cannot go back to version {old} now. Close it: Panpak asks again the next time you open it.";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
 // An update of an app that needs a newer panpak (`[format].min_panpak`, an unknown compression or critical field, `[runtime].min_runtime`): the notice, given
 // once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is `HOW_SOURCE` or `HOW_SYSTEM`.
@@ -705,6 +708,8 @@ pub const ALL: &[&str] = &[
     DOCTOR_LAUNCHER_MISSING,
     ROLLBACK_DONE,
     ROLLBACK_FAILED,
+    ROLLBACK_RUNNING,
+    ROLLBACK_LATER,
     ROLLED_BACK,
     ROLLBACK_NOTHING,
     ROLLBACK_KEY_CHANGED,

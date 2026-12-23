@@ -140,7 +140,8 @@ ends where the footer starts.
 
 Every signed object of Panpak starts with an ASCII label that ends in a
 NUL, so that a signature made for one kind of object can never be read as
-another one (the same key signs packages and successions). The signature
+another one (the same key signs packages and successions; the archive of a release of
+Panpak itself has a label too, RELEASE.md). The signature
 of a package covers:
 
 ```
@@ -1418,7 +1419,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
   `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds (then `PANPAK-E2008`). It goes with the process: a command that is killed never
   leaves it held. It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing.
   `update` lets it go while the chunks come and takes it again before it publishes, and checks that `current` is still what it started from.
-- **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair` and an `install` that repairs a damaged app take it exclusively and
+- **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair`, `rollback`, the change of version of an update and an `install` that repairs a damaged app take it exclusively and
   do not wait for it: a command that finds a copy running stops. A start does not take the lock of the app, only the lock of the tree it builds.
 - **The tree** has its own lock, `trees/<root>.lock`, taken while a tree is made (several starts or installs that need the same tree wait, and the
   second finds it done).
@@ -1538,7 +1539,7 @@ A client keeps, for an installed app, the installed version, a staged version, a
 `apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one;
 it is refused for a version below the floor (§3.1.10). A version that the pinned key did not sign (the author changed the key after it, §3.2) would be refused at every start: a client MUST NOT
 offer it in the question below, a rollback takes the previous version when that one is signed by the pinned key, and with neither it MUST be refused before any link moves
-(`PANPAK-E1004`), with the reason. A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never
+(`PANPAK-E1004`), with the reason. While a copy of the app is open a rollback MUST be refused before any link moves (`PANPAK-E2002`): two versions of one app never run at once on the same data, and it does not wait for the next start as an update does (§6.6), because it is a choice of now and a version that waits must be newer. A client that cannot tell whether a copy is open MUST refuse too. The answer "Go back" to the question below MUST change nothing when another version is installed by then; when the app is open and stays open (30 seconds), the client says so and the question stays pending. A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never
 the installed or staged one).
 
 *The outcome of a start.* The process that holds the app counts how each start ended, in `apps/<id>/starts` (lines `root=<hex>`, `good=<n>`, `failed=<n>`; the counters are of the
@@ -1549,7 +1550,7 @@ closed), or when the arguments were `--version` or `--help`. A good start sets `
 failed starts in a row a client MUST ask the person, in a window, whether to go back to the last good version, when there is one and it is not the installed one; it MUST NOT go back by itself.
 The question says the name of the app (not its id), the two versions, and that the documents stay as they are; the answers are "Go back to <version>" and "Try again". The line of
 `panpak rollback` says that the documents are not touched and that settings changed by the newer version may not work in the older one: a client cannot undo a migration of the
-data of the app, and it does not pretend to. After "Go back" the client MUST tell the person how it ended, in a notification titled with the name of the app: that the app is back to the version ("<name> is back to version <old>. Your documents stay as they are.") or that it could not go back and why ("<name> could not go back to version <old>: <reason>"; the reason is the first line of the error, without paths (the home of the person and the store, and every word that holds a `/`) and control characters, at most 200 characters, and comes from the client, never from the app; the name and the reason are written in the body with the characters of markup as entities; the version is the one that came back). After "Try again" it says nothing: the app itself is the answer. A notification that cannot be shown (no tool, no bus) changes nothing.
+data of the app, and it does not pretend to. After "Go back" the client MUST tell the person how it ended, in a notification titled with the name of the app: that the app is back to the version ("<name> is back to version <old>. Your documents stay as they are.") or that it could not go back and why ("<name> could not go back to version <old>: <reason>"; the reason is the first line of the error, without paths (the home of the person and the store, and every word that holds a `/`) and control characters, at most 200 characters, and comes from the client, never from the app; the name and the reason are written in the body with the characters of markup as entities; the version is the one that came back). When the app is open it says that instead ("<name> is open, so it cannot go back to version <old> now. Close it: Panpak asks again the next time you open it."). After "Try again" it says nothing: the app itself is the answer. A notification that cannot be shown (no tool, no bus) changes nothing.
 
 *The window, and the question that nobody answered.* The question is a window of `zenity` or `kdialog`. Where neither exists, a client MUST ask with a notification with the
 two buttons as the only answers (a click on the body is no answer): to the notification service of the desktop (`org.freedesktop.Notifications`, `Notify`) first, and, when the service is
@@ -1559,7 +1560,7 @@ broadcasts and the number of a notification is small and can be guessed, so a cl
 `Notify` returned. A client MUST NOT take a closed or unseen notification, or a window that was closed with the cross, for an answer: a notification that the person dismisses (or that expires) ends the wait at once and the
 question stays unanswered; a client MUST NOT count the question as answered until a button was pressed. The process that asks stays alive and
 waits for the button for at most 5 minutes on the service (a person who started "Uninstall" may leave for a moment, and the notification is surely shown) and for at most 1 minute on the portal (it can be refused later without a sign, so a question that nobody answers is not held for long), then it withdraws the notification (`CloseNotification`, or `RemoveNotification` of the portal), so that no button is left that nobody listens to. The question is
-**pending** from the moment it is asked until a button answers it: the file `apps/<id>/pending-question` (`kind=kept-versions`, `root=<record>`) holds it, and one process at a
+**pending** from the moment it is asked until a button answers it and the answer was carried out: the file `apps/<id>/pending-question` (`kind=kept-versions`, `root=<record>`) holds it, and one process at a
 time (a lock on the file) waits for the answer. At the next start of the app the client asks again when the file names the installed version, and writes one line on its
 standard error with the command (`panpak rollback <id>`); a file about another version, or a question that has no last good version to go back to, is dropped. `panpak rollback` ends the
 question. With no window tool, no notification service, no portal and no bus, the question stays pending and only the line is shown. The action "Uninstall" is not kept: with no answer nothing is removed.

@@ -12,6 +12,8 @@
   clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
+- **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
+  comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after
   an update, the versions that nothing names any more are removed and the cache of the app is emptied. **With a copy of the app open the installed version stays**, and the new one enters at the next start when no
   copy is open: two versions could run at once on the same data. The yes to the new permissions of a version that waits is kept, for `install` and for `update` (before, the next start left that version
@@ -24,6 +26,11 @@
   change refuses such a record (`PANPAK-E0010`). In protected mode the yes goes only to the version that was shown.
 - **An update that moves from the sound server of Panpak to the sound socket of the session asks now** (`audio = true` to `pulse/native` in `sockets_allow`): both have the same row, so the new version was
   applied without a question, and it could change the sound of other programs.
+- **The signature of a release archive has a label of its own** (`panpak/release/v1`), as those of a package and of a change of key have, and names the version, the target and the SHA-256 of the archive (RELEASE.md).
+  It was a signature of the bytes of the archive, which only the form of the file kept apart from the others. `install-runtime` refuses the old form, a release for another architecture, and an archive that is not
+  the version that was signed. A test puts every kind of signature in the place of every other, with one key for all, and another one stops at a new use of a key that is not in the list.
+- **`panpak pack --recover` asks for the 24 words of the recovery key at the terminal**, one at a time, without showing them; a word that is not in the list is asked again at once. `--recover-with <file>` stays, for a
+  script. Words of a recovery phrase on the command line are refused, and no message repeats a word any more: the error of a wrong one printed it.
 - **The JSON of `panpak` is a contract with a version** (docs/JSON.md), for the Panpak app and for scripts: one envelope for every command, errors as documents, texts in the language of the person, a
   serializer (`serde_json`). `list`, `inspect`, `verify` and `protected` have a new form; the old one is gone. New: `panpak version --json`, `panpak start --json <id>`, `panpak icon --json <id>` (the picture of an app, checked). An option that answers in the place of
   the person is refused with `--json` (`PANPAK-E5012`). For scripts that read the old form: everything is below `data`; `list --json` has no more `packages`, `permissions` and sizes (the last two are in
