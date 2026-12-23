@@ -450,7 +450,9 @@ jobs:
           python3 tests/with_timeout.py 120 tests/install_over.py
       - name: Who may sign an app (key new, the first install, the succession of the key, the recovery key, a thief, a change of channel)
         timeout-minutes: 5
-        run: python3 tests/with_timeout.py 120 tests/trust_update.py
+        run: |
+          python3 tests/with_timeout.py 120 tests/trust_update.py
+          python3 tests/with_timeout.py 120 tests/recovery_words.py
       - name: The SBOM (written by pack, signed through the manifest, the same bytes for the same tree, read from a package, an installed app and a URL by range)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/sbom.py

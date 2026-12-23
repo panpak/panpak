@@ -208,7 +208,7 @@ def main():
             (tmp / 'wrong.words').write_text((tmp / 'a.words').read_text().replace((tmp / 'a.words').read_text().split()[0], 'xxxx', 1))
             tree = tmp / 'tree-v5'
             p = run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'c.key', '--recover-with', tmp / 'wrong.words', '-o', tmp / 'x2.panpak'], env, ok=False)
-            assert 'not a word of the recovery phrase' in p.stderr, p.stderr
+            assert 'word 1 is not in the list of the recovery words' in p.stderr and 'xxxx' not in p.stderr, p.stderr
             print('the recovery key (the 24 words) takes the app back from a thief, and a wrong word is caught PASS')
 
             # 6. A change of channel that takes the same revision with other bytes is told by `doctor`, with the note kept in the trust record.
