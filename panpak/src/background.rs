@@ -286,7 +286,7 @@ pub fn cmd_background(
         panpak_core::pending::staged_record(&appdir),
         panpak_core::pending::read_state(&appdir),
     ) {
-        if state.security && !state.needs_accept {
+        if state.security && !state.waits() {
             if let Ok(o) = panpak_core::record::open_verified(&staged) {
                 let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
                 if st.notified != root12 && copy_runs(app_id) {

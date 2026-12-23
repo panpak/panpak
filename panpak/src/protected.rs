@@ -57,6 +57,8 @@ pub fn kind_of(man: &Manifest) -> Kind {
 #[derive(Debug, Clone)]
 pub struct Update {
     pub version: String,
+    /// The record that is staged: what the person is shown, and says yes to.
+    pub record: PathBuf,
     /// The permissions it asks for that the installed version does not have, as text in the language of the person.
     pub new_permissions: Vec<String>,
     /// The person already accepted them (a copy of the app was running): the next start applies it.
@@ -421,6 +423,7 @@ fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Updat
         .collect();
     Some(Update {
         version: new.manifest.app.version.clone(),
+        record: staged,
         new_permissions,
         accepted: panpak_core::pending::read_state(appdir).is_some_and(|s| s.accepted),
     })
@@ -440,14 +443,16 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// Action: update to the staged version. `accept` says the person accepted the new permissions it asks for (if any).
-pub fn act_update(app_id: &str, accept: bool) -> Outcome {
+/// Action: update to the staged version. `accept` says the person accepted the new permissions it asks for (if any), and `shown` is the record of the version that they saw
+/// (`Update::record`; `None` when the caller showed none): a yes never goes to a version that was staged meanwhile.
+pub fn act_update(app_id: &str, accept: bool, shown: Option<&Path>) -> Outcome {
     let Ok(Some(st)) = status_of(app_id) else {
         return Outcome::NothingReady;
     };
     let Some(u) = st.update else {
         return Outcome::NothingReady;
     };
+    let shown = shown.unwrap_or(&u.record).to_path_buf();
     if !u.new_permissions.is_empty() && !accept {
         return Outcome::NeedsAccept;
     }
@@ -457,19 +462,23 @@ pub fn act_update(app_id: &str, accept: bool) -> Outcome {
     };
     // Accepted first, so that a start that finds a copy running now applies it without asking again.
     if accept && !u.new_permissions.is_empty() {
-        if let Some(s) = panpak_core::pending::read_state(&appdir) {
-            if let Err(e) = panpak_core::pending::write_state(
-                &appdir,
-                panpak_core::pending::State {
-                    accepted: true,
-                    ..s
-                },
-            ) {
-                return Outcome::Failed(panpak_core::err_text(&e));
-            }
+        // Under the lock, and only for the version that was shown: another command may have staged one meanwhile.
+        let kept = super::store_dir()
+            .and_then(|s| panpak_core::applock::lock(&s, app_id))
+            .and_then(|_lock| {
+                anyhow::ensure!(
+                    panpak_core::pending::staged_record(&appdir).as_deref()
+                        == Some(shown.as_path()),
+                    "the update changed while the question was open"
+                );
+                panpak_core::pending::accept(&appdir)
+            });
+        if let Err(e) = kept {
+            return Outcome::Failed(panpak_core::err_text(&e));
         }
     }
-    match super::cmd_apply(app_id, true, accept, false, Allow::default()) {
+    // The yes is kept with the version (`pending::accept`): this command accepts nothing else.
+    match super::cmd_apply(app_id, true, false, false, Allow::default()) {
         Ok(Applied::Done { .. }) => Outcome::Done,
         Ok(Applied::Skipped(_)) => Outcome::Waits,
         Err(e) => Outcome::Failed(panpak_core::err_text(&e)),
@@ -591,7 +600,11 @@ fn ask_in_terminal(st: &Status) -> bool {
         let answer = ask_key(&question, !with_permissions);
         answered |= answer.is_some();
         if answer == Some(true) {
-            match act_update(&st.app_id, true) {
+            match act_update(
+                &st.app_id,
+                true,
+                st.update.as_ref().map(|u| u.record.as_path()),
+            ) {
                 Outcome::Done | Outcome::NothingReady | Outcome::NeedsAccept => {}
                 Outcome::Waits => eprintln!(
                     "{}",
@@ -828,7 +841,11 @@ fn update_with_windows(st: &Status) {
             }
         }
     }
-    match act_update(&st.app_id, accept) {
+    match act_update(
+        &st.app_id,
+        accept,
+        st.update.as_ref().map(|u| u.record.as_path()),
+    ) {
         Outcome::Done | Outcome::NothingReady | Outcome::NeedsAccept => {}
         Outcome::Waits => tell(
             &st.title(),
@@ -849,7 +866,7 @@ fn update_with_windows(st: &Status) {
 pub fn cmd_action(what: &str, app_id: &str, accept: bool) -> Result<()> {
     let j = crate::remove::json_str;
     let (result, why) = match what {
-        "update" => match act_update(app_id, accept) {
+        "update" => match act_update(app_id, accept, None) {
             Outcome::Done => ("done", String::new()),
             Outcome::Waits => ("waits", String::new()),
             Outcome::NeedsAccept => ("needs_accept", String::new()),
@@ -1406,6 +1423,7 @@ mod tests {
             );
         }
         st.update = Some(Update {
+            record: PathBuf::new(),
             version: "2".into(),
             new_permissions: vec!["a \"b\"".into()],
             accepted: false,

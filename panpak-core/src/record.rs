@@ -149,7 +149,53 @@ pub fn record_name(app_id: &str, version: &str, root_hex: &str) -> String {
     format!("{app_id}@{safe}@{root_hex}.rec")
 }
 
-/// A record is what its name says: the file name is the one `record_name` gives for the id, the version and the root of the record itself, and, when the
+/// Where the record `bytes` goes in `packages`: under `record_name`, or, when a record with other bytes has that name (the same version and files published with another
+/// manifest), under a name of its own, `<id>@<version>@<root>@<first 16 hex of the hash of the record>.rec`. So a record is never replaced by another one: what an app runs,
+/// and what its person accepted, changes only when a link moves. An error when another record, whole, has the name already: sixteen digits can be made to meet by who signs
+/// many manifests. A damaged file under the name is not in the way: its bytes do not give the name.
+pub fn place(
+    packages: &Path,
+    app_id: &str,
+    version: &str,
+    root_hex: &str,
+    bytes: &[u8],
+) -> Result<std::path::PathBuf> {
+    let plain = packages.join(record_name(app_id, version, root_hex));
+    let own_file = own_name(app_id, version, root_hex, bytes);
+    let own = packages.join(&own_file);
+    match std::fs::read(&own) {
+        Ok(have) if have == bytes => return Ok(own),
+        Ok(have) if own_name(app_id, version, root_hex, &have) == own_file => {
+            return Err(coded(
+                ErrorCode::E0010,
+                format!("{}: another version of the app has the name of this record: nothing was changed; the author has to publish it again", own.display()),
+            ))
+        }
+        _ => {}
+    }
+    match std::fs::read(&plain) {
+        Ok(have) if have != bytes => Ok(own),
+        _ => Ok(plain),
+    }
+}
+
+/// The name with the hash of the record. A name that would not fit in a file name with what a write adds to it has the start of the hash of the version in its place.
+fn own_name(app_id: &str, version: &str, root_hex: &str, bytes: &[u8]) -> String {
+    let plain = record_name(app_id, version, root_hex);
+    let plain = if plain.len() > 215 {
+        let hash = blake3::hash(version.as_bytes()).to_hex();
+        format!("{app_id}@h{}@{root_hex}.rec", &hash[..12])
+    } else {
+        plain
+    };
+    format!(
+        "{}@{}.rec",
+        plain.trim_end_matches(".rec"),
+        &blake3::hash(bytes).to_hex()[..16]
+    )
+}
+
+/// A record is what its name says: the file name is the one `record_name` (or `place`) gives for the id, the version and the root of the record itself, and, when the
 /// record is reached through `<store>/apps/<id>/<link>`, the id of that folder is the id of the manifest. A record that was put under another name, or
 /// that another app's link names, is refused (PP-01): the pin and the permissions are those of the app that was started.
 pub fn check_identity(given: &Path, man_id: &str, man_version: &str, root_hex: &str) -> Result<()> {
@@ -158,7 +204,8 @@ pub fn check_identity(given: &Path, man_id: &str, man_version: &str, root_hex: &
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if name != record_name(man_id, man_version, root_hex) {
+    let plain = record_name(man_id, man_version, root_hex);
+    if name != plain && name != own_name(man_id, man_version, root_hex, &std::fs::read(&real)?) {
         return Err(coded(
             ErrorCode::E0010,
             format!("{}: the name of the record does not match what it holds (app {man_id}, version {man_version}): it was not written by `panpak install`; reinstall the app", real.display()),
@@ -194,6 +241,44 @@ pub fn ensure_in_store(path: &Path, store: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::{fs, io::Write, path::PathBuf};
+
+    #[test]
+    fn a_record_never_takes_the_place_of_another_one() {
+        let d = std::env::temp_dir().join(format!("panpak-place-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let root = "ab".repeat(32);
+        let at = |b: &[u8]| place(&d, "org.a", "1", &root, b);
+        let plain = at(b"one").unwrap();
+        assert_eq!(plain, d.join(record_name("org.a", "1", &root)));
+        fs::write(&plain, b"one").unwrap();
+        assert_eq!(at(b"one").unwrap(), plain, "the same record again");
+        let own = at(b"two").unwrap();
+        assert_ne!(own, plain);
+        fs::write(&own, b"two").unwrap();
+        // The same record has its name also when the plain file is gone: installing it again changes nothing.
+        fs::remove_file(&plain).unwrap();
+        assert_eq!(at(b"two").unwrap(), own);
+        // A damaged file under the name can be written again.
+        fs::write(&own, b"tw").unwrap();
+        fs::write(&plain, b"one").unwrap();
+        assert_eq!(at(b"two").unwrap(), own);
+        check_identity(&plain, "org.a", "1", &root).unwrap();
+        assert!(
+            check_identity(&own, "org.a", "1", &root).is_err(),
+            "its bytes do not give its name"
+        );
+        fs::write(&own, b"two").unwrap();
+        check_identity(&own, "org.a", "1", &root).unwrap();
+        // The longest id and version: the name fits, with what a write under a work name adds.
+        let id = format!("a.{}", ["b".repeat(63), "c".repeat(62)].join("."));
+        assert_eq!(id.len(), crate::validate::MAX_APP_ID_LEN);
+        for v in ["1".to_string(), "+".repeat(64)] {
+            let long = own_name(&id, &v, &root, b"x");
+            assert!(long.len() + 24 <= 255, "{} {v}", long.len());
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
 
     /// A package-shaped file with a given index and manifest: the layout the readers check (index, manifest, signature, footer),
     /// preceded by a few bytes standing for the stub and the chunks.

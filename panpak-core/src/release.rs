@@ -128,6 +128,22 @@ pub enum Standing {
     Switch { same_revision: bool },
 }
 
+fn below_floor(revision: u64, floor: u64) -> anyhow::Error {
+    coded(
+        ErrorCode::E4003,
+        format!("revision {revision} is below the floor {floor} that the author set for this app: nothing below the floor is installed, updated to or rolled back to"),
+    )
+}
+
+/// The floor alone, for a package that enters where the installed release cannot be read.
+pub fn check_floor(appdir: &std::path::Path, cand: &Release) -> Result<()> {
+    let floor = seen_floor(appdir);
+    if cand.revision < floor {
+        return Err(below_floor(cand.revision, floor));
+    }
+    Ok(())
+}
+
 /// A candidate that enters over an installed release (an `install` of a file, an `update`, an `apply`): its revision, its channel and
 /// the floor. `candidate_signed` is the hash of its signed message.
 pub fn check_entering(
@@ -146,10 +162,7 @@ pub fn check_entering(
         ));
     }
     if cand.revision < installed.floor {
-        return Err(coded(
-            ErrorCode::E4003,
-            format!("revision {} is below the floor {} that the author set for this app: nothing below the floor is installed, updated to or rolled back to", cand.revision, installed.floor),
-        ));
+        return Err(below_floor(cand.revision, installed.floor));
     }
     if cand.channel != installed.channel {
         return Ok(Standing::Switch {

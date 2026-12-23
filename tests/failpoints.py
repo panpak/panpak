@@ -57,12 +57,12 @@ def run(args, env, ok=True, timeout=120):
     return p
 
 
-def pack(tmp, env, version):
+def pack(tmp, env, version, permissions=''):
     tree = tmp / f'tree{version}'
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "version {version}"\n')
     (tree / 'hello').chmod(0o755)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n')
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n{permissions}[update]\nkey="ed25519:{PUBLIC}"\n')
     rng = random.Random(5)
     for i in range(FILES):
         data = bytearray(rng.randbytes(120_000))
@@ -166,6 +166,8 @@ def main():
         v2 = resign(pack(tmp, base, '2'), '1.1', port)
         (tmp / 'v1.panpak').write_bytes(v1)
         (tmp / 'v2.panpak').write_bytes(v2)
+        # A version that asks for more, which nobody accepts: it waits while another one is installed, and must never start.
+        asks = resign(pack(tmp, base, '3', '[permissions]\nnetwork = true\n'), '1.2', port)
         serve = tmp / 'serve'
         serve.mkdir()
         (serve / 'remote.panpak').write_bytes(v1)
@@ -196,6 +198,8 @@ def main():
                         assert whole(store, e, {'version 1'}) == 'version 1', f'{name}: install again did not finish'
                     elif cmd == 'install_over':
                         lab.install_v1(e)
+                        (serve / 'remote.panpak').write_bytes(asks)
+                        run([BIN / 'panpak', 'update', '--stage', '--allow-insecure-http', '--timeout', '5', ID], e)
                         args = [BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v2.panpak']
                         p = run(args, dict(e, **fp), ok=False)
                         fired = f'failpoint {name}' in p.stderr

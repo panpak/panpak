@@ -100,6 +100,7 @@ release) stay for the other cases: a runtime verified as a release is not replac
 ## Then: install and update
 
 ```sh
+# A package installed over an app that is open waits: it starts the next time you open the app.
 panpak install hello.panpak               # puts the runtime that comes with panpak in your home if it is missing or older (one line);
                                           # TOFU: confirm with y/yes to pin the key
 # panpak install --expect-key ed25519:<the key the author published> hello.panpak   # no question; another key is refused and nothing is pinned
@@ -155,7 +156,7 @@ goes on, and you still say whom you trust). `--offline` (one command) and `panpa
 ```sh
 panpak update org.example.app      # downloads only the chunks that the installed version and the store do not have, and moves `current` when all is on disk
 panpak update --all                # every installed app; a version with new permissions waits for `panpak update <id>`
-panpak rollback org.example.app    # back to the previous version (the one that was installed before the last update)
+panpak rollback org.example.app    # back to the previous version (the one before the last update or install)
 panpak repair org.example.app      # the files right again, from the update URL or from `--from <package>`
 panpak verify org.example.app      # reads every file against the signed index now; changes nothing
 panpak gc                          # takes out of the store what no installed version reaches (`--dry-run` shows it)

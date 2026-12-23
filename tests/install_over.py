@@ -7,6 +7,7 @@ Usage: python3 tests/install_over.py
 """
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -38,15 +39,16 @@ class Lab:
         assert ok is None or (p.returncode == 0) == ok, p.stdout + p.stderr
         return p
 
-    def pack(self, version, revision, permissions='', body='exit 0'):
-        """The app says its version, then runs `body`."""
-        tree = self.tmp / f'tree-{version}'
+    def pack(self, version, revision, permissions='', body='exit 0', name=None, url='', floor=0):
+        """The app says its version, then runs `body`. `name`: of the file, when two packages have one version."""
+        name = name or version
+        tree = self.tmp / f'tree-{name}'
         tree.mkdir()
         (tree / 'app').write_text(f'#!/bin/sh\necho "{version} starts"\n{body}\necho "{version} ends"\n')
         (tree / 'app').chmod(0o755)
-        (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Over"\nversion = "{version}"\nentry = "app"\n[release]\nrevision = {revision}\n'
-                                          f'{permissions}[update]\nkey = "ed25519:{PUBLIC}"\n')
-        out = self.tmp / f'{version}.panpak'
+        (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Over"\nversion = "{version}"\nentry = "app"\n[release]\nrevision = {revision}\n' + (f'floor = {floor}\n' if floor else '') +
+                                          f'{permissions}[update]\nkey = "ed25519:{PUBLIC}"\n{url}')
+        out = self.tmp / f'{name}.panpak'
         self.panpak('pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', self.key, '-o', out)
         return out
 
@@ -89,25 +91,138 @@ def the_version_before_is_kept(lab):
     print('install over an app keeps the version before PASS')
 
 
-def an_open_app_keeps_its_version(lab):
-    r1 = lab.pack('1.1', 1, '', 'touch "$XDG_DATA_HOME/open"\nn=0; while [ ! -e "$XDG_DATA_HOME/close" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done')
-    r2 = lab.pack('2.1', 2)
-    more = lab.pack('3.1', 3, '[permissions]\nnetwork = true\n')
-    lab.install(r1)
-    data = lab.tmp / 'data/panpak/userdata'
+WAITS = 'touch "$XDG_DATA_HOME/open"\nn=0; while [ ! -e "$XDG_DATA_HOME/close" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done'
+NET = '[permissions]\nnetwork = true\n'
 
-    def open_app():
-        p = subprocess.Popen([str(lab.tmp / '.local/bin' / ID)], env=lab.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+class Open:
+    """A copy of the app that runs until `close`."""
+
+    def __init__(self, lab):
+        for old in (lab.tmp / 'data/panpak/userdata').rglob('open'):
+            old.unlink()
+        self.p = lab.start_in_background()
         for _ in range(150):
-            found = list(data.rglob('open'))
+            found = list((lab.tmp / 'data/panpak/userdata').rglob('open'))
             if found:
                 found[0].unlink()
-                return p, found[0].parent
+                self.home = found[0].parent
+                return
             time.sleep(0.1)
-        p.kill()
-        raise AssertionError('the app did not open: ' + p.communicate()[0])
+        self.p.kill()
+        raise AssertionError('the app did not open: ' + self.p.communicate()[0])
 
-    app, home = open_app()
+    def close(self):
+        (self.home / 'close').touch()
+        out = self.p.communicate(timeout=60)[0]
+        (self.home / 'close').unlink()
+        return out
+
+
+def the_same_version_with_another_manifest(lab, port, serve):
+    """The same version and files published again with more permissions: another record. It never takes the place of the installed one in silence, from a file or an address."""
+    url = f'url = "http://127.0.0.1:{port}/remote.panpak"\n'
+    first = lab.pack('5.0', 5, body=WAITS, name='first', url=url)
+    again = lab.pack('5.0', 6, NET, body=WAITS, name='again', url=url)
+    lab.install(first)
+    record = (lab.appdir / 'current').resolve()
+    before = record.read_bytes()
+    (serve / 'remote.panpak').write_bytes(again.read_bytes())
+    app = Open(lab)
+    # The daily job downloads it: it waits for the person, and the installed record is as it was.
+    lab.panpak('update', '--stage', '--allow-insecure-http', '--timeout', '5', ID)
+    assert (lab.appdir / 'current').resolve() == record and record.read_bytes() == before, 'the installed record changed'
+    assert (lab.appdir / 'pending').resolve() != record
+    # From a file, with a yes: it waits for the open copy.
+    lab.install(again, '--accept-new-permissions')
+    assert (lab.appdir / 'current').resolve() == record and record.read_bytes() == before
+    app.close()
+    app = Open(lab)
+    now = (lab.appdir / 'current').resolve()
+    assert now != record and b'revision = 6' in now.read_bytes() and record.read_bytes() == before, now
+    app.close()
+    lab.panpak('verify', ID)
+    # Without a yes no start applies it.
+    lab.panpak('remove', '--yes', ID)
+    lab.install(first)
+    lab.panpak('update', '--stage', '--allow-insecure-http', '--timeout', '5', ID)
+    Open(lab).close()
+    assert (lab.appdir / 'current').resolve() == record and record.read_bytes() == before, 'new permissions came in without a question'
+    # `update` said yes to with a copy open: the next start applies it, and asks nothing.
+    app = Open(lab)
+    p = lab.panpak('update', '--accept-new-permissions', '--allow-insecure-http', '--timeout', '5', ID)
+    assert 'not applied yet: a copy of the app is running' in p.stdout, p.stdout
+    # The yes is there: nobody says that it waits for an answer.
+    p = lab.panpak('update', '--all', '--allow-insecure-http', '--timeout', '5')
+    assert 'asks for new permissions' not in p.stdout and 'is ready; it starts the next time' in p.stdout, p.stdout
+    p = lab.panpak('update', '--stage', '--allow-insecure-http', '--timeout', '5', ID)
+    assert 'it waits for you' not in p.stdout, p.stdout
+    app.close()
+    Open(lab).close()
+    assert b'revision = 6' in (lab.appdir / 'current').resolve().read_bytes()
+    lab.panpak('remove', '--yes', ID)
+    print('the same version with another manifest is another record, and asks PASS')
+
+
+def options_and_repairs(lab):
+    # An option is a choice of now: with a copy open the package is refused and nothing waits.
+    r1, r2 = lab.pack('7.1', 71), lab.pack('7.2', 72, body=WAITS)
+    lab.install(r2)
+    app = Open(lab)
+    p = lab.install(r1, '--allow-downgrade', ok=False)
+    assert 'PANPAK-E2002' in p.stderr and lab.names('pending') is None and lab.names('current') == '7.2', p.stdout + p.stderr
+    app.close()
+    lab.install(r1, '--allow-downgrade')
+    assert (lab.names('current'), lab.names('previous')) == ('7.1', '7.2')
+    # A damaged record of the installed version: installing another version repairs the app.
+    record = (lab.appdir / 'current').resolve()
+    record.chmod(0o644)
+    record.write_bytes(record.read_bytes()[:-9])
+    assert lab.start().returncode != 0
+    r3 = lab.pack('7.3', 73)
+    lab.install(r3)
+    assert lab.names('current') == '7.3' and '7.3 starts' in lab.start().stdout
+    # The same package repairs too, and again after a collection; one that asks for permissions asks for all of them, because nobody knows what the damaged one had.
+    record = (lab.appdir / 'current').resolve()
+    record.chmod(0o644)
+    record.write_bytes(record.read_bytes()[:-9])
+    for _ in range(2):
+        lab.install(r3)
+        lab.panpak('gc')
+        assert '7.3 starts' in lab.start().stdout
+    lab.install(lab.pack('7.4', 74, NET), '--accept-new-permissions')
+    record = (lab.appdir / 'current').resolve()
+    record.chmod(0o644)
+    record.write_bytes(record.read_bytes()[:-9])
+    r5 = lab.pack('7.5', 75, NET)
+    p = lab.install(r5, ok=False)
+    assert 'PANPAK-E5004' in p.stderr and 'The installed version is damaged' in p.stdout and 'nothing is installed' in p.stdout, p.stdout + p.stderr
+    lab.install(r5, '--accept-new-permissions')
+    # A repair keeps the floor of the author, and waits for no copy: it is refused while one runs.
+    lab.panpak('remove', '--yes', ID)
+    lab.install(lab.pack('8.0', 80, body=WAITS, floor=80))
+    app = Open(lab)
+    record = (lab.appdir / 'current').resolve()
+    record.chmod(0o644)
+    record.write_bytes(record.read_bytes()[:-9])
+    assert 'PANPAK-E4003' in lab.install(r3, ok=False).stderr
+    r81 = lab.pack('8.1', 81)
+    assert 'PANPAK-E2002' in lab.install(r81, ok=False).stderr
+    app.close()
+    lab.install(r81)
+    assert '8.1 starts' in lab.start().stdout
+    p = lab.panpak('update', '--stage', '--allow-downgrade', ID, ok=False)
+    assert 'PANPAK-E5001' in p.stderr, p.stderr
+    lab.panpak('remove', '--yes', ID)
+    print('an option with a copy open is refused; a damaged app is repaired by a newer version PASS')
+
+
+def an_open_app_keeps_its_version(lab):
+    r1 = lab.pack('1.1', 1, body=WAITS)
+    r2 = lab.pack('2.1', 2)
+    more = lab.pack('3.1', 3, NET)
+    lab.install(r1)
+    app = Open(lab)
     p = lab.install(r2)
     assert 'is staged and not applied yet: a copy of the app is running' in p.stdout and 'installed:' not in p.stdout, p.stdout
     assert (lab.names('current'), lab.names('pending'), lab.names('previous')) == ('1.1', '2.1', None), 'the version changed under a copy that runs'
@@ -116,11 +231,13 @@ def an_open_app_keeps_its_version(lab):
     assert 'PANPAK-E5004' in p.stderr and lab.names('pending') == '2.1', p.stdout + p.stderr
     # A second copy started now is of the same version: two versions never run together.
     second = lab.start_in_background()
-    time.sleep(1)
-    (home / 'close').touch()
+    for _ in range(300):
+        if (app.home / 'open').exists():
+            break
+        time.sleep(0.1)
+    (app.home / 'close').touch()
     assert '1.1 starts' in second.communicate(timeout=60)[0]
-    assert '1.1 ends' in app.communicate(timeout=60)[0]
-    (home / 'close').unlink()
+    assert '1.1 ends' in app.close()
     out = lab.start()
     assert '2.1 starts' in out.stdout, out.stdout + out.stderr
     assert (lab.names('current'), lab.names('pending'), lab.names('previous')) == ('2.1', None, '1.1')
@@ -128,12 +245,10 @@ def an_open_app_keeps_its_version(lab):
 
     # The yes to new permissions, said while a copy runs, is kept: the next start does not ask again.
     lab.panpak('rollback', ID)
-    app, home = open_app()
+    app = Open(lab)
     p = lab.install(more, '--accept-new-permissions')
     assert 'not applied yet' in p.stdout and lab.names('pending') == '3.1', p.stdout
-    (home / 'close').touch()
-    app.communicate(timeout=60)
-    (home / 'close').unlink()
+    app.close()
     out = lab.start()
     assert '3.1 starts' in out.stdout and lab.names('current') == '3.1', out.stdout + out.stderr
     print('the yes to the new permissions is kept for that version PASS')
@@ -143,11 +258,9 @@ def an_open_app_keeps_its_version(lab):
     lab.install(r1)
     lab.install(r2)
     lab.panpak('rollback', ID)
-    app, home = open_app()
+    app = Open(lab)
     lab.install(more, '--accept-new-permissions')
-    (home / 'close').touch()
-    app.communicate(timeout=60)
-    (home / 'close').unlink()
+    app.close()
     lab.panpak('rollback', ID)
     out = lab.start()
     assert '2.1 starts' in out.stdout and lab.names('pending') == '3.1', out.stdout + out.stderr
@@ -164,6 +277,19 @@ def main():
         lab.panpak('install-runtime', BIN / 'panpak-stub', '--allow-unsigned')
         the_version_before_is_kept(lab)
         an_open_app_keeps_its_version(lab)
+        options_and_repairs(lab)
+        serve = tmp / 'serve'
+        serve.mkdir()
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        server = subprocess.Popen([sys.executable, ROOT / 'tests/range_server.py', serve, str(port), 'normal'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(0.4)
+            the_same_version_with_another_manifest(lab, port, serve)
+        finally:
+            server.kill()
+            server.wait()
 
 
 if __name__ == '__main__':
