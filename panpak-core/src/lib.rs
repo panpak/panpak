@@ -40,6 +40,7 @@ pub mod pending;
 pub mod permissions;
 pub mod pkgenv;
 pub mod printfilter;
+pub mod pulsefilter;
 pub mod pyfirst;
 pub mod record;
 pub mod release;

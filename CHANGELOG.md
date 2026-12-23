@@ -4,6 +4,9 @@
 
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
+- **An app with `audio` cannot make the sound server load modules on Ubuntu 24.04 any more**, nor on any system with PipeWire older than 1.1.81, which has no setting for it (or whose version cannot be read). A small process of the runtime, one for
+  each copy of an app and with no rights, stands before the sound server of Panpak and changes the two commands into one that the server refuses; the rest passes. When it stops, the app has no sound and a
+  notification says so. It holds for the apps started after the update; a module that was loaded before stays until the next login. `inspect` and `doctor` say the same there as with a newer PipeWire (THREAT-MODEL.md KL-30).
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after
   an update, the versions that nothing names any more are removed and the cache of the app is emptied. **With a copy of the app open the installed version stays**, and the new one enters at the next start when no
   copy is open: two versions could run at once on the same data. The yes to the new permissions of a version that waits is kept, for `install` and for `update` (before, the next start left that version
@@ -126,8 +129,7 @@
   one socket, which gives its clients the access `restricted` as for a Flatpak app, its name on the bus and module loading (off from
   PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. From PipeWire 1.1.81 the app can no
   longer change the volume or the output of other programs or make the sound server load modules (with a tunnel, the server reached the
-  network for an app without network); below 1.1.81 module loading stays open, and an app with network access can take full control of
-  other apps' sound through a module. It can still stop the sound of other programs, as a Flatpak app can (measured on PipeWire 1.6.11).
+  network for an app without network); below 1.1.81 the filter named above keeps it from loading modules. It can still stop the sound of other programs, as a Flatpak app can (measured on PipeWire 1.6.11).
   Only the folder of its socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder.
   Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
   without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before, and so has a system without a user systemd: no
@@ -149,12 +151,12 @@
     had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
   - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
     and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
-    for it (shown by `inspect`; `install` shows the rows without their explanations); with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
-    "It cannot use the internet or the network." is shown only where the server of Panpak turns module loading off, and "It cannot control
+    for it (shown by `inspect`; `install` shows the rows without their explanations); with the server of Panpak, that it can stop the sound of other apps. With `audio`,
+    "It cannot use the internet or the network." is shown only where the app has the server of Panpak, and "It cannot control
     your other apps or the services of your desktop." never.
-  - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the
+  - `doctor`: an OK line where the apps have the server of Panpak; a NOTE with PulseAudio, without the
     user's systemd, without `pw-config` (with the packages that hold it) or `pipewire` among the programs of the system, and for an app
-    whose last start had no sound because the server did not start.
+    whose last start had no sound because the server or the filter did not start or stopped.
     The LADSPA note of CVE-2026-5674 stays only where module loading stays open.
 
 - **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with

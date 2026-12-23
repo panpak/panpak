@@ -5,8 +5,8 @@
 //! server, which runs outside the sandbox. Where the session's server is pipewire-pulse, the apps get a server of Panpak instead: a second
 //! pipewire-pulse, one for the session, started by the first app with `audio` as a transient unit of the user's systemd. Its configuration
 //! is the one of the user's pipewire-pulse, as `pw-config` (a tool of PipeWire) merges it, with only the values of Panpak changed: one
-//! socket whose clients have the access `restricted` (the one of a Flatpak app), no name on the bus and, from PipeWire 1.1.81, no module
-//! loading; it takes the six modules of the shipped file and no command of the configuration. Nothing is written in the configuration of
+//! socket whose clients have the access `restricted` (the one of a Flatpak app), no name on the bus and no module loading (below PipeWire
+//! 1.1.81, which cannot turn it off, by a filter for each copy of an app: `pulsefilter`); it takes the six modules of the shipped file and no command of the configuration. Nothing is written in the configuration of
 //! the user or of the system. Doctor does not read that configuration: it names
 //! the server of the session (by its processes, or by the socket unit of pipewire-pulse in the user's systemd) and reads the version of
 //! PipeWire from the name of the libpipewire that the PipeWire processes of the user load. It reads `/proc`, asks systemd, and starts nothing.
@@ -247,18 +247,35 @@ pub fn sound_paths(runtime_dir: &Path) -> SoundPaths {
     }
 }
 
-/// Does the server of Panpak keep its clients from loading modules with this server of the session? Only with pipewire-pulse from 1.1.81.
-pub fn modules_closed(server: Option<Server>) -> bool {
-    matches!(server, Some(Server::PipewirePulse { version: Some(v), .. }) if v >= PIPEWIRE_MODULE_SWITCH)
+/// Does an app need the filter in front of the server of Panpak (`pulsefilter`)? Unless the process that listens on `socket` now has a PipeWire that turns module loading
+/// off (the server may be older than the PipeWire of the session, which an update restarted): also when that is not known, as while the server is still starting.
+pub fn needs_filter(socket: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    let version = connect_now(socket).and_then(|s| {
+        // SAFETY: getsockopt into a ucred, plain data, of the stated size.
+        let (r, peer) = unsafe {
+            let mut c: libc::ucred = std::mem::zeroed();
+            let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+            let to = (&mut c as *mut libc::ucred).cast();
+            let (level, name) = (libc::SOL_SOCKET, libc::SO_PEERCRED);
+            (
+                libc::getsockopt(s.as_raw_fd(), level, name, to, &mut len),
+                c,
+            )
+        };
+        let maps = std::fs::read_to_string(format!("/proc/{}/maps", peer.pid)).ok()?;
+        // The lowest one counts: a name too many can only bring a filter that was not needed.
+        let lowest = maps.lines().filter_map(libpipewire_code).min();
+        lowest.filter(|_| r == 0)
+    });
+    version.is_none_or(|v| v < PIPEWIRE_MODULE_SWITCH)
 }
 
 /// What an app with `audio` in the isolated view gets on this system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
-    /// The server of Panpak, with module loading off (pipewire-pulse from 1.1.81).
+    /// The server of Panpak, with module loading off (pipewire-pulse from 1.1.81) or the filter in front of it (`needs_filter`).
     Contained,
-    /// The server of Panpak, whose clients can still make it load modules (pipewire-pulse below 1.1.81, or a version that cannot be read).
-    ModulesOpen,
     /// The socket of the session: PulseAudio, no user systemd on the bus, no `pw-config` or `pipewire` of the system, or no sound server found.
     Session,
 }
@@ -277,11 +294,7 @@ pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
     {
         return Sound::Session;
     }
-    if modules_closed(server) {
-        Sound::Contained
-    } else {
-        Sound::ModulesOpen
-    }
+    Sound::Contained
 }
 
 /// `pw-config` of the system (`hostprog`). It came with PipeWire 0.3.70.
@@ -1315,15 +1328,10 @@ pub fn lines(
         )]
     } else if !pipewire {
         vec![cannot_start(&NotUsed::NoPipewire.text(), "")]
-    } else if modules_closed(server) {
-        return vec![format!("OK   sound: apps with audio share Panpak's sound server: they cannot change other apps' volume or output or load modules, but they can stop other apps' sound {kl}")];
     } else {
-        vec![match version {
-            Some(code) => format!("NOTE sound: apps with audio share Panpak's sound server, but PipeWire {} cannot turn off module loading (added in 1.1.81): apps can load modules that run outside the sandbox and use the network, and an app with network access can take full control of other apps' sound {kl}", version_text(code)),
-            None => format!("NOTE sound: apps with audio share Panpak's sound server, but Panpak could not read the version of PipeWire: apps may be able to load modules that run outside the sandbox and use the network, and an app with network access could take full control of other apps' sound {kl}"),
-        }]
+        return vec![format!("OK   sound: apps with audio share Panpak's sound server: they cannot change other apps' volume or output or load modules, but they can stop other apps' sound {kl}")];
     };
-    // Module loading stays open on the socket of the session too, so the LADSPA route holds wherever the server of Panpak does not close it.
+    // Module loading stays open on the socket of the session, so the LADSPA route holds there.
     if let Some(code) = version.filter(|c| *c < PIPEWIRE_LADSPA_LIMIT) {
         out.push(format!("NOTE sound server: PipeWire {} is below 1.6.3: the LADSPA route of CVE-2026-5674 may be open, unless the package of your distribution carries the fix", version_text(code)));
     }
@@ -1348,15 +1356,60 @@ pub fn doctor_lines() -> Vec<String> {
 pub const PW_CONFIG_PACKAGES: &str =
     "Fedora: pipewire-utils; Debian and Ubuntu: pipewire-bin; openSUSE: pipewire-tools; Arch: pipewire";
 
-/// The line of doctor for an app whose last start did not get the server of Panpak within `LATE_WAIT`; `reason` is the text of the note,
+/// The line of doctor for an app whose last start did not get the server of Panpak within `LATE_WAIT`, or lost its filter; `reason` is the text of the note,
 /// cleaned by the caller.
 pub fn late_line(name: &str, reason: &str) -> String {
-    format!("NOTE {name}: at its last start Panpak's sound server did not start ({reason}), so the app had no sound. Panpak will try again the next time an app with audio starts (THREAT-MODEL.md KL-30)")
+    format!("NOTE {name}: the app had no sound at its last start, because a part of Panpak that it needs did not start or stopped ({reason}). Close the app and open it again (THREAT-MODEL.md KL-30)")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server is this test, with a file mapped that has the name of a libpipewire.
+    #[test]
+    fn the_filter_is_left_out_only_for_a_server_whose_own_pipewire_closes_module_loading() {
+        let d = scratch("needsfilter");
+        let s = d.join("native");
+        assert!(needs_filter(&s), "no server");
+        let l = std::os::unix::net::UnixListener::bind(&s).unwrap();
+        assert!(needs_filter(&s), "a server whose version is not known");
+        // The mappings stay: with an old one and a new one together the old one counts.
+        let mut mapped = Vec::new();
+        for (code, filter) in [
+            ("1611", false),
+            ("1181", false),
+            ("1180", true),
+            ("1005", true),
+            ("1612", true),
+        ] {
+            use std::os::fd::AsRawFd;
+            let lib = d.join(format!("libpipewire-0.3.so.0.{code}.0"));
+            std::fs::write(&lib, [0u8; 4096]).unwrap();
+            let f = std::fs::File::open(&lib).unwrap();
+            // SAFETY: a private mapping of one page of a file that is open, taken away at the end.
+            let m = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    4096,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    f.as_raw_fd(),
+                    0,
+                )
+            };
+            assert_ne!(m, libc::MAP_FAILED);
+            assert_eq!(needs_filter(&s), filter, "{code}");
+            mapped.push(m);
+        }
+        for m in mapped {
+            // SAFETY: a mapping made above.
+            unsafe { libc::munmap(m, 4096) };
+        }
+        drop(l);
+        assert!(needs_filter(&s), "a socket that a server left");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn the_version_comes_from_the_name_of_libpipewire() {
@@ -1391,32 +1444,18 @@ mod tests {
     }
 
     #[test]
-    fn doctor_says_ok_only_where_the_server_of_panpak_closes_module_loading() {
+    fn doctor_says_ok_only_where_the_apps_have_the_server_of_panpak() {
         assert!(lines(None, true, true, true).is_empty());
-        let new = lines(pw(Some(1611)), true, true, true);
-        assert_eq!(new.len(), 1);
-        assert!(
-            new[0].starts_with("OK   sound:") && new[0].contains("KL-30"),
-            "{}",
-            new[0]
-        );
-        let first = lines(pw(Some(PIPEWIRE_MODULE_SWITCH)), true, true, true);
-        // The LADSPA route needs module loading, which the server of Panpak closes: no line for it.
-        assert_eq!(first.len(), 1);
-        assert!(first[0].starts_with("OK "));
-        let old = lines(pw(Some(1005)), true, true, true);
-        assert_eq!(old.len(), 2);
-        assert!(
-            old[0].starts_with("NOTE sound:")
-                && old[0].contains("PipeWire 1.0.5 cannot turn off module loading")
-                && old[0].contains("full control of other apps' sound"),
-            "{}",
-            old[0]
-        );
-        assert!(old[1].contains("PipeWire 1.0.5 is below 1.6.3"));
-        let unknown = lines(pw(None), true, true, true);
-        assert_eq!(unknown.len(), 1);
-        assert!(unknown[0].contains("could not read the version"));
+        // The LADSPA route needs module loading, which the server of Panpak closes, by its own setting or by the filter: no line for it.
+        for version in [Some(1611), Some(PIPEWIRE_MODULE_SWITCH), Some(1005), None] {
+            let ours = lines(pw(version), true, true, true);
+            assert_eq!(ours.len(), 1);
+            assert!(
+                ours[0].starts_with("OK   sound:") && ours[0].contains("KL-30"),
+                "{}",
+                ours[0]
+            );
+        }
         let no_systemd = lines(pw(Some(1611)), false, true, true);
         assert_eq!(no_systemd.len(), 1);
         assert!(no_systemd[0].contains("cannot start its sound server"));
@@ -1454,30 +1493,9 @@ mod tests {
                 && late.ends_with("(THREAT-MODEL.md KL-30)"),
             "{late}"
         );
-        for l in [
-            old,
-            unknown,
-            no_systemd,
-            pa,
-            no_tool,
-            no_program,
-            vec![late],
-        ]
-        .concat()
-        {
+        for l in [no_systemd, pa, no_tool, no_program, vec![late]].concat() {
             assert!(l.starts_with("NOTE "), "{l}");
         }
-    }
-
-    #[test]
-    fn modules_are_closed_only_from_pipewire_1_1_81() {
-        assert!(modules_closed(pw(Some(1181))));
-        assert!(modules_closed(pw(Some(1611))));
-        assert!(!modules_closed(pw(Some(1180))));
-        assert!(!modules_closed(pw(Some(1005))));
-        assert!(!modules_closed(pw(None)));
-        assert!(!modules_closed(Some(Server::PulseAudio)));
-        assert!(!modules_closed(None));
     }
 
     #[test]

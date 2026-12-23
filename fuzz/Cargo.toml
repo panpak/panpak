@@ -116,5 +116,9 @@ name = "fuzz_sbom_escape"
 path = "fuzz_targets/fuzz_sbom_escape.rs"
 
 [[bin]]
+name = "fuzz_pulse"
+path = "fuzz_targets/fuzz_pulse.rs"
+
+[[bin]]
 name = "fuzz_print"
 path = "fuzz_targets/fuzz_print.rs"

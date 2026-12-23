@@ -379,6 +379,7 @@ pub const VIEW_REMEDY_MISSING: &str = "install the bubblewrap package (for examp
 pub const SOUND_LATE_TITLE: &str = "Panpak: no sound for {name}";
 pub const SOUND_LATE_BODY: &str =
     "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again.";
+pub const SOUND_FILTER_BODY: &str = "The sound of {name} stopped. Close the app and open it again.";
 pub const PROXY_REMEDY_MISSING: &str = "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)";
 pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
 // A bwrap of the system that Panpak does not run (others can change it): the fix is in the file, not in running it.
@@ -729,6 +730,7 @@ pub const ALL: &[&str] = &[
     PROXY_REMEDY_MISSING,
     SOUND_LATE_TITLE,
     SOUND_LATE_BODY,
+    SOUND_FILTER_BODY,
     DROP_REFUSED_TITLE,
     DROP_SYSTEM,
     DROP_HIDDEN,

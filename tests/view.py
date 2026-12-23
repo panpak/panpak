@@ -56,6 +56,29 @@ for name, path in {
     'system_bus_fake': rt + '/system_bus_socket', 'system_bus': '/run/dbus/system_bus_socket',
 }.items():
     out['sock_' + name] = conn(path)
+def load_module():
+    """The command that loads a module (51), with nothing after it, to the sound server: the number that a server which sends it back got."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(2)
+    try:
+        s.connect(rt + '/pulse/native')
+        s.sendall(bytes([0, 0, 0, 10, 255, 255, 255, 255]) + bytes(12) + b'L\0\0\0\x33L\0\0\0\x07')
+        return str(int.from_bytes(s.recv(30)[21:25], 'big'))
+    except OSError:
+        return 'no answer'
+
+out['pulse_load_module'] = load_module()
+out['panpak_sound_dir'] = 'present' if os.path.exists(rt + '/panpak-sound') else 'absent'
+if '--sound-ends' in sys.argv:
+    # The test ends the filter of this copy: the socket stops answering, and no other one takes its place.
+    import time
+    for _ in range(200):
+        if conn(rt + '/pulse/native') != 'ok':
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    out['pulse_after_the_end'] = conn(rt + '/pulse/native')
+    out['pulse_folder'] = ' '.join(sorted(os.listdir(rt + '/pulse')))
 out['sock_journal'] = conn('/run/systemd/journal/socket', socket.SOCK_DGRAM)
 out['sock_journal_devlog'] = conn('/run/systemd/journal/dev-log', socket.SOCK_DGRAM)
 try:
@@ -444,6 +467,17 @@ def cmdline(pid):
         return Path(f'/proc/{pid}/cmdline').read_text(errors='ignore')
     except OSError:
         return ''
+
+
+def descendants(pid):
+    """The processes below this one that are there now."""
+    found, stack = [], [pid]
+    while stack:
+        with contextlib.suppress(OSError):
+            p = stack.pop()
+            stack += [int(c) for t in Path(f'/proc/{p}/task').iterdir() for c in (t / 'children').read_text().split()]
+            found.append(p)
+    return found
 
 
 def stub_memory(launcher_pid):
@@ -854,6 +888,55 @@ def main():
             check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
             print('the native PipeWire socket with its own line: ok')
         no_systemd.__exit__(None, None, None)
+        if view_here:
+            # The sound server of Panpak, played by a socket that sends back what it gets. The version of this process is not known, so the filter is there: the
+            # server gets another number for the command that loads a module, and its own folder is not in the view (KL-30).
+            sound = Path(lab.runtime) / 'panpak-sound'
+            for d in (sound, sound / 'socket', sound / 'state'):
+                d.mkdir(mode=0o700, exist_ok=True)
+            with socket.socket(socket.AF_UNIX) as s:
+                s.bind(str(sound / 'socket/native'))
+                s.listen(16)
+
+                def answer(c):
+                    with contextlib.suppress(OSError):   # a client that only connects is gone already
+                        c.sendall(c.recv(30))
+
+                def back():
+                    with contextlib.suppress(OSError):
+                        while True:
+                            c, _ = s.accept()
+                            threading.Thread(target=answer, args=(c,), daemon=True).start()
+                threading.Thread(target=back, daemon=True).start()
+                assert lab.install('[permissions]\naudio = true\n').returncode == 0
+                p, rep = run_report(lab, [], mask=False)
+                check(rep, sock_pulse='ok', pulse_load_module='1', panpak_sound_dir='absent')
+                assert not list(Path(lab.runtime).glob('panpak/*/snd-*')), 'the folder of the filter stayed'
+                print('the command that loads a module never reaches the sound server of Panpak: ok')
+
+                # The filter ends while the app runs: no sound, a note for doctor, and never the socket of the server or of the session.
+                err = work / 'sound-ends.err'
+                with err.open('wb') as e:
+                    app = subprocess.Popen([str(lab.home / '.local/bin' / app_dirs.ID), '--sound-ends'], env=lab.env, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.DEVNULL, stderr=e)
+                filter_pid = None
+                for _ in range(300):
+                    filter_pid = next((q for q in descendants(app.pid) if '--panpak-soundfilter' in cmdline(q)), None)
+                    if filter_pid:
+                        break
+                    time.sleep(0.05)
+                assert filter_pid, f'no filter below the launcher (exit {app.poll()}): {err.read_text()}'
+                time.sleep(0.5)
+                os.kill(filter_pid, signal.SIGKILL)
+                assert app.wait(timeout=60) == 0, err.read_text()
+                rep = dict(l.partition('=')[::2] for l in (h / f'.local/share/panpak/userdata/{app_dirs.ID}/.local/share/report.txt').read_text().splitlines())
+                check(rep, pulse_after_the_end='err111', pulse_folder='native', panpak_sound_dir='absent')
+                assert 'the sound filter of the app is not there (it ended): the app has no sound' in err.read_text(), err.read_text()
+                note = isolation.app_runtime_dir(lab.runtime, app_dirs.ID) / 'sound-late'
+                assert 'it ended' in note.read_text(), note.read_text()
+                note.unlink()
+                print('the filter ends while the app runs: no sound, a note, no other socket: ok')
+            shutil.rmtree(sound)
 
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'

@@ -233,9 +233,8 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 <!-- permissions:end -->
 
 The row of sound is the one of the socket of the session. Where Panpak gives the app its sound server (pipewire-pulse with `pw-config`
-and the user's systemd), `inspect` shows a shorter explanation: from PipeWire 1.1.81 the app can stop the sound of other apps, but it cannot
-change their volume or output or make the sound system add components; below 1.1.81 it can make it add components, and with network
-access get full control of the sound of other apps through them (PANPAK-FORMAT.md §9.2).
+and the user's systemd), `inspect` shows a shorter explanation: the app can stop the sound of other apps, but it cannot change their
+volume or output or make the sound system add components (PANPAK-FORMAT.md §9.2).
 
 A new language is a file `po/<language>.po`: no code changes. A sentence without a translation is shown in English.
 
