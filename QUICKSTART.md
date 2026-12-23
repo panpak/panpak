@@ -165,7 +165,7 @@ panpak sbom --export pkg.panpak    # the same, completed with the name, id and v
 ```
 
 `panpak sbom` also takes an app id (the installed one) or an https address (only the parts of the package that hold the SBOM are downloaded).
-A rollback to a version below the floor that the author set is refused. A rollback does not undo what the newer version did to the data of the app.
+Close the app first: a rollback with a copy of it open is refused. A rollback to a version below the floor that the author set is refused. A rollback does not undo what the newer version did to the data of the app.
 
 ## Network locations and drives (`gvfs`)
 

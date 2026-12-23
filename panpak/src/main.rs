@@ -2171,13 +2171,20 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     })
 }
 
-fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
+/// `asked`: the installed version that the question to the person was about; when another one is installed by now, nothing is changed.
+fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::validate_app_id(app_id)?;
     let _store_lock =
         panpak_core::applock::store_shared(&store_dir()?, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
     let appdir = store_dir()?.join("apps").join(app_id);
     let store = store_dir()?;
+    ensure!(
+        asked.is_none_or(|a| {
+            panpak_core::durable::resolve_link(&appdir.join("current")).is_ok_and(|c| c == a)
+        }),
+        "another version is installed now: nothing was changed"
+    );
     let Back {
         now: cur_t,
         back: prev_t,
@@ -2186,6 +2193,21 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         ..
     } = rollback_target(&store, &appdir, app_id)?;
     let (current, previous) = (appdir.join("current"), appdir.join("previous"));
+    // Two versions of one app never run at once on the same data. Unlike an update, a rollback does not wait for the next start: it is asked for now, and a version that waits
+    // must be newer (`release::check_entering`).
+    let copies = remove::lock_no_copies(app_id, "the rollback").map_err(|e| {
+        if !app_is_open(app_id) {
+            return e;
+        }
+        let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+        coded(
+            ErrorCode::E2002,
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_RUNNING),
+                &[("name", clean(&back_name)), ("old", clean(&back_version))],
+            ),
+        )
+    })?;
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
@@ -2197,7 +2219,8 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         }
     }
     panpak_core::starts::reset_failed(&appdir);
-    // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
+    drop(copies); // `after_change` looks at the same lock
+                  // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
     if let Err(e) = panpak_core::cachewipe::after_change(app_id) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
@@ -2235,6 +2258,17 @@ fn rollback_notice(
         name,
         old,
         done,
+    )
+}
+
+/// The body of that notification when the app is open: nothing was changed, and the question comes back.
+fn rollback_later(cat: Option<&panpak_core::i18n::Catalog>, name: &str, old: &str) -> String {
+    panpak_core::i18n::fill(
+        &panpak_core::i18n::tr_in(cat, panpak_core::messages::ROLLBACK_LATER),
+        &[
+            ("name", crate::remove::markup_safe(name)),
+            ("old", crate::remove::markup_safe(old)),
+        ],
     )
 }
 
@@ -2451,6 +2485,16 @@ fn start_log_to_open(appdir: &Path, mut held: fs::File) -> Option<PathBuf> {
     }
 }
 
+/// How long the answer "Go back" waits for an app that is open: a start that lasts longer did not fail (`panpak_core::starts`).
+const ROLLBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether a copy of the app runs, as far as Panpak can see.
+fn app_is_open(app_id: &str) -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|r| {
+        panpak_core::stalelocks::copies_alive(Path::new(&r), app_id).unwrap_or(false)
+    })
+}
+
 /// `panpak rollback --ask <app-id>`: the window that the stub opens when the installed version failed to start twice in a row (`panpak_core::starts`) and an
 /// earlier version that worked is still there. "Go back" is `panpak rollback`; "Try again" starts the app again. No window tool, or no earlier version: nothing happens.
 fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -> Result<()> {
@@ -2518,8 +2562,24 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
         crate::dialog::Answer::Yes => {
             // The lock on the pending file is kept until the version is changed back, and the file is cleared after that: a second process that was started for the same failure finds
             // the lock and ends, instead of asking the same question again between the answer and the change.
-            let done = cmd_rollback(app_id);
-            panpak_core::starts::clear_pending(&appdir);
+            let refused = |d: &Result<PathBuf>| {
+                d.as_ref()
+                    .is_err_and(|e| panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E2002)
+            };
+            let mut done = cmd_rollback(app_id, Some(&cur));
+            // The start that made the question may still be ending, or a new one that fails like it: a short wait, longer than a failed start.
+            let since = std::time::Instant::now();
+            while refused(&done) && app_is_open(app_id) && since.elapsed() < ROLLBACK_WAIT {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if !app_is_open(app_id) {
+                    done = cmd_rollback(app_id, Some(&cur));
+                }
+            }
+            // The app is open: nothing was changed, the question stays, and the next start asks it again.
+            let open = refused(&done) && app_is_open(app_id);
+            if !refused(&done) {
+                panpak_core::starts::clear_pending(&appdir);
+            }
             // The lock is let go before the notification: a slow tool must not hold it.
             drop(_waiting);
             // The person pressed a button and sees a spinner: tell them how it ended (nothing is told after "Try again": the app itself is the answer). The version in the
@@ -2529,11 +2589,14 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
                 .ok()
                 .and_then(|p| panpak_core::record::open_verified(p).ok())
                 .map(|o| clean(&o.manifest.app.version));
-            let (title, body) = rollback_notice(
+            let (title, mut body) = rollback_notice(
                 &vals[0].1,
                 restored.as_deref().unwrap_or(&vals[2].1),
                 done.as_ref().map(|_| ()),
             );
+            if open {
+                body = rollback_later(panpak_core::i18n::current(), &vals[0].1, &vals[2].1);
+            }
             crate::remove::notify(&title, &body);
             done?;
         }
@@ -11335,7 +11398,7 @@ fn real_main() -> Result<()> {
                 return cmd_rollback_ask(id, reason);
             }
             let id = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "rollback <app-id>"))?;
-            cmd_rollback(id)?;
+            cmd_rollback(id, None)?;
             Ok(())
         }
         Some("keep-previous") => {
@@ -13595,6 +13658,18 @@ mod tests {
         assert_eq!(
             rollback_notice_in(None, &[], "A", "1", Err(&ctl)).1,
             "A could not go back to version 1: a[31mb"
+        );
+        // open: a sentence of its own; when Panpak cannot tell, the real reason, and never that the app is open
+        assert_eq!(
+            rollback_later(None, "<b>X</b>", "1.0"),
+            "&lt;b&gt;X&lt;/b&gt; is open, so it cannot go back to version 1.0 now. Close it: Panpak asks again the next time you open it."
+        );
+        let unknown = coded(ErrorCode::E2002, "XDG_RUNTIME_DIR is not set: cannot tell");
+        let (_, b) = rollback_notice_in(None, &[], "A", "1", Err(&unknown));
+        assert!(
+            b.starts_with("A could not go back to version 1: ")
+                && b.contains("XDG_RUNTIME_DIR is not set"),
+            "{b}"
         );
         // the name is chosen by the author: markup is written as entities in the body, not in the title; a path of the store is not shown
         let (t, b) = rollback_notice_in(None, &[], "<b>X</b> & Y", "1.0", Ok(()));

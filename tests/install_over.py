@@ -248,6 +248,11 @@ def an_open_app_keeps_its_version(lab):
     app = Open(lab)
     p = lab.install(more, '--accept-new-permissions')
     assert 'not applied yet' in p.stdout and lab.names('pending') == '3.1', p.stdout
+    # A rollback is a choice of now: with a copy open it is refused, and nothing moves.
+    links = {n: os.readlink(lab.appdir / n) for n in ('current', 'pending', 'previous')}
+    p = lab.panpak('rollback', ID, ok=False)
+    assert 'PANPAK-E2002' in p.stderr and 'cannot go back to version 2.1 while it is open' in p.stderr, p.stderr
+    assert links == {n: os.readlink(lab.appdir / n) for n in links}, 'a refused rollback moved a link'
     app.close()
     out = lab.start()
     assert '3.1 starts' in out.stdout and lab.names('current') == '3.1', out.stdout + out.stderr

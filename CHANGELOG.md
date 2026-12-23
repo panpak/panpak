@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
+  comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after
   an update, the versions that nothing names any more are removed and the cache of the app is emptied. **With a copy of the app open the installed version stays**, and the new one enters at the next start when no
   copy is open: two versions could run at once on the same data. The yes to the new permissions of a version that waits is kept, for `install` and for `update` (before, the next start left that version

@@ -6,6 +6,7 @@ version ask the person (a stand-in `zenity` answers yes), and `rollback` goes ba
 Usage: python3 tests/kept_versions.py   (debug musl binaries built first; an isolated HOME and store; PANPAK_QUICK_SECS makes a good start 0.3 s, not 20 s)
 """
 import json
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -91,12 +92,25 @@ def main():
             for _ in range(n):
                 run(start, env, ok=False)
 
+        def question_under_a_copy():
+            """Two failed starts, the second one while a copy of the app is open (its lock is held here): the question comes, and is answered."""
+            starts(1)
+            lock = open(next(runtime.rglob('lock')))
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            starts(1)
+            for _ in range(100):
+                if (tmp / 'asked.txt').exists():
+                    return lock
+                time.sleep(0.1)
+            raise AssertionError('no question')
+
         starts(2)
         assert not (appdir / 'last_good').exists(), 'two good starts do not prove a version'
         starts(1)
         assert (appdir / 'last_good').is_symlink(), 'three good starts do'
         good = os.readlink(appdir / 'last_good')
-        # The new version fails to start twice in a row: the person is asked, and the answer (yes) goes back.
+        # The new version fails to start twice in a row: the person is asked, and the answer (yes) goes back. First with a copy of the app open (its lock is held here):
+        # nothing moves while it is open, and the answer that was given is enough when it closes soon after.
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', v2], env)
         assert os.readlink(appdir / 'current') != good
         # Short of space, the collection drops the last good version, but not while `previous` keeps its record: the link stays, and the question below needs it.
@@ -104,14 +118,32 @@ def main():
         assert os.readlink(appdir / 'previous') == good
         run([BIN / 'panpak', 'gc'], dict(env, PANPAK_TEST_LOW_SPACE='1'))
         assert (appdir / 'last_good').is_symlink() and (appdir / 'last_good').exists(), 'the link of a last good version that is kept stays'
-        starts(2)
+        now = os.readlink(appdir / 'current')
+        lock = question_under_a_copy()
+        time.sleep(3)
+        assert os.readlink(appdir / 'current') == now, 'a rollback under an open copy'
+        assert (appdir / 'pending-question').exists(), 'the question is lost'
+        (tmp / 'asked.txt').rename(tmp / 'first.txt')
+        lock.close()
         for _ in range(100):
             if os.readlink(appdir / 'current') == good:
                 break
             time.sleep(0.1)
         assert os.readlink(appdir / 'current') == good, 'the version that worked is current again: ' + (appdir / 'starts').read_text() + str(sorted(p.name for p in tmp.iterdir()))
-        asked = (tmp / 'asked.txt').read_text()
+        assert not (tmp / 'asked.txt').exists(), 'asked twice'
+        asked = (tmp / 'first.txt').read_text()
         assert "Kept App doesn't start" in asked and 'Go back to 1.0' in asked and 'Try again' in asked and 'failed to start twice' in asked, asked
+        # The answer is about the version of the question: when somebody went back meanwhile, it does not go forward to the one that fails.
+        run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', v2], env)
+        bad = os.readlink(appdir / 'current')
+        assert bad != good
+        lock = question_under_a_copy()
+        for name, to in (('current', good), ('previous', bad)):
+            (appdir / name).unlink()
+            (appdir / name).symlink_to(to)
+        lock.close()
+        time.sleep(2)
+        assert os.readlink(appdir / 'current') == good, 'the answer changed another version than the one it was about'
         # The line of `panpak rollback` and the choice of the target.
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', v2], env, ok=False)
         p = run([BIN / 'panpak', 'rollback', ID], env, ok=False)

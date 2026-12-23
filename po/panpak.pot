@@ -1090,6 +1090,9 @@ msgstr ""
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
 msgstr ""
 
+msgid "{name} cannot go back to version {old} while it is open: close all its windows and background processes, and try again."
+msgstr ""
+
 msgid "{name} cannot receive all of {place}: it holds far more than one task needs. Drag or paste only the files or folders it needs."
 msgstr ""
 
@@ -1169,6 +1172,9 @@ msgid "{name} is no longer in the menu, so its notifications are off. To put it 
 msgstr ""
 
 msgid "{name} is not in protected mode: there is nothing to turn back on."
+msgstr ""
+
+msgid "{name} is open, so it cannot go back to version {old} now. Close it: Panpak asks again the next time you open it."
 msgstr ""
 
 msgid "{name} is open. Close it and try again."

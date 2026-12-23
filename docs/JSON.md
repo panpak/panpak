@@ -47,7 +47,7 @@ read that as "too old".
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the
   person went back to this one, for example), `unknown` (the last checks failed, the version cannot be read, or its author reported a problem in it), `none`; `text` says how the
   app is updated.
-- `previous`: the version that `rollback` would bring back, by the rules of `rollback`; `null` when it would refuse, when it would not bring an earlier
+- `previous`: the version that `rollback` would bring back, by the rules of `rollback`, but not whether the app is open now (then `rollback` is refused, `PANPAK-E2002`); `null` when it would refuse, when it would not bring an earlier
   version, or while the app changes its key.
 - `unprotected`: only for an app that can run without the protection of Panpak on this computer.
 - `waiting`: what needs an answer of the person, with the `actions` that there are.
