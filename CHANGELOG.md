@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lru`, used by `panpak convert` for DwarFS images, goes from 0.14 to 0.19.2 (GHSA-rhfx-m35p-ff5j, low: the unsound code was never used by Panpak). Two crates less: a second `hashbrown` and `allocator-api2`.
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after
