@@ -1,0 +1,12 @@
+{
+  "error": {
+    "class": "usage",
+    "code": "PANPAK-E5012",
+    "retry": false,
+    "technical": "PANPAK-E5012: --yes does not go with --json: with a front end the answers come from the person",
+    "text": "--yes does not go with --json: with a front end the answers come from the person"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

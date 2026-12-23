@@ -5,7 +5,7 @@
 Usage: python3 bench/against_flatpak.py [--rounds 3] [--out DIR] [--work DIR] [--iface NAME] [--every-language] FIRST.panpak SECOND.panpak
 
 Build the release binaries first. FIRST and SECOND are two packages, best built in the same image (`panpak build`, or tests/apps/run.py
---group source, which leaves them in <work>/pkg). Each must have an app id that Flathub has too (`panpak inspect --json`, field `id`).
+--group source, which leaves them in <work>/pkg). Each must have an app id that Flathub has too (`panpak inspect --json`, field `data.id`).
 
 Each round runs in a new isolated HOME below the work folder ($PANPAK_AGAINST_FLATPAK_WORK, default target/against-flatpak), the language of the
 session in LANG (default it_IT.UTF-8). Nothing touches your home or your Flatpak installation.
@@ -97,10 +97,10 @@ def env_for(home, lang):
 
 def app_id(pkg, work):
     e = env_for(work / f'inspect-{pkg.stem}', 'C.UTF-8')
-    p = subprocess.run([str(BIN / 'panpak'), 'inspect', '--json', str(pkg)], env=e, capture_output=True, text=True)
+    p = subprocess.run([str(BIN / 'panpak'), 'inspect', '--json', '--', str(pkg)], env=e, capture_output=True, text=True)
     if p.returncode != 0:
         raise SystemExit(f'{pkg}: inspect failed: {p.stderr.strip()}')
-    return json.loads(p.stdout)['id']
+    return json.loads(p.stdout)['data']['id']
 
 
 def panpak_round(tag, out, work, apps, lang, log, every_language=False):

@@ -16,11 +16,13 @@ mod dialog;
 mod domaincheck;
 mod families;
 mod floorcheck;
+mod frontend;
 mod gc;
 mod happy;
 mod helper_install;
 mod icons;
 mod image;
+mod json;
 mod protected;
 mod ranges;
 mod remove;
@@ -48,7 +50,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -1689,6 +1691,18 @@ fn extras_in_tree(tree: &Path, entries: &[panpak_core::Entry]) -> Vec<PathBuf> {
 /// changed or of another kind, and a file that nobody signed). It changes nothing. It is a diagnosis of a damaged disk or of a change made on this machine, after the
 /// fact; it is not a guarantee up to the moment the app runs (the files are not read again at a start, KL-18 of THREAT-MODEL.md). `repair` makes the files right again.
 fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
+    #[derive(serde::Serialize)]
+    struct Verified<'a> {
+        id: &'a str,
+        version: String,
+        root: String,
+        files: usize,
+        bytes: u64,
+        ok: bool,
+        modified: Vec<String>,
+        extra: Vec<String>,
+    }
+
     panpak_core::validate_app_id(app_id)?;
     let store = store_dir()?;
     let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
@@ -1723,17 +1737,16 @@ fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
             .collect::<Vec<_>>()
     };
     if json {
-        let j = remove::json_str;
-        let list = |v: &[PathBuf]| names(v).iter().map(|n| j(n)).collect::<Vec<_>>().join(",");
-        println!(
-            "{{\"id\":{},\"version\":{},\"root\":{},\"files\":{files},\"bytes\":{bytes},\"ok\":{},\"modified\":[{}],\"extra\":[{}]}}",
-            j(app_id),
-            j(&rec.manifest.app.version),
-            j(&panpak_core::hex(&rec.footer.root)),
-            bad.is_empty() && extra.is_empty(),
-            list(&bad),
-            list(&extra)
-        );
+        json::print(Verified {
+            id: app_id,
+            version: json::third_party(&rec.manifest.app.version),
+            root: panpak_core::hex(&rec.footer.root),
+            files,
+            bytes,
+            ok: bad.is_empty() && extra.is_empty(),
+            modified: names(&bad).iter().map(|n| json::third_party(n)).collect(),
+            extra: names(&extra).iter().map(|n| json::third_party(n)).collect(),
+        })?;
     } else if bad.is_empty() && extra.is_empty() {
         println!(
             "{app_id} {}: the signature of the record is good and all {files} files ({bytes} bytes) match the signed index (root {}).\nThis is a check of the files in the store now: it does not prove that they stay as they are until the app runs.",
@@ -1993,24 +2006,31 @@ fn good_from_tree(
     std::collections::HashSet::new()
 }
 
-fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
-    panpak_core::validate_app_id(app_id)?;
-    let _store_lock =
-        panpak_core::applock::store_shared(&store_dir()?, panpak_core::applock::WAIT)?;
-    let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
-    let appdir = store_dir()?.join("apps").join(app_id);
+/// The version that a rollback brings back.
+pub(crate) struct Back {
+    /// The record that is installed now, and the one that comes back.
+    now: PathBuf,
+    back: PathBuf,
+    name: String,
+    pub(crate) version: String,
+    pub(crate) revision: u64,
+}
+
+/// Which version `panpak rollback` brings back, or why none: every rule of the command is here, so that a front end offers what the command would do. It changes
+/// nothing.
+pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Result<Back> {
     let current = appdir.join("current");
     let previous = appdir.join("previous");
     let cur_t = panpak_core::durable::resolve_link(&current).context("missing current")?;
     // The version that came before and worked (`last_good`, PANPAK-FORMAT.md section 6.10) comes back when there is one that is not the installed one; else the
     // previous version, as before.
-    let good = panpak_core::starts::last_good(&appdir)
+    let good = panpak_core::starts::last_good(appdir)
         .filter(|g| g != &cur_t && fs::symlink_metadata(g).is_ok());
     // A version signed by another key than the pinned one (the author changed the key after it) would be refused at every start: the previous version is taken
     // instead when it is another one that can start, and else nothing is changed (below).
     let signed_by_the_pin = |rec: &Path| {
         panpak_core::record::open_verified(rec)
-            .is_ok_and(|o| panpak_core::trust::is_pinned_key(&appdir, &o.manifest))
+            .is_ok_and(|o| panpak_core::trust::is_pinned_key(appdir, &o.manifest))
     };
     let good = match (good, panpak_core::durable::resolve_link(&previous)) {
         (Some(g), Ok(p)) if !signed_by_the_pin(&g) && p != cur_t && signed_by_the_pin(&p) => None,
@@ -2023,7 +2043,7 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
             Ok(t) => (t, previous.clone()),
             // The collection takes the link out with the version (PANPAK-FORMAT.md section 6.8): a version withdrawn by its author is said as such.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(floor) = panpak_core::starts::withdrawn_floor(&appdir) {
+                if let Some(floor) = panpak_core::starts::withdrawn_floor(appdir) {
                     bail_code!(ErrorCode::E4003, "the previous version was withdrawn by the author (its revision is below the floor {floor} that the author set for this app) and is not kept: a rollback to it is refused");
                 }
                 // Never updated, or the previous version was taken out by the collection: the same answer, true in both cases.
@@ -2046,12 +2066,11 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
     };
     // The previous version was taken out because it is below the floor of its author: say that, not that a file is missing.
     if fs::symlink_metadata(&prev_t).is_err() {
-        if let Some(floor) = panpak_core::starts::withdrawn_floor(&appdir) {
+        if let Some(floor) = panpak_core::starts::withdrawn_floor(appdir) {
             bail_code!(ErrorCode::E4003, "the previous version was withdrawn by the author (its revision is below the floor {floor} that the author set for this app) and is not kept: a rollback to it is refused");
         }
     }
     // The files of the version that comes back must still be there.
-    let store = store_dir()?;
     let pft = {
         let mut pf = File::open(&prev_t).with_context(|| format!("open {}", prev_t.display()))?;
         let (pft, is_record) = panpak_core::record::read_any_footer(&mut pf)?;
@@ -2065,9 +2084,9 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         let installed_floor = panpak_core::record::open_verified(&cur_t)
             .ok()
             .and_then(|o| o.manifest.release.map(|r| r.floor))
-            .map_or(0, |f| panpak_core::release::unless_waived(&appdir, f));
+            .map_or(0, |f| panpak_core::release::unless_waived(appdir, f));
         panpak_core::release::check_rollback(
-            panpak_core::release::seen_floor(&appdir).max(installed_floor),
+            panpak_core::release::seen_floor(appdir).max(installed_floor),
             prev_rev,
         )?;
         // `previous` must be a record of this app, as the start asks of `current` (PP-01): otherwise the swap would leave the app with a record that it cannot start.
@@ -2081,8 +2100,8 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         }
         // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
         // trust record has no key to compare: it does not start with any version, and the start says why.
-        if panpak_core::trust::read(&appdir).is_some()
-            && !panpak_core::trust::is_pinned_key(&appdir, &pman_for_floor)
+        if panpak_core::trust::read(appdir).is_some()
+            && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor)
         {
             let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
             let now = panpak_core::record::open_verified(&cur_t)?.manifest;
@@ -2102,9 +2121,10 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
             pft,
             pman_for_floor.app.name.clone(),
             pman_for_floor.app.version.clone(),
+            prev_rev,
         )
     };
-    let (pft, back_name, back_version) = pft;
+    let (pft, name, version, revision) = pft;
     ensure_code!(
         store
             .join("trees")
@@ -2114,6 +2134,30 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
         ErrorCode::E2007,
         "the files of the previous version are missing from the store: no rollback"
     );
+    Ok(Back {
+        now: cur_t,
+        back: prev_t,
+        name,
+        version,
+        revision,
+    })
+}
+
+fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
+    panpak_core::validate_app_id(app_id)?;
+    let _store_lock =
+        panpak_core::applock::store_shared(&store_dir()?, panpak_core::applock::WAIT)?;
+    let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
+    let appdir = store_dir()?.join("apps").join(app_id);
+    let store = store_dir()?;
+    let Back {
+        now: cur_t,
+        back: prev_t,
+        name: back_name,
+        version: back_version,
+        ..
+    } = rollback_target(&store, &appdir, app_id)?;
+    let (current, previous) = (appdir.join("current"), appdir.join("previous"));
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
@@ -8291,10 +8335,38 @@ fn own_sandbox_lines(states: &[panpak_core::inner_sandbox::Running]) -> Vec<Stri
 fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     use panpak_core::permissions as perms;
     let given = Path::new(arg);
-    let path = if given.is_file() {
+    // In a document a file is what comes after `--`, and anything else is an app: a file with the name of an app in the current folder does not take its place.
+    let is_file = if json {
+        json::after_dashes()
+    } else {
+        given.is_file()
+    };
+    let path = if is_file {
+        // Not a pipe or a device: opening one could wait for ever.
+        ensure_code!(
+            given.is_file(),
+            ErrorCode::E5001,
+            "{arg}: not a package file"
+        );
         given.to_path_buf()
     } else {
-        store_dir()?.join("apps").join(arg).join("current")
+        if json {
+            // An id is an id, also when a file has that name.
+            let id = panpak_core::validate_app_id(arg);
+            ensure_code!(
+                id.is_ok() || !Path::new(arg).is_file(),
+                ErrorCode::E5001,
+                "{arg}: with --json a file goes after --"
+            );
+            id?;
+        }
+        let path = store_dir()?.join("apps").join(arg).join("current");
+        ensure_code!(
+            !json || path.exists(),
+            ErrorCode::E2004,
+            "{arg} is not installed"
+        );
+        path
     };
     ensure_code!(
         path.exists(),
@@ -8323,10 +8395,10 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     perms::set_audio_detail(lang, &mut items, enf, &man);
     let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
-    let menu_hidden = !given.is_file()
-        && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
+    let menu_hidden =
+        !is_file && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
     // What takes the identity with the portals from an installed app (its entry or its launcher), if anything.
-    let identity = if given.is_file() {
+    let identity = if is_file {
         None
     } else {
         desktop_path(&man.app.id)
@@ -8336,7 +8408,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     };
     // The sides of the glibc, Wayland and GLib families (PANPAK-FORMAT.md §7.7): from the resolution of the start for an installed app, from the
     // manifest for a file.
-    let families = if given.is_file() {
+    let families = if is_file {
         families::from_manifest(&man)
     } else {
         families::of_tree(
@@ -8347,35 +8419,67 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         )
     };
     if json {
-        let q = |s: &str| format!("{s:?}");
-        let (glibc, wayland, glib, enchant) = families::json(&families);
-        println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"programs_not_working\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib},\"enchant\":{enchant}}}",
-            q(&man.app.id),
-            q(&man.app.name),
-            q(&man.app.version),
-            q(&fp),
-            q(perms::isolation_word(&items, enf, panpak_core::outside::starts_without_view(&man, under_t))),
-            perms::items_json(&items),
-            unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
-            not_working
+        #[derive(serde::Serialize)]
+        struct NotWorking {
+            program: String,
+            missing: Vec<String>,
+        }
+        #[derive(serde::Serialize)]
+        struct Inspected<'a> {
+            id: &'a str,
+            name: String,
+            version: String,
+            key_fingerprint: &'a str,
+            /// The app as in the list, when `arg` is an installed one.
+            app: Option<frontend::App>,
+            permissions: frontend::Permissions,
+            modules_not_available: Vec<String>,
+            programs_not_working: Vec<NotWorking>,
+            sbom_coverage: Option<&'a str>,
+            menu_hidden: bool,
+            identity_problem: Option<&'static str>,
+            families: families::Document<'a>,
+        }
+        let starts = panpak_core::outside::starts_without_view(&man, under_t);
+        let isolation = frontend::keyed(
+            perms::isolation_word(&items, enf, starts),
+            json::own_text(&perms::summary(lang, &items, enf, starts)),
+        );
+        let allowed = !is_file
+            && store_dir()
+                .is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(&man.app.id)));
+        perms::add_no_view_row(lang, &mut items, enf, starts, allowed);
+        return json::print(Inspected {
+            id: &man.app.id,
+            name: json::third_party(&man.app.name),
+            version: json::third_party(&man.app.version),
+            key_fingerprint: &fp,
+            app: if is_file {
+                None
+            } else {
+                frontend::one(&man.app.id)?
+            },
+            permissions: frontend::permissions(&man, &items, enf, isolation),
+            modules_not_available: unavailable
                 .iter()
-                .map(|(p, libs)| format!(
-                    "{{\"program\":{},\"missing\":[{}]}}",
-                    q(p),
-                    libs.iter().map(|l| q(l)).collect::<Vec<_>>().join(",")
-                ))
-                .collect::<Vec<_>>()
-                .join(","),
-            man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage)),
+                .map(|u| json::third_party(&u.lib))
+                .collect(),
+            programs_not_working: not_working
+                .iter()
+                .map(|(p, libs)| NotWorking {
+                    program: json::third_party(p),
+                    missing: libs.iter().map(|l| json::third_party(l)).collect(),
+                })
+                .collect(),
+            sbom_coverage: man.sbom.as_ref().map(|s| s.coverage.as_str()),
             menu_hidden,
-            identity.map_or("null".to_string(), |w| q(match w {
+            identity_problem: identity.map(|w| match w {
                 dsk::IdentityProblem::EntryMissing => "entry_missing",
                 dsk::IdentityProblem::EntryHidden => "entry_hidden",
                 dsk::IdentityProblem::LauncherMissing => "launcher_missing",
-            }))
-        );
-        return Ok(());
+            }),
+            families: families::document(&families),
+        });
     }
     println!("{} {} ({})", man.app.name, man.app.version, man.app.id);
     println!("signed with the key {fp}");
@@ -8386,7 +8490,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     if menu_hidden {
         println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
     }
-    if !given.is_file()
+    if !is_file
         && store_dir()
             .ok()
             .and_then(|s| fast_start_off(&s, arg))
@@ -8448,7 +8552,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         perms::documents_available(),
         under_t,
         // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
-        !given.is_file() && allowed_outside(&man.app.id),
+        !is_file && allowed_outside(&man.app.id),
     );
     let mut shown = items.iter();
     for l in &lines {
@@ -10973,6 +11077,17 @@ fn generic_code(sub: Option<&str>) -> ErrorCode {
 }
 
 fn main() {
+    if let Some(bad) = std::env::args_os().find(|a| a.to_str().is_none()) {
+        let e = coded(
+            ErrorCode::E5001,
+            format!("an argument is not valid UTF-8: {}", bad.to_string_lossy()),
+        );
+        if std::env::args_os().any(|a| a == "--json" || a == "--json=1") {
+            json::print_error(&e, ErrorCode::E5001);
+        }
+        eprintln!("{}", panpak_core::render(&e, ErrorCode::E5001));
+        std::process::exit(1);
+    }
     let sub = std::env::args().nth(1);
     // A check for developers, not in the help: it reads a package file and the copy of another system, and neither the store nor the configuration.
     if sub.as_deref() == Some("floor-check") {
@@ -10992,6 +11107,10 @@ fn main() {
         }
     }
     if let Err(e) = done {
+        // The document first: writing the text for people may fail (nobody reads standard error).
+        if json::asked() {
+            json::print_error(&e, generic_code(sub.as_deref()));
+        }
         if panpak_core::is_storage_full(&e) {
             eprintln!("out of space: free disk space and retry");
         }
@@ -11034,7 +11153,8 @@ fn may_update_store(args: &[String]) -> bool {
 }
 
 fn real_main() -> Result<()> {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    json::prepare(&mut args)?;
     // Help does nothing else: before anything is read from or written to the store, the configuration or the home (`convert --help` used to make the personal key).
     let is_help = |a: Option<&String>| matches!(a.map(String::as_str), Some("--help" | "-h"));
     if (args.len() == 2 && (is_help(args.get(1)) || args[1] == "help"))
@@ -11085,6 +11205,10 @@ fn real_main() -> Result<()> {
             println!("panpak {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        Some("version") => match &args[2..] {
+            [a] if a == "--json" => json::cmd_version(),
+            _ => bail_code!(ErrorCode::E5001, "version --json (for people: panpak --version)"),
+        },
         Some("--build-epoch") if args.len() == 2 => {
             // Seconds since 1970 of this build's code, or nothing when the build did not know it.
             if let Some(e) = build_epoch() {
@@ -11490,6 +11614,15 @@ fn real_main() -> Result<()> {
                 Ok(())
             }
             Some(x) => bail_code!(ErrorCode::E5001, "unknown argument {x}\n{usage}", usage = usage()),
+        },
+        Some("icon") => match &args[2..] {
+            [a, id] | [id, a] if a == "--json" => frontend::icon(id),
+            _ => bail_code!(ErrorCode::E5001, "icon --json <app-id>"),
+        },
+        // For a front end only: a person opens an app from the menu, or by its launcher.
+        Some("start") => match &args[2..] {
+            [a, id] | [id, a] if a == "--json" => frontend::start(id),
+            _ => bail_code!(ErrorCode::E5001, "start --json <app-id>"),
         },
         Some("list") => {
             let mut json = false;

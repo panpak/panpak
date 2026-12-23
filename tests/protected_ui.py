@@ -164,7 +164,7 @@ class Lab:
         return self.nlog.read_text().splitlines() if self.nlog.exists() else []
 
     def state(self):
-        return json.loads(self.cli('protected', '--json', ID).stdout)
+        return json.loads(self.cli('protected', '--json', ID).stdout)['data']['protected']
 
     def current_version(self):
         return self.cli('inspect', self.appdir / 'current').stdout
@@ -229,7 +229,7 @@ def main_inner(lab, tmp):
     # 1. A floor that this machine saw, with nothing staged: protected, with no update and no `update` action.
     isolation.set_floor(lab.appdir, 2)
     state = lab.state()
-    assert state['protected'] and state['update'] is None and state['actions'] == ['internet_on'], state
+    assert state and state['update'] is None and state['actions'] == ['internet_on'], state
     # With no update ready the notification is the text and nothing else: no button.
     run([BIN / 'panpak', 'protected-start', ID], lab.env_bus)
     wait_for(lambda: lab.nlog_daemon.exists(), 'the notification without a button')
@@ -249,7 +249,7 @@ def main_inner(lab, tmp):
     # Staged: the update is ready, with its new permission.
     lab.stage(v2)
     state = lab.state()
-    assert state['protected'] and state['kind'] == 'graphical' and state['floor'] == 2, state
+    assert state and state['kind'] == 'graphical' and state['floor'] == 2, state
     assert state['update']['version'] == 'v2' and len(state['update']['new_permissions']) >= 1 and state['update']['accepted'] is False, state
     assert state['actions'] == ['update', 'internet_on'], state
     assert (lab.appdir / 'protected').is_file()
@@ -293,7 +293,7 @@ def main_inner(lab, tmp):
     run([BIN / 'panpak', 'protected-notice', '--pressed', ID], lab.env)
     assert len(lab.zenity_calls()) == 1
     assert 'v2' in lab.current_version(), lab.current_version()
-    assert not (lab.appdir / 'protected').exists() and lab.state()['protected'] is False
+    assert not (lab.appdir / 'protected').exists() and lab.state() is None
     assert any('Prui is updated' in l and 'The problem is fixed and the internet works again' in l for l in lab.notices()), lab.notices()
     print('  Yes in the window updates, ends the mode (the mark goes) and says so in a notification: ok')
 
@@ -326,7 +326,7 @@ def main_inner(lab, tmp):
     isolation.set_floor(lab.appdir, 3)
     run([BIN / 'panpak', 'update', '--stage', '--allow-insecure-http', '--timeout', '5', ID], lab.env, ok=None)
     lab.cli('protected', ID)
-    assert lab.state()['protected']
+    assert lab.state()
     lab.answer.write_text('1')
     lab.cli('allow-internet', '--ask', ID)
     z = lab.zenity_calls()[-1]

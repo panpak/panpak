@@ -909,6 +909,24 @@ pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
     format!("{tag}{pad}  {glyph}{}", it.text)
 }
 
+/// The first row of an app that runs without isolation on this system: nothing below it holds without that being said. `allowed`: the person said yes to it.
+pub fn add_no_view_row(
+    lang: Option<&Catalog>,
+    items: &mut Vec<Item>,
+    enf: Enforced,
+    starts_without_view: bool,
+    allowed: bool,
+) {
+    if enf.limit() != SystemLimit::NoView || !starts_without_view {
+        return;
+    }
+    let mut row = item(lang, NO_VIEW_ROW.id, vec![]);
+    if allowed {
+        row.text = tr_in(lang, NO_VIEW_ALLOWED_TEXT).into_owned();
+    }
+    items.insert(0, row);
+}
+
 /// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented. `under_t` is the number of
 /// programs of the tree that look for their loader under `/t` (0 when the tree was not counted): without the view such an app does not start.
 /// `allowed`: the installed app of that id has the consent of the person to start without the view (`outside::is_allowed`).
@@ -924,13 +942,7 @@ pub fn render_block(
     let starts = crate::outside::starts_without_view(man, under_t);
     let no_view = enf.limit() == SystemLimit::NoView;
     let mut its = items_with(lang, man, documents);
-    if no_view && starts {
-        let mut row = item(lang, NO_VIEW_ROW.id, vec![]);
-        if allowed {
-            row.text = tr_in(lang, NO_VIEW_ALLOWED_TEXT).into_owned();
-        }
-        its.insert(0, row);
-    }
+    add_no_view_row(lang, &mut its, enf, starts, allowed);
     let mut out = vec![summary(lang, &its, enf, starts)];
     if no_view && starts {
         out.push(tr_in(lang, NO_VIEW_LINE).into_owned());
@@ -984,39 +996,6 @@ pub fn short_summary(lang: Option<&Catalog>, items: &[Item]) -> String {
     }
 }
 
-/// `[{"id":..,"level":..,"subjects":[..]}]`: ids and values, not sentences, so they do not change with the language.
-pub fn items_json(items: &[Item]) -> String {
-    let q = |s: &str| {
-        let mut o = String::from("\"");
-        for c in s.chars() {
-            match c {
-                '"' => o.push_str("\\\""),
-                '\\' => o.push_str("\\\\"),
-                c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-                c => o.push(c),
-            }
-        }
-        o.push('"');
-        o
-    };
-    let parts: Vec<String> = items
-        .iter()
-        .map(|i| {
-            format!(
-                "{{\"id\":{},\"level\":{},\"subjects\":[{}]}}",
-                q(i.id),
-                q(i.level.key()),
-                i.subjects
-                    .iter()
-                    .map(|s| q(s))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        })
-        .collect();
-    format!("[{}]", parts.join(","))
-}
-
 /// The table as Markdown, in English, for the README. `panpak permissions --markdown` prints it.
 pub fn markdown() -> String {
     let mut s = String::from("| Level | What the app may do | What it means |\n|---|---|---|\n");
@@ -1059,6 +1038,7 @@ pub fn msgids() -> Vec<&'static str> {
         "What it cannot do:",
         "none",
         "{n} permission",
+        crate::messages::FRONT_APPS_ONE,
         "It cannot use the internet or the network.",
         "It cannot see your files outside the folders above.",
         "It cannot see your documents, photos or other personal files.",
@@ -1087,7 +1067,13 @@ pub fn msgids() -> Vec<&'static str> {
 }
 
 /// The plural forms of the template: msgid and msgid_plural.
-pub const PLURALS: &[(&str, &str)] = &[("{n} permission", "{n} permissions")];
+pub const PLURALS: &[(&str, &str)] = &[
+    ("{n} permission", "{n} permissions"),
+    (
+        crate::messages::FRONT_APPS_ONE,
+        crate::messages::FRONT_APPS_MANY,
+    ),
+];
 
 #[cfg(test)]
 mod tests {

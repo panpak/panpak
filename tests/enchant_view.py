@@ -119,7 +119,7 @@ def main():
         seen = dict(line.rsplit(' ', 1) for line in p.stdout.splitlines() if line.startswith('/'))
         p = run(REL / 'panpak', 'inspect', '--json', app_id)
         need(p.returncode == 0, p.stdout + p.stderr)
-        results[name] = (seen, json.loads(p.stdout)['enchant'])
+        results[name] = (seen, json.loads(p.stdout)['data']['families']['enchant'])
     seen, fam = results['system']
     need(fam == {'side': 'system', 'rule': 'system_defines_asked'}, f'the system side: {fam}')
     need(seen == host, f'with the system\'s Enchant the view shows the folders as the system has them: {seen} against {host}')

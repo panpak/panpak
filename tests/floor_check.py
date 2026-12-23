@@ -431,18 +431,18 @@ def inspect_and_doctor(env, tmp, key, real_loader):
     wl, _ = wl_package(env, tmp, key, 'id-wl', WL_X, ['wl_a', 'wl_x'])
     cli = [BIN / 'panpak']
     # A package file: only what its manifest says.
-    p = run([*cli, 'inspect', '--json', gl], env)
-    j = json.loads(p.stdout)
+    p = run([*cli, 'inspect', '--json', '--', gl], env)
+    j = json.loads(p.stdout)['data']['families']
     assert j['glibc']['side'] is None and j['glibc']['asks'] == '2.99' and j['glibc']['carried'] == '2.99' and j['wayland'] is None, p.stdout
     assert 'C library: the app carries 2.99; it is used only on systems whose C library is older than 2.99' in run([*cli, 'inspect', gl], env).stdout
     for pkg in (gl, wl):
         run([*cli, 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', pkg], env)
     have = run([*cli, 'floor-check', '--system-glibc'], env).stdout.strip()
-    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idgl'], env).stdout)
+    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idgl'], env).stdout)['data']['families']
     assert j['glibc'] == {'side': 'package', 'system': have, 'asks': '2.99', 'carried': '2.99'} and j['wayland'] is None, j
     line = f"C library: the app's (2.99), because the system's ({have}) is older than the app asks (2.99)"
     assert line in run([*cli, 'inspect', 'org.example.idgl'], env).stdout.splitlines()
-    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idwl'], env).stdout)
+    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idwl'], env).stdout)['data']['families']
     assert j['glibc']['side'] == 'system' and j['glibc']['carried'] is None, j
     w = j['wayland']
     assert set(w) == {'side', 'rule'} and w['side'] == 'package' and w['rule'] in ('only_this_side_has_asked', 'no_system_copy'), j

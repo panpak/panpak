@@ -1,0 +1,16 @@
+{
+  "error": {
+    "class": "contract",
+    "code": "PANPAK-E5010",
+    "retry": false,
+    "supported": {
+      "max": 1,
+      "min": 1
+    },
+    "technical": "PANPAK-E5010: this panpak does not speak version 2 of the JSON contract (it speaks 1)",
+    "text": "this panpak does not speak version 2 of the JSON contract (it speaks 1)"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 0
+}

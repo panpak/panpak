@@ -1,0 +1,33 @@
+{
+  "data": {
+    "protected": {
+      "actions": [
+        "update",
+        "internet_on"
+      ],
+      "floor": 2,
+      "id": "org.example.contract",
+      "internet_back_on": false,
+      "kind": "terminal",
+      "name": "Contract",
+      "protected": true,
+      "reach": "kept",
+      "revision": 1,
+      "texts": {
+        "body": "The author of Contract reported a serious problem in this version. Until you update, it runs without internet.",
+        "internet_risk": "The author of Contract reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to Contract, it ends when you update, and you can cancel it at any time. Even then, it cannot start a program file that it downloads.",
+        "line": "Contract is in protected mode: no internet.",
+        "title": "Contract is running in protected mode",
+        "update": "Update now"
+      },
+      "update": {
+        "accepted": false,
+        "new_permissions": [],
+        "version": "2.0"
+      }
+    }
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

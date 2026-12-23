@@ -1,0 +1,12 @@
+{
+  "error": {
+    "class": "not_installed",
+    "code": "PANPAK-E2004",
+    "retry": false,
+    "technical": "PANPAK-E2004: org.example.nothere is not installed",
+    "text": "org.example.nothere is not installed"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

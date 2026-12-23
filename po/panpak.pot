@@ -37,10 +37,16 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "All of Panpak's protections are active."
+msgstr ""
+
 msgid "Allow"
 msgstr ""
 
 msgid "Allow it always, on this system? [y/N]"
+msgstr ""
+
+msgid "An update that takes {name} out of protected mode is ready"
 msgstr ""
 
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
@@ -50,6 +56,9 @@ msgid "Asks to run with full access to the computer, like a normally installed p
 msgstr ""
 
 msgid "Attention"
+msgstr ""
+
+msgid "Automatic, from {host}"
 msgstr ""
 
 msgid "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one."
@@ -112,6 +121,9 @@ msgstr ""
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
 msgstr ""
 
+msgid "Does not start"
+msgstr ""
+
 msgid "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor"
 msgstr ""
 
@@ -119,6 +131,9 @@ msgid "Done: {name} is back in the menu."
 msgstr ""
 
 msgid "Done: {name} stays hidden. To put it back in the menu: panpak show {id}"
+msgstr ""
+
+msgid "Download the new version yourself from the same site"
 msgstr ""
 
 msgid "Enchant: the app's copy: {reason}"
@@ -136,6 +151,9 @@ msgstr ""
 msgid "Full isolation"
 msgstr ""
 
+msgid "Full protection on this computer."
+msgstr ""
+
 msgid "GLib: the app's copy: {reason}"
 msgstr ""
 
@@ -151,6 +169,9 @@ msgstr ""
 msgid "Go back to {old}"
 msgstr ""
 
+msgid "Go back to {version}"
+msgstr ""
+
 msgid "Going on because of --despite-domain-mismatch: the domain says otherwise."
 msgstr ""
 
@@ -160,7 +181,16 @@ msgstr ""
 msgid "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
 msgstr ""
 
+msgid "If the new version gives you trouble, you can go back to {version}."
+msgstr ""
+
 msgid "If you do not accept, you stay on the current version."
+msgstr ""
+
+msgid "In protected mode"
+msgstr ""
+
+msgid "In protected mode: no internet"
 msgstr ""
 
 msgid "Install it only if you trust the place where you got the file."
@@ -250,6 +280,9 @@ msgstr ""
 msgid "Linux {version} or newer"
 msgstr ""
 
+msgid "Manual update"
+msgstr ""
+
 msgid "No isolation:"
 msgstr ""
 
@@ -265,6 +298,9 @@ msgstr ""
 msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
 msgstr ""
 
+msgid "Not checked yet: Panpak checks after you open the app"
+msgstr ""
+
 msgid "Not confirmed: {why}. The key of the package is the only proof of who made it."
 msgstr ""
 
@@ -278,6 +314,9 @@ msgid "Nothing was changed: this needs your answer, and there is no terminal and
 msgstr ""
 
 msgid "Nothing was installed. If you know better, run the command again with --despite-domain-mismatch and say whom you trust (--trust-first-key or --expect-key)."
+msgstr ""
+
+msgid "On this computer some protections are not active, so the list is shorter."
 msgstr ""
 
 msgid "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}"
@@ -358,6 +397,9 @@ msgstr ""
 msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed."
 msgstr ""
 
+msgid "Protection is not complete on this computer."
+msgstr ""
+
 msgid "Published by:"
 msgstr ""
 
@@ -415,6 +457,9 @@ msgstr ""
 msgid "Sandbox helper, accounts that can use it: {accounts}"
 msgstr ""
 
+msgid "See"
+msgstr ""
+
 msgid "See and control other X11 apps, what you type in them, and what you copy (X11)"
 msgstr ""
 
@@ -425,6 +470,9 @@ msgid "Show details"
 msgstr ""
 
 msgid "Show notifications"
+msgstr ""
+
+msgid "Some of Panpak's protections are not active."
 msgstr ""
 
 msgid "Start it from a graphical session, or give a display to the one that you are in."
@@ -475,6 +523,9 @@ msgstr ""
 msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time."
 msgstr ""
 
+msgid "The checks are off"
+msgstr ""
+
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr ""
 
@@ -500,6 +551,9 @@ msgid "The links of this kind, in your browser or in other apps, are given to th
 msgstr ""
 
 msgid "The new key is signed by the one before it, so the update is valid. The author's site does not confirm it, though: if anything looks strange to you, ask the author."
+msgstr ""
+
+msgid "The new version asks for new permissions"
 msgstr ""
 
 msgid "The problem is fixed and the internet works again."
@@ -556,6 +610,9 @@ msgstr ""
 msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
 msgstr ""
 
+msgid "This app does not update itself: ask the author for the new version"
+msgstr ""
+
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
@@ -563,6 +620,9 @@ msgid "This computer already has data for {id} ({size}). Panpak cannot confirm t
 msgstr ""
 
 msgid "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data"
+msgstr ""
+
+msgid "This holds for this computer, where all of Panpak's protections are active."
 msgstr ""
 
 msgid "This package asks for more than the version you have:"
@@ -625,6 +685,9 @@ msgstr ""
 msgid "Turn the internet on"
 msgstr ""
 
+msgid "Up to date"
+msgstr ""
+
 msgid "Update"
 msgstr ""
 
@@ -662,6 +725,18 @@ msgid "Use the sound and video system of your session directly"
 msgstr ""
 
 msgid "Use your SSH keys to connect to servers, without reading them"
+msgstr ""
+
+msgid "Version {version}"
+msgstr ""
+
+msgid "Version {version} of {name} asks for new permissions"
+msgstr ""
+
+msgid "Version {version} starts the next time you open the app"
+msgstr ""
+
+msgid "Version {version}, up to date"
 msgstr ""
 
 msgid "Wayland: the app's copy: {reason}"
@@ -704,6 +779,12 @@ msgid "With \"no\" it does not start."
 msgstr ""
 
 msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
+msgstr ""
+
+msgid "Without protection: allowed on {date}"
+msgstr ""
+
+msgid "Without protection: never"
 msgstr ""
 
 msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
@@ -1224,6 +1305,11 @@ msgstr ""
 
 msgid "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}"
 msgstr ""
+
+msgid "{n} app"
+msgid_plural "{n} apps"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names})."
 msgstr ""

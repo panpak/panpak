@@ -11,6 +11,7 @@ and the Landlock rules. Every check is made twice: in the view and, in a copy of
 """
 import atexit
 import contextlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -516,6 +517,15 @@ def libxcb_reads_path():
     return len(data) <= 16 << 20 and b'\0unix:\0' in data
 
 
+def front_end_says(lab, allowed):
+    """Without the view a front end is told, before every other permission, that the converted app is not isolated, and whether the person allowed it."""
+    d = json.loads(masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout)['data']
+    perms = d['permissions']
+    assert perms['can'][0]['id'] == 'no-view' and perms['can'][0]['level']['key'] == 'not-isolated', perms
+    assert perms['isolation']['key'] == 'none' and perms['cannot'] == [] and perms['note'] == '', perms
+    assert d['app']['unprotected']['allowed'] is allowed, d['app']
+
+
 def main():
     work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/view-test'
     if work.exists():
@@ -687,6 +697,7 @@ def main():
         assert p.returncode == 0, p.stdout + p.stderr
         installed = p.stdout
         assert 'WARNING' not in installed and 'it cannot start on this computer yet' not in p.stderr, p.stdout + p.stderr
+        front_end_says(lab, allowed=False)
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
         assert 'No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer' in i, i
         assert 'Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.' in i, i
@@ -714,6 +725,7 @@ def main():
         d = masked(lab, BIN_PANPAK(), 'doctor')
         assert 'NOTE Dirs: without isolation on this system (allowed by you on ' in d.stdout, d.stdout
         # Once allowed, the row no longer says that the question will come.
+        front_end_says(lab, allowed=True)
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
         assert 'like the AppImage it comes from.' in i and 'You will be asked' not in i, i
         assert 'NOTE local sockets: not filtered (no isolated view)' in d.stdout, d.stdout
@@ -805,7 +817,7 @@ def main():
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
         assert "Does not start on this system: it needs Panpak's protection" in i and 'You will be asked' not in i, i
         j = masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout
-        assert '"isolation":"unavailable"' in j, j
+        assert json.loads(j)['data']['permissions']['isolation']['key'] == 'unavailable', j
         d = masked(lab, BIN_PANPAK(), 'doctor').stdout
         assert 'Dirs cannot start: it needs Panpak' in d and 'to be asked at its first start' not in d, d
         q = lab.cli('allow', app_dirs.ID, check=False)

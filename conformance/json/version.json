@@ -1,0 +1,20 @@
+{
+  "data": {
+    "features": [
+      "version",
+      "list",
+      "inspect",
+      "icon",
+      "start",
+      "verify",
+      "protected"
+    ],
+    "json": {
+      "max": 1,
+      "min": 1
+    }
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

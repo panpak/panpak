@@ -1,0 +1,505 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// The JSON contract (docs/JSON.md), with the real program: the documents are the examples in conformance/json/, which a front end is tested against too.
+#[path = "../../testsupport/testtmp.rs"]
+mod testtmp;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const ID: &str = "org.example.contract";
+
+struct Lab {
+    home: PathBuf,
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = Command::new("chmod")
+            .args(["-R", "u+w"])
+            .arg(&self.home)
+            .output();
+        let _ = fs::remove_dir_all(&self.home);
+        let _ = fs::remove_dir_all(self.runtime());
+    }
+}
+
+impl Lab {
+    fn new(name: &str) -> Lab {
+        let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("json-{name}-{}", std::process::id()));
+        let l = Lab { home };
+        fs::create_dir_all(&l.home).unwrap();
+        fs::create_dir_all(l.runtime()).unwrap();
+        l
+    }
+
+    fn runtime(&self) -> PathBuf {
+        let mut s = self.home.as_os_str().to_owned();
+        s.push(".run");
+        PathBuf::from(s)
+    }
+
+    fn cli(&self, lang: &str, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_panpak"))
+            .args(args)
+            .current_dir(&self.home)
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=/nonexistent/panpak-test-no-bus",
+            )
+            .env("HOME", &self.home)
+            .env("XDG_CONFIG_HOME", self.home.join(".config"))
+            .env("XDG_DATA_HOME", self.home.join(".local/share"))
+            .env("XDG_CACHE_HOME", self.home.join(".cache"))
+            .env("XDG_RUNTIME_DIR", self.runtime())
+            .env_remove("PANPAK_SECRET_FILE")
+            .env("PANPAK_TEST_LINK_STORE", "1")
+            .env("PANPAK_RECOVERY", format!("blake3:{}", "5a".repeat(32)))
+            .env_remove("LANGUAGE")
+            .env("LC_ALL", lang)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    /// The document of a command: standard output has it, on one line, and nothing else.
+    fn doc(&self, lang: &str, args: &[&str]) -> Value {
+        let o = self.cli(lang, args);
+        let out = String::from_utf8(o.stdout).unwrap();
+        assert_eq!(out.lines().count(), 1, "{args:?}: {out}");
+        let doc: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(doc.get("error").is_none(), o.status.success(), "{doc}");
+        doc
+    }
+
+    fn package(&self, version: &str, revision: u32) -> PathBuf {
+        let tree = self.home.join(format!("tree-{version}"));
+        fs::create_dir_all(tree.join("bin")).unwrap();
+        fs::write(tree.join("bin/app"), "#!/bin/sh\nexit 0\n").unwrap();
+        let _ = Command::new("chmod")
+            .arg("+x")
+            .arg(tree.join("bin/app"))
+            .status();
+        let key = self.home.join("test.key");
+        if !key.exists() {
+            fs::write(&key, format!("{}\n", "29".repeat(32))).unwrap();
+            let _ = Command::new("chmod").arg("600").arg(&key).status();
+        }
+        fs::write(tree.join("panpak.toml"), format!("[app]\nid = \"{ID}\"\nname = \"Contract\"\nversion = \"{version}\"\nentry = \"bin/app\"\n[release]\nrevision = {revision}\n[update]\nurl = \"https://example.org/contract.panpak\"\n[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n")).unwrap();
+        let out = self.home.join(format!("{version}.panpak"));
+        let stub = Path::new(env!("CARGO_BIN_EXE_panpak")).with_file_name("panpak-stub");
+        assert!(
+            stub.exists(),
+            "{} is missing: build it first (cargo build -p panpak-stub)",
+            stub.display()
+        );
+        let o = self.cli(
+            "C",
+            &[
+                "pack",
+                tree.to_str().unwrap(),
+                "--stub",
+                stub.to_str().unwrap(),
+                "--secret-file",
+                key.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ],
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let o = self.cli(
+            "C",
+            &[
+                "install-runtime",
+                stub.to_str().unwrap(),
+                "--allow-unsigned",
+            ],
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        out
+    }
+}
+
+impl Lab {
+    fn install(&self, pkg: &Path) {
+        let args = [
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ];
+        let o = self.cli("C", &args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    fn appdir(&self, id: &str) -> PathBuf {
+        self.home.join(".local/share/panpak/apps").join(id)
+    }
+
+    /// The link `name` of an app names the record of `version`, as an update that is staged or a rollback leaves it.
+    fn link(&self, id: &str, name: &str, version: &str) {
+        let record = fs::read_dir(self.home.join(".local/share/panpak/packages"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .find(|n| n.starts_with(&format!("{id}@{version}@")))
+            .unwrap();
+        let link = self.appdir(id).join(name);
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(format!("../../packages/{record}"), link).unwrap();
+    }
+
+    fn checked_now(&self, id: &str) {
+        fs::write(self.appdir(id).join("update-state"), "last_check=1\n").unwrap();
+    }
+
+    fn set_floor(&self, id: &str, floor: u32) {
+        let trust = self.appdir(id).join("trust");
+        let text = fs::read_to_string(&trust).unwrap();
+        let mut lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("floor=")).collect();
+        let floor = format!("floor={floor}");
+        lines.push(&floor);
+        fs::write(&trust, lines.join("\n") + "\n").unwrap();
+    }
+
+    fn app(&self) -> Value {
+        self.doc("C", &["list", "--json"])["data"]["apps"][0].clone()
+    }
+}
+
+/// What depends on the machine or on the build becomes a fixed value.
+fn fixed(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for (k, v) in m.iter_mut() {
+                match k.as_str() {
+                    "panpak" if v.is_string() => *v = json!("0.0.0"),
+                    "package" | "tree" | "data" | "cache" if v.is_u64() => *v = json!(4096),
+                    "key_fingerprint" | "root" => *v = json!("0000000000000000"),
+                    "bytes" | "files" if v.is_u64() => *v = json!(1),
+                    // The library of the computer that runs the test.
+                    "system" if v.is_string() => *v = json!("2.41"),
+                    _ => fixed(v),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(fixed),
+        _ => {}
+    }
+}
+
+/// The document is the example `name`. `PANPAK_UPDATE_JSON=1` writes the examples again.
+fn is_example(name: &str, mut doc: Value) {
+    fixed(&mut doc);
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../conformance/json/{name}.json"));
+    let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
+    if std::env::var_os("PANPAK_UPDATE_JSON").is_some() {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &text).unwrap();
+    }
+    let have = fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(have, text, "{name}: the contract changed; docs/JSON.md says what may change (then: PANPAK_UPDATE_JSON=1)");
+}
+
+#[test]
+fn the_documents_are_the_examples() {
+    let l = Lab::new("examples");
+    is_example("version", l.doc("C", &["version", "--json"]));
+    let pkg = l.package("1.0", 1);
+    let o = l.cli(
+        "C",
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // What this computer enforces changes the document: the examples are of a computer with every protection.
+    let list = l.doc("C", &["list", "--json=1"]);
+    if list["data"]["protection"]["key"] == "full" {
+        is_example("list", list);
+        is_example("list-it", l.doc("it_IT.UTF-8", &["list", "--json"]));
+        is_example("inspect-app", l.doc("C", &["inspect", "--json", ID]));
+        is_example(
+            "inspect-file",
+            l.doc("C", &["inspect", "--json", "--", pkg.to_str().unwrap()]),
+        );
+    } else {
+        skip::here("this computer has not every protection: the documents of an app differ");
+    }
+    is_example("verify", l.doc("C", &["verify", "--json", ID]));
+    is_example("protected", l.doc("C", &["protected", "--json", ID]));
+    is_example(
+        "error-not-installed",
+        l.doc("C", &["start", "--json", "org.example.nothere"]),
+    );
+}
+
+#[path = "../../testsupport/skip.rs"]
+mod skip;
+
+#[test]
+fn one_document_whatever_happens() {
+    use std::os::unix::fs::PermissionsExt;
+    let l = Lab::new("one");
+    let pkg = l.package("1.0", 1);
+    let o = l.cli(
+        "C",
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // An app that is not here is never "not in protected mode".
+    let d = l.doc("C", &["protected", "--json", "org.example.nothere"]);
+    assert_eq!(d["error"]["code"], "PANPAK-E2004");
+    // A file with the name of the app in the current folder does not take its place, and is read only after `--`.
+    fs::write(l.home.join(ID), "not a package").unwrap();
+    let d = l.doc("C", &["inspect", "--json", "./1.0.panpak"]);
+    assert_eq!(d["error"]["class"], "usage", "{d}");
+    let d = l.doc("C", &["inspect", "--json", "org.example.nothere"]);
+    assert_eq!(d["error"]["class"], "not_installed", "{d}");
+    assert_eq!(l.doc("C", &["inspect", "--json", ID])["data"]["id"], ID);
+    let d = l.doc("C", &["inspect", "--json", "--", ID]);
+    assert!(d.get("error").is_some(), "{d}");
+    // A damaged file: the document says so, there is no second one, and a script sees it in the exit status.
+    let tree = fs::read_dir(l.home.join(".local/share/panpak/trees")).unwrap();
+    let file = tree
+        .flatten()
+        .map(|e| e.path().join("bin/app"))
+        .find(|p| p.is_file())
+        .unwrap();
+    fs::set_permissions(file.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&file, "#!/bin/sh\nexit 1\n").unwrap();
+    let o = l.cli("C", &["verify", "--json", ID]);
+    let out = String::from_utf8(o.stdout).unwrap();
+    assert_eq!(out.lines().count(), 1, "{out}");
+    let d: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(d["data"]["ok"], false);
+    assert!(!o.status.success());
+    // Another program in the place of the launcher is not started.
+    let launcher = l.home.join(".local/bin").join(ID);
+    fs::write(
+        &launcher,
+        format!("#!/bin/sh\ntouch {}/ran\n", l.home.display()),
+    )
+    .unwrap();
+    l.cli("C", &["start", "--json", ID]);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!l.home.join("ran").exists());
+    // An id is an id, and a file is a file: no path as an id, nothing that would wait for ever.
+    let d = l.doc("C", &["inspect", "--json", "../apps/x"]);
+    assert!(d.get("error").is_some(), "{d}");
+    let fifo = l.home.join("fifo");
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let d = l.doc("C", &["inspect", "--json", "--", "fifo"]);
+    assert_eq!(d["error"]["code"], "PANPAK-E5001");
+    assert_eq!(
+        l.doc("C", &["inspect", "--json", ID, "--"])["data"]["id"],
+        ID
+    );
+}
+
+fn keys(lines: &Value) -> Vec<&str> {
+    let lines = lines.as_array().unwrap();
+    lines.iter().map(|l| l["key"].as_str().unwrap()).collect()
+}
+
+/// "Up to date", the update that is ready and the way back are said only when they are true.
+#[test]
+fn what_is_said_of_the_updates_is_what_the_store_knows() {
+    let l = Lab::new("states");
+    l.install(&l.package("1.0", 1));
+    assert!(l.app()["lines"].as_array().unwrap().is_empty());
+    l.checked_now(ID);
+    let app = l.app();
+    assert_eq!(keys(&app["lines"]), ["current"]);
+    assert_eq!(app["version_text"], "Version 1.0, up to date");
+    l.install(&l.package("2.0", 2));
+    // As an update leaves it.
+    l.link(ID, "previous", "1.0");
+    assert_eq!(l.app()["previous"]["version"], "1.0");
+    // The person goes back: the newer version was seen, so the one that is here is not up to date, and "go back" would go forward.
+    let o = l.cli("C", &["rollback", ID]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    l.checked_now(ID);
+    let app = l.app();
+    assert_eq!(
+        (&app["version"], &app["updates"]["state"], &app["previous"]),
+        (&json!("1.0"), &json!("older"), &Value::Null)
+    );
+    assert!(keys(&app["lines"]).is_empty());
+    // An update that is ready starts with the app; one that asks for permissions waits for the person; once accepted it waits no more.
+    l.link(ID, "pending", "2.0");
+    let app = l.app();
+    assert_eq!(app["updates"]["state"], "ready");
+    assert_eq!(app["updates"]["ready"], "2.0");
+    let state = l.appdir(ID).join("pending-state");
+    fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
+    let app = l.app();
+    assert_eq!(app["waiting"][0]["kind"], "new_permissions");
+    fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=1\n").unwrap();
+    let app = l.app();
+    assert_eq!(app["updates"]["state"], "ready");
+    assert!(app["waiting"].as_array().unwrap().is_empty());
+    // In protected mode: never up to date; the update that ends it is asked apart, unless the person said yes to it, and one that is still below the floor is
+    // not offered.
+    l.set_floor(ID, 2);
+    let app = l.app();
+    assert!(app["protected"].is_object(), "{app}");
+    assert!(app["waiting"].as_array().unwrap().is_empty(), "{app}");
+    fs::write(&state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
+    assert_eq!(l.app()["waiting"][0]["kind"], "protected");
+    if l.doc("C", &["list", "--json"])["data"]["protection"]["key"] == "full" {
+        is_example("protected-app", l.doc("C", &["protected", "--json", ID]));
+    } else {
+        skip::here("this computer has not every protection: the documents of an app differ");
+    }
+    l.set_floor(ID, 3);
+    let app = l.app();
+    assert_eq!(app["updates"]["ready"], Value::Null);
+    assert!(app["waiting"].as_array().unwrap().is_empty());
+    assert_eq!(app["updates"]["state"], "unknown");
+    // A record that cannot be read: nothing is known, so nothing good is said.
+    l.set_floor(ID, 0);
+    let record = fs::canonicalize(l.appdir(ID).join("current")).unwrap();
+    let _ = fs::remove_file(&record);
+    fs::write(&record, "not a record").unwrap();
+    let app = l.app();
+    assert_ne!(app["updates"]["state"], "current");
+    assert!(!keys(&app["lines"]).contains(&"current"));
+    assert_eq!(app["version_text"], "");
+}
+
+/// Only the data of an app that was removed: no app, no version, nothing to update.
+#[test]
+fn what_is_left_of_an_app_is_not_an_app() {
+    let l = Lab::new("left");
+    l.install(&l.package("1.0", 1));
+    fs::create_dir_all(l.home.join(".local/share/panpak/userdata").join(ID)).unwrap();
+    let o = l.cli("C", &["remove", "--yes", ID]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let list = l.doc("C", &["list", "--json"]);
+    assert_eq!(list["data"]["summary"], "0 apps");
+    let left = &list["data"]["apps"][0];
+    assert_eq!(left["status"], "data-only", "{left}");
+    assert!(left["lines"].as_array().unwrap().is_empty());
+    assert_eq!(
+        (&left["version_text"], &left["updates"]["text"]),
+        (&json!(""), &json!(""))
+    );
+}
+
+/// `start` runs the runtime of the store on the installed version, with no open file of the front end.
+#[test]
+fn a_start_gives_the_app_nothing_of_the_front_end() {
+    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+    let l = Lab::new("start");
+    l.install(&l.package("1.0", 1));
+    let (stub, seen) = (
+        l.home.join(".local/share/panpak/bin/panpak-stub"),
+        l.home.join("seen"),
+    );
+    let _ = fs::remove_file(&stub);
+    fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\n{{ echo \"$@\"; ls -l /proc/$$/fd; }} > {0}.part\nmv {0}.part {0}\n",
+            seen.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    // A file that the front end holds open, and that its children inherit.
+    let held = fs::File::create(l.home.join("held-by-the-front-end")).unwrap();
+    // SAFETY: a descriptor of this process, open as long as `held` lives.
+    assert_eq!(
+        unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETFD, 0) },
+        0
+    );
+    let d = l.doc("C", &["start", "--json", ID]);
+    assert_eq!(d["data"]["started"], true, "{d}");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !seen.exists() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let text = fs::read_to_string(&seen).unwrap();
+    let args = text.lines().next().unwrap();
+    assert!(
+        args.starts_with("run ") && args.ends_with(&format!("apps/{ID}/current")),
+        "{text}"
+    );
+    assert!(!text.contains("held-by-the-front-end"), "{text}");
+}
+
+#[test]
+fn the_icon_is_checked_before_it_leaves() {
+    let l = Lab::new("icon");
+    let pkg = l.package("1.0", 1);
+    let o = l.cli(
+        "C",
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let link = l
+        .home
+        .join(format!(".local/share/panpak/apps/{ID}/icon.png"));
+    let _ = fs::remove_file(&link);
+    assert_eq!(
+        l.doc("C", &["icon", "--json", ID])["error"]["code"],
+        "PANPAK-E2004"
+    );
+    // A file that starts as a picture and is far too large is refused for its size.
+    let mut large = b"\x89PNG\r\n\x1a\n".to_vec();
+    large.resize(3 << 20, 0);
+    fs::write(&link, &large).unwrap();
+    let d = l.doc("C", &["icon", "--json", ID]);
+    assert!(
+        d["error"]["text"].as_str().unwrap().contains("larger than"),
+        "{d}"
+    );
+    // Not a picture, a header that announces one of enormous size, and a file that is too large: an error each time, and no bytes.
+    let mut huge = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    huge.extend([
+        0x7f, 0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 8, 6, 0, 0, 0,
+    ]);
+    huge.extend([0; 4]);
+    for bad in [b"#!/bin/sh\n".to_vec(), huge, vec![0x89; 3 << 20]] {
+        fs::write(&link, &bad).unwrap();
+        let d = l.doc("C", &["icon", "--json", ID]);
+        assert!(
+            d["error"]["code"].is_string() && d.get("data").is_none(),
+            "{d}"
+        );
+    }
+}
+
+#[test]
+fn what_cannot_be_asked_is_an_error_in_a_document() {
+    let l = Lab::new("errors");
+    is_example("error-version", l.doc("C", &["list", "--json=2"]));
+    is_example("error-option", l.doc("C", &["list", "--json", "--yes"]));
+    is_example("error-no-document", l.doc("C", &["pack", "--json"]));
+    // Without the option there is no document, and the text for people is where it was.
+    let o = l.cli("C", &["inspect", "org.example.nothere"]);
+    assert!(o.stdout.is_empty() && !o.stderr.is_empty() && !o.status.success());
+}
