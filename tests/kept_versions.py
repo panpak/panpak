@@ -100,8 +100,8 @@ def main():
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', v2], env)
         assert os.readlink(appdir / 'current') != good
         # Short of space, the collection drops the last good version, but not while `previous` keeps its record: the link stays, and the question below needs it.
-        # (`install` over an app does not write `previous`; an update does, and names the version it replaced: made here as an update makes it.)
-        os.symlink(good, appdir / 'previous')
+        # (`install` over an app writes `previous`, as an update does.)
+        assert os.readlink(appdir / 'previous') == good
         run([BIN / 'panpak', 'gc'], dict(env, PANPAK_TEST_LOW_SPACE='1'))
         assert (appdir / 'last_good').is_symlink() and (appdir / 'last_good').exists(), 'the link of a last good version that is kept stays'
         starts(2)

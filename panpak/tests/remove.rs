@@ -577,11 +577,8 @@ fn old_versions_and_the_previous_link_go_with_the_app() {
         "https://example.invalid/\n",
     )
     .unwrap();
-    symlink(
-        e.store().join("packages").join(rec_of(&e, A, "1")),
-        e.store().join("apps").join(A).join("previous"),
-    )
-    .unwrap();
+    // `install` over the version 1 made it.
+    assert!(e.store().join("apps").join(A).join("previous").exists());
     assert!(e.remove(&[A]).status.success());
     assert!(names(&e.store().join("packages")).is_empty());
     assert!(!e.store().join("apps").join(A).exists());

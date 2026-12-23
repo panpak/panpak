@@ -8969,8 +8969,8 @@ fn cmd_install(
     mark("package verified");
     panpak_core::failpoint!("install.verified");
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
-    let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
-    let _app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
+    let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
     warn_unknown_fields(&match (&mut file, &remote) {
         (Some(f), _) => panpak_core::unknown_manifest_keys(f, &ft),
         (None, r) => r
@@ -9308,6 +9308,9 @@ fn cmd_install(
         )?;
     }
 
+    // The version that this one replaces, unless it is the same record (the same package again).
+    let current = appdir.join("current");
+    let before = panpak_core::durable::resolve_link(&current).ok();
     // One copy of the content: the tree. What stays of the package is its record (index, manifest, signature), written whole and synced
     // before `current` names it; the tree it describes was synced by `prepare`. From an address the record was written before `prepare`.
     if let Some(f) = file.as_mut() {
@@ -9317,8 +9320,12 @@ fn cmd_install(
     // Installing over an installed app: the copies of icons that an earlier panpak made for the version being replaced go now, while that version is still
     // named by `current` (after the switch its bytes are no longer known).
     icons::forget_legacy_told(&store, &man.app.id);
-    // current -> record: launchers follow it, update/rollback move it.
-    let current = appdir.join("current");
+    // current -> record: launchers follow it, update/rollback move it. The version before stays in `previous`, as after an update.
+    let replaced = before.filter(|b| *b != dest);
+    if let Some(b) = &replaced {
+        panpak_core::durable::replace_symlink(b, &appdir.join("previous"))?;
+        panpak_core::failpoint!("install.previous_linked");
+    }
     panpak_core::durable::replace_symlink(&dest, &current)?;
     panpak_core::starts::reset_failed(&appdir);
     mark("record and current link written");
@@ -9391,6 +9398,19 @@ fn cmd_install(
         }
     }
     warn_if_built_without_view(&man, &ft.root, &raw_index);
+    if replaced.is_some() {
+        // As after an update: what nothing names any more goes, with this command's locks let go, and the cache of the app is emptied (PANPAK-FORMAT.md section 6.9).
+        drop(app_lock);
+        drop(store_lock);
+        gc::after(&store, &[]);
+        if let Err(e) = panpak_core::cachewipe::after_change(&man.app.id) {
+            eprintln!(
+                "panpak: the cache of {} was not emptied: {}",
+                man.app.id,
+                panpak_core::err_text(&e)
+            );
+        }
+    }
     Ok(launcher)
 }
 

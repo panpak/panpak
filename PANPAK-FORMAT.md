@@ -752,6 +752,9 @@ check again, because the floor may have risen):
 5. A later revision enters, and its history is checked.
 6. **A rollback** (`panpak rollback`) to a version whose revision is below the floor is refused (`PANPAK-E4003`).
 
+`install` of a package over an installed app keeps the replaced version in `previous`, as an update does (§6.6, step 5), so that `panpak rollback` can go back to it; the same package
+again leaves `previous` as it is.
+
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
 revisions from 1, the hash being the BLAKE3 of the message that the signature of that release covers (§3.0), in lowercase hex, and a newline
