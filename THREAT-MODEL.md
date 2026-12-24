@@ -1452,11 +1452,11 @@ Status of the project: pre-beta.
   when it cannot be read, the filter is there. What this layer does not do: it does not look at the other commands, and a process of it
   that the app took over could send any command on the connections of that app.
   Measured 2026-12-24 on Ubuntu 24.04 (PipeWire 1.0.5) with an app in the view: of 12 modules of the distribution 9 loaded without the
-  filter and none with it; a question to the server and its answer took 48 us instead of 33 (medians of 5000), the time from a write in
-  the app to the sound at the output, with a buffer of 20 ms, was 61.5 to 62.7 ms and 61.5 without (medians of 100, three rounds), the
-  process used 0.3 to 0.6% of one core with one stream of `pacat`, and 3.0 MB. Chrome (started with `--no-sandbox`), Firefox and VLC played, the browsers with the
-  microphone, without interruptions; so did a Chromium converted from its AppImage, with its own sandbox on. On Ubuntu 26.04 (PipeWire
-  1.6.2) no filter runs and the server refuses the modules by its own setting.
+  filter and none with it; a question to the server and its answer took 49 to 50 us instead of 33 to 41 (medians of 5000, three rounds),
+  the time from a write in the app to the sound at the output, with a buffer of 20 ms, was 61.6 to 62.3 ms and 61.5 to 61.6 without
+  (medians of 100, three rounds), the process used 0.2 to 0.7% of one core with one stream of `pacat`, and 3.0 MB. Chrome (started with
+  `--no-sandbox`), Firefox and VLC played, the browsers with the microphone, without interruptions; so did a Chromium converted from its
+  AppImage, with its own sandbox on. On Ubuntu 26.04 (PipeWire 1.6.2) no filter runs and the server refuses the modules by its own setting.
 
   What stays:
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the server of Panpak still takes the commands that load and unload a module, from any
