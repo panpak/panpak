@@ -39,7 +39,9 @@ Source: `https://static.crates.io/crates/dwarfs/dwarfs-0.2.1.crate`, sha256
      and `serialize` are gone, and their code is left in place, never compiled (`src/metadata/ser_frozen.rs` and `ser_thrift.rs` are
      compiled only with `serialize`);
    - `zstd-safe` 8 (the one of zstd 0.14, used by the rest of Panpak) instead of 7; the function used, `zstd_safe::decompress`, is the same;
-   - `bstr` without its default features (the crate uses only its `BString` type).
+   - `bstr` without its default features (the crate uses only its `BString` type);
+   - `lru` 0.19 instead of 0.14, whose `IterMut` was unsound (GHSA-rhfx-m35p-ff5j; the crate never uses it). The code that uses `lru` is the same, and
+     it brings the `hashbrown` that Panpak has already.
 3. Not copied: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`.
 
 ## On top of the copy, in Panpak
@@ -51,9 +53,6 @@ bytes in a path or a link target, 256 MiB of paths in all, 2^24 chunks counted f
 places (a loop). The fuzz target `fuzz_dwarfs` walks images with the same steps of the reader and the limits of the metadata and of the cache
 (64 MiB, 256 MiB), and reads at most 16 MiB of each file; it does not call `image.rs`, which is part of the `panpak` program, so the bounds
 of the walk and the limit of the bytes unpacked are tested there, by unit tests.
-
-The copy adds one crate that Panpak had only in another version: `hashbrown` 0.15 (through `lru` 0.14), next to the `hashbrown` 0.16 of
-`indexmap`. `cargo deny` accepts it.
 
 ## Updating
 

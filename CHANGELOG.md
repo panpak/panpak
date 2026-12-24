@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lru`, used by `panpak convert` for DwarFS images, goes from 0.14 to 0.19.2 (GHSA-rhfx-m35p-ff5j, low: the unsound code was never used by Panpak). Two crates less: a second `hashbrown` and `allocator-api2`.
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **An app with `audio` cannot make the sound server load modules on Ubuntu 24.04 any more**, nor on any system with PipeWire older than 1.1.81, which has no setting for it (or whose version cannot be read). A small process of the runtime, one for
