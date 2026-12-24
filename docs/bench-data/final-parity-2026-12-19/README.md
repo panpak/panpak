@@ -1,5 +1,8 @@
 # The parity model, final build: 39 AppImages and 4 built packages (2026-12-19 and 2026-12-20)
 
+**Corrected on 2026-12-24:** the window of VSCodium in `results.jsonl` (both systems) was an error message of its start script, not the app; the
+raw rows are left as they were measured, and docs/COMPATIBILITY.md has the corrected totals.
+
 The numbers of docs/COMPATIBILITY.md ("The parity model: 39 AppImages, final build") and the Cura case of PANPAK-FORMAT.md §9 and
 THREAT-MODEL.md cite this folder.
 
