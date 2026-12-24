@@ -1238,7 +1238,8 @@ def main():
             pids = work / 'browser-pids'
             # The script starts a new shell with -c so that its own script descriptor is not in the list.
             fake_programs.program(slow / 'xdg-open',
-                '#!/bin/sh\nexec /bin/sh -c \'echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $(ls /proc/$$/fd | tr "\\n" ,) $1" >> '
+                # The shell lists its own descriptors, without a pipe: in `$(ls ...)` it may still have the other end of that pipe open, and it would be in the list.
+                '#!/bin/sh\nexec /bin/sh -c \'l=; for f in /proc/$$/fd/*; do l="$l${f##*/},"; done; echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $l $1" >> '
                 + str(pids) + '; exec sleep 300\' sh "$1"\n')
             lab.env['PANPAK_TEST_TOOLS_DIR'] = str(slow)
             t0 = time.monotonic()
