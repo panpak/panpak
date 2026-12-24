@@ -45,11 +45,19 @@ panpak release --version 1.4.0 --secret-file release.key \
 
 `panpak install-runtime <tarball> --release-key <ed25519:...>`
 verifies, in order: the SHA-256 (`.sha256`), the form of the signature (`.sig`), the signature
-against the key (the pinned one, when there is a pin) and that the target is the architecture of this computer.
+against the key (the pinned one, when there is a pin), that the target is the architecture of this computer, and that the version is not
+older than the installed one.
 Then it extracts to staging (only plain files below `panpak-<version>-<target>/`, no links, no `..`), checks that the `VERSION` inside is
 the signed version and asks the binary for the ABI (`panpak-stub --abi-version`). If a check fails, nothing is installed
-and no key is pinned. At the end it pins the key at the first use (`~/.local/share/panpak/runtimes/release-key`) and
-installs into `runtimes/<abi>/panpak-stub` and `bin/`.
+and no key is pinned. At the end it pins the key at the first use (`~/.local/share/panpak/runtimes/release-key`), writes the version in
+`runtimes/release` and installs into `runtimes/<abi>/panpak-stub` and `bin/`.
+
+An older release has a good signature too, and may have faults that were corrected since. `install-runtime` refuses it (`PANPAK-E4001`), says both
+versions and installs nothing of it; `--allow-downgrade` installs it (a runtime with a higher ABI stays the one in use, and a newer `panpak`
+that you still run puts itself back in the store at its next command that changes the installation: to stay on the older release, run the older `panpak`). The installed version is the
+highest of `runtimes/release`, of the `panpak` in the store, which a build from the sources may have replaced, and of the `panpak` that runs the command.
+The same version is accepted, to repair an installation. For this comparison the version given to `panpak release` is the one in
+`panpak/Cargo.toml`, and a version before a release is written with a dot before its number (`1.4.0-rc.2`).
 
 ## Release key: separate channel
 
@@ -105,6 +113,8 @@ when it is interrupted. To keep it, to look at the builds and their logs, run wi
   controls repository + announcements, they can replace key and
   binaries together. Mitigation: multiple independent channels +
   short fingerprint verifiable by voice/print.
+- Panpak cannot tell that a newer release exists: whoever serves the files can
+  keep it hidden, and an older release is refused only by what is installed.
 - `panpak install-runtime <file> --allow-unsigned` installs local
   binaries with no verification: only for your own builds, never for
   downloads.

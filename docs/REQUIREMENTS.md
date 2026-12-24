@@ -67,9 +67,9 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   The `/tmp` and `/dev/shm` that the copies of an app share are in the system's `/dev/shm` (`/dev/shm` falls back to `XDG_RUNTIME_DIR`).
 - **The sound server** (pipewire-pulse or PulseAudio) serves the PulseAudio socket of `audio`. With PipeWire, the user's systemd and
   `pw-config` (in `pipewire-utils` on Fedora, `pipewire-bin` on Debian and Ubuntu, `pipewire-tools` on openSUSE, `pipewire` on Arch), Panpak starts a
-  sound server of its own for the apps, where from PipeWire 1.1.81 they cannot change the volume or the output of other programs or load
-  modules, and where they can still stop the sound of other programs; below 1.1.81 they can load modules there, and through one an app
-  with network access can take full control of other apps' sound. Without one of them, or without `pipewire` among the programs of the
+  sound server of its own for the apps, where they cannot change the volume or the output of other programs or load modules, and where
+  they can still stop the sound of other programs. Below PipeWire 1.1.81, or when its version cannot be read, a filter of the runtime, one process for each copy of an app,
+  keeps them from loading modules. Without one of them, or without `pipewire` among the programs of the
   system, the apps use the socket of the session. `panpak doctor` says which of the two the apps get (PANPAK-FORMAT.md §9.2,
   THREAT-MODEL.md KL-30).
 - **Also used:** `xdg-open` of the system (THREAT-MODEL.md §2.7) to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must

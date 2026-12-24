@@ -1262,6 +1262,7 @@ Reference-implementation layout (paths under
   trees/<root_hash>.langs  # the groups of translations that the tree has (§7.8)
   farms/<root_hash>/     # ABI symlink farm: one link per SONAME (host or bundle, §7)
   runtimes/<abi>/panpak-stub  # installed runtimes (`panpak install-runtime`)
+  runtimes/release        # the version of the last release that `install-runtime` put in, written before its files (RELEASE.md)
   bin/panpak-stub -> ../runtimes/<abi>/panpak-stub  # the best installed ABI; launchers use this path
   bin/panpak              # the CLI, for the menu action "Uninstall"; written by `install-runtime`
   packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; a record with other bytes for the same three (the same files published again with another manifest) gets `@<first 16 hex of the BLAKE3 of the record>` before `.rec`, and a record is never replaced by another one; the store keeps no copy of the package
@@ -1294,7 +1295,7 @@ Outside the store: launcher `~/.local/bin/<id>` (`exec <store>/bin/panpak-stub r
 <store>/apps/<id>/current "$@"`) and `~/.local/share/applications/panpak.<id>.desktop`, whose `Icon=` names a file of the tree (§3.1.3; earlier versions also wrote icons to the user's `hicolor`).
 
 `install-runtime` installs the stub of the runtime, switches `bin/panpak-stub` to the best ABI with one `rename` of a new link, and,
-from a release tarball, replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
+from a release tarball, which MUST NOT be older than the installed version without `--allow-downgrade` (`PANPAK-E4001`, RELEASE.md), replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
 `rename`, so an app that is running keeps its old file and the next start uses the new one. From a single stub it only moves the
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
 at every command that changes the installation below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
@@ -2853,14 +2854,21 @@ not the socket of the session:
 - it differs from it only in what keeps its clients apart: one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have
   the access `restricted` (the access of a Flatpak app: WirePlumber gives them read and execute access to the objects of other clients, so
   they see them and can end them, but not change them), no name on the
-  bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients
-  can still load modules). The runtime sets these values where pipewire-pulse applies them last: in `pulse.properties`, in a rule after the
+  bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it: see the filter
+  below). The runtime sets these values where pipewire-pulse applies them last: in `pulse.properties`, in a rule after the
   rules of the configuration whose match holds whatever the configuration sets, and at the end of `vm.overrides` (which a server on a
   virtual machine applies after the rules) in both, so a file of the user cannot change them. A last rule of `pulse.rules` sets the access `restricted` again for every
   client after the properties that the client sends: below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from them, and
   WirePlumber gives a client the access it names there. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
   configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other
   programs see. Nothing is written in the configuration of PipeWire, of the user or of the system;
+- when the process that listens on that socket has a libpipewire below 1.1.81, or its version cannot be read, the app MUST NOT reach that
+  socket: the view shows instead the folder of a filter, one process of the runtime for each copy of the app, with no rights of its own. The
+  commands of the protocol that load and unload a module (51 and 52) MUST NOT reach the server with those numbers: the filter changes them
+  into one that the server has nothing to run for (1), so the server answers with an error and the connection goes on. A command that does
+  not begin with the type `L` and a number MUST end its connection. Everything else passes unchanged, except descriptors and credentials,
+  which are dropped. When the filter does not start or ends, the app has no sound and a notification of the desktop says so; it MUST NOT get
+  the socket of the server or of the session;
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
@@ -2885,7 +2893,7 @@ is PulseAudio, there is no user systemd (no `$XDG_RUNTIME_DIR/systemd/private`, 
 nobody with the name of systemd on it; with `systemd/private` the server is expected, also at login before systemd is on its bus), `pipewire` is not among the programs of the system, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
 glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
 the socket of the session, and `panpak doctor` says so. `inspect` explains the row of `audio` for what the app gets there: the socket of the
-session, the server of Panpak with module loading open, or with module loading off (`install` shows the rows without their
+session or the server of Panpak (`install` shows the rows without their
 explanations).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
@@ -3426,7 +3434,8 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 - The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
   with `audio = true` can record from the microphone and capture what other apps are playing (the monitors of the outputs). `install` says so.
   The native socket of PipeWire is a permission of its own (§9.2). The PulseAudio protocol also lets a client load modules into the sound
-  server, outside the sandbox; a server that refuses it needs a setting on the host (THREAT-MODEL.md KL-30, CVE-2026-5674).
+  server, outside the sandbox: the server of Panpak keeps the apps from it (§9.2); the one of the session needs a setting on the host
+  (THREAT-MODEL.md KL-30, CVE-2026-5674).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 

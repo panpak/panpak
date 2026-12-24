@@ -229,9 +229,6 @@ msgstr ""
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it."
 msgstr ""
 
-msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system load components that run outside Panpak's protection and can use the network; with network access, it can take full control of other apps' sound."
-msgstr ""
-
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps."
 msgstr ""
 
@@ -575,6 +572,9 @@ msgid "The shell of your desktop and the media keys of your keyboard can play, p
 msgstr ""
 
 msgid "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long."
+msgstr ""
+
+msgid "The sound of {name} stopped. Close the app and open it again."
 msgstr ""
 
 msgid "The update of {name} is ready and applies the next time it starts. Close it and open it again."

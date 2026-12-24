@@ -71,9 +71,6 @@ msgstr "Può mostrare messaggi nell'area di notifica del tuo desktop, anche ment
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it."
 msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano. Panpak non la isola più."
 
-msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system load components that run outside Panpak's protection and can use the network; with network access, it can take full control of other apps' sound."
-msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Può anche interrompere il suono delle altre app e far caricare al sistema audio componenti che funzionano fuori dalla protezione di Panpak e possono usare la rete; con l'accesso alla rete può prendere il pieno controllo del suono delle altre app."
-
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps."
 msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Può anche interrompere il suono delle altre app."
 
@@ -1056,6 +1053,9 @@ msgstr "per averla: {remedy}"
 
 msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
 msgstr "installa il pacchetto bubblewrap (per esempio `apt install bubblewrap`, `dnf install bubblewrap` o `pacman -S bubblewrap`)"
+
+msgid "The sound of {name} stopped. Close the app and open it again."
+msgstr "L'audio di {name} si è fermato. Chiudi l'app e riaprila."
 
 msgid "Panpak: no sound for {name}"
 msgstr "Panpak: niente suono per {name}"

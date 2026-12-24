@@ -162,7 +162,8 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   (version, date) replaces; a stored build that has no date counts as date 0; a running build with no date never replaces one of
   the same version. It is never replaced by an older version or by an older or the same build (a dev build run from a test folder
   must not overwrite a newer installed CLI), and never when it is a link or does not say its version: the user is told. A build from a
-  tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release.
+  tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release,
+  and writes the version in `<store>/runtimes/release`; a release older than the installed version is refused without `--allow-downgrade` (RELEASE.md).
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
   its version); it is written when it changes. The commands that change the installation read it
   (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy

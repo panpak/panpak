@@ -189,12 +189,9 @@ pub const NO_VIEW_ALLOWED_TEXT: &str =
 pub const NO_VIEW_LINE: &str =
     "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.";
 
-/// The explanation of `audio` where the app has the sound server of Panpak with module loading off (`Sound::Contained`); the row has the
+/// The explanation of `audio` where the app has the sound server of Panpak (`Sound::Contained`); the row has the
 /// one of the socket of the session (`Sound::Session`).
 pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps.";
-/// The same where the clients of the server of Panpak can still make it load modules (`Sound::ModulesOpen`, PipeWire below 1.1.81).
-pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system load components that run outside Panpak's protection and can use the network; with network access, it can take full control of other apps' sound.";
-
 /// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`). Only `audio = true` gets the sound
 /// server of Panpak: a PulseAudio socket named in `sockets_allow`, shown in the same row, is the socket of the session.
 pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforced, man: &Manifest) {
@@ -205,7 +202,6 @@ pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforce
     for it in items.iter_mut().filter(|i| i.id == "audio") {
         it.detail = match enf.sound_here() {
             Sound::Contained => tr_in(lang, AUDIO_CONTAINED).into_owned(),
-            Sound::ModulesOpen => tr_in(lang, AUDIO_MODULES_OPEN).into_owned(),
             Sound::Session => continue,
         };
     }
@@ -697,7 +693,7 @@ pub struct Enforced {
     /// The kernel can install a seccomp filter; without it apps do not start (PANPAK-E3002).
     pub seccomp: bool,
     /// What the apps with `audio` get in the isolated view: the sound server of Panpak, which keeps them from the streams of other programs
-    /// and, where it can, from module loading, or the socket of the session (`soundserver::sound_state`, PANPAK-FORMAT.md §9.2).
+    /// and from module loading, or the socket of the session (`soundserver::sound_state`, PANPAK-FORMAT.md §9.2).
     pub sound: crate::soundserver::Sound,
 }
 
@@ -809,8 +805,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     });
     let audio = pipewire || pulse;
     // The sound socket of the session lets a client change the volume and the output of other programs and make the sound server, outside the
-    // sandbox, load modules that can use the network; the sound server of Panpak closes both where it turns module loading off (`Enforced::sound`,
-    // THREAT-MODEL.md KL-30), but its clients can still end the streams of other programs. The native socket of PipeWire lets a client change
+    // sandbox, load modules that can use the network; the sound server of Panpak closes both (`Enforced::sound`, THREAT-MODEL.md KL-30), but its clients can still end the streams of other programs. The native socket of PipeWire lets a client change
     // the streams of other programs too.
     // Only `audio = true` gets the server of Panpak; a PulseAudio socket named in `sockets_allow` alone is the socket of the session.
     let server =
@@ -1039,7 +1034,6 @@ pub fn msgids() -> Vec<&'static str> {
         NO_VIEW_ROW.text,
         NO_VIEW_ALLOWED_TEXT,
         AUDIO_CONTAINED,
-        AUDIO_MODULES_OPEN,
         "The app can read and change the files in {folders}.",
         "The app can read the files in {folders}.",
         "It asks for nothing beyond its own private folders.",
@@ -1112,11 +1106,6 @@ mod tests {
         assert_eq!(contained, AUDIO_CONTAINED);
         assert!(!contained.contains(volume) && !contained.contains(modules));
         assert!(contained.contains(stop));
-        let open = detail(Enforced {
-            sound: Sound::ModulesOpen,
-            ..ALL
-        });
-        assert!(open.contains(stop) && open.contains(modules), "{open}");
         let session = detail(Enforced {
             sound: Sound::Session,
             ..ALL
@@ -1930,14 +1919,14 @@ mod tests {
             full("[permissions]\naudio=true\n"),
             without(&[MIC, DESKTOP])
         );
-        // Where the sound server of Panpak cannot close module loading (an older PipeWire, PulseAudio, no user systemd), the sound server of the
+        // Where the sound server of Panpak cannot be started (PulseAudio, no user systemd), the sound server of the
         // session can reach the network and the streams of other programs for the app.
         let open = |extra: &str| {
             cannot(
                 None,
                 &man(extra),
                 Enforced {
-                    sound: crate::soundserver::Sound::ModulesOpen,
+                    sound: crate::soundserver::Sound::Session,
                     ..ALL
                 },
             )
