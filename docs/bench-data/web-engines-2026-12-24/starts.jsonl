@@ -1,0 +1,110 @@
+{"system": "Silverblue 45", "case": "start", "app": "bitwarden", "n": 1, "launcher": "running", "seconds": 25.1, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "bitwarden", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "bitwarden", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "etcher", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "etcher", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "etcher", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "heroic", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "heroic", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "heroic", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "joplin", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "joplin", "n": 2, "launcher": "ended 0", "seconds": 1.5, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "joplin", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "logseq", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "logseq", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "logseq", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "obsidian", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "obsidian", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "obsidian", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "onlyoffice", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "onlyoffice", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "onlyoffice", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "heroic", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "heroic", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "heroic", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "obsidian", "n": 1, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "obsidian", "n": 2, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "second page", "app": "obsidian", "n": 3, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "superproductivity", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "superproductivity", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "superproductivity", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "thorium", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "thorium", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "thorium", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "tldraw", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "tldraw", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "tldraw", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "ungoogled", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "ungoogled", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "ungoogled", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "vscodium", "n": 1, "launcher": "running", "seconds": 25.3, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "vscodium", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "vscodium", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "whatsie", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "whatsie", "n": 2, "launcher": "running", "seconds": 25.1, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "whatsie", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "zettlr", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Silverblue 45", "case": "start", "app": "zettlr", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Silverblue 45", "case": "start", "app": "zettlr", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "bitwarden", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "bitwarden", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "bitwarden", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "etcher", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "etcher", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "etcher", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "heroic", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "heroic", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "heroic", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "joplin", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "joplin", "n": 2, "launcher": "ended 0", "seconds": 1.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "joplin", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "logseq", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "logseq", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "logseq", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "bitwarden", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "etcher", "n": 1, "launcher": "ended 133", "seconds": 0.5, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "heroic", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "joplin", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "logseq", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "obsidian", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "onlyoffice", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "superproductivity", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "thorium", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "tldraw", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "ungoogled", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "vscodium", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "whatsie", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "no sandbox helper", "app": "zettlr", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "obsidian", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "obsidian", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "obsidian", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "onlyoffice", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "onlyoffice", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "onlyoffice", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "heroic", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "heroic", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "heroic", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "obsidian", "n": 1, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "obsidian", "n": 2, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "second page", "app": "obsidian", "n": 3, "launcher": "running", "seconds": 30.0, "pages": 2, "pages_protected": 1, "no_sandbox_switch": true}
+{"system": "Ubuntu 24.04", "case": "start", "app": "superproductivity", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "superproductivity", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "superproductivity", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "thorium", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "thorium", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "thorium", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "tldraw", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "tldraw", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "tldraw", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "ungoogled", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 4, "pages_protected": 4, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "ungoogled", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "ungoogled", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 3, "pages_protected": 3, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "vscodium", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "vscodium", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "vscodium", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 0, "pages_protected": 0, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "whatsie", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "whatsie", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "whatsie", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 2, "pages_protected": 2, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "zettlr", "n": 1, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "zettlr", "n": 2, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
+{"system": "Ubuntu 24.04", "case": "start", "app": "zettlr", "n": 3, "launcher": "running", "seconds": 25.0, "pages": 1, "pages_protected": 1, "no_sandbox_switch": false}
