@@ -1194,9 +1194,9 @@ Status of the project: pre-beta.
 
 - **KL-9 The internal sandbox of Electron and Chromium is not available without `inner_sandbox`.** Chromium needs
   user namespaces or a setuid helper for its own sandbox, and a user namespace cannot be
-  nested in the view. In practice: Electron apps run in Panpak's sandbox only. Most start
-  (Jitsi, Obsidian, Zulip and others, see the compatibility table), and balenaEtcher aborts
-  on its SUID helper. The seccomp filter now refuses `unshare` and `clone` with `CLONE_NEWUSER` too, so no program
+  nested in the view. In practice: without the key, Electron apps run in Panpak's sandbox only. Most start
+  (Jitsi, Obsidian, Zulip and others, see the compatibility table); one that insists on its sandbox
+  (balenaEtcher) aborts on its SUID helper. The seccomp filter now refuses `unshare` and `clone` with `CLONE_NEWUSER` too, so no program
   of an app without `inner_sandbox` can make a user namespace, with or without the view (WebKitGTK's own bubblewrap, `flatpak` and
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
   The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it

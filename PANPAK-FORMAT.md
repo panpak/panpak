@@ -723,7 +723,7 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 
 The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
 `update` and `provenance` are not. A new section MUST be classified before a Reader can read it. A critical field MAY have a closed list of values
-(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
+(`permissions.devices`, `permissions.inner_sandbox`, `permissions.inner_sandbox_else`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
 implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. A value
 reserved for a later version (`permissions.host_files = "rw"`, §3.1.14) is refused in the same way. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
@@ -912,7 +912,7 @@ network connections, and keep its processes confined to a limited part of the sy
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
 
 **`permissions.inner_sandbox_else`** (string; a critical field). What a converted app does where its own sandbox does not come on. It is valid
-only with `[origin]` and `inner_sandbox`; a Reader MUST refuse it elsewhere, and any other value, as a malformed field.
+only with `[origin]` and `inner_sandbox`; a Reader MUST refuse it elsewhere as a malformed field. Its values are a closed list, of the form of `inner_sandbox`, and an unknown one is refused with "update panpak".
 
 - `"ask"`: a browser. It is closed and the person is asked (§9.10), also when the app itself turned its sandbox off.
 - `"as-it-is"`: the app starts, and stays open, as without `inner_sandbox`.
@@ -2396,7 +2396,7 @@ here, so that they can go together with `convert`:
   Where the permission is given, `convert` drops `--no-sandbox` from the arguments of `Exec=`, in every spelling that Chromium reads
   (`--no-sandbox`, `-no-sandbox`, with or without `=value`), and `"no-sandbox"` says that it was there. An `AppRun` that passes it itself is not seen by a conversion. The
   files and the texts are chosen by the author of the AppImage: an app that imitates another kind gets the same shapes (THREAT-MODEL.md).
-  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, which without its sandbox does not start, and `convert` warns when the file does not declare `inner_sandbox` for one.
+  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, so that it never starts with its pages unprotected and nothing said, and `convert` warns when the file does not declare `inner_sandbox` for one.
 - **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
   starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
   `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
@@ -3431,7 +3431,7 @@ and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are ref
 *Converted apps that go on without it.* An app whose `inner_sandbox_else` is `"as-it-is"` or `"no-sandbox"` (§3.1.13) is not refused and not asked in these cases, since the
 original file starts there: without the view, without the sandbox helper that Ubuntu needs, or when the test child fails, the runtime takes the permission out for that start (no shape, no
 right on `/proc`), and with `"no-sandbox"` adds that argument before those of the person. The verification below does not close it. Where the sandbox can come on, the runtime does not pass
-`QTWEBENGINE_DISABLE_SANDBOX` from the recorded environment of the start script (§7.5) to a converted app with `inner_sandbox_else`; a script that runs again at that start may still set it.
+`QTWEBENGINE_DISABLE_SANDBOX`, from the session or from the recorded environment of the start script (§7.5), to a converted app with `inner_sandbox_else`; a script that runs again at that start may still set it.
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.

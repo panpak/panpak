@@ -417,6 +417,22 @@ def main():
     inner("invalid-inner-sandbox-unknown.panpak", '"firefox"', False, "update panpak")
     inner("invalid-inner-sandbox-malformed.panpak", '"Chromium"', False, "inner_sandbox")
 
+    # ---- permissions.inner_sandbox_else, only for a converted package with inner_sandbox (section 3.1.13) ----
+    converted = f'[origin]\nconverted_from = "t.AppImage"\nversion = "1"\nsha256 = "{"0" * 64}"\nsigned_by_upstream = false\n'
+    own = 'inner_sandbox = "chromium"\n'
+
+    def inner_else(name, body, ok, err=None, code=None, origin=converted):
+        extra = f"{origin}[permissions]\n{body}\n"
+        put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=extra), blobs=std_index()[2]), ok, [err] if err else [])
+        if code:
+            EXPECTED[name]["code"] = code
+    for v in ("ask", "as-it-is", "no-sandbox"):
+        inner_else(f"valid-inner-sandbox-else-{v}.panpak", f'{own}inner_sandbox_else = "{v}"', True)
+    inner_else("invalid-inner-sandbox-else-unknown.panpak", f'{own}inner_sandbox_else = "open"', False, "update panpak", "PANPAK-E0002")
+    inner_else("invalid-inner-sandbox-else-malformed.panpak", f'{own}inner_sandbox_else = "Ask"', False, "inner_sandbox_else", "PANPAK-E0007")
+    inner_else("invalid-inner-sandbox-else-alone.panpak", 'inner_sandbox_else = "ask"', False, "inner_sandbox_else", "PANPAK-E0007")
+    inner_else("invalid-inner-sandbox-else-not-converted.panpak", f'{own}inner_sandbox_else = "ask"', False, "inner_sandbox_else", "PANPAK-E0007", origin="")
+
     # ---- the [host] table (section 3.1.11) ----
     def bad_host(name, man, err):
         put(name, assemble(STUB, encode_index(*std_index()[:2]), man, blobs=std_index()[2]), False, [err])

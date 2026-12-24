@@ -4652,8 +4652,7 @@ fn start_again_without_own_sandbox() -> ! {
 /// or a `panpak` that does not know the dialog, is not asked: the start goes on, and fails as before.
 fn own_sandbox_permission(man: &panpak_core::Manifest, pkg: &Path, in_view: bool) {
     if !in_view
-        || panpak_core::inner_sandbox::of(man).is_none()
-        || panpak_core::inner_sandbox::goes_on(man)
+        || verified_profile(man).is_none()
         || ASKED_WITHOUT_OWN_SANDBOX.get().copied().unwrap_or(false)
         || !own_sandbox_needs_permission()
     {
@@ -4734,7 +4733,8 @@ fn take_qt_switch(man: &panpak_core::Manifest, cmd: &mut Command) -> Option<(Str
     Some((QT_SANDBOX_OFF.to_string(), value?.into_string().ok()?))
 }
 
-/// The profile that the outer stub verifies. An app that goes on without its own sandbox is never closed, so it is not verified.
+/// The profile that the outer stub verifies, and for which it asks for the permission of the system. An app that goes on without its own sandbox is never closed
+/// nor asked.
 fn verified_profile(
     man: &panpak_core::Manifest,
 ) -> Option<&'static panpak_core::inner_sandbox::Profile> {
@@ -5838,15 +5838,7 @@ fn run_inner(fd: i32) -> Result<()> {
         stage("inner: bus layer ready");
     }
     // Before Landlock, whose rules depend on the profile.
-    let mut tested = false;
-    if let Some(e) = job.own_else.take() {
-        tested = true;
-        let probe = panpak_core::inner_sandbox::of(&job.manifest).map(|p| p.probe);
-        if probe.is_some_and(|p| !panpak_core::inner_sandbox::test_child(p)) {
-            job.leave_own_sandbox(e);
-            stage("inner: no user namespace in the view: started without the app's own sandbox");
-        }
-    }
+    let tested = job.go_on_without_own_sandbox(panpak_core::inner_sandbox::test_child);
     let access = Access {
         rw: job.rw.clone(),
         ro: job.ro.clone(),

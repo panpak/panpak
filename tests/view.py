@@ -869,8 +869,11 @@ def main():
         p, rep = run_report(lab, ['person'], mask=True)
         assert p.returncode == 0 and rep['args'] == '--no-sandbox person', (p.stderr, rep.get('args'))
         # In the view the switch comes only where the system does not let the sandbox come on (Ubuntu without the sandbox helper).
+        sysctl = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
+        restricted = sysctl.exists() and sysctl.read_text().strip() == '1'
+        want = '--no-sandbox person' if restricted and not os.access('/usr/libexec/panpak/sandbox-helper', os.X_OK) else 'person'
         p, rep = run_report(lab, ['person'], mask=False)
-        assert p.returncode == 0 and rep['args'] in ('person', '--no-sandbox person'), (p.stderr, rep.get('args'))
+        assert p.returncode == 0 and rep['args'] == want, (p.stderr, want, rep.get('args'))
         print('a converted app that is no browser: starts without its own sandbox where it cannot come on; in the view here:', rep['args'], ': ok')
         lab.cli('remove', '--yes', app_dirs.ID)
         assert lab.install('').returncode == 0

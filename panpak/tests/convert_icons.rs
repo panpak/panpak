@@ -1352,6 +1352,21 @@ fn a_conversion_keeps_the_sandbox_of_the_apps_that_use_it() {
             Some("no-sandbox"),
         ),
     ];
+    // With a file of permissions the file decides, and only a browser loses `--no-sandbox`: it never starts with its pages unprotected and nothing said.
+    let perms = l.home.join("perms.toml");
+    fs::write(&perms, "[permissions]\nx11 = true\n").unwrap();
+    for (i, dropped) in [(0, true), (1, false)] {
+        let (what, image, _) = &cases[i];
+        let (o, pkg) = l.convert(image, &["--permissions", perms.to_str().unwrap()]);
+        assert!(o.status.success(), "{what}: {}", text(&o));
+        assert!(!l.manifest(&pkg).contains("inner_sandbox"), "{what}");
+        for note in [
+            "dropped --no-sandbox from Exec=",
+            "does not declare inner_sandbox",
+        ] {
+            assert_eq!(text(&o).contains(note), dropped, "{what}: {}", text(&o));
+        }
+    }
     for (what, image, otherwise) in cases {
         let (o, pkg) = l.convert(&image, &[]);
         assert!(o.status.success(), "{what}: {}", text(&o));

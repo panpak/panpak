@@ -553,6 +553,22 @@ pub fn validate_manifest_to_sign(man: &Manifest) -> Result<()> {
     Ok(())
 }
 
+/// The form of a value of a closed list of `inner_sandbox` and `inner_sandbox_else`.
+fn profile_name(field: &str, v: &str) -> Result<()> {
+    if v.is_empty()
+        || v.len() > 32
+        || !v
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(bad_field(
+            field,
+            "must be 1 to 32 characters of a-z, 0-9 and -",
+        ));
+    }
+    Ok(())
+}
+
 pub fn validate_manifest(man: &Manifest) -> Result<()> {
     validate_app_id(&man.app.id)?;
     display_text("app.name", &man.app.name, MAX_NAME_LEN)?;
@@ -638,17 +654,7 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         // PANPAK-FORMAT.md §3.1.13: a closed list of values (the profiles of `inner_sandbox`); a value of the right form that this panpak does not know
         // needs a newer one.
         if let Some(v) = &p.inner_sandbox {
-            if v.is_empty()
-                || v.len() > 32
-                || !v
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            {
-                return Err(bad_field(
-                    "permissions.inner_sandbox",
-                    "must be 1 to 32 characters of a-z, 0-9 and -",
-                ));
-            }
+            profile_name("permissions.inner_sandbox", v)?;
             if crate::inner_sandbox::profile(v).is_none() {
                 return Err(coded(
                     ErrorCode::E0002,
@@ -658,16 +664,17 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         }
         if let Some(v) = &p.inner_sandbox_else {
             let field = "permissions.inner_sandbox_else";
-            if crate::inner_sandbox::Else::parse(v).is_none() {
-                return Err(bad_field(
-                    field,
-                    "must be \"ask\", \"as-it-is\" or \"no-sandbox\"",
-                ));
-            }
+            profile_name(field, v)?;
             if p.inner_sandbox.is_none() || man.origin.is_none() {
                 return Err(bad_field(
                     field,
                     "is only for a package converted from an AppImage, with permissions.inner_sandbox",
+                ));
+            }
+            if crate::inner_sandbox::Else::parse(v).is_none() {
+                return Err(coded(
+                    ErrorCode::E0002,
+                    format!("this package follows the rule {v:?} where its own sandbox does not come on, which this panpak does not know: update panpak to the latest version"),
                 ));
             }
         }
@@ -865,8 +872,11 @@ mod tests {
                 assert!(!crate::inner_sandbox::goes_on(&bad), "{v}");
             }
         }
-        let other = man(&format!("{own}inner_sandbox_else = \"open\"\n"), true);
-        assert!(validate_manifest(&other).is_err());
+        for (v, code) in [("open", ErrorCode::E0002), ("Ask", ErrorCode::E0007)] {
+            let other = man(&format!("{own}inner_sandbox_else = \"{v}\"\n"), true);
+            let e = validate_manifest(&other).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), code, "{v}");
+        }
         assert!(!crate::outside::may_start_without_view(&man(own, true)));
     }
 

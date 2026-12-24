@@ -189,6 +189,20 @@ impl Job {
         })
     }
 
+    /// An app that goes on without its own sandbox: when no user namespace can be made in the view (`test`), it starts so. True when the test was made.
+    pub fn go_on_without_own_sandbox(&mut self, test: impl FnOnce(u32) -> bool) -> bool {
+        let (Some(e), Some(p)) = (
+            self.own_else.take(),
+            panpak_core::inner_sandbox::of(&self.manifest),
+        ) else {
+            return false;
+        };
+        if !test(p.probe) {
+            self.leave_own_sandbox(e);
+        }
+        true
+    }
+
     /// Start without the app's own sandbox: no profile (no shape, no right on `/proc`), and the start of the author.
     pub fn leave_own_sandbox(&mut self, e: OwnElse) {
         panpak_core::inner_sandbox::leave_out(&mut self.manifest);
@@ -1857,11 +1871,18 @@ mod tests {
             "version = 1\ntree = \"/t\"\nrw = []\nro = []\nsockets = []\nallow_unfiltered = false\nprogram = \"/t/a\"\nargs = [\"x\", \"https://a\"]\nenv_set = [[\"A\", \"1\"]]\nenv_remove = [\"Q\", \"B\"]\n[manifest.app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[manifest.permissions]\ninner_sandbox = \"chromium\"\ninner_sandbox_else = \"no-sandbox\"\n",
         )
         .unwrap();
-        job.leave_own_sandbox(super::OwnElse {
+        assert!(!job.go_on_without_own_sandbox(|_| panic!("not an app that goes on")));
+        let e = super::OwnElse {
             at: 1,
             arg: Some("--no-sandbox".into()),
             env: Some(("Q".into(), "1".into())),
-        });
+        };
+        job.own_else = Some(e.clone());
+        assert!(job.go_on_without_own_sandbox(|_| true));
+        assert!(panpak_core::inner_sandbox::of(&job.manifest).is_some());
+        assert_eq!(job.args, ["x", "https://a"]);
+        job.own_else = Some(e);
+        assert!(job.go_on_without_own_sandbox(|_| false));
         assert!(panpak_core::inner_sandbox::of(&job.manifest).is_none());
         assert_eq!(job.args, ["x", "--no-sandbox", "https://a"]);
         assert_eq!(job.env_remove, ["B"]);

@@ -5627,7 +5627,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
         had_no_sandbox = dexec_args.len() != before;
         if had_no_sandbox {
-            println!("convert: NOTE: dropped --no-sandbox from Exec=: the app runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
+            println!("convert: NOTE: dropped --no-sandbox from Exec=: it turns off the page sandbox of the app (PANPAK-FORMAT.md §7.9)");
         }
     }
     let mut entry = if let Some(e) = entry_ov {
@@ -5781,7 +5781,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
         if browser && !declared.contains("inner_sandbox") {
-            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
+            eprintln!("panpak convert: NOTE: the AppImage carries a web browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
         }
         toml.push_str(&declared);
     } else {
@@ -5806,7 +5806,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 if browser {
                     "it is closed, and the person asked, when that sandbox does not come on"
                 } else {
-                    "where that sandbox cannot come on it starts as without it"
+                    "where that sandbox cannot start, the app opens anyway, with only the protection of Panpak"
                 }
             );
         }
@@ -6101,7 +6101,7 @@ fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     let what = if panpak_core::inner_sandbox::goes_on(man) {
         "app with web pages"
     } else {
-        "Chromium browser"
+        "web browser"
     };
     man.origin.is_some().then(|| format!(
         "NOTE own sandbox: {what} converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
@@ -13151,7 +13151,7 @@ mod tests {
         );
         let c = m("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n");
         assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
-            "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox"
+            "NOTE own sandbox: web browser converted from an AppImage: it can run its own page sandbox"
         ));
     }
 

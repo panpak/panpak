@@ -518,6 +518,34 @@
   ],
   "ok": false
  },
+ "invalid-inner-sandbox-else-alone.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "inner_sandbox_else"
+  ],
+  "ok": false
+ },
+ "invalid-inner-sandbox-else-malformed.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "inner_sandbox_else"
+  ],
+  "ok": false
+ },
+ "invalid-inner-sandbox-else-not-converted.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "inner_sandbox_else"
+  ],
+  "ok": false
+ },
+ "invalid-inner-sandbox-else-unknown.panpak": {
+  "code": "PANPAK-E0002",
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-inner-sandbox-malformed.panpak": {
   "err": [
    "inner_sandbox"
@@ -1019,6 +1047,18 @@
   "ok": true
  },
  "valid-inner-sandbox-chromium.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-inner-sandbox-else-as-it-is.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-inner-sandbox-else-ask.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-inner-sandbox-else-no-sandbox.panpak": {
   "err": [],
   "ok": true
  },
