@@ -248,6 +248,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         x11_path: Some(String::new()),
         sound_dir: None,
         exec: Vec::new(),
+        own_else: None,
         open: None,
         program: plan.place(p.entry),
         args: p.launch_args.to_vec(),

@@ -656,6 +656,21 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
                 ));
             }
         }
+        if let Some(v) = &p.inner_sandbox_else {
+            let field = "permissions.inner_sandbox_else";
+            if crate::inner_sandbox::Else::parse(v).is_none() {
+                return Err(bad_field(
+                    field,
+                    "must be \"ask\", \"as-it-is\" or \"no-sandbox\"",
+                ));
+            }
+            if p.inner_sandbox.is_none() || man.origin.is_none() {
+                return Err(bad_field(
+                    field,
+                    "is only for a package converted from an AppImage, with permissions.inner_sandbox",
+                ));
+            }
+        }
         for s in p.sockets_allow.iter().flatten() {
             if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
                 return Err(bad_field(
@@ -821,6 +836,38 @@ mod tests {
             let e = validate_manifest(&man(v)).unwrap_err();
             assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
         }
+    }
+
+    #[test]
+    fn inner_sandbox_else_is_only_for_a_converted_app_with_its_own_sandbox() {
+        let man = |perms: &str, converted: bool| -> Manifest {
+            let origin = if converted {
+                format!("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"{}\"\nsigned_by_upstream = false\n", "0".repeat(64))
+            } else {
+                String::new()
+            };
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n{origin}[permissions]\n{perms}")).unwrap()
+        };
+        let own = "inner_sandbox = \"chromium\"\n";
+        for (v, goes_on) in [("ask", false), ("as-it-is", true), ("no-sandbox", true)] {
+            let key = format!("inner_sandbox_else = \"{v}\"\n");
+            let m = man(&format!("{own}{key}"), true);
+            assert!(
+                validate_manifest(&m).is_ok(),
+                "{v}: {:?}",
+                validate_manifest(&m)
+            );
+            assert_eq!(crate::inner_sandbox::goes_on(&m), goes_on, "{v}");
+            assert_eq!(crate::outside::may_start_without_view(&m), goes_on, "{v}");
+            for bad in [man(&key, true), man(&format!("{own}{key}"), false)] {
+                let e = validate_manifest(&bad).unwrap_err();
+                assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
+                assert!(!crate::inner_sandbox::goes_on(&bad), "{v}");
+            }
+        }
+        let other = man(&format!("{own}inner_sandbox_else = \"open\"\n"), true);
+        assert!(validate_manifest(&other).is_err());
+        assert!(!crate::outside::may_start_without_view(&man(own, true)));
     }
 
     use super::*;

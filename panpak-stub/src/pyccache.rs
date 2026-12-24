@@ -497,6 +497,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         x11_path: Some(String::new()),
         sound_dir: None,
         exec: Vec::new(),
+        own_else: None,
         open: None,
         program: at(&c.python),
         args: {

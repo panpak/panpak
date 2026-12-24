@@ -94,6 +94,58 @@ pub fn of(man: &crate::Manifest) -> Option<&'static Profile> {
         .and_then(profile)
 }
 
+/// What a converted app does where its own sandbox does not come on (`permissions.inner_sandbox_else`, PANPAK-FORMAT.md §3.1.13), as `convert` read it from the AppImage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Else {
+    /// A browser: it is closed and the person is asked, also when the app itself turned its sandbox off.
+    Ask,
+    /// It starts as without the permission.
+    AsItIs,
+    /// The same, with the switch that its author had put in the start and `convert` took away.
+    NoSandbox,
+}
+
+impl Else {
+    pub fn name(self) -> &'static str {
+        match self {
+            Else::Ask => "ask",
+            Else::AsItIs => "as-it-is",
+            Else::NoSandbox => "no-sandbox",
+        }
+    }
+
+    pub fn parse(v: &str) -> Option<Else> {
+        [Else::Ask, Else::AsItIs, Else::NoSandbox]
+            .into_iter()
+            .find(|e| e.name() == v)
+    }
+}
+
+/// The value of an app. None for a package without the key (built from source, or converted before the key): its sandbox comes on or it is closed, but an app that
+/// turned it off is left open.
+pub fn otherwise(man: &crate::Manifest) -> Option<Else> {
+    man.origin.as_ref()?;
+    of(man)?;
+    man.permissions
+        .as_ref()?
+        .inner_sandbox_else
+        .as_deref()
+        .and_then(Else::parse)
+}
+
+/// Take the permission out of a manifest already read: the app has no profile, as an app without the permission.
+pub fn leave_out(man: &mut crate::Manifest) {
+    if let Some(p) = man.permissions.as_mut() {
+        p.inner_sandbox = None;
+        p.inner_sandbox_else = None;
+    }
+}
+
+/// Whether the app starts, and stays open, where its own sandbox does not come on.
+pub fn goes_on(man: &crate::Manifest) -> bool {
+    matches!(otherwise(man), Some(Else::AsItIs | Else::NoSandbox))
+}
+
 /// The test child of an app with its own sandbox (run by the inner stub before the app, and by `panpak doctor` in a view of its own): `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child the namespaces of
 /// `probe` (`Profile::probe`), which need the capabilities that the child has in its user namespace (a system that lets the namespace be made but
 /// takes those capabilities away is caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of

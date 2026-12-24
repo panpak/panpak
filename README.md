@@ -273,7 +273,7 @@ delta updates that are downloaded in the background and applied when the app is 
   choose (and the files you open them with or drag onto them) as document-portal paths, and nothing else of your folders. Without it
   they use their toolkit's own dialog on the folders they were granted. The clipboard is not mediated, and there is
   no keyring.
-- The seccomp filter is a deny list, and the internal sandbox of Electron and Chromium is not available.
+- The seccomp filter is a deny list, and the internal sandbox of Electron and Chromium is available only to the apps with the permission `inner_sandbox`: browsers, and the converted apps whose code uses it.
 - The first key of a package is trusted on first use unless the author published a domain file (`https://<domain>/.well-known/panpak.toml`): then the client asks it before the first pin and at every succession, and a confirmed key needs only `--yes`. Without the file, with `--offline` or with `trust.confirm_domain` off, you say whom to trust (`--expect-key`, `--trust-first-key` or the question). A look-alike domain or a domain whose server is taken over is not covered (KL-17).
 - Panpak is not a store: there is no catalogue or review, and no shared runtime. You get a `.panpak` file from its
   author, and updates come from the URL in its manifest. Compatibility with AppImages that you convert yourself

@@ -33,6 +33,8 @@ unicode-normalization = "0.1"
 tar = "0.4"
 flate2 = "1"
 mimalloc = "0.1.52"
+# The signs in the code of an Electron app (`webengine`); in the tree already.
+memchr = "2"
 
 [dev-dependencies]
 # The tests of the command line give it fake tools (panpak_core::hostprog): `cargo test` turns the feature on for its build, `cargo build`

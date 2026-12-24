@@ -95,6 +95,8 @@ is not saved: the window comes back at every start while the cause is there. App
 of their authors, as Zulip) start with no question, and `inspect` says "off, turned off by the app". **Rule:** `panpak convert` does not
 propose `inner_sandbox` for an app that switches its sandbox off (`--no-sandbox` in its start, `sandbox: false`), and when a package has the
 permission and its app runs without the sandbox, `inspect` says so (the shapes of D2 are then open for nothing).
+*Changed on 2026-12-24 for converted apps:* `--no-sandbox` in the start is no longer a reason, since AppImages carry it for systems without user namespaces, and apps that have it use the sandbox when it is dropped. `convert`
+decides by the engine and by the signs in the code of the app, and only a browser is closed when its sandbox is off (`PANPAK-FORMAT.md` §3.1.13 and §7.9).
 
 **D5. Declared costs.**
 - **User namespaces as attack surface of the kernel.** Today's filter refuses them because a new user namespace gives a program capabilities of

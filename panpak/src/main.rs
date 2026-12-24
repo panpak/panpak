@@ -30,6 +30,7 @@ mod remove;
 mod source;
 mod treewriter;
 mod update_all;
+mod webengine;
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::desktop::{
     self as dsk, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path, sh_quote,
@@ -5541,6 +5542,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut dwm: Option<String> = None;
     let mut dicon: Option<String> = None;
     let mut dmime = String::new();
+    let mut dcategories = String::new();
     if let Some(d) = &desktop {
         let txt = match d.strip_prefix(&tree) {
             Ok(r) => read_desktop_file(&tree_fs, r)?,
@@ -5576,6 +5578,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 dicon = Some(v.trim().to_string());
             } else if let Some(v) = line.strip_prefix("MimeType=") {
                 dmime = v.to_string();
+            } else if let Some(v) = line.strip_prefix("Categories=") {
+                dcategories = v.to_string();
             }
         }
     }
@@ -5589,12 +5593,41 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     if starts_apprun && !exec_names_apprun {
         dexec_args.clear();
     }
-    // A converted Chromium browser runs its own sandbox for its pages (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
-    if chromium_browser(&nodes) {
+    // The web engine of the app and whether it keeps its own sandbox (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
+    let engine = webengine::find(&nodes, webengine::says_browser(&dcategories, &dmime));
+    let browser = engine == Some(webengine::App::Browser);
+    let own_sandbox = match engine {
+        // With a file of permissions the file decides.
+        _ if perms_ov.is_some() => false,
+        Some(webengine::App::Browser | webengine::App::Qt) => true,
+        Some(webengine::App::Electron) => {
+            match webengine::signs(&nodes, |p| tree_fs.open_regular(p))
+                .context("read the code of the app")?
+            {
+                webengine::Signs::Some => true,
+                webengine::Signs::None => {
+                    println!("convert: NOTE: Electron app whose code shows no page with a sandbox: its web pages have only the protection of Panpak");
+                    false
+                }
+                webengine::Signs::TooLarge => {
+                    println!("convert: NOTE: Electron app with too much code to look for the use of its sandbox: its web pages have only the protection of Panpak");
+                    false
+                }
+            }
+        }
+        Some(webengine::App::Embedded) => {
+            println!("convert: NOTE: the app carries a web engine (not a browser, nor Electron): its web pages have only the protection of Panpak");
+            false
+        }
+        None => false,
+    };
+    let mut had_no_sandbox = false;
+    if browser || own_sandbox {
         let before = dexec_args.len();
         dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
-        if dexec_args.len() != before {
-            println!("convert: NOTE: dropped --no-sandbox from Exec=: Chromium runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
+        had_no_sandbox = dexec_args.len() != before;
+        if had_no_sandbox {
+            println!("convert: NOTE: dropped --no-sandbox from Exec=: the app runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
         }
     }
     let mut entry = if let Some(e) = entry_ov {
@@ -5747,7 +5780,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
-        if chromium_browser(&nodes) && !declared.contains("inner_sandbox") {
+        if browser && !declared.contains("inner_sandbox") {
             eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
         }
         toml.push_str(&declared);
@@ -5756,9 +5789,26 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
         // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
-        if chromium_browser(&nodes) {
-            toml.push_str("inner_sandbox = \"chromium\"\n");
-            println!("convert: NOTE: Chromium browser found (chrome-sandbox, no Electron): it runs its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; panpak inspect shows if its AppRun turns it off");
+        if own_sandbox {
+            use panpak_core::inner_sandbox::Else;
+            let otherwise = match (browser, had_no_sandbox) {
+                (true, _) => Else::Ask,
+                (false, true) => Else::NoSandbox,
+                (false, false) => Else::AsItIs,
+            };
+            toml.push_str(&format!(
+                "inner_sandbox = \"chromium\"\ninner_sandbox_else = \"{}\"\n",
+                otherwise.name()
+            ));
+            println!(
+                "convert: NOTE: {} found: it can run its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; {}",
+                if browser { "web browser" } else { "app with web pages" },
+                if browser {
+                    "it is closed, and the person asked, when that sandbox does not come on"
+                } else {
+                    "where that sandbox cannot come on it starts as without it"
+                }
+            );
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
             toml.push_str(&format!(
@@ -6048,8 +6098,13 @@ fn toml_str(s: &str) -> String {
 /// The line of `doctor` for a converted Chromium browser (PANPAK-FORMAT.md §7.9): it runs its own sandbox with the shapes of the browsers.
 fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     let p = panpak_core::inner_sandbox::of(man)?;
+    let what = if panpak_core::inner_sandbox::goes_on(man) {
+        "app with web pages"
+    } else {
+        "Chromium browser"
+    };
     man.origin.is_some().then(|| format!(
-        "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
+        "NOTE own sandbox: {what} converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
         p.name
     ))
 }
@@ -6237,21 +6292,6 @@ fn check_image_index(
     treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
     img.limit_unpacking(n_bytes);
     Ok(paths)
-}
-
-/// A Chromium browser in the AppImage (PANPAK-FORMAT.md §7.9): a file `chrome-sandbox` (the helper of Chromium's own sandbox) that is not a link, and no
-/// Electron app (`resources/app.asar` or `resources/app`, which Electron apps carry next to their own `chrome-sandbox`). `paths` are the paths of the
-/// AppImage, each with whether it is a link. The author of the AppImage decides what it carries: an app that looks like a browser gets the shapes of the
-/// browsers and nothing more (THREAT-MODEL.md).
-fn chromium_browser(nodes: &[image::Node]) -> bool {
-    let electron = nodes
-        .iter()
-        .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
-    !electron
-        && nodes.iter().any(|n| {
-            matches!(n.kind, image::Kind::File { .. })
-                && n.path.file_name().is_some_and(|f| f == "chrome-sandbox")
-        })
 }
 
 /// The permissions of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9); `x11` and the personal folders follow.
@@ -13100,48 +13140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_chromium_browser_is_chrome_sandbox_without_an_electron_app_and_doctor_names_it() {
-        // (path, is a link): a regular file or a link.
-        let paths = |v: &[(&str, bool)]| -> Vec<image::Node> {
-            v.iter()
-                .map(|(p, l)| {
-                    let kind = if *l {
-                        image::Kind::Symlink(PathBuf::from("x"))
-                    } else {
-                        image::Kind::File { len: 1 }
-                    };
-                    image::Node::for_test(p, kind)
-                })
-                .collect()
-        };
-        // Thorium 138: usr/bin/chrome-sandbox.
-        assert!(chromium_browser(&paths(&[
-            ("usr/bin/chrome-sandbox", false),
-            ("usr/bin/thorium", false)
-        ])));
-        // An Electron app (Obsidian, Joplin): chrome-sandbox next to resources/app.asar, or resources/app.
-        assert!(!chromium_browser(&paths(&[
-            ("chrome-sandbox", false),
-            ("resources/app.asar", false)
-        ])));
-        assert!(!chromium_browser(&paths(&[
-            ("opt/x/chrome-sandbox", false),
-            ("opt/x/resources/app", false)
-        ])));
-        // A link named chrome-sandbox, a longer name, nothing.
-        assert!(!chromium_browser(&paths(&[(
-            "usr/bin/chrome-sandbox",
-            true
-        )])));
-        // A folder of that name is not the helper.
-        let mut dir = paths(&[("usr/bin/chrome-sandbox", false)]);
-        dir[0].kind = image::Kind::Dir;
-        assert!(!chromium_browser(&dir));
-        assert!(!chromium_browser(&paths(&[(
-            "usr/bin/chrome-sandbox2",
-            false
-        )])));
-        assert!(!chromium_browser(&paths(&[])));
+    fn doctor_names_a_converted_app_with_its_own_sandbox() {
         let m = |extra: &str| -> panpak_core::Manifest {
             toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n[permissions]\ninner_sandbox = \"chromium\"\n{extra}")).unwrap()
         };

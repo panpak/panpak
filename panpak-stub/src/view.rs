@@ -41,6 +41,9 @@ pub struct Job {
     /// connect to the sockets below it, so that a server that restarted, with a new socket, is reached again (PANPAK-FORMAT.md §9.1).
     #[serde(default)]
     pub sound_dir: Option<PathBuf>,
+    /// A converted app that starts also where its own sandbox cannot come on (`inner_sandbox::goes_on`): what the inner stub puts back when its test child fails.
+    #[serde(default)]
+    pub own_else: Option<OwnElse>,
     pub open: Option<JobOpen>,
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -50,6 +53,15 @@ pub struct Job {
     /// Wait for the proxy of the session bus first.
     #[serde(default)]
     pub dbus_wait: Option<DbusWait>,
+}
+
+/// The start of a converted app as its author made it, without the app's own sandbox (PANPAK-FORMAT.md §9.10).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct OwnElse {
+    /// Where `arg` goes: after the fixed arguments, before those of the person (Electron refuses a switch that follows an address).
+    pub at: usize,
+    pub arg: Option<String>,
+    pub env: Option<(String, String)>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -175,6 +187,19 @@ impl Job {
             env_set,
             env_remove,
         })
+    }
+
+    /// Start without the app's own sandbox: no profile (no shape, no right on `/proc`), and the start of the author.
+    pub fn leave_own_sandbox(&mut self, e: OwnElse) {
+        panpak_core::inner_sandbox::leave_out(&mut self.manifest);
+        if let Some(a) = e.arg {
+            self.args.insert(e.at.min(self.args.len()), a);
+        }
+        if let Some((k, v)) = e.env {
+            self.env_remove.retain(|r| *r != k);
+            self.env_set.retain(|(s, _)| *s != k);
+            self.env_set.push((k, v));
+        }
     }
 
     pub fn to_command(&self) -> Command {
@@ -1457,8 +1482,9 @@ pub fn run_bwrap<K>(
     let ended_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let closed = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     let verifier = own.as_ref().map(|o| {
-        let (profile, pid, ended_flag, closed) = (
+        let (profile, ask_when_off, pid, ended_flag, closed) = (
             o.profile,
+            o.ask_when_off,
             child.id() as i32,
             ended_flag.clone(),
             closed.clone(),
@@ -1466,7 +1492,14 @@ pub fn run_bwrap<K>(
         // Taken before the wait, so it names this child and no later process with the same number.
         let target = Target::of(pid);
         std::thread::spawn(move || {
-            verify_own_sandbox(profile, &target, OWN_SANDBOX_LIMIT, &ended_flag, &closed)
+            verify_own_sandbox(
+                profile,
+                ask_when_off,
+                &target,
+                OWN_SANDBOX_LIMIT,
+                &ended_flag,
+                &closed,
+            )
         })
     });
     if let Some(app) = &plan.watch_tmp {
@@ -1527,6 +1560,8 @@ pub fn run_bwrap<K>(
 /// protection was not on (the window, and maybe a start without protection).
 pub struct OwnSandbox {
     pub profile: &'static panpak_core::inner_sandbox::Profile,
+    /// A converted browser (`inner_sandbox::Else::Ask`): it is closed also when the app turned its own sandbox off.
+    pub ask_when_off: bool,
     pub not_on: Box<dyn FnOnce(&str)>,
 }
 
@@ -1582,6 +1617,7 @@ impl Target {
 /// into `closed`; a view that had already ended by itself is left as it is, with no reason, so no window follows.
 pub(crate) fn verify_own_sandbox(
     profile: &'static panpak_core::inner_sandbox::Profile,
+    ask_when_off: bool,
     target: &Target,
     limit: std::time::Duration,
     ended: &std::sync::atomic::AtomicBool,
@@ -1622,6 +1658,9 @@ pub(crate) fn verify_own_sandbox(
                 break Verdict::NotOn(format!("no page process came in {} ms", limit.as_millis()))
             }
             Verdict::Wait => since = None,
+            Verdict::OffByApp if ask_when_off => {
+                break Verdict::NotOn("the app turned its own sandbox off".into())
+            }
             v => break v,
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1787,6 +1826,23 @@ mod tests {
     use std::sync::{atomic::AtomicBool, Mutex};
     use std::time::Duration;
 
+    #[test]
+    fn a_job_without_the_sandbox_of_the_app_has_no_profile_and_the_start_of_the_author() {
+        let mut job: super::Job = toml::from_str(
+            "version = 1\ntree = \"/t\"\nrw = []\nro = []\nsockets = []\nallow_unfiltered = false\nprogram = \"/t/a\"\nargs = [\"x\", \"https://a\"]\nenv_set = [[\"A\", \"1\"]]\nenv_remove = [\"Q\", \"B\"]\n[manifest.app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[manifest.permissions]\ninner_sandbox = \"chromium\"\ninner_sandbox_else = \"no-sandbox\"\n",
+        )
+        .unwrap();
+        job.leave_own_sandbox(super::OwnElse {
+            at: 1,
+            arg: Some("--no-sandbox".into()),
+            env: Some(("Q".into(), "1".into())),
+        });
+        assert!(panpak_core::inner_sandbox::of(&job.manifest).is_none());
+        assert_eq!(job.args, ["x", "--no-sandbox", "https://a"]);
+        assert_eq!(job.env_remove, ["B"]);
+        assert!(job.env_set.contains(&("Q".into(), "1".into())));
+    }
+
     /// The closing of the view: a child whose app never makes a page is ended when the time runs out, with the reason; a view that ended by
     /// itself is left alone and gets no reason (so no window); a child already waited for is never signalled.
     #[test]
@@ -1801,6 +1857,7 @@ mod tests {
         let t0 = std::time::Instant::now();
         verify_own_sandbox(
             &CHROMIUM,
+            false,
             &target,
             Duration::from_millis(300),
             &ended,
@@ -1820,6 +1877,7 @@ mod tests {
         let (ended, closed) = (AtomicBool::new(true), Mutex::new(None));
         verify_own_sandbox(
             &CHROMIUM,
+            false,
             &Target::of(child.id() as i32),
             Duration::from_millis(300),
             &ended,
@@ -1837,6 +1895,7 @@ mod tests {
         let (ended, closed) = (AtomicBool::new(false), Mutex::new(None));
         verify_own_sandbox(
             &CHROMIUM,
+            false,
             &target,
             Duration::from_millis(100),
             &ended,
@@ -3666,6 +3725,7 @@ mod tests {
             x11_path: None,
             exec: vec![],
             sound_dir: None,
+            own_else: None,
             open: Some(JobOpen {
                 path: "/f".into(),
                 write: true,

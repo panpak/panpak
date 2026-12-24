@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`panpak convert` keeps the web page sandbox of more apps.** It knows a web engine from its own files, so a browser without `chrome-sandbox` starts, and an app with an engine inside (ONLYOFFICE) is no longer taken for a browser
+  and closed after 20 seconds. Electron apps whose code uses the sandbox, and apps with the web engine of Qt, get `inner_sandbox` too; where it cannot come on they start as before. A converted browser that turns its
+  own sandbox off is closed and the person is asked. The new key `permissions.inner_sandbox_else` says which rule an app follows; an older Panpak refuses such a package and asks to be updated.
 - **`panpak install-runtime` refuses a release of Panpak older than the installed one** (`PANPAK-E4001`), says both versions and installs nothing of it. An older release has a good signature too, so whoever
   serves the files could bring back a corrected fault. `--allow-downgrade` installs it.
 - `lru`, used by `panpak convert` for DwarFS images, goes from 0.14 to 0.19.2 (GHSA-rhfx-m35p-ff5j, low: the unsound code was never used by Panpak). Two crates less: a second `hashbrown` and `allocator-api2`.

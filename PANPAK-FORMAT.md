@@ -911,6 +911,15 @@ rest of the app and of the computer.", followed by the detail "To do this, the a
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
 
+**`permissions.inner_sandbox_else`** (string; a critical field). What a converted app does where its own sandbox does not come on. It is valid
+only with `[origin]` and `inner_sandbox`; a Reader MUST refuse it elsewhere, and any other value, as a malformed field.
+
+- `"ask"`: a browser. It is closed and the person is asked (§9.10), also when the app itself turned its sandbox off.
+- `"as-it-is"`: the app starts, and stays open, as without `inner_sandbox`.
+- `"no-sandbox"`: the same, and the start gets back the `--no-sandbox` that its author had put there and `convert` took away.
+
+It is not a permission and has no row of its own. Without it (a package built from source, or converted before the field) §9.10 holds as it is written for every app.
+
 ### 3.1.14 Outside the isolation [NORMATIVE]
 
 Five critical fields of `[permissions]` for programs that need more of the computer than an isolated app: a file manager, a system
@@ -2366,19 +2375,28 @@ here, so that they can go together with `convert`:
 - **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
   Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
   Qt whenever it carries the core, and the same lack is an error.
-- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` writes `inner_sandbox = "chromium"` when the AppImage carries a
-  Chromium browser: a regular file named `chrome-sandbox` (the helper of Chromium's own sandbox), and no Electron app, that is no path that
-  ends with `resources/app.asar` or `resources/app` (Electron apps carry their own `chrome-sandbox` next to it; Thorium 138 is a browser, and
-  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, read from their files, 2026-12-19). The app gets the shapes of the
-  browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
-  such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
-  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
-  drops it from the arguments of `Exec=` in every spelling that Chromium reads (`--no-sandbox`, `-no-sandbox`, with or without `=value`); an `AppRun` that passes it itself cannot be seen by a conversion in one
-  pass, and then `inspect` says "off, turned off by the app" (§9.10). With
-  `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
-  the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
-  start, `sandbox: false`), which a conversion in one pass cannot read; for an app that does, the key opens its shapes for nothing, and
-  `inspect` says "off, turned off by the app" (§9.10).
+- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` looks for a web engine in the AppImage and decides by what the app is.
+  The engine of Chromium is known from the files without which it does not run, all in one folder: `icudtl.dat`, a V8 snapshot
+  (`v8_context_snapshot.bin` or `snapshot_blob.bin`) and a `*_100_percent.pak`; an older one also from a regular file named `chrome-sandbox`. The engine
+  of Qt is known from `QtWebEngineProcess`.
+
+  | The app | `inner_sandbox` | `inner_sandbox_else` |
+  |---|---|---|
+  | a browser: its desktop file has the category `WebBrowser`, or opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
+  | Electron (a path that ends with `resources/app.asar` or `resources/app`), with a sign in its code | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
+  | the engine of Qt | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
+  | Electron with no sign, or the engine inside another program (CEF) | none | none |
+
+  A sign is a use of pages apart from the windows of the app, or a request of the sandbox: `webviewTag: true`, `<webview`, `createElement("webview")`,
+  `WebContentsView`, `BrowserView`, `sandbox: true`. `convert` looks for them, as text, in the `.asar` archives below `resources` or in the scripts below `resources/app`,
+  up to 512 MiB in all; code that is compressed or compiled, or longer, shows none. The signs are not a proof: one may be in code that
+  is never used, and an app without signs may use the sandbox. A browser that does not say so in its desktop file follows the rule of the other apps. When a new version of
+  the app has a sign that the old one had not, the permission is new and is asked as every other one; when the sign goes, so does the permission.
+
+  Where the permission is given, `convert` drops `--no-sandbox` from the arguments of `Exec=`, in every spelling that Chromium reads
+  (`--no-sandbox`, `-no-sandbox`, with or without `=value`), and `"no-sandbox"` says that it was there. An `AppRun` that passes it itself is not seen by a conversion. The
+  files and the texts are chosen by the author of the AppImage: an app that imitates another kind gets the same shapes (THREAT-MODEL.md).
+  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, and `convert` warns when the file does not declare `inner_sandbox` for one.
 - **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
   starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
   `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
@@ -2427,7 +2445,7 @@ here, so that they can go together with `convert`:
   read, and the program is never run to ask its version. A built package writes its version in `[app]` itself.
 - **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,
   `music`, `videos`, `download` in `xdg_dirs`, `rw`: never the whole home nor a hidden folder), `network`, `audio`, `notifications` and
-  `printing`, `x11` with the environment of "X11 and Wayland" below, and for a Chromium browser `inner_sandbox` (above); the window, the GPU
+  `printing`, `x11` with the environment of "X11 and Wayland" below, and for some apps with a web engine `inner_sandbox` (above); the window, the GPU
   and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
   work on files (a vault of Obsidian or Logseq, a project of Kdenlive or Shotcut) keep them in the personal folders; a file elsewhere is opened
   with the file dialog. With `--permissions` the file gives every permission: nothing of this list is added, nor `[launch.env]`, and
@@ -3410,6 +3428,11 @@ which a security module can take away after letting the namespace be made: under
 and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are refused, and so is `clone` with
 `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` (EPERM; measured on 24.04 and 26.04, decision 0010)).
 
+*Converted apps that go on without it.* An app whose `inner_sandbox_else` is `"as-it-is"` or `"no-sandbox"` (§3.1.13) is not refused and not asked in these cases, since the
+original file starts there: without the view, without the sandbox helper that Ubuntu needs, or when the test child fails, the runtime takes the permission out for that start (no shape, no
+right on `/proc`), and with `"no-sandbox"` adds that argument before those of the person. The verification below does not close it. Where the sandbox can come on, the runtime does not pass
+`QTWEBENGINE_DISABLE_SANDBOX` from the recorded environment of the start script (§7.5) to a converted app with `inner_sandbox_else`; a script that runs again at that start may still set it.
+
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.
 
@@ -3454,7 +3477,8 @@ the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the ut
 sandbox (`--type=utility`, started by the zygote; each MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
 that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox` (or `-no-sandbox`, alone or with `=value`); in a browser whose `cmdline` was split at the
-whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. `inspect` reads the same
+whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. Such an app is left open, except one with `inner_sandbox_else = "ask"`, for which
+it counts as "not on". `inspect` reads the same
 state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
 the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
 for its process title. It shows one line, and for two states a detail under it:

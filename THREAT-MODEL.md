@@ -1041,7 +1041,7 @@ Status of the project: pre-beta.
   AppImage starts, as the AppImage would, only after the person allowed it (a question on the terminal with No as the default, or `panpak
   allow`; `PANPAK-FORMAT.md` §7.9): it is shown at the level Not isolated with "No isolation", the list of what it cannot do is empty, and
   the technical lines say that the bus and the local sockets are not filtered. `doctor` says why the view is missing, that the local
-  sockets are not filtered, and which converted apps are allowed. A converted app with `inner_sandbox` or with programs under `/t`
+  sockets are not filtered, and which converted apps are allowed. A converted browser (`inner_sandbox` without a value of `inner_sandbox_else` that lets it go on, §3.1.13) or an app with programs under `/t`
   (`PANPAK-FORMAT.md` §7.4) does not start either, and cannot be allowed. The barrier is the consent, not `[origin]`: `pack` refuses `[origin]`, but a signer with
   a modified tool can write it, and gets the same start without isolation after the same question. What Landlock and the seccomp filter
   still do there is described here as a fact, not as a promise:
@@ -1220,6 +1220,11 @@ Status of the project: pre-beta.
   without its own sandbox when the person chooses so for that start. The runtime uses the sandbox helper where its files are installed and this
   account has an entry; where they are missing, the dialog of the system permission installs them. The dialog of Ubuntu 24.04 as shipped,
   where the view itself does not work, is not implemented yet: there this limit holds.
+  `convert` gives the key to browsers, to apps with the web engine of Qt and to the Electron apps whose code shows a use of the sandbox (`PANPAK-FORMAT.md` §7.9). The signs are texts in files that the
+  author chooses, so the key goes also to an app that only imitates them, or never uses the code where they are: it then has the rights above for nothing, and the row of `install` says that it has them.
+  A converted app that is no browser is never closed because its sandbox did not come on: its pages then have only Panpak's protection, as before the key, and where the runtime knows it at the start (no
+  view, no permission of the system, no user namespace) the rights of the key are not given either. A converted browser is closed and the person asked, also when it turned its sandbox off by itself. A browser that does not say so in its
+  desktop file is treated as the other apps.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
