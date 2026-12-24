@@ -118,7 +118,7 @@ const TEST_EXTRA: &[i64] = &[];
 // ---- descriptors over a socket -------------------------------------------------------------------------------------
 
 /// Send `bytes` with `fds` attached to the first of them. Returns how many bytes went.
-fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
+pub(crate) fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
     let iov = libc::iovec {
         iov_base: bytes.as_ptr() as *mut _,
         iov_len: bytes.len(),
@@ -161,7 +161,7 @@ fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<us
 }
 
 /// Read what is there into `buf`, taking every descriptor that comes with it. `Ok(0)` is the end of the connection.
-fn recv_with_fds(
+pub(crate) fn recv_with_fds(
     sock: RawFd,
     buf: &mut [u8],
     fds: &mut VecDeque<OwnedFd>,
@@ -1343,7 +1343,7 @@ pub fn main_router(args: &[String]) -> Result<()> {
     ctl.set_nonblocking(true)?;
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
-    confine()?;
+    confine(ALLOWED)?;
     let mut p = Process {
         router: Router::new(cfg),
         controls: HashMap::new(),
@@ -1380,9 +1380,9 @@ fn set_limit(resource: u32, value: u64) -> Result<()> {
 }
 
 /// Take every right away, then check that it is so, then limit the calls (as the receiver does). Landlock is required: a router that cannot
-/// confine itself does not run, and the app then has no bus.
+/// confine itself does not run, and the app then has no bus. `calls` are the system calls that stay (the sound filter has fewer).
 #[allow(clippy::unnecessary_cast)] // the RLIMIT_* constants are c_uint with glibc and c_int with musl
-fn confine() -> Result<()> {
+pub(crate) fn confine(calls: &[i64]) -> Result<()> {
     // SAFETY: prctl with integer arguments.
     ensure!(
         unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0,
@@ -1413,7 +1413,7 @@ fn confine() -> Result<()> {
         std::fs::File::open("/etc/passwd").is_err(),
         "router self-test: a file could be opened"
     );
-    let allowed: Vec<i64> = ALLOWED.iter().chain(TEST_EXTRA).copied().collect();
+    let allowed: Vec<i64> = calls.iter().chain(TEST_EXTRA).copied().collect();
     panpak_core::seccomp::install_allowlist(&allowed)?;
     Ok(())
 }

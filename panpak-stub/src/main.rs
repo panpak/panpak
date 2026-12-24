@@ -38,6 +38,7 @@ mod receiver;
 #[cfg(test)]
 mod seccomp_test;
 mod sharedtmp;
+mod soundfilter;
 #[cfg(test)]
 mod testutil;
 mod view;
@@ -1886,6 +1887,30 @@ fn spawn_sound_wait(rt: &Path) {
 
 /// The note for doctor and the notification: the app has no sound because the server of Panpak did not start.
 fn sound_late(note: &Path, why: &str, name: &str) {
+    tell_no_sound(note, why, name, panpak_core::messages::SOUND_LATE_BODY);
+}
+
+/// Starts the filter of this copy in front of the sound server. When it does not start, or ends before the app, the person is told and the app has no sound: it never sees
+/// the socket of the server or of the session.
+fn start_sound_filter(ctx: &ViewStart, f: &mut soundfilter::SoundFilter) {
+    let Some((server, rt)) = ctx.access.sound_dir.as_ref().zip(ctx.runtime_dir) else {
+        return;
+    };
+    let app = &ctx.man.app;
+    let note = panpak_core::soundserver::late_note(rt, &app.id);
+    let name = app.name.clone();
+    let tell = move |why: &str| {
+        eprintln!("panpak: the sound filter of the app is not there ({why}): the app has no sound");
+        tell_no_sound(&note, why, &name, panpak_core::messages::SOUND_FILTER_BODY);
+    };
+    let gone = tell.clone();
+    if let Err(e) = f.start(server.join("native"), move || gone("it ended")) {
+        tell(&panpak_core::err_text(&e));
+    }
+}
+
+/// The note for doctor and a notification: the app has no sound.
+fn tell_no_sound(note: &Path, why: &str, name: &str, body: &'static str) {
     use panpak_core::{i18n, messages};
     if let Err(e) = dbus_layer::write_note(note, why) {
         eprintln!("panpak: the note for doctor was not written: {e}");
@@ -1896,7 +1921,7 @@ fn sound_late(note: &Path, why: &str, name: &str) {
     )];
     panpak_core::chooserhost::notify(
         &i18n::fill(&i18n::tr(messages::SOUND_LATE_TITLE), &vals),
-        &i18n::fill(&i18n::tr(messages::SOUND_LATE_BODY), &vals),
+        &i18n::fill(&i18n::tr(body), &vals),
     );
 }
 
@@ -3588,6 +3613,10 @@ fn real_main() -> Result<()> {
     if args.get(1).map(|s| s.as_str()) == Some(busrouter::FLAG) {
         return busrouter::main_router(&args[2..]);
     }
+    // The filter in front of the sound server for one copy (see soundfilter.rs).
+    if args.get(1).map(|s| s.as_str()) == Some(soundfilter::FLAG) {
+        return soundfilter::main_filter();
+    }
     // The wait for a sound server that was not ready at a start (see `sound_server`).
     if args.get(1).map(|s| s.as_str()) == Some(SOUND_WAIT_FLAG) {
         return sound_wait_main(&args[2..]);
@@ -5033,13 +5062,18 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     }
     // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.2). Its
     // configuration and its pid file are in another folder, which the view does not show.
-    let sound_dir = ctx
-        .access
-        .sound_dir
-        .as_ref()
-        .zip(ctx.runtime_dir)
-        .map(|(d, rt)| (d.clone(), rt.join("pulse")));
-    if let Some((src, dest)) = &sound_dir {
+    // Where the server lets its clients load modules, or its version is not known, the folder of the filter of this copy is there instead.
+    let ours = ctx.access.sound_dir.as_ref().zip(ctx.runtime_dir);
+    let mut sound_filter = ours
+        .filter(|(d, _)| panpak_core::soundserver::needs_filter(&d.join("native")))
+        .map(|(_, rt)| panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id))
+        .map(|d| soundfilter::SoundFilter::new(d.join(format!("snd-{}", std::process::id()))));
+    let sound_dir = ours.map(|(d, rt)| {
+        let src = sound_filter.as_ref().map_or(d, |f| &f.dir);
+        (src.clone(), rt.join("pulse"))
+    });
+    // A folder of the filter that could not be made is not mounted: the app starts, without sound.
+    if let Some((src, dest)) = sound_dir.as_ref().filter(|(src, _)| src.is_dir()) {
         mounts.push(view::Mount::ro(src.clone(), dest.clone()));
     }
     // /tmp, /dev/shm and TMPDIR are shared by the copies of this app that run together, and by no other app. /tmp only in the
@@ -5288,6 +5322,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         l.wait_scope();
         stage("scope ready");
     }
+    if let Some(f) = sound_filter.as_mut() {
+        start_sound_filter(ctx, f);
+    }
     // The receiver of the open channel, started here so that it is in the scope of the app with the rest (§9.5).
     let opener_server = opener_server.and_then(|p| match p.spawn() {
         Ok(s) => Some(s),
@@ -5326,15 +5363,15 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         not_on: own_sandbox_not_on(ctx.man, watch.clone()),
     });
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
-    match (opener_server, shared, dbus, wayland) {
-        (None, None, None, None) if exit.is_none() && watch.is_none() && own.is_none() => {
+    match (opener_server, shared, dbus, wayland, sound_filter) {
+        (None, None, None, None, None) if exit.is_none() && watch.is_none() && own.is_none() => {
             match view::exec_bwrap(&plan)? {}
         }
-        (server, shared, dbus, wayland) => match view::run_bwrap(
+        (server, shared, dbus, wayland, sound) => match view::run_bwrap(
             &plan,
-            (server, shared, dbus, wayland),
+            (server, shared, dbus, wayland, sound),
             watch.is_some(),
-            move |(_, shared, _, _), clean, info, tail| {
+            move |(_, shared, _, _, _), clean, info, tail| {
                 if let Some((panpak, id)) = watch.as_ref() {
                     note_start_end(panpak, id, &root_name, info, tail);
                 }
@@ -5478,7 +5515,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
 /// (`<runtime>/panpak/<32 hex>`, `app_runtime_dir`), the longest are those of
 /// the D-Bus layer, made when the session has a bus that the app does not get whole: `/cups-<8 hex>/.cups.sock` with the permission `printing`, else
 /// `/proxy-<8 hex>/real` (the router, `/router-2.sock`, and the bus, `/dbus-<8 hex>/.bus` and `a11y`, are shorter); and `/wayland-<pid>`, made when the
-/// compositor's socket is there (a process id has at most 7 digits). The longest of those that this start makes, or `None`. The opener of addresses
+/// compositor's socket is there (a process id has at most 7 digits; the one of the sound filter, `/snd-<pid>/native`, is shorter than `/proxy-<8 hex>/real`). The longest of those that this start makes, or `None`. The opener of addresses
 /// (`/open.<pid>.sock`) is not counted: when its socket does not fit, only that channel is off (`open_channel`).
 fn longest_socket(
     runtime: &Path,

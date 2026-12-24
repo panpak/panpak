@@ -17,7 +17,7 @@ zstd = ["dep:zstd-safe"]
 
 [dependencies]
 bstr = { version = "1.12.0", default-features = false, features = ["std", "serde"] }
-lru = "0.14.0"
+lru = "0.19.2"
 positioned-io = { version = "0.3.4", default-features = false }
 serde = { version = "1.0.219", features = ["derive"] }
 sha2 = "0.10.9"

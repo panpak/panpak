@@ -453,6 +453,9 @@ jobs:
         run: |
           python3 tests/with_timeout.py 120 tests/trust_update.py
           python3 tests/with_timeout.py 120 tests/recovery_words.py
+      - name: The filter in front of the sound server (no module is loaded; bytes, descriptors, limits, the end)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/sound_filter.py
       - name: The SBOM (written by pack, signed through the manifest, the same bytes for the same tree, read from a package, an installed app and a URL by range)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/sbom.py
@@ -787,6 +790,7 @@ jobs:
           - fuzz_router
           - fuzz_chooser
           - fuzz_print
+          - fuzz_pulse
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
