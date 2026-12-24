@@ -278,7 +278,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     let args = view::bwrap_args(&plan);
     let mut inherit = vec![write_end.as_raw_fd(), job_fd.as_raw_fd()];
     inherit.extend(plan.systemd_run);
-    let mut cmd = panpak_core::bwrap_command()?;
+    let mut cmd = panpak_core::view_command(plan.own_sandbox)?;
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null());
     // SAFETY: only fcntl, which is async-signal-safe, between fork and exec.
     unsafe {

@@ -75,7 +75,7 @@ pub fn find(nodes: &[Node], says: Says) -> Option<App> {
         App::Browser
     } else if chromium && electron {
         App::Electron
-    } else if chromium && says.web_links {
+    } else if chromium && says.web_links && !cef {
         App::Browser
     } else if chromium && helper && !cef {
         App::Undeclared
@@ -252,7 +252,8 @@ mod tests {
             (nodes(&["usr/bin/chrome-sandbox"]), browser, App::Browser),
             (nodes(&["usr/bin/chrome-sandbox"]), none, App::Undeclared),
             (with(&[]), none, App::Embedded),
-            (cef, none, App::Embedded),
+            (cef.clone(), none, App::Embedded),
+            (cef, links, App::Embedded),
             (electron.clone(), none, App::Electron),
             (electron.clone(), links, App::Electron),
             (electron, browser, App::Browser),

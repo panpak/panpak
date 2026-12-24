@@ -1220,12 +1220,13 @@ Status of the project: pre-beta.
   without its own sandbox when the person chooses so for that start. The runtime uses the sandbox helper where its files are installed and this
   account has an entry; where they are missing, the dialog of the system permission installs them. The dialog of Ubuntu 24.04 as shipped,
   where the view itself does not work, is not implemented yet: there this limit holds.
-  `convert` gives the key to browsers, to apps with the web engine of Qt and to the Electron apps whose code shows a use of the sandbox (`PANPAK-FORMAT.md` §7.9). The signs are texts in files that the
+  `convert` gives the key to browsers, to apps with Chromium and its `chrome-sandbox` that do not say what they are, to apps with the web engine of Qt and to the Electron apps whose code shows a use of the sandbox (`PANPAK-FORMAT.md` §7.9). The signs are texts in files that the
   author chooses, so the key goes also to an app that only imitates them, or never uses the code where they are: it then has the rights above for nothing, and the row of `install` says that it has them.
   A converted app that is no browser is never closed because its sandbox did not come on: its pages then have only Panpak's protection, as before the key, and where the runtime knows it at the start (no
   view, no permission of the system, no user namespace) the rights of the key are not given either. A converted browser is closed and the person asked, also when it turned its sandbox off by itself. A browser that does not say so in its
   desktop file is treated as the other apps. A signer with a modified tool can write `[origin]` and leave out the closing: it gets no right that a package without `inner_sandbox`, or an app started with
-  `--no-sandbox`, does not have. An update that takes the closing away is asked as a new permission.
+  `--no-sandbox`, does not have. An update that keeps the key and takes the closing away is asked as a new permission; one that
+  takes the key away too (an app that no longer says that it is a browser and has no sign) is not, since the app loses rights: its pages then have only Panpak's protection.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.

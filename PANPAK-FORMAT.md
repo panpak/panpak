@@ -2382,7 +2382,7 @@ here, so that they can go together with `convert`:
 
   | The app | `inner_sandbox` | `inner_sandbox_else` |
   |---|---|---|
-  | a browser: its desktop file has the category `WebBrowser`; for Chromium by itself (no Electron, no Qt) also when it opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
+  | a browser: its desktop file has the category `WebBrowser`; for Chromium by itself (no Electron, no Qt, no `libcef.so`) also when it opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
   | Electron (a path that ends with `resources/app.asar` or `resources/app`), with a sign in its code | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
   | the engine of Qt, or Chromium with a `chrome-sandbox` in an app that does not say what it is | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
   | Electron with no sign, the engine inside another program (`libcef.so`), or without a `chrome-sandbox` | none | none |
