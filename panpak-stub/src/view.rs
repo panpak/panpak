@@ -1640,7 +1640,7 @@ pub(crate) fn verify_own_sandbox(
             }
             Ok(t) => match main_of(&t) {
                 Ok(None) => Verdict::Wait, // the inner stub has not become the app yet
-                Ok(Some(main)) => judge(profile, main, &t),
+                Ok(Some(main)) => off_is_not_on(judge(profile, main, &t), ask_when_off),
                 Err(n) => Verdict::NotOn(format!(
                     "{n} processes of the view could be the main process of the app"
                 )),
@@ -1658,9 +1658,6 @@ pub(crate) fn verify_own_sandbox(
                 break Verdict::NotOn(format!("no page process came in {} ms", limit.as_millis()))
             }
             Verdict::Wait => since = None,
-            Verdict::OffByApp if ask_when_off => {
-                break Verdict::NotOn("the app turned its own sandbox off".into())
-            }
             v => break v,
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1677,6 +1674,20 @@ pub(crate) fn verify_own_sandbox(
                 *c = Some(why);
             }
         }
+    }
+}
+
+/// A converted browser (`inner_sandbox::Else::Ask`) that turned its own sandbox off is not left open.
+fn off_is_not_on(
+    v: panpak_core::inner_sandbox::Verdict,
+    ask_when_off: bool,
+) -> panpak_core::inner_sandbox::Verdict {
+    use panpak_core::inner_sandbox::Verdict;
+    match v {
+        Verdict::OffByApp if ask_when_off => {
+            Verdict::NotOn("the app turned its own sandbox off".into())
+        }
+        v => v,
     }
 }
 
@@ -1825,6 +1836,20 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::sync::{atomic::AtomicBool, Mutex};
     use std::time::Duration;
+
+    #[test]
+    fn a_browser_that_turned_its_sandbox_off_is_not_on_and_another_app_is_left_open() {
+        use super::off_is_not_on;
+        use panpak_core::inner_sandbox::Verdict;
+        assert!(matches!(
+            off_is_not_on(Verdict::OffByApp, true),
+            Verdict::NotOn(_)
+        ));
+        assert_eq!(off_is_not_on(Verdict::OffByApp, false), Verdict::OffByApp);
+        for v in [Verdict::On, Verdict::Wait] {
+            assert_eq!(off_is_not_on(v.clone(), true), v);
+        }
+    }
 
     #[test]
     fn a_job_without_the_sandbox_of_the_app_has_no_profile_and_the_start_of_the_author() {

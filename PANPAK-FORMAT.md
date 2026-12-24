@@ -918,7 +918,7 @@ only with `[origin]` and `inner_sandbox`; a Reader MUST refuse it elsewhere, and
 - `"as-it-is"`: the app starts, and stays open, as without `inner_sandbox`.
 - `"no-sandbox"`: the same, and the start gets back the `--no-sandbox` that its author had put there and `convert` took away.
 
-It is not a permission and has no row of its own. Without it (a package built from source, or converted before the field) §9.10 holds as it is written for every app.
+It has no row of its own. An update from an app that is closed when its sandbox does not come on to one that stays open MUST count as a new `inner_sandbox`. Without it (a package built from source, or converted before the field) §9.10 holds as it is written for every app.
 
 ### 3.1.14 Outside the isolation [NORMATIVE]
 
@@ -2085,7 +2085,7 @@ record starts they get the runtime's library path, which has every library of th
 (a library of the system that the script's value would find first is not compared).
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
-of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree), to the identity of the entry
+of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree) and whether the app has its own sandbox at that start (§9.10), to the identity of the entry
 script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key gives a new probe (an update has a new
 root). Two kinds of failure are kept apart:
 - a refusal of what the script did (the rules above, the libraries, a probe with the start mark that wrote no frame or a damaged one) is kept with its
@@ -2382,13 +2382,13 @@ here, so that they can go together with `convert`:
 
   | The app | `inner_sandbox` | `inner_sandbox_else` |
   |---|---|---|
-  | a browser: its desktop file has the category `WebBrowser`, or opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
+  | a browser: its desktop file has the category `WebBrowser`; for Chromium by itself (no Electron, no Qt) also when it opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
   | Electron (a path that ends with `resources/app.asar` or `resources/app`), with a sign in its code | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
-  | the engine of Qt | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
-  | Electron with no sign, or the engine inside another program (CEF) | none | none |
+  | the engine of Qt, or Chromium with a `chrome-sandbox` in an app that does not say what it is | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
+  | Electron with no sign, the engine inside another program (`libcef.so`), or without a `chrome-sandbox` | none | none |
 
   A sign is a use of pages apart from the windows of the app, or a request of the sandbox: `webviewTag: true`, `<webview`, `createElement("webview")`,
-  `WebContentsView`, `BrowserView`, `sandbox: true`. `convert` looks for them, as text, in the `.asar` archives below `resources` or in the scripts below `resources/app`,
+  `WebContentsView`, `BrowserView`, `sandbox: true`. `convert` looks for them, as text, in the `.asar` archives below `resources` (not those of Electron itself) or in the scripts below `resources/app`,
   up to 512 MiB in all; code that is compressed or compiled, or longer, shows none. The signs are not a proof: one may be in code that
   is never used, and an app without signs may use the sandbox. A browser that does not say so in its desktop file follows the rule of the other apps. When a new version of
   the app has a sign that the old one had not, the permission is new and is asked as every other one; when the sign goes, so does the permission.
@@ -2396,7 +2396,7 @@ here, so that they can go together with `convert`:
   Where the permission is given, `convert` drops `--no-sandbox` from the arguments of `Exec=`, in every spelling that Chromium reads
   (`--no-sandbox`, `-no-sandbox`, with or without `=value`), and `"no-sandbox"` says that it was there. An `AppRun` that passes it itself is not seen by a conversion. The
   files and the texts are chosen by the author of the AppImage: an app that imitates another kind gets the same shapes (THREAT-MODEL.md).
-  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, and `convert` warns when the file does not declare `inner_sandbox` for one.
+  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, which without its sandbox does not start, and `convert` warns when the file does not declare `inner_sandbox` for one.
 - **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
   starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
   `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
@@ -2506,7 +2506,7 @@ here, so that they can go together with `convert`:
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
   original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
-  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). The programs under `/t` are
+  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and does not go on without it (`inner_sandbox_else`, §3.1.13), and one with programs under `/t` (below). The programs under `/t` are
   counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
   shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
   isolation, like the AppImage it comes from. You will be asked at its first start." (without the last sentence once the person allowed it) at the level Not isolated, the first line "No isolation:
@@ -2739,9 +2739,9 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
    isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
    do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
-   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
+   (§9.10) that does not go on without it (§3.1.13), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
    docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs a package without it,
-   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` or with programs
+   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` that does not go on without it or with programs
    under `/t`, which it refuses as above (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
    `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
    isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
@@ -3416,7 +3416,7 @@ namespaces of its test child and the processes that the verification checks, and
 is a new profile. The decision, its measures
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
-*The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
+*The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2), except a converted app that goes on without its own sandbox (*Converted apps that go on without it*, below): without it the permission opens nothing, and
 the filter and the Landlock rules would be those of every app. It also does not start where the view cannot give the app's sandbox what it
 needs: on Ubuntu 24.04 and later (the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns
 = 1`) without the sandbox helper and its profiles (below). There the user namespace is made, but the capabilities in it are refused. In both
@@ -3511,7 +3511,7 @@ does not start: a window says "Web page protection for {name} is not active. To 
 `--no-sandbox` and with the filter and the Landlock rules of an app without `inner_sandbox` (no shape, no right to write `/proc`; the view
 stays whole and the app gets nothing more). The terminal says "{name} started without its web page protection, for this start only." The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
-`sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
+`sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing; a converted browser (`"ask"`) is closed and asked as here.
 
 *Ubuntu.* The way is the same code as on every system, with one program in front of bubblewrap. Panpak's system package installs the
 sandbox helper, `/usr/libexec/panpak/sandbox-helper` (the program `panpak-sandbox-helper` of the build), and the AppArmor profiles of

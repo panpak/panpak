@@ -1333,8 +1333,18 @@ fn a_conversion_keeps_the_sandbox_of_the_apps_that_use_it() {
         ),
         (
             "an engine inside another program",
-            engine(&with("opt/web/chrome-sandbox", b"x"), ""),
+            engine(&with("opt/web/libcef.so", b"x"), ""),
             None,
+        ),
+        (
+            "a browser that does not say so",
+            engine(&with("opt/web/chrome-sandbox", b"x"), ""),
+            Some("no-sandbox"),
+        ),
+        (
+            "a browser made with Electron",
+            engine(&with("opt/web/resources/app.asar", b"x"), browser),
+            Some("ask"),
         ),
         (
             "Qt",

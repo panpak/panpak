@@ -5594,12 +5594,12 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         dexec_args.clear();
     }
     // The web engine of the app and whether it keeps its own sandbox (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
-    let engine = webengine::find(&nodes, webengine::says_browser(&dcategories, &dmime));
+    let engine = webengine::find(&nodes, webengine::says(&dcategories, &dmime));
     let browser = engine == Some(webengine::App::Browser);
     let own_sandbox = match engine {
         // With a file of permissions the file decides.
         _ if perms_ov.is_some() => false,
-        Some(webengine::App::Browser | webengine::App::Qt) => true,
+        Some(webengine::App::Browser | webengine::App::Undeclared | webengine::App::Qt) => true,
         Some(webengine::App::Electron) => {
             match webengine::signs(&nodes, |p| tree_fs.open_regular(p))
                 .context("read the code of the app")?

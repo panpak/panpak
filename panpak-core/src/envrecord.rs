@@ -879,14 +879,18 @@ impl Key {
     }
 }
 
-/// The BLAKE3 hash of the part of the manifest that a start uses: the entry, `[launch]` and `[env]`.
+/// The BLAKE3 hash of the part of the manifest that a start uses: the entry, `[launch]` and `[env]`, and whether the app has its own sandbox at this start (it is taken
+/// out of the manifest where it cannot come on: a script may ask whether a user namespace can be made and add `--no-sandbox`).
 pub fn manifest_part(man: &crate::Manifest) -> String {
-    let text = format!(
+    let mut text = format!(
         "{:?}\n{:?}\n{:?}",
         man.app.entry,
         man.launch.as_ref().map(|l| (&l.args, &l.env)),
         man.env
     );
+    if let Some(p) = crate::inner_sandbox::of(man) {
+        text.push_str(&format!("\nown sandbox: {}", p.name));
+    }
     crate::hex(blake3::hash(text.as_bytes()).as_bytes())
 }
 
@@ -1214,6 +1218,11 @@ mod tests {
         assert_eq!(a, manifest_part(&base("")));
         assert_ne!(a, manifest_part(&base("[launch]\nargs = [\"--x\"]\n")));
         assert_ne!(a, manifest_part(&base("[env]\nFOO = \"bar\"\n")));
+        // With the app's own sandbox, and at a start where it was taken out: two records.
+        let mut own = base("[permissions]\ninner_sandbox = \"chromium\"\n");
+        assert_ne!(a, manifest_part(&own));
+        crate::inner_sandbox::leave_out(&mut own);
+        assert_eq!(a, manifest_part(&own));
     }
 
     #[test]

@@ -4136,17 +4136,7 @@ fn real_main() -> Result<()> {
     }
     // A converted app that keeps its own sandbox: its start script does not turn it off (PANPAK-FORMAT.md §9.10). A script that runs again at this start (no
     // record of its environment) still can.
-    let mut qt_off = None;
-    if panpak_core::inner_sandbox::otherwise(&man).is_some() {
-        qt_off = cmd
-            .get_envs()
-            .find(|(k, _)| *k == QT_SANDBOX_OFF)
-            .and_then(|(_, v)| v.map(|v| v.to_os_string()))
-            .or_else(|| std::env::var_os(QT_SANDBOX_OFF))
-            .and_then(|v| v.into_string().ok())
-            .map(|v| (QT_SANDBOX_OFF.to_string(), v));
-        cmd.env_remove(QT_SANDBOX_OFF);
-    }
+    let qt_off = take_qt_switch(&man, &mut cmd);
     // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
     if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
@@ -4730,6 +4720,25 @@ fn author_switch(man: &panpak_core::Manifest) -> Option<&'static str> {
     (otherwise(man) == Some(Else::NoSandbox))
         .then(|| of(man).map(|p| p.pages.off))
         .flatten()
+}
+
+/// Takes `QT_SANDBOX_OFF` out of the environment of a converted app that has its own sandbox at this start, and returns it.
+fn take_qt_switch(man: &panpak_core::Manifest, cmd: &mut Command) -> Option<(String, String)> {
+    panpak_core::inner_sandbox::otherwise(man)?;
+    let set = cmd.get_envs().find(|(k, _)| *k == QT_SANDBOX_OFF);
+    let value = match set {
+        Some((_, v)) => v.map(|v| v.to_os_string()),
+        None => std::env::var_os(QT_SANDBOX_OFF),
+    };
+    cmd.env_remove(QT_SANDBOX_OFF);
+    Some((QT_SANDBOX_OFF.to_string(), value?.into_string().ok()?))
+}
+
+/// The profile that the outer stub verifies. An app that goes on without its own sandbox is never closed, so it is not verified.
+fn verified_profile(
+    man: &panpak_core::Manifest,
+) -> Option<&'static panpak_core::inner_sandbox::Profile> {
+    panpak_core::inner_sandbox::of(man).filter(|_| !panpak_core::inner_sandbox::goes_on(man))
 }
 
 /// What the inner stub puts back when no user namespace can be made in the view: the start of the author. `person_args`: how many arguments at the end
@@ -5435,10 +5444,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .unwrap_or_default();
     let exit_lock = ctx.early_lock.and_then(|f| f.try_clone().ok());
     // An app with its own sandbox: the outer stub stays to verify it (PANPAK-FORMAT.md §9.10).
-    // One that goes on without it is not closed, so it is not verified.
-    let own = panpak_core::inner_sandbox::of(ctx.man)
-        .filter(|_| !panpak_core::inner_sandbox::goes_on(ctx.man));
-    let own = own.map(|profile| view::OwnSandbox {
+    let own = verified_profile(ctx.man).map(|profile| view::OwnSandbox {
         profile,
         ask_when_off: panpak_core::inner_sandbox::otherwise(ctx.man)
             == Some(panpak_core::inner_sandbox::Else::Ask),
@@ -5832,7 +5838,9 @@ fn run_inner(fd: i32) -> Result<()> {
         stage("inner: bus layer ready");
     }
     // Before Landlock, whose rules depend on the profile.
+    let mut tested = false;
     if let Some(e) = job.own_else.take() {
+        tested = true;
         let probe = panpak_core::inner_sandbox::of(&job.manifest).map(|p| p.probe);
         if probe.is_some_and(|p| !panpak_core::inner_sandbox::test_child(p)) {
             job.leave_own_sandbox(e);
@@ -5885,7 +5893,7 @@ fn run_inner(fd: i32) -> Result<()> {
     // failure is a permission of the system, and the person is told as for a package that needs the view.
     let profile = panpak_core::inner_sandbox::of(&job.manifest);
     if let Some(p) = profile {
-        if !panpak_core::inner_sandbox::test_child(p.probe) {
+        if !tested && !panpak_core::inner_sandbox::test_child(p.probe) {
             return Err(needs_view(&job.manifest));
         }
         stage("inner: a user namespace can be made in the view");
@@ -6283,6 +6291,26 @@ mod tests {
             assert_eq!((e.at, e.arg.as_deref()), (2, arg));
             assert_eq!(e.env, Some(("Q".into(), "1".into())));
         }
+        // Qt: the variable of the start script goes away only where the app has its sandbox.
+        let mut left_out = of("as-it-is");
+        panpak_core::inner_sandbox::leave_out(&mut left_out);
+        let set = |m: &panpak_core::Manifest| {
+            let mut c = Command::new("x");
+            c.env(QT_SANDBOX_OFF, "1");
+            let taken = take_qt_switch(m, &mut c);
+            let kept = c
+                .get_envs()
+                .any(|(k, v)| k == QT_SANDBOX_OFF && v.is_some());
+            (taken.is_some(), kept)
+        };
+        assert_eq!(set(&of("as-it-is")), (true, false));
+        assert_eq!(set(&left_out), (false, true));
+        // Only a browser is verified, and so closed.
+        assert!(
+            verified_profile(&of("as-it-is")).is_none()
+                && verified_profile(&of("no-sandbox")).is_none()
+        );
+        assert!(verified_profile(&of("ask")).is_some());
         // A browser never goes on by itself.
         let mut m = of("ask");
         assert!(own_sandbox_without_view_refused(&m, false).is_err());

@@ -13,18 +13,40 @@ use std::path::{Path, PathBuf};
 pub enum App {
     /// It opens the web: its pages are protected, or the person is asked at that start.
     Browser,
+    /// Chromium with the helper of its sandbox, in an app that does not say what it is.
+    Undeclared,
     /// Electron: whether its windows use the sandbox is in its code.
     Electron,
     /// The web engine of Qt.
     Qt,
-    /// The engine inside another program (CEF: ONLYOFFICE). It chooses by itself, and what is known turns the sandbox off.
+    /// The engine inside another program (CEF: ONLYOFFICE), or without the helper. It chooses by itself, and what is known turns the sandbox off.
     Embedded,
 }
 
-/// What the AppImage carries, if it is a web engine. `browser`: its desktop file says that it is one (`says_browser`).
-pub fn find(nodes: &[Node], browser: bool) -> Option<App> {
+/// What the desktop file of an app says of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Says {
+    /// The category `WebBrowser`.
+    pub browser: bool,
+    /// It opens web addresses. Apps that only take links from others say so too: it is enough only for Chromium by itself.
+    pub web_links: bool,
+}
+
+pub fn says(categories: &str, mime_types: &str) -> Says {
+    let has = |list: &str, what: &[&str]| list.split(';').any(|w| what.contains(&w.trim()));
+    Says {
+        browser: has(categories, &["WebBrowser"]),
+        web_links: has(
+            mime_types,
+            &["x-scheme-handler/http", "x-scheme-handler/https"],
+        ),
+    }
+}
+
+/// What the AppImage carries, if it is a web engine.
+pub fn find(nodes: &[Node], says: Says) -> Option<App> {
     let mut files: BTreeMap<&Path, u8> = BTreeMap::new();
-    let (mut qt, mut helper) = (false, false);
+    let (mut qt, mut helper, mut cef) = (false, false, false);
     for n in nodes.iter().filter(|n| matches!(n.kind, Kind::File { .. })) {
         let (Some(dir), Some(name)) =
             (n.path.parent(), n.path.file_name().and_then(|f| f.to_str()))
@@ -33,6 +55,7 @@ pub fn find(nodes: &[Node], browser: bool) -> Option<App> {
         };
         qt |= name == "QtWebEngineProcess";
         helper |= name == "chrome-sandbox";
+        cef |= name == "libcef.so";
         // The data without which the engine does not run, all in one folder.
         let bit = match name {
             "icudtl.dat" => 1,
@@ -46,23 +69,21 @@ pub fn find(nodes: &[Node], browser: bool) -> Option<App> {
     let electron = nodes
         .iter()
         .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
-    match (chromium, qt) {
-        (true, _) if electron => Some(App::Electron),
-        (true, _) | (_, true) if browser => Some(App::Browser),
-        (true, _) => Some(App::Embedded),
-        (false, true) => Some(App::Qt),
-        (false, false) => None,
-    }
-}
-
-/// Whether the desktop file of an app says that it is a browser: its category, or that it opens web addresses.
-pub fn says_browser(categories: &str, mime_types: &str) -> bool {
-    let has = |list: &str, what: &[&str]| list.split(';').any(|w| what.contains(&w.trim()));
-    has(categories, &["WebBrowser"])
-        || has(
-            mime_types,
-            &["x-scheme-handler/http", "x-scheme-handler/https"],
-        )
+    Some(if !chromium && !qt {
+        return None;
+    } else if says.browser {
+        App::Browser
+    } else if chromium && electron {
+        App::Electron
+    } else if chromium && says.web_links {
+        App::Browser
+    } else if chromium && helper && !cef {
+        App::Undeclared
+    } else if chromium {
+        App::Embedded
+    } else {
+        App::Qt
+    })
 }
 
 /// The most that is read of the code of an app, in all.
@@ -91,6 +112,12 @@ fn code(nodes: &[Node]) -> Vec<(&PathBuf, u64)> {
         .filter(|(p, _)| {
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
             let parts: Vec<_> = p.iter().collect();
+            // Electron's own, the same in every app.
+            if p.file_name()
+                .is_some_and(|f| f == "default_app.asar" || f == "electron.asar")
+            {
+                return false;
+            }
             match ext {
                 "asar" => parts.iter().any(|c| *c == "resources"),
                 "js" | "cjs" | "mjs" => parts
@@ -125,10 +152,11 @@ pub fn signs<R: Read>(
                     n => have += n,
                 }
             }
-            if has_sign(&buf[..have]) {
+            let last = have < buf.len();
+            if has_sign(&buf[..have], kept == 0, last) {
                 return Ok(Signs::Some);
             }
-            if have < buf.len() {
+            if last {
                 break;
             }
             buf.copy_within(have - OVERLAP..have, 0);
@@ -138,36 +166,43 @@ pub fn signs<R: Read>(
     Ok(Signs::None)
 }
 
-fn has_sign(b: &[u8]) -> bool {
+/// `first` and `last`: whether the piece begins and ends the file. A word that touches another edge is left to the piece that has it whole.
+fn has_sign(b: &[u8], first: bool, last: bool) -> bool {
     let any = |what: &str| memmem::find(b, what.as_bytes()).is_some();
     any("<webview")
         || any("createElement(\"webview\"")
         || any("createElement('webview'")
         || any("WebContentsView")
-        || memmem::find_iter(b, "BrowserView").any(|i| ends_word(b, i + 11))
-        || memmem::find_iter(b, "webviewTag").any(|i| is_true(&b[i + 10..]))
-        || memmem::find_iter(b, "sandbox").any(|i| starts_key(b, i) && is_true(&b[i + 7..]))
+        || memmem::find_iter(b, "BrowserView")
+            .any(|i| starts_word(b, i, first) && ends_word(b, i + 11, last))
+        || memmem::find_iter(b, "webviewTag").any(|i| is_true(&b[i + 10..], last))
+        || memmem::find_iter(b, "sandbox")
+            .any(|i| starts_key(b, i, first) && is_true(&b[i + 7..], last))
 }
 
 fn word(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
 }
 
-fn ends_word(b: &[u8], at: usize) -> bool {
-    !b.get(at).is_some_and(|c| word(*c))
+fn starts_word(b: &[u8], i: usize, first: bool) -> bool {
+    i.checked_sub(1).map_or(first, |j| !word(b[j]))
+}
+
+fn ends_word(b: &[u8], at: usize, last: bool) -> bool {
+    b.get(at).map_or(last, |c| !word(*c))
 }
 
 /// A key of an object that begins at `i` (after a quote or not), not the end of a longer name nor a member (`x.sandbox`).
-fn starts_key(b: &[u8], i: usize) -> bool {
-    let before = match i.checked_sub(1).map(|j| b[j]) {
-        Some(b'"' | b'\'') => i.checked_sub(2).map(|j| b[j]),
-        c => c,
+fn starts_key(b: &[u8], i: usize, first: bool) -> bool {
+    let i = match i.checked_sub(1).map(|j| b[j]) {
+        Some(b'"' | b'\'') => i - 1,
+        _ => i,
     };
-    !before.is_some_and(|c| word(c) || c == b'.')
+    starts_word(b, i, first) && (i == 0 || b[i - 1] != b'.')
 }
 
 /// `: true` or `:!0` after the name of a key.
-fn is_true(rest: &[u8]) -> bool {
+fn is_true(rest: &[u8], last: bool) -> bool {
     let rest = rest
         .strip_prefix(b"\"")
         .or(rest.strip_prefix(b"'"))
@@ -176,7 +211,7 @@ fn is_true(rest: &[u8]) -> bool {
         return false;
     };
     let v = v.trim_ascii_start();
-    v.starts_with(b"!0") && ends_word(v, 2) || v.starts_with(b"true") && ends_word(v, 4)
+    v.starts_with(b"!0") && ends_word(v, 2, last) || v.starts_with(b"true") && ends_word(v, 4, last)
 }
 
 #[cfg(test)]
@@ -199,56 +234,52 @@ mod tests {
     #[test]
     fn the_engine_is_known_from_its_data_and_the_app_from_what_it_says() {
         let with = |more: &[&str]| nodes(&[&ENGINE[..], more].concat());
-        // ungoogled-chromium 159 has no `chrome-sandbox`.
-        assert_eq!(find(&with(&[]), true), Some(App::Browser));
+        let none = Says::default();
+        let browser = says("Network;WebBrowser;", "");
+        let links = says("Network;", "text/html; x-scheme-handler/https;");
+        assert!(browser.browser && !browser.web_links && links.web_links && !links.browser);
         assert_eq!(
-            find(&with(&["opt/x/libcef.so"]), false),
-            Some(App::Embedded)
+            says("Game;NotAWebBrowser;", "x-scheme-handler/heroic;"),
+            none
         );
-        let electron = with(&["opt/x/resources/app.asar"]);
-        assert_eq!(find(&electron, false), Some(App::Electron));
-        assert_eq!(
-            find(&electron, true),
-            Some(App::Electron),
-            "its code decides"
-        );
-        assert_eq!(
-            find(&nodes(&["usr/bin/chrome-sandbox"]), true),
-            Some(App::Browser),
-            "an older engine, by its helper"
-        );
+        let electron = with(&["opt/x/chrome-sandbox", "opt/x/resources/app.asar"]);
+        let cef = with(&["opt/x/chrome-sandbox", "opt/x/libcef.so"]);
         let qt = nodes(&["usr/libexec/QtWebEngineProcess"]);
-        assert_eq!(find(&qt, false), Some(App::Qt));
-        assert_eq!(find(&qt, true), Some(App::Browser));
+        for (n, s, want) in [
+            // ungoogled-chromium 159 has no `chrome-sandbox`; an older engine is known by it.
+            (with(&[]), browser, App::Browser),
+            (with(&[]), links, App::Browser),
+            (nodes(&["usr/bin/chrome-sandbox"]), browser, App::Browser),
+            (nodes(&["usr/bin/chrome-sandbox"]), none, App::Undeclared),
+            (with(&[]), none, App::Embedded),
+            (cef, none, App::Embedded),
+            (electron.clone(), none, App::Electron),
+            (electron.clone(), links, App::Electron),
+            (electron, browser, App::Browser),
+            (qt.clone(), none, App::Qt),
+            (qt.clone(), links, App::Qt),
+            (qt, browser, App::Browser),
+        ] {
+            assert_eq!(find(&n, s), Some(want), "{n:?} {s:?}");
+        }
         // Part of the data, or the data in different folders, is no engine; nor is a link or a folder with the name.
         for i in 0..3 {
             let mut some = ENGINE.to_vec();
             some.remove(i);
-            assert_eq!(find(&nodes(&some), true), None);
+            assert_eq!(find(&nodes(&some), browser), None);
         }
         assert_eq!(
             find(
                 &nodes(&["a/icudtl.dat", "b/snapshot_blob.bin", "c/x_100_percent.pak"]),
-                true
+                browser
             ),
             None
         );
         for kind in [Kind::Symlink("x".into()), Kind::Dir] {
             let n = vec![Node::for_test("usr/bin/chrome-sandbox", kind)];
-            assert_eq!(find(&n, true), None);
+            assert_eq!(find(&n, browser), None);
         }
-        assert_eq!(find(&nodes(&["usr/bin/chrome-sandbox2"]), true), None);
-    }
-
-    #[test]
-    fn a_browser_says_so_in_its_desktop_file() {
-        assert!(says_browser("Network;WebBrowser;", ""));
-        assert!(says_browser("", "text/html; x-scheme-handler/https;"));
-        assert!(!says_browser(
-            "Network;InstantMessaging;",
-            "x-scheme-handler/heroic;"
-        ));
-        assert!(!says_browser("Game;NotAWebBrowser;", ""));
+        assert_eq!(find(&nodes(&["usr/bin/chrome-sandbox2"]), browser), None);
     }
 
     fn look(code: &[u8]) -> Signs {
@@ -301,6 +332,20 @@ mod tests {
             b.extend_from_slice(b"{ 'sandbox' : true }");
             b.resize(at + PIECE, b' ');
             assert_eq!(look(&b), Signs::Some, "{at}");
+            // What is no sign stays none when it is cut in the middle, or where the next piece begins.
+            for no in [
+                "BrowserViewport",
+                "MyBrowserView",
+                "{sandbox:trueish}",
+                "e.sandbox:!0",
+            ] {
+                for before in [at, at - OVERLAP] {
+                    let mut b = vec![b' '; before];
+                    b.extend_from_slice(no.as_bytes());
+                    b.resize(at + PIECE, b' ');
+                    assert_eq!(look(&b), Signs::None, "{before} {no}");
+                }
+            }
         }
         let n = vec![Node::for_test(
             "resources/app.asar",
@@ -310,6 +355,17 @@ mod tests {
             panic!("nothing is opened")
         });
         assert_eq!(r.unwrap(), Signs::TooLarge);
+        // The limit is for all the files together.
+        let half = |p| {
+            Node::for_test(
+                p,
+                Kind::File {
+                    len: MAX_CODE / 2 + 1,
+                },
+            )
+        };
+        let n = [half("resources/a.asar"), half("resources/b.asar")];
+        assert_eq!(signs(&n, |_| Ok(&b""[..])).unwrap(), Signs::TooLarge);
     }
 
     #[test]
@@ -320,6 +376,7 @@ mod tests {
             "bin/resources/app/out/main.js",
             "bin/resources/app/package.json",
             "usr/share/doc/a.js",
+            "opt/x/resources/default_app.asar",
             "app.asar",
         ]);
         let mut read = Vec::new();

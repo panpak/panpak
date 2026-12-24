@@ -18,7 +18,8 @@ original file (principle 3 of `docs/PRINCIPLES.md`).
 
 **The view is the normal way, everywhere. Without it, one rule on every system:** a package that is not converted (built, or packed by
 hand) and an app with `inner_sandbox` do not start (`PANPAK-E2009`); a package whose signed manifest has `[origin]` starts, at the level
-Not isolated, only after the person allowed it (PANPAK-FORMAT.md §7.9).
+Not isolated, only after the person allowed it (PANPAK-FORMAT.md §7.9). *Since 2026-12-24* a converted app with `inner_sandbox` that is no browser
+starts there too, without its own sandbox and after the same yes (PANPAK-FORMAT.md §3.1.13).
 
 **One concept of Not isolated.** A converted app without the view is shown and asked like an app with `host = "always"` (decision 0012):
 the same level, the first line "No isolation", a question with No as the default answer. The consent is kept per app, holds while the
