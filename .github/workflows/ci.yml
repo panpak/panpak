@@ -922,6 +922,7 @@ jobs:
           ./tests/ci-gate-test.sh
           python3 -I tests/check_skips.py --self-test
           python3 -I tests/ci-workflow-test.py
+          python3 -I tests/no_app_names.py --self-test
       - name: Cache the cargo-deny binary
         timeout-minutes: 5
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
