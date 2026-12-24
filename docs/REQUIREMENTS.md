@@ -14,8 +14,9 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `panpak build` puts it in the package and installs nothing. Nothing is
   installed as root.
 
-- **Architecture:** x86-64 Linux. The runtime is a static musl binary built for `x86_64-unknown-linux-musl`; other
-  architectures are not supported yet.
+- **Architecture:** x86-64 Linux only. The runtime is a static musl binary built for `x86_64-unknown-linux-musl`. ARM (`aarch64`) is **not
+  verified**: nothing was built, tested or measured there, no release is made for it, and the lists of system calls of the processes that
+  stand beside an app (the router of the bus, the filter of the sound) are written for x86-64 alone. The format and the code name `aarch64` in some places; that is preparation, not support.
 - **Kernel, with Landlock enabled** (`landlock` among the active security modules). Linux 5.13 is the minimum (Landlock 1,
   file rules): below it the runtime refuses to start an app. Later versions add rules, and the runtime uses what the kernel has:
   - Linux 6.7 (Landlock 4): TCP port rules. Without them an app that asks for no network can only be started with `--network-unfiltered`, and an

@@ -847,7 +847,7 @@ refuses the package. Every key is optional. `panpak pack` writes `arch`, `glibc`
 
 | Key | Value | Written by | Met when |
 |---|---|---|---|
-| `arch` | `x86_64` or `aarch64`: the machine that packed (the runtime in the package is built for it) | `pack` | the machine has this architecture |
+| `arch` | `x86_64` or `aarch64`: the machine that packed (the runtime in the package is built for it). Only `x86_64` is built and tested today (docs/REQUIREMENTS.md) | `pack` | the machine has this architecture |
 | `glibc` | a version of two to four numbers of at most four digits (`2.39`): the highest symbol version of the files, which an author may raise (§7) | `pack` | the glibc of the system is this or newer; or `glibc_carried` is this or newer and the glibc of the system is at least the floor of the runtime (§7.7); a system whose glibc cannot be read (musl, a `libc.so.6` that cannot be read) is not refused |
 | `glibc_carried` | a version like `glibc`: the highest `GLIBC_x.y` version that the `libc.so.6` of the glibc family of the tree defines (§7.7). Present exactly when the tree has `.panpak/glibc/`; never lower than `glibc` | `pack` | always: it is what the package brings, and it meets `glibc` on a system whose glibc is at least the floor of the runtime (§7.7). The side is chosen by `glibc` (§7.7) |
 | `kernel` | a version like `glibc` (`5.15`) | the author | the Linux kernel is this or newer (the digits of `uname -r` before the first other character) |
