@@ -152,7 +152,7 @@ pub struct HeldDir {
 
 /// The beginning of the name of a held folder. The folders of an earlier panpak (`unpack-XXXXXX`) have another one: nothing says whether their process lives.
 const HELD: &str = "held-";
-/// Of a folder that could not be locked (some network folders): never taken for abandoned, only named by the collection.
+/// Of a folder that is not on a disk of this computer, or that could not be locked: never taken for abandoned, only named by the collection.
 pub const NOT_HELD: &str = "work-";
 
 impl HeldDir {
@@ -304,10 +304,14 @@ impl OutFile {
             Some(m) if !m.is_file() || m.uid() != me => return Self::direct(dest).context(said),
             Some(m) => {
                 // A file that the person may not write is not replaced, though its folder would allow it.
-                let f = File::options()
-                    .write(true)
-                    .open(&dest)
-                    .with_context(|| said.clone())?;
+                let f = {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    File::options()
+                        .write(true)
+                        .custom_flags(libc::O_NONBLOCK)
+                        .open(&dest)
+                        .with_context(|| said.clone())?
+                };
                 // A link stays a link: the file that it names is the one replaced, when it is still the one that was looked at.
                 if is_link {
                     dest = std::fs::canonicalize(&dest).with_context(|| said.clone())?;
@@ -595,11 +599,11 @@ pub mod interrupt {
         ASKED.store(true, Ordering::SeqCst);
         let b = signal as u8;
         // Only what a handler may do: one byte into the pipe. A second Ctrl+C or kill finds the default action and ends the program at once. The hang-up is ignored from here:
-        // the end of a session sends it right after the request to end.
+        // the end of a session sends it right after the request to end, and a terminal that is closed can send it twice.
         // SAFETY: signal(2) and write(2) are async-signal-safe; the byte is on the stack.
         unsafe {
             for s in SIGNALS {
-                let hup = s == libc::SIGHUP && signal != libc::SIGHUP;
+                let hup = s == libc::SIGHUP;
                 libc::signal(s, if hup { libc::SIG_IGN } else { libc::SIG_DFL });
             }
             libc::write(PIPE.load(Ordering::SeqCst), (&b as *const u8).cast(), 1);
@@ -627,6 +631,7 @@ pub mod interrupt {
                 // End as the signal would have ended it, so that who started it knows. The first process of a container gets no signal that way: it ends by itself.
                 // SAFETY: a signal to this process, with its default action, then the end of the process.
                 unsafe {
+                    libc::signal(b as libc::c_int, libc::SIG_DFL);
                     libc::kill(libc::getpid(), b as libc::c_int);
                     std::thread::sleep(Duration::from_millis(200));
                     libc::_exit(128 + b as libc::c_int);

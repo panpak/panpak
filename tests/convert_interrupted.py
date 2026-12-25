@@ -173,15 +173,17 @@ def main():
                 assert listing(out) == before, listing(out)
             print(f'  convert, {"over an earlier package" if earlier else "a new package"}: Ctrl+C, kill, end of the session: the output folder is as it was, and no work folder stays')
 
-        # The end of a session: the request to end, and the hang-up right after it.
+        # The end of a session (the request to end, and the hang-up right after it), and a terminal that is closed (the hang-up, twice).
         before = listing(out)
-        p = start()
-        unpacking(p)
-        os.kill(p.pid, signal.SIGTERM)
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(p.pid, signal.SIGHUP)
-        p.communicate(timeout=30)
-        assert p.returncode == -signal.SIGTERM and folders() == [] and listing(out) == before, (p.returncode, folders())
+        for first in (signal.SIGTERM, signal.SIGHUP):
+            p = start()
+            unpacking(p)
+            os.kill(p.pid, first)
+            time.sleep(0.01)
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(p.pid, signal.SIGHUP)
+            p.communicate(timeout=30)
+            assert p.returncode == -first and folders() == [] and listing(out) == before, (first, p.returncode, folders())
 
         # A signal that the caller ignores (nohup) does not stop it.
         p = start(ignore_hup=True)
