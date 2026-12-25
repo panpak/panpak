@@ -181,6 +181,15 @@ def damaged(lab, a1, pub):
             p = lab.install(pkg, ok=False)
             assert 'PANPAK-E2013' in p.stderr, (what, p.stderr)
             assert not (lab.app / 'current').exists() and not (lab.tmp / '.local/bin' / ID).exists() and lab.picture() == before, what
+    # Of a newer panpak, and no data: nothing enters either. The file would stay, and name its owner over the data that the package writes.
+    aside = lab.data.with_name('aside')
+    lab.data.rename(aside)
+    newer = good.replace('format=1', 'format=2')
+    lab.owner.write_text(newer)
+    p = lab.install(b1, ok=False)
+    assert 'PANPAK-E2013' in p.stderr and 'update Panpak' in p.stderr and lab.owner.read_text() == newer and not (lab.app / 'current').exists(), p.stderr
+    assert 'update Panpak' in lab.cli('allow-unsafe-versions', '--yes', ID, ok=False).stderr
+    aside.rename(lab.data)
     # Another author, and a file that is in order.
     lab.owner.write_text(good)
     assert 'PANPAK-E2013' in lab.install(b1, ok=False).stderr and lab.owner.read_text() == good
@@ -246,6 +255,12 @@ def floors(lab, a1):
     text = kept[0].read_text()
     kept[0].write_text(text.replace('=5,', '=1,'))
     assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
+    # Nor is one of a newer panpak, which is not taken away.
+    newer = text.replace('format=1', 'format=2')
+    kept[0].write_text(newer)
+    for p in (lab.install(a1, ok=False), lab.cli('allow-unsafe-versions', '--yes', ID, ok=False)):
+        assert 'PANPAK-E0002' in p.stderr and 'update Panpak' in p.stderr and kept[0].read_text() == newer, p.stderr
+    assert 'network closed' in lab.run(a1).stdout
     kept[0].write_text(text)
     print('  the warning of the author holds for every way to start, and after a removal with or without the data; nothing names the app PASS')
 

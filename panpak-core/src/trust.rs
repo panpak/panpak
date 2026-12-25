@@ -324,15 +324,15 @@ pub const FILE: &str = "trust";
 pub const FORMAT: u64 = 1;
 
 /// What the lines `format=` say: the highest number decides. A last line without its end was cut, and the number may have been longer: it counts only when it is
-/// already higher than the one of this panpak.
+/// already higher than `known`, the one of this panpak. The files beside the data (`owners`) have the same line.
 #[derive(Debug, PartialEq, Eq)]
-enum FormatLine {
+pub(crate) enum FormatLine {
     Known,
     Newer,
     Damaged,
 }
 
-fn format_of(bytes: &[u8]) -> FormatLine {
+pub(crate) fn format_of(bytes: &[u8], known: u64) -> FormatLine {
     let mut found = FormatLine::Known;
     for line in bytes.split_inclusive(|b| *b == b'\n') {
         let whole = line.ends_with(b"\n");
@@ -346,10 +346,10 @@ fn format_of(bytes: &[u8]) -> FormatLine {
         let v = v.trim();
         let digits = !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit());
         match v.parse::<u64>() {
-            Ok(n) if digits && (1..=FORMAT).contains(&n) => {}
+            Ok(n) if digits && (1..=known).contains(&n) => {}
             Ok(0) if whole => found = FormatLine::Damaged,
             // A number too large for this reader is a higher one.
-            Ok(n) if digits && n > FORMAT => return FormatLine::Newer,
+            Ok(n) if digits && n > known => return FormatLine::Newer,
             Err(_) if digits => return FormatLine::Newer,
             _ if !whole => {}
             _ => found = FormatLine::Damaged,
@@ -486,7 +486,7 @@ impl State {
 /// be read, and for one of a newer format, whose lines may mean something else. The start and every command that changes the app use `read_known`.
 pub fn read(appdir: &Path) -> Option<State> {
     let bytes = std::fs::read(appdir.join(FILE)).ok()?;
-    if format_of(&bytes) == FormatLine::Newer {
+    if format_of(&bytes, FORMAT) == FormatLine::Newer {
         return None;
     }
     String::from_utf8(bytes).ok().map(|t| State::parse(&t))
@@ -502,7 +502,7 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(not_given(&path, &e)),
     };
-    match format_of(&bytes) {
+    match format_of(&bytes, FORMAT) {
         FormatLine::Known => {}
         FormatLine::Newer => return Err(by_a_newer_panpak(appdir)),
         FormatLine::Damaged => return Err(damaged(appdir)),

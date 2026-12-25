@@ -109,17 +109,8 @@ impl Owner {
         o
     }
 
-    /// The owner in `text`, which was read from the file named `space`. `Err(true)`: a newer format; `Err(false)`: broken.
+    /// The owner in `text`, which was read from the file named `space` and is not of a newer format. `Err(true)`: of a newer panpak; `Err(false)`: broken.
     fn parse(text: &str, space: &str) -> std::result::Result<Owner, bool> {
-        // The format first: a newer one may be sealed in another way.
-        let format = text
-            .lines()
-            .find_map(|l| l.strip_prefix("format="))
-            .and_then(|v| v.parse::<u64>().ok())
-            .ok_or(false)?;
-        if format > FORMAT {
-            return Err(true);
-        }
         let at = text.rfind("check=").ok_or(false)?;
         let (body, last) = text.split_at(at);
         if last != format!("check={}\n", seal(body)) || !(body.is_empty() || body.ends_with('\n')) {
@@ -333,6 +324,8 @@ pub fn read(store: &Path, space: &str) -> Found {
     match small_file(&path) {
         Ok(None) => Found::None,
         Err(e) => Found::Unreadable(format!("{}: {e}", path.display())),
+        // The format first: a newer one may be sealed in another way, be longer, or not be text.
+        Ok(Some(b)) if trust::format_of(&b, FORMAT) == trust::FormatLine::Newer => Found::Newer,
         Ok(Some(b)) if b.len() as u64 > MAX => Found::Broken,
         Ok(Some(b)) => match std::str::from_utf8(&b).map(|t| Owner::parse(t, space)) {
             Ok(Ok(o)) => Found::Owner(Box::new(o)),
@@ -731,12 +724,19 @@ fn floors(store: &Path, id: &str) -> Result<Vec<(String, Kept)>> {
             format!("Panpak kept a warning of the author about versions of {id}, and the file is damaged: which versions is not known. To install any version: panpak allow-unsafe-versions {id}"),
         )
     };
+    if trust::format_of(&b, FORMAT) == trust::FormatLine::Newer {
+        return Err(crate::coded(
+            crate::ErrorCode::E0002,
+            format!("the warnings of the author about versions of {id} were kept by a newer Panpak: update Panpak. Nothing was changed"),
+        ));
+    }
     let text = String::from_utf8(b).map_err(|_| broken())?;
     let (body, last) = text.split_at(text.rfind("check=").ok_or_else(broken)?);
     if last != format!("check={}\n", seal(body)) {
         return Err(broken());
     }
     body.lines()
+        .filter(|l| !l.starts_with("format="))
         .map(|l| {
             let (h, v) = l.split_once('=')?;
             let (floor, waived) = v.split_once(',')?;
@@ -756,10 +756,10 @@ fn write_floors(store: &Path, id: &str, lines: &[(String, Kept)]) -> Result<()> 
     let path = floors_file(store, id);
     let dir = path.parent().context("no folder")?;
     own_dir(dir, true).with_context(|| format!("{}", dir.display()))?;
-    let mut text: String = lines
-        .iter()
-        .map(|(h, k)| format!("{h}={},{}\n", k.floor, k.waived))
-        .collect();
+    let mut text = format!("format={FORMAT}\n");
+    for (h, k) in lines {
+        text.push_str(&format!("{h}={},{}\n", k.floor, k.waived));
+    }
     text.push_str(&format!("check={}\n", seal(&text)));
     crate::durable::write_file(&path, text.as_bytes(), 0o600)
 }
@@ -806,7 +806,7 @@ pub fn any_kept_holds(store: &Path, id: &str) -> bool {
     })
 }
 
-/// Set aside every warning that was kept for `id`, as it is now. A damaged file goes: which warning it held is not known, and the person was told so.
+/// Set aside every warning that was kept for `id`, as it is now. A file that was read and is damaged goes: which warning it held is not known, and the person was told so.
 pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
     match floors(store, id) {
         Ok(l) if l.is_empty() => Ok(()),
@@ -816,7 +816,11 @@ pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
             }
             write_floors(store, id, &l)
         }
-        Err(_) => fs::remove_file(floors_file(store, id)).context("forget the damaged warning"),
+        Err(e) if crate::code_of(&e, crate::ErrorCode::E2000) == crate::ErrorCode::E4003 => {
+            fs::remove_file(floors_file(store, id)).context("forget the damaged warning")
+        }
+        // Not read now, or of a newer panpak: not damaged.
+        Err(e) => Err(e),
     }
 }
 
@@ -860,26 +864,32 @@ pub enum Data {
     Unproven,
 }
 
-/// Whose data a package of `man` would open. An error when that cannot be known now (the file cannot be read, or is of a newer panpak): the data stay closed.
+/// Why nobody knows now whose the data of `id` are: the file cannot be read, or is of a newer panpak.
+pub fn not_known_now(id: &str, found: &Found) -> Option<anyhow::Error> {
+    let why = match found {
+        Found::Newer => format!("the data of {id} were last used by a newer Panpak: update Panpak, then install the app again. Nothing was changed"),
+        Found::Unreadable(why) => format!("Panpak cannot read whose data {id} left on this computer ({why}). Nothing was changed"),
+        _ => return None,
+    };
+    Some(crate::coded(crate::ErrorCode::E2013, why))
+}
+
+/// Whose data a package of `man` would open. An error when that cannot be known now, also with no data there: the file would stay, and name the owner before over the data
+/// that this package writes.
 pub fn data_for(store: &Path, man: &Manifest) -> Result<Data> {
     let id = &man.app.id;
     // The home and the cache: both would be opened.
     let data = has_files(&userdata(store).join(id))
         || crate::app_dirs(id).is_ok_and(|d| has_files(&d.cache));
     let found = read(store, id);
-    match found {
-        _ if !data => Ok(Data::None),
-        Found::Owner(o) if o.is_owner(man) => Ok(Data::Same),
-        Found::Owner(_) | Found::None | Found::Broken => Ok(Data::Unproven),
-        Found::Newer => Err(crate::coded(
-            crate::ErrorCode::E2013,
-            format!("the data of {id} were last used by a newer Panpak: update Panpak, then install the app again. Nothing was changed"),
-        )),
-        Found::Unreadable(why) => Err(crate::coded(
-            crate::ErrorCode::E2013,
-            format!("Panpak cannot read whose data {id} left on this computer ({why}). Nothing was changed"),
-        )),
+    if let Some(e) = not_known_now(id, &found) {
+        return Err(e);
     }
+    Ok(match found {
+        _ if !data => Data::None,
+        Found::Owner(o) if o.is_owner(man) => Data::Same,
+        _ => Data::Unproven,
+    })
 }
 
 /// The package of `man` becomes the owner of the data (there were none, or the person gave them to it): the file of the owner before goes, its floor is kept.
@@ -1014,8 +1024,17 @@ mod tests {
             fs::write(file(&s), o.render()).unwrap();
             assert!(matches!(read(&s, ID), Found::Newer));
         }
-        fs::write(file(&s), good.replace("format=1", "format=2")).unwrap();
-        assert!(matches!(read(&s, ID), Found::Newer));
+        // A newer format may be sealed in another way, be longer, or not be text.
+        let newer = good.replace("format=1", "format=2").into_bytes();
+        let far = good.replace("format=1", "format=99999999999999999999999");
+        let mut binary = newer.clone();
+        binary.extend([0xff, 0xfe]);
+        let mut long = newer.clone();
+        long.resize(MAX as usize + 10, b'a');
+        for c in [far.into_bytes(), binary, long, newer] {
+            fs::write(file(&s), c).unwrap();
+            assert!(matches!(read(&s, ID), Found::Newer));
+        }
         // A link is not followed, wherever it points.
         let real = s.join("elsewhere");
         fs::write(&real, &good).unwrap();
@@ -1092,6 +1111,16 @@ mod tests {
         let text = fs::read_to_string(&f).unwrap();
         assert!(!text.contains("example") && !text.contains(&key(1)[8..24]));
         assert!(!f.to_string_lossy().contains("owned/"));
+        // One of a newer panpak is neither used nor taken away.
+        let newer = text.replace("format=1", "format=2");
+        fs::write(&f, &newer).unwrap();
+        let e = kept(&s, ID, &key(1)).unwrap_err();
+        assert_eq!(
+            crate::code_of(&e, crate::ErrorCode::E2000),
+            crate::ErrorCode::E0002
+        );
+        assert!(waive_kept(&s, ID).is_err() && keep_floor(&s, &o).is_err());
+        assert_eq!(fs::read_to_string(&f).unwrap(), newer);
         // A damaged file is an error that names the way out, never "no floor".
         fs::write(&f, text.replace("=9,", "=1,")).unwrap();
         let e = kept(&s, ID, &key(1)).unwrap_err();

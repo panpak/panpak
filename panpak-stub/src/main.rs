@@ -3337,7 +3337,7 @@ fn protected_start(
     let rev = man.release.as_ref().map(|r| r.revision)?;
     let floor = match installed {
         Some(s) => Ok(Some(s.floor_in_force())),
-        None => panpak_core::trust::read_known(&appdir).map(|s| {
+        None => panpak_core::trust::read_pinned(&appdir).map(|s| {
             s.filter(|s| {
                 man.trust
                     .as_ref()
@@ -6946,7 +6946,11 @@ mod tests {
         let appdir = root.join("apps/org.example.hello");
         fs::create_dir_all(&appdir).unwrap();
         let pinned = |key: &str| {
-            panpak_core::trust::modify(&appdir, |s| s.roots = vec![key.to_string()]).unwrap()
+            panpak_core::trust::modify(&appdir, |s| {
+                s.roots = vec![key.to_string()];
+                s.recovery = Some(format!("blake3:{}", "ab".repeat(32)));
+            })
+            .unwrap()
         };
         let (ours, theirs) = (
             "ed25519:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",

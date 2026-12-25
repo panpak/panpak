@@ -9043,14 +9043,18 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     let _app_lock = panpak_core::applock::lock(&store, app_id)?;
     let appdir = store.join("apps").join(app_id);
     let man = installed_manifest(&appdir);
-    let mut owner = match owners::read(&store, app_id) {
-        owners::Found::Owner(o) => Some(o),
-        _ => None,
-    };
+    let found = owners::read(&store, app_id);
     // The pin holds the floor also when the installed record cannot be read, and after a first install that was stopped: an install looks at it there. With no pin it
     // looks at the file beside the data.
     let pinned = known_key(&appdir, app_id)?.filter(|s| s.pin().is_some());
     let by_data = man.is_none() || pinned.is_none();
+    if let Some(e) = owners::not_known_now(app_id, &found).filter(|_| by_data) {
+        return Err(e);
+    }
+    let mut owner = match found {
+        owners::Found::Owner(o) => Some(o),
+        _ => None,
+    };
     let of_app = pinned.as_ref().map(|s| {
         (
             owners::effective(s.floor, s.waived_floor),

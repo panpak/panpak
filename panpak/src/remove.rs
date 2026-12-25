@@ -1311,10 +1311,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         if let Err(e) = panpak_core::owners::before_removal(&store_path, id, &appdir) {
             if appdir.join("current").symlink_metadata().is_ok() {
                 // The error of a damaged key record says how to remove the app, which is what is being done.
-                let why = if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E1004 {
-                    "the record of its author's key is damaged".to_string()
-                } else {
-                    format!("{e:#}")
+                let why = match panpak_core::code_of(&e, ErrorCode::E2000) {
+                    ErrorCode::E1004 => "the record of its author's key is damaged".to_string(),
+                    ErrorCode::E0002 => "a file about it was written by a newer Panpak".to_string(),
+                    _ => format!("{e:#}"),
                 };
                 kept.push(format!(
                     "Panpak could not write down everything about whose this data is ({why}): installing the app again may ask"
