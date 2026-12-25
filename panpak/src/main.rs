@@ -10129,10 +10129,14 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             let complete = store.join("trees").join(root).join(".complete");
             !matches!(complete.try_exists(), Ok(false))
         };
-        if panpak_core::trust::read_pinned(&appdir).is_err() {
-            line(false, &format!("{id}: {}", remove::key_damaged(&id)));
+        let found = panpak_core::record::look(&rec);
+        // A version of a newer Panpak may have a key record that this one does not read: only the newer Panpak is said.
+        if !matches!(found, Look::Newer(_)) {
+            if let Some(why) = remove::key_problem(&appdir, &id) {
+                line(false, &format!("{id}: {why}"));
+            }
         }
-        match panpak_core::record::look(&rec) {
+        match found {
             Look::Readable(o) => {
                 if !has_files(&panpak_core::hex(&o.footer.root)) {
                     let updates = fs::read_to_string(appdir.join("update.url"))

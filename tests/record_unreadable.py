@@ -299,6 +299,8 @@ def main():
         for who, pkg in (('another key', other), ('the same key', mine)):
             out = install(env, pkg, ok=False)
             check(out.returncode != 0 and record(store, A) == rec, f'not given by the system: a package of {who} is refused', out.stdout + out.stderr)
+        said = run([PANPAK, 'list'], env).stdout + run([PANPAK, 'doctor'], env, ok=False).stdout
+        check(said.count("author's key could not be read now") == 2 and 'panpak remove' not in said, 'not given by the system: list and doctor do not ask for a removal', said)
         key.chmod(0o644)
 
     print('the way out: removed by the person, installed again, with its data')

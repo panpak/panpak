@@ -357,6 +357,7 @@ impl Ctx {
                 _ => None,
             });
         let mut current_pkg: Option<String> = None;
+        let mut key_trouble: Option<String> = None;
         // What the folder of the app says about protected mode: the highest floor seen, and the person's choice.
         let (mut floor_seen, mut internet_back_on) = (0u64, false);
         if let Some((apps, st)) = appdir {
@@ -417,10 +418,11 @@ impl Ctx {
                 }
                 if !matches!(d.lstat(OsStr::new(panpak_core::trust::FILE)), Ok(Some(_))) {
                     f.problems.push("no key pin".into());
-                } else if crate::protected::appdir_of(id)
-                    .is_ok_and(|d| panpak_core::trust::read_pinned(&d).is_err())
+                } else if let Some(why) = crate::protected::appdir_of(id)
+                    .ok()
+                    .and_then(|d| key_problem(&d, id))
                 {
-                    f.problems.push(key_damaged(id));
+                    key_trouble = Some(why);
                 }
             } else {
                 f.problems.push("its store folder cannot be opened".into());
@@ -467,6 +469,10 @@ impl Ctx {
                 }
                 f.packages.push(n);
             }
+        }
+        // A version of a newer Panpak may have a key record that this one does not read: only the newer Panpak is said.
+        if !f.problems.iter().any(|p| p == UNREAD_NEWER) {
+            f.problems.extend(key_trouble);
         }
         if f.in_apps {
             match &current_pkg {
@@ -759,9 +765,16 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
     }
 }
 
-/// What `list` and `doctor` say of an installed app whose trust record is not whole.
-pub fn key_damaged(id: &str) -> String {
-    format!("the record of its author's key is damaged: remove it with `panpak remove {id}` (its data stay) and install it again")
+/// What `list` and `doctor` say of an installed app whose trust record is not whole, or could not be read now: only the first asks for a removal.
+pub fn key_problem(appdir: &std::path::Path, id: &str) -> Option<String> {
+    let e = panpak_core::trust::read_pinned(appdir).err()?;
+    Some(
+        if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E1004 {
+            format!("the record of its author's key is damaged: remove it with `panpak remove {id}` (its data stay) and install it again")
+        } else {
+            "the record of its author's key could not be read now".into()
+        },
+    )
 }
 
 /// What `list` and `doctor` say of an installed app whose files are not in the store.
