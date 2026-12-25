@@ -41,7 +41,7 @@ read that as "too old".
 
 - `icon`: whether `icon <id>` has a picture for it. There is never a path: an isolated front end does not see the store.
 - `bytes`: what it takes on the disk; only in `inspect`, because counting reads every folder.
-- `status`: `ok`, `incomplete` (`problems` says why), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
+- `status`: `ok`, `incomplete` (`problems` says why: for example its files are missing, or it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
 - `lines`: what to show under the name, in order, each with a `key` and a `text`. "Up to date" (`current`) is there only when Panpak checked, and "Manual update" (`by_hand`) when it cannot
   check this app.
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the

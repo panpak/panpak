@@ -1252,35 +1252,7 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
         // `Exec=` names another program: its arguments are not the AppRun's.
         assert!(m.contains("entry = \"bin/.panpak-run\"") && m.contains("x11 = true"), "{m}");
     }
-    // A Chromium browser (chrome-sandbox, no Electron app) runs its own sandbox: `--no-sandbox` of `Exec=` is dropped, so no argument is left and
-    // the start needs no wrapper of arguments.
-    let mut browser = real_layout();
-    browser[0] = Node::File(
-        "AppRun",
-        b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
-    );
-    browser[1] = Node::File(
-        "app.desktop",
-        b"[Desktop Entry]\nType=Application\nName=Browser\nExec=AppRun --no-sandbox -no-sandbox=1 %U\nIcon=app\n"
-            .to_vec(),
-    );
-    browser.push(Node::File(
-        "opt/browser/chrome-sandbox",
-        b"\x7fELF".to_vec(),
-    ));
-    let (o, pkg) = l.convert(&appimage(browser), &[]);
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(
-        text(&o).contains("convert: NOTE: dropped --no-sandbox from Exec="),
-        "{}",
-        text(&o)
-    );
-    let m = l.manifest(&pkg);
-    assert!(
-        m.contains("inner_sandbox = \"chromium\"") && m.contains("entry = \"bin/.panpak-run\""),
-        "{m}"
-    );
-    // `Exec=` names the AppRun with a fixed argument (Heroic: `AppRun --no-sandbox %U`): the wrapper passes it.
+    // `Exec=` names the AppRun with a fixed argument: the wrapper passes it (no web engine here, so `--no-sandbox` is as any other).
     let (o, pkg) = l.convert(
         &with(
             b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n",
@@ -1313,4 +1285,114 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
         "{}",
         l.manifest(&pkg)
     );
+}
+
+/// The web engine of an AppImage and what its app does with it decide whether a conversion keeps the app's own sandbox (PANPAK-FORMAT.md §7.9).
+#[test]
+fn a_conversion_keeps_the_sandbox_of_the_apps_that_use_it() {
+    let l = lab("web-engine");
+    let engine = |more: &[(&'static str, &[u8])], desktop: &str| {
+        let mut nodes = real_layout();
+        nodes[0] = Node::File(
+            "AppRun",
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+        );
+        nodes[1] = Node::File(
+            "app.desktop",
+            format!("[Desktop Entry]\nType=Application\nName=Web\nExec=AppRun --no-sandbox -no-sandbox=1 %U\nIcon=app\n{desktop}").into_bytes(),
+        );
+        for (p, content) in more {
+            nodes.push(Node::File(p, content.to_vec()));
+        }
+        appimage(nodes)
+    };
+    let chromium: [(&'static str, &[u8]); 3] = [
+        ("opt/web/icudtl.dat", b"x"),
+        ("opt/web/v8_context_snapshot.bin", b"x"),
+        ("opt/web/chrome_100_percent.pak", b"x"),
+    ];
+    let with = |p: &'static str, content: &'static [u8]| [&chromium[..], &[(p, content)]].concat();
+    let browser = "Categories=Network;WebBrowser;\n";
+    let sign = &b"webPreferences:{sandbox:!0}"[..];
+    let cases = [
+        ("browser", engine(&chromium, browser), Some("ask")),
+        (
+            "Electron with a sign",
+            engine(&with("opt/web/resources/app.asar", sign), ""),
+            Some("no-sandbox"),
+        ),
+        (
+            "Electron with scripts outside an archive",
+            engine(&with("opt/web/resources/app/out/main.js", sign), ""),
+            Some("no-sandbox"),
+        ),
+        (
+            "Electron with no sign",
+            engine(&with("opt/web/resources/app.asar", b"sandbox:!1"), ""),
+            None,
+        ),
+        (
+            "an engine inside another program",
+            engine(&with("opt/web/libcef.so", b"x"), ""),
+            None,
+        ),
+        (
+            "a browser that does not say so",
+            engine(&with("opt/web/chrome-sandbox", b"x"), ""),
+            Some("no-sandbox"),
+        ),
+        (
+            "a browser made with Electron",
+            engine(&with("opt/web/resources/app.asar", b"x"), browser),
+            Some("ask"),
+        ),
+        (
+            "Qt",
+            engine(&[("libexec/QtWebEngineProcess", b"x")], ""),
+            Some("no-sandbox"),
+        ),
+    ];
+    // With a file of permissions the file decides, and only a browser loses `--no-sandbox`: it never starts with its pages unprotected and nothing said.
+    let perms = l.home.join("perms.toml");
+    fs::write(&perms, "[permissions]\nx11 = true\n").unwrap();
+    for (i, dropped) in [(0, true), (1, false)] {
+        let (what, image, _) = &cases[i];
+        let (o, pkg) = l.convert(image, &["--permissions", perms.to_str().unwrap()]);
+        assert!(o.status.success(), "{what}: {}", text(&o));
+        assert!(!l.manifest(&pkg).contains("inner_sandbox"), "{what}");
+        for note in [
+            "dropped --no-sandbox from Exec=",
+            "does not declare inner_sandbox",
+        ] {
+            assert_eq!(text(&o).contains(note), dropped, "{what}: {}", text(&o));
+        }
+    }
+    for (what, image, otherwise) in cases {
+        let (o, pkg) = l.convert(&image, &[]);
+        assert!(o.status.success(), "{what}: {}", text(&o));
+        let m = l.manifest(&pkg);
+        let dropped = text(&o).contains("convert: NOTE: dropped --no-sandbox from Exec=");
+        assert_eq!(dropped, otherwise.is_some(), "{what}: {}", text(&o));
+        // With the arguments gone the start needs no wrapper for them.
+        assert_eq!(
+            m.contains("entry = \"bin/.panpak-run\""),
+            otherwise.is_some(),
+            "{what}: {m}"
+        );
+        match otherwise {
+            Some(v) => assert!(
+                m.contains("inner_sandbox = \"chromium\"")
+                    && m.contains(&format!("inner_sandbox_else = \"{v}\"")),
+                "{what}: {m}"
+            ),
+            None => {
+                assert!(!m.contains("inner_sandbox"), "{what}: {m}");
+                assert!(
+                    text(&o).contains("its web pages have only the protection of Panpak"),
+                    "{what}: {}",
+                    text(&o)
+                );
+            }
+        }
+    }
 }

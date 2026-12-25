@@ -30,10 +30,12 @@ mod remove;
 mod source;
 mod treewriter;
 mod update_all;
+mod webengine;
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::desktop::{
     self as dsk, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path, sh_quote,
 };
+use panpak_core::record::Look;
 use panpak_core::{bail_code, coded, ensure_code, ErrorCode};
 use panpak_core::{
     encode_footer, encode_index, parse_secret, Chunk, Entry, Footer, Kind, Manifest, CDC_AVG,
@@ -681,11 +683,10 @@ fn installed_release(
     with_history: bool,
 ) -> Result<panpak_core::release::Installed> {
     let rel = man.release.as_ref().context("the installed version has no [release]: it was made with a test version of panpak; remove the app and install it again")?;
-    let history = if with_history {
-        panpak_core::release::read_tree_history(
-            &store.join("trees").join(panpak_core::hex(root)),
-            rel,
-        )?
+    // Without the files (they are missing) the hash in the signed manifest stands for the history, so an install can put them back.
+    let tree = store.join("trees").join(panpak_core::hex(root));
+    let history = if with_history && tree.join(".complete").try_exists().unwrap_or(true) {
+        panpak_core::release::read_tree_history(&tree, rel)?
     } else {
         None
     };
@@ -694,6 +695,7 @@ fn installed_release(
         channel: rel.channel.clone(),
         signed: panpak_core::record::signed_hash_of(record)?,
         history,
+        history_hash: rel.history.clone(),
         floor: panpak_core::release::seen_floor(appdir)
             .max(panpak_core::release::unless_waived(appdir, rel.floor)),
     })
@@ -740,13 +742,20 @@ fn cmd_update(
         .join(".local/bin")
         .join(app_id);
     check_replaceable(&launcher, "launcher", &|s| launcher_is_ours(s, app_id))?;
-    let pin = pinned(&appdir)?;
+    // The installed version is its record (the signed index and manifest) and its tree. It is read before the pin: of a version made with a newer Panpak only that is said, since
+    // its key record may be one that this Panpak does not read.
     let current_link = appdir.join("current");
-    let current_pkg =
-        panpak_core::durable::resolve_link(&current_link).context("missing current: reinstall")?;
-    // The installed version is its record (the signed index and manifest) and its tree.
-    let old = panpak_core::record::open_verified(&current_pkg)
-        .context("unreadable record of the installed version")?;
+    let current = match panpak_core::durable::resolve_link(&current_link) {
+        Ok(p) => Some(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).context("the link to the installed version cannot be read"),
+    };
+    let old = current
+        .as_deref()
+        .map(|p| panpak_core::record::open_installed(p, app_id))
+        .transpose()?;
+    let pin = pinned(&appdir)?;
+    let (current_pkg, old) = current.zip(old).context("missing current: reinstall")?;
     let (old_ft, old_man, old_raw) = (old.footer, old.manifest, old.raw_index);
     let (old_chunks0, old_entries0) = panpak_core::parse_index(&old_raw)?;
     let url = old_man
@@ -847,7 +856,8 @@ fn cmd_update(
     ensure_code!(
         old_tree.join(".complete").exists(),
         ErrorCode::E2007,
-        "the files of the installed version are missing from the store: run `panpak repair {app_id}` first"
+        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {}`",
+        sh_quote(&url)
     );
     check_host(
         &man,
@@ -1183,20 +1193,30 @@ fn apply_staged(
     let current_link = appdir.join("current");
     let current_rec =
         panpak_core::durable::resolve_link(&current_link).context("missing current: reinstall")?;
-    let old = panpak_core::record::open_verified(&current_rec)
-        .context("unreadable record of the installed version")?;
-    let new = match panpak_core::record::open_verified(&staged) {
-        Ok(n) if n.is_record => n,
-        _ => {
-            panpak_core::pending::clear(&appdir)?;
-            return skip(
-                "the staged record is not usable; it was taken away: run `panpak update` again",
-            );
-        }
-    };
+    let old = panpak_core::record::open_installed(&current_rec, app_id)?;
+    let new =
+        match panpak_core::record::look(&staged) {
+            Look::Readable(n) if n.is_record => *n,
+            // Not readable by this panpak, or not now: it stays staged, for the panpak that reads it.
+            Look::Newer(_) => return skip(
+                "the staged version was made with a newer Panpak: update Panpak; it stays staged",
+            ),
+            Look::NotRead(e) => {
+                return skip(&format!(
+                    "the staged version could not be read now ({}); it stays staged",
+                    panpak_core::err_text(&e)
+                ))
+            }
+            _ => {
+                panpak_core::pending::clear(&appdir)?;
+                return skip(
+                    "the staged record is not usable; it was taken away: run `panpak update` again",
+                );
+            }
+        };
     let new_root = panpak_core::hex(&new.footer.root);
     // The same record as the installed one (not only the same files: a new version can have the same root).
-    if fs::read(&staged).ok() == fs::read(&current_rec).ok() {
+    if fs::read(&staged)? == fs::read(&current_rec)? {
         panpak_core::pending::clear(&appdir)?;
         return skip("the staged version is the installed one");
     }
@@ -1204,7 +1224,7 @@ fn apply_staged(
         .join("trees")
         .join(&new_root)
         .join(".complete")
-        .exists()
+        .try_exists()?
     {
         panpak_core::pending::clear(&appdir)?;
         return skip("the files of the staged version are missing; it was taken away: run `panpak update` again");
@@ -1757,9 +1777,7 @@ fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
     let appdir = store.join("apps").join(app_id);
     let rec_path = panpak_core::durable::resolve_link(&appdir.join("current"))
         .with_context(|| format!("{app_id} is not installed (see `panpak list`)"))?;
-    let rec = panpak_core::record::open_verified(&rec_path).context(
-        "the record of the installed version does not verify (its signature or its index)",
-    )?;
+    let rec = panpak_core::record::open_installed(&rec_path, app_id)?;
     ensure!(
         rec.is_record,
         "the installed version is not kept as a record: reinstall the app"
@@ -1862,8 +1880,7 @@ fn cmd_repair(
     let appdir = store.join("apps").join(app_id);
     let rec_path = panpak_core::durable::resolve_link(&appdir.join("current"))
         .with_context(|| format!("{app_id} is not installed (see `panpak list`)"))?;
-    let rec = panpak_core::record::open_verified(&rec_path)
-        .context("unreadable record of the installed version")?;
+    let rec = panpak_core::record::open_installed(&rec_path, app_id)?;
     ensure!(
         rec.is_record,
         "the installed version is not kept as a record: reinstall the app"
@@ -1964,7 +1981,7 @@ fn cmd_repair(
             let (foot, total) = http_suffix(&agent, &url, panpak_core::FOOTER_LEN)?;
             let rft = panpak_core::parse_footer(total, &foot)?;
             panpak_core::check_layout(total, &rft)?;
-            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): run `panpak update {app_id}` instead, or give the package of the installed version with --from <package>");
+            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): install that one with `panpak install {}`, or give the package of the installed version with --from <package>", sh_quote(&url));
             ranges::fetch_chunks(
                 &staging,
                 &needed,
@@ -2061,6 +2078,22 @@ pub(crate) struct Back {
     name: String,
     pub(crate) version: String,
     pub(crate) revision: u64,
+    /// The last version that worked is damaged or missing, so the previous one comes back: said before anything changes.
+    instead: bool,
+}
+
+/// The key record of an app, for a command that stops without it. The one of a version made with a newer Panpak may be one that this Panpak does not read: then only that is
+/// said, and nobody is asked to remove the app.
+fn known_key(appdir: &Path, app_id: &str) -> Result<Option<panpak_core::trust::State>> {
+    panpak_core::trust::read_known(appdir).map_err(|e| {
+        let current = panpak_core::durable::resolve_link(&appdir.join("current"));
+        match current.map(|c| panpak_core::record::look(&c)) {
+            Ok(l @ (Look::Newer(_) | Look::NotRead(_))) => {
+                panpak_core::record::cannot_read(l, app_id)
+            }
+            _ => e,
+        }
+    })
 }
 
 /// Which version `panpak rollback` brings back, or why none: every rule of the command is here, so that a front end offers what the command would do. It changes
@@ -2071,10 +2104,28 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     let cur_t = panpak_core::durable::resolve_link(&current).context("missing current")?;
     // The version that came before and worked (`last_good`, PANPAK-FORMAT.md section 6.10) comes back when there is one that is not the installed one; else the
     // previous version, as before.
-    let good = panpak_core::starts::last_good(appdir)
-        .filter(|g| g != &cur_t && fs::symlink_metadata(g).is_ok());
     // A version signed by another key than the pinned one (the author changed the key after it) would be refused at every start: the previous version is taken
     // instead when it is another one that can start, and else nothing is changed (below).
+    // Not readable by this panpak is not "of another key": another version must not take its place without a word.
+    let mut lost = false;
+    // Only a link that is not there is "no such version".
+    let mut good = match panpak_core::durable::resolve_link(&appdir.join(panpak_core::starts::LAST_GOOD)) {
+        Ok(g) => Some(g).filter(|g| g != &cur_t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => bail_code!(ErrorCode::E2000, "the link to the last version of {app_id} that worked cannot be read; nothing was changed ({e})"),
+    };
+    if let Some(g) = good.clone() {
+        match panpak_core::record::look(&g) {
+            Look::Newer(_) => bail_code!(ErrorCode::E0002, "the last version of {app_id} that worked was made with a newer Panpak: update Panpak; nothing was changed"),
+            Look::NotRead(e) => bail_code!(ErrorCode::E2000, "the last version of {app_id} that worked could not be read now; nothing was changed ({})", panpak_core::err_text(&e)),
+            Look::Damaged(_) => lost = true,
+            Look::Missing => {
+                lost = true;
+                good = None;
+            }
+            Look::Readable(_) => {}
+        }
+    }
     let signed_by_the_pin = |rec: &Path| {
         panpak_core::record::open_verified(rec)
             .is_ok_and(|o| panpak_core::trust::is_pinned_key(appdir, &o.manifest))
@@ -2083,6 +2134,10 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         (Some(g), Ok(p)) if !signed_by_the_pin(&g) && p != cur_t && signed_by_the_pin(&p) => None,
         (g, _) => g,
     };
+    let instead = lost && good.is_none();
+    if lost && !instead {
+        bail_code!(ErrorCode::E2007, "the last version of {app_id} that worked is damaged, and no other version can be used now; nothing was changed");
+    }
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
         Some(g) => (g, appdir.join(panpak_core::starts::LAST_GOOD)),
@@ -2147,9 +2202,8 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         }
         // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
         // trust record has no key to compare: it does not start with any version, and the start says why.
-        if panpak_core::trust::read(appdir).is_some()
-            && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor)
-        {
+        let key = known_key(appdir, app_id)?;
+        if key.is_some() && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor) {
             let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
             let now = panpak_core::record::open_verified(&cur_t)?.manifest;
             return Err(panpak_core::coded(
@@ -2187,6 +2241,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         name,
         version,
         revision,
+        instead,
     })
 }
 
@@ -2209,6 +2264,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
         back: prev_t,
         name: back_name,
         version: back_version,
+        instead,
         ..
     } = rollback_target(&store, &appdir, app_id)?;
     let (current, previous) = (appdir.join("current"), appdir.join("previous"));
@@ -2227,6 +2283,16 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
             ),
         )
     })?;
+    if instead {
+        let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+        println!(
+            "{}",
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_INSTEAD),
+                &[("name", clean(&back_name)), ("old", clean(&back_version))],
+            )
+        );
+    }
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
@@ -3335,10 +3401,10 @@ fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
 
 /// The root and the recovery commitment that an installed app pins, from its trust record.
 fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
-    let st =
-        panpak_core::trust::read(appdir).context("app not installed (missing trust record)")?;
-    st.pin()
-        .context("the trust record of the app has no key or no recovery commitment: reinstall it")
+    let st = panpak_core::trust::read_pinned(appdir)?.context("app not installed")?;
+    st.pin().context(
+        "the trust record of the app has no key or no recovery commitment: install the app again",
+    )
 }
 
 /// What a package says about trust beside the signing key: the recovery commitment (from the first package on), a succession to carry, and an external signer.
@@ -4720,9 +4786,12 @@ fn ensure_own_runtime() -> Result<()> {
     let Ok(own_abi) = stub_abi(&own) else {
         return Ok(());
     };
-    let origin = |abi: u32| {
-        fs::read_to_string(store.join("runtimes").join(abi.to_string()).join("origin"))
-            .unwrap_or_default()
+    // An origin that cannot be read may be that of a release: that runtime is not replaced.
+    let origin = |abi: u32| match fs::read_to_string(
+        store.join("runtimes").join(abi.to_string()).join("origin"),
+    ) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        r => r.unwrap_or_else(|_| "release".into()),
     };
     let sha = |p: &Path| -> Option<String> {
         use sha2::Digest;
@@ -5559,6 +5628,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut dwm: Option<String> = None;
     let mut dicon: Option<String> = None;
     let mut dmime = String::new();
+    let mut dcategories = String::new();
     if let Some(d) = &desktop {
         let txt = match d.strip_prefix(&tree) {
             Ok(r) => read_desktop_file(&tree_fs, r)?,
@@ -5594,6 +5664,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 dicon = Some(v.trim().to_string());
             } else if let Some(v) = line.strip_prefix("MimeType=") {
                 dmime = v.to_string();
+            } else if let Some(v) = line.strip_prefix("Categories=") {
+                dcategories = v.to_string();
             }
         }
     }
@@ -5607,12 +5679,41 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     if starts_apprun && !exec_names_apprun {
         dexec_args.clear();
     }
-    // A converted Chromium browser runs its own sandbox for its pages (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
-    if chromium_browser(&nodes) {
+    // The web engine of the app and whether it keeps its own sandbox (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
+    let engine = webengine::find(&nodes, webengine::says(&dcategories, &dmime));
+    let browser = engine == Some(webengine::App::Browser);
+    let own_sandbox = match engine {
+        // With a file of permissions the file decides.
+        _ if perms_ov.is_some() => false,
+        Some(webengine::App::Browser | webengine::App::Undeclared | webengine::App::Qt) => true,
+        Some(webengine::App::Electron) => {
+            match webengine::signs(&nodes, |p| tree_fs.open_regular(p))
+                .context("read the code of the app")?
+            {
+                webengine::Signs::Some => true,
+                webengine::Signs::None => {
+                    println!("convert: NOTE: Electron app whose code shows no page with a sandbox: its web pages have only the protection of Panpak");
+                    false
+                }
+                webengine::Signs::TooLarge => {
+                    println!("convert: NOTE: Electron app with too much code to look for the use of its sandbox: its web pages have only the protection of Panpak");
+                    false
+                }
+            }
+        }
+        Some(webengine::App::Embedded) => {
+            println!("convert: NOTE: the app carries a web engine (not a browser, nor Electron): its web pages have only the protection of Panpak");
+            false
+        }
+        None => false,
+    };
+    let mut had_no_sandbox = false;
+    if browser || own_sandbox {
         let before = dexec_args.len();
         dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
-        if dexec_args.len() != before {
-            println!("convert: NOTE: dropped --no-sandbox from Exec=: Chromium runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
+        had_no_sandbox = dexec_args.len() != before;
+        if had_no_sandbox {
+            println!("convert: NOTE: dropped --no-sandbox from Exec=: it turns off the page sandbox of the app (PANPAK-FORMAT.md §7.9)");
         }
     }
     let mut entry = if let Some(e) = entry_ov {
@@ -5765,8 +5866,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
-        if chromium_browser(&nodes) && !declared.contains("inner_sandbox") {
-            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
+        if browser && !declared.contains("inner_sandbox") {
+            eprintln!("panpak convert: NOTE: the AppImage carries a web browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
         }
         toml.push_str(&declared);
     } else {
@@ -5774,9 +5875,26 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
         // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
-        if chromium_browser(&nodes) {
-            toml.push_str("inner_sandbox = \"chromium\"\n");
-            println!("convert: NOTE: Chromium browser found (chrome-sandbox, no Electron): it runs its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; panpak inspect shows if its AppRun turns it off");
+        if own_sandbox {
+            use panpak_core::inner_sandbox::Else;
+            let otherwise = match (browser, had_no_sandbox) {
+                (true, _) => Else::Ask,
+                (false, true) => Else::NoSandbox,
+                (false, false) => Else::AsItIs,
+            };
+            toml.push_str(&format!(
+                "inner_sandbox = \"chromium\"\ninner_sandbox_else = \"{}\"\n",
+                otherwise.name()
+            ));
+            println!(
+                "convert: NOTE: {} found: it can run its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; {}",
+                if browser { "web browser" } else { "app with web pages" },
+                if browser {
+                    "it is closed, and the person asked, when that sandbox does not come on"
+                } else {
+                    "where that sandbox cannot start, the app opens anyway, with only the protection of Panpak"
+                }
+            );
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
             toml.push_str(&format!(
@@ -6066,8 +6184,13 @@ fn toml_str(s: &str) -> String {
 /// The line of `doctor` for a converted Chromium browser (PANPAK-FORMAT.md §7.9): it runs its own sandbox with the shapes of the browsers.
 fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     let p = panpak_core::inner_sandbox::of(man)?;
+    let what = if panpak_core::inner_sandbox::goes_on(man) {
+        "app with web pages"
+    } else {
+        "web browser"
+    };
     man.origin.is_some().then(|| format!(
-        "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
+        "NOTE own sandbox: {what} converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
         p.name
     ))
 }
@@ -6255,21 +6378,6 @@ fn check_image_index(
     treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
     img.limit_unpacking(n_bytes);
     Ok(paths)
-}
-
-/// A Chromium browser in the AppImage (PANPAK-FORMAT.md §7.9): a file `chrome-sandbox` (the helper of Chromium's own sandbox) that is not a link, and no
-/// Electron app (`resources/app.asar` or `resources/app`, which Electron apps carry next to their own `chrome-sandbox`). `paths` are the paths of the
-/// AppImage, each with whether it is a link. The author of the AppImage decides what it carries: an app that looks like a browser gets the shapes of the
-/// browsers and nothing more (THREAT-MODEL.md).
-fn chromium_browser(nodes: &[image::Node]) -> bool {
-    let electron = nodes
-        .iter()
-        .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
-    !electron
-        && nodes.iter().any(|n| {
-            matches!(n.kind, image::Kind::File { .. })
-                && n.path.file_name().is_some_and(|f| f == "chrome-sandbox")
-        })
 }
 
 /// The permissions of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9); `x11` and the personal folders follow.
@@ -6748,8 +6856,7 @@ fn reconcile_app(store: &Path, stub: &Path, id: &str, keep_copy: bool) -> Result
     write_replacing(&launcher, &want, 0o755, "launcher", &|s| {
         launcher_is_ours(s, id)
     })?;
-    let rec = panpak_core::record::open_verified(&rec_path)
-        .context("unreadable record of the installed version")?;
+    let rec = panpak_core::record::open_installed(&rec_path, id)?;
     let man = &rec.manifest;
     let (schemes, mimes) = (manifest_schemes(man), manifest_mime_types(man));
     let class = manifest_wm_class(man);
@@ -8939,7 +9046,7 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     };
     // The pin holds the floor also when the installed record cannot be read, and after a first install that was stopped: an install looks at it there. With no pin it
     // looks at the file beside the data.
-    let pinned = trust::read(&appdir).filter(|s| s.pin().is_some());
+    let pinned = known_key(&appdir, app_id)?.filter(|s| s.pin().is_some());
     let by_data = man.is_none() || pinned.is_none();
     let of_app = pinned.as_ref().map(|s| {
         (
@@ -9342,6 +9449,28 @@ fn cmd_install(
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
     let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    // What is installed must be known before a package takes its place. Made with a newer panpak, or not readable now: nothing is replaced. Damaged or missing: the package
+    // repairs the app (below).
+    let link = store.join("apps").join(&man.app.id).join("current");
+    let installed_record = match panpak_core::durable::resolve_link(&link) {
+        Ok(rec) => match panpak_core::record::look(&rec) {
+            Look::Readable(o) => Some((rec, *o)),
+            Look::Missing | Look::Damaged(_) => None,
+            other => return Err(panpak_core::record::cannot_read(other, &man.app.id)),
+        },
+        // No link, or one that no panpak of today writes (an absolute one, a file in its place): the install writes it.
+        Err(e) => match e.kind() {
+            std::io::ErrorKind::NotFound
+            | std::io::ErrorKind::InvalidInput
+            | std::io::ErrorKind::InvalidData => None,
+            _ => {
+                return Err(panpak_core::record::cannot_read(
+                    Look::NotRead(e.into()),
+                    &man.app.id,
+                ))
+            }
+        },
+    };
     warn_unknown_fields(&match (&mut file, &remote) {
         (Some(f), _) => panpak_core::unknown_manifest_keys(f, &ft),
         (None, r) => r
@@ -9430,8 +9559,9 @@ fn cmd_install(
         allow.force_host || panpak_core::trust::read(&appdir).is_some_and(|t| t.forced_host),
     )?;
     fs::create_dir_all(&appdir)?;
-    let revision_before =
-        installed_manifest(&appdir).map(|o| o.release.as_ref().map_or(0, |r| r.revision));
+    let revision_before = installed_record
+        .as_ref()
+        .map(|(_, o)| o.manifest.release.as_ref().map_or(0, |r| r.revision));
     // Whether the app was in protected mode before this command saw the floor of the package: the end of the mode is told only then.
     let mut was_protected = false;
     // The user folders the manifest asks for, found now in the real user-dirs.dirs.
@@ -9453,16 +9583,25 @@ fn cmd_install(
             ),
         )
     };
+    // Only a revision below the floor is that: a key record that could not be read is said as such.
+    let below = |e: anyhow::Error, warning: &dyn Fn() -> anyhow::Error| {
+        if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E4003 {
+            warning()
+        } else {
+            e
+        }
+    };
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
-    if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
-        ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
+    if let Some(have) = panpak_core::trust::read_pinned(&appdir)? {
+        ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
         print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // Installing over an installed app is an update: it is told by the revision (an older package, a fork, a package below the floor or of
         // another channel is refused), and new permissions need a yes.
-        if let Some(old) = installed_manifest(&appdir) {
+        if let Some((current, opened)) = &installed_record {
+            let old = &opened.manifest;
             let rel = man
                 .release
                 .as_ref()
@@ -9475,16 +9614,8 @@ fn cmd_install(
             )? {
                 refresh_menu_entry(&man.app.id);
             }
-            let current = panpak_core::durable::resolve_link(&appdir.join("current"))
-                .context("missing current: reinstall")?;
-            let installed = installed_release(
-                &store,
-                &appdir,
-                &current,
-                &old,
-                &panpak_core::record::open_verified(&current)?.footer.root,
-                true,
-            )?;
+            let installed =
+                installed_release(&store, &appdir, current, old, &opened.footer.root, true)?;
             let manifest_bytes = match (&mut file, &remote) {
                 (Some(f), _) => panpak_core::read_at(f, ft.man_off, ft.man_len)?,
                 (None, r) => r.as_ref().map(|r| r.man_b.clone()).unwrap_or_default(),
@@ -9517,28 +9648,19 @@ fn cmd_install(
                     rel.revision
                 ));
             }
-            let added = panpak_core::permissions::added(&old, &man);
+            let added = panpak_core::permissions::added(old, &man);
             accept_new_permissions(&added, yes, accept_new, "package")?;
             accepted = !added.is_empty();
-        } else {
-            // A version that cannot be read (this is a repair), or none: a first install was stopped after the pin. The floor holds as always.
+        } else if link.symlink_metadata().is_err() {
+            // An install that stopped after it pinned the key: a first install, but the floor that was seen holds.
             let rel = man
                 .release
                 .as_ref()
                 .context("the package has no [release]")?;
-            panpak_core::release::check_floor(&appdir, rel).map_err(|_| below_warning())?;
+            panpak_core::release::check_floor(&appdir, rel)
+                .map_err(|e| below(e, &below_warning))?;
             panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
-            if appdir.join("current").symlink_metadata().is_ok() {
-                // Nobody knows what the version that is there could do: every permission is asked.
-                let mut nothing = man.clone();
-                nothing.permissions = None;
-                accept_new_permissions(
-                    &panpak_core::permissions::added(&nothing, &man),
-                    yes,
-                    accept_new,
-                    "repair",
-                )?;
-            } else if !agreed
+            if !agreed
                 && panpak_core::owners::data_for(&store, &man)?
                     == panpak_core::owners::Data::Unproven
             {
@@ -9546,6 +9668,35 @@ fn cmd_install(
                 ask_for_data(&man.app.id, yes)?;
                 agreed = true;
             }
+        } else {
+            // A repair: the record of the installed version is damaged or missing, so nobody knows what it could do. The floor holds as always, every permission is asked, and a
+            // package older than the latest one seen for the app is a downgrade, as over a version that can be read.
+            let rel = man
+                .release
+                .as_ref()
+                .context("the package has no [release]")?;
+            panpak_core::release::check_floor(&appdir, rel)
+                .map_err(|e| below(e, &below_warning))?;
+            // The same version with the same files, by the name of the damaged record, is never a downgrade.
+            let same = panpak_core::record::record_name(
+                &man.app.id,
+                &man.app.version,
+                &panpak_core::hex(&ft.root),
+            );
+            let same = panpak_core::durable::resolve_link(&link)
+                .is_ok_and(|r| r.file_name().is_some_and(|n| *n == *same));
+            if !same {
+                panpak_core::release::check_seen(&appdir, rel, allow)?;
+            }
+            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            let mut nothing = man.clone();
+            nothing.permissions = None;
+            accept_new_permissions(
+                &panpak_core::permissions::added(&nothing, &man),
+                yes,
+                accept_new,
+                "repair",
+            )?;
         }
     } else {
         // What the author said of the versions of this app holds after a removal too, and nobody is asked anything for a version that does not enter.
@@ -9801,9 +9952,15 @@ fn cmd_install(
     // Over an installed version this is an update: the package is staged and applied as one, so the version before stays in `previous`, and while a copy of the app runs the
     // installed version stays too: two versions of one app never run at once (PANPAK-FORMAT.md 6.6).
     if over {
-        let old = installed_manifest(&appdir).context("missing current: reinstall")?;
+        let (_, old) = installed_record
+            .as_ref()
+            .context("missing current: reinstall")?;
         // The state, the link, and the yes last: a stop between them leaves a version that asks.
-        panpak_core::pending::write_state(&appdir, accepted, is_security_update(&dest, &old))?;
+        panpak_core::pending::write_state(
+            &appdir,
+            accepted,
+            is_security_update(&dest, &old.manifest),
+        )?;
         panpak_core::failpoint!("install.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
         if accepted {
@@ -10244,6 +10401,47 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             for l in lines {
                 println!("OK   {name}: {l}");
             }
+        }
+    }
+    // The installed version of each app: can this panpak read it, and are its files there. (`panpak doctor <app>` compares every file with the signed index.)
+    for id in protected::installed_ids() {
+        let appdir = store.join("apps").join(&id);
+        let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
+            continue;
+        };
+        let has_files = |root: &str| {
+            let complete = store.join("trees").join(root).join(".complete");
+            !matches!(complete.try_exists(), Ok(false))
+        };
+        let found = panpak_core::record::look(&rec);
+        // A version of a newer Panpak may have a key record that this one does not read, and one that could not be read now may be such a version: only that is said.
+        if !matches!(found, Look::Newer(_) | Look::NotRead(_)) {
+            if let Some(why) = remove::key_problem(&appdir, &id) {
+                line(false, &format!("{id}: {why}"));
+            }
+        }
+        match found {
+            Look::Readable(o) => {
+                if !has_files(&panpak_core::hex(&o.footer.root)) {
+                    let updates = fs::read_to_string(appdir.join("update.url"))
+                        .is_ok_and(|u| !u.trim().is_empty());
+                    line(
+                        false,
+                        &format!("{id}: {}", remove::files_missing(&id, updates)),
+                    );
+                }
+            }
+            Look::Newer(_) => line(false, &format!("{id}: {}", remove::UNREAD_NEWER)),
+            Look::Damaged(_) => line(false, &format!("{id}: {}", remove::UNREAD_DAMAGED)),
+            Look::Missing => line(false, &format!("{id}: {}", remove::UNREAD_MISSING)),
+            Look::NotRead(e) => line(
+                false,
+                &format!(
+                    "{id}: {} ({})",
+                    remove::UNREAD_NOW,
+                    panpak_core::err_text(&e)
+                ),
+            ),
         }
     }
     // What each installed app needs of the system (`[host]`): what the machine lacks, whether the person installed the app anyway, and what this session lacks.
@@ -13406,48 +13604,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_chromium_browser_is_chrome_sandbox_without_an_electron_app_and_doctor_names_it() {
-        // (path, is a link): a regular file or a link.
-        let paths = |v: &[(&str, bool)]| -> Vec<image::Node> {
-            v.iter()
-                .map(|(p, l)| {
-                    let kind = if *l {
-                        image::Kind::Symlink(PathBuf::from("x"))
-                    } else {
-                        image::Kind::File { len: 1 }
-                    };
-                    image::Node::for_test(p, kind)
-                })
-                .collect()
-        };
-        // Thorium 138: usr/bin/chrome-sandbox.
-        assert!(chromium_browser(&paths(&[
-            ("usr/bin/chrome-sandbox", false),
-            ("usr/bin/thorium", false)
-        ])));
-        // An Electron app (Obsidian, Joplin): chrome-sandbox next to resources/app.asar, or resources/app.
-        assert!(!chromium_browser(&paths(&[
-            ("chrome-sandbox", false),
-            ("resources/app.asar", false)
-        ])));
-        assert!(!chromium_browser(&paths(&[
-            ("opt/x/chrome-sandbox", false),
-            ("opt/x/resources/app", false)
-        ])));
-        // A link named chrome-sandbox, a longer name, nothing.
-        assert!(!chromium_browser(&paths(&[(
-            "usr/bin/chrome-sandbox",
-            true
-        )])));
-        // A folder of that name is not the helper.
-        let mut dir = paths(&[("usr/bin/chrome-sandbox", false)]);
-        dir[0].kind = image::Kind::Dir;
-        assert!(!chromium_browser(&dir));
-        assert!(!chromium_browser(&paths(&[(
-            "usr/bin/chrome-sandbox2",
-            false
-        )])));
-        assert!(!chromium_browser(&paths(&[])));
+    fn doctor_names_a_converted_app_with_its_own_sandbox() {
         let m = |extra: &str| -> panpak_core::Manifest {
             toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n[permissions]\ninner_sandbox = \"chromium\"\n{extra}")).unwrap()
         };
@@ -13458,7 +13615,7 @@ mod tests {
         );
         let c = m("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n");
         assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
-            "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox"
+            "NOTE own sandbox: web browser converted from an AppImage: it can run its own page sandbox"
         ));
     }
 

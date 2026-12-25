@@ -51,7 +51,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
   0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10). Not implemented yet: the dialog of Ubuntu 24.04 as
   shipped (the first row of the table of `PANPAK-FORMAT.md` §9.10), and the dialog coming back when a newer `panpak` brings a different
-  sandbox helper or different profiles.
+  sandbox helper or different profiles. A converted app that is no browser starts without the sandbox helper too, and then without its own sandbox.
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:
   - the isolated view (bubblewrap);
   - `xdg-dbus-proxy` 0.1.5 or newer, a program of the system (THREAT-MODEL.md §2.7: in `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` or

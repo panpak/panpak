@@ -100,6 +100,8 @@ pub struct Installed {
     pub signed: [u8; 32],
     /// The history file of the installed tree, if it has one.
     pub history: Option<Vec<Entry>>,
+    /// The hash of that file in the signed manifest: it stands for the file when the tree is not there.
+    pub history_hash: Option<String>,
     /// The highest floor seen for the app (at least the floor of the installed release).
     pub floor: u64,
 }
@@ -137,10 +139,23 @@ fn below_floor(revision: u64, floor: u64) -> anyhow::Error {
 
 /// The floor alone, for a package that enters where the installed release cannot be read.
 pub fn check_floor(appdir: &std::path::Path, cand: &Release) -> Result<()> {
-    let floor = seen_floor(appdir);
+    let floor = crate::trust::read_known(appdir)?
+        .map_or(0, |s| crate::owners::effective(s.floor, s.waived_floor));
     if cand.revision < floor {
         return Err(below_floor(cand.revision, floor));
     }
+    Ok(())
+}
+
+/// A candidate that repairs an app whose installed version cannot be read: not older than the latest revision seen for the app, unless the person allowed it.
+pub fn check_seen(appdir: &std::path::Path, cand: &Release, allow: Allow) -> Result<()> {
+    let seen = crate::trust::read_known(appdir)?.map_or(0, |s| s.seen_revision);
+    crate::ensure_code!(
+        cand.revision >= seen || allow.downgrade,
+        ErrorCode::E4001,
+        "this package has revision {} and the latest one seen for this app is {seen}: an older version could take the place of the damaged one; to do it anyway use --allow-downgrade",
+        cand.revision
+    );
     Ok(())
 }
 
@@ -217,7 +232,7 @@ pub fn check_continuity(
         coded(ErrorCode::E4006, format!("{m}: this is not a continuation of the installed version, it may be a fork or a forgery; nothing was changed"))
     };
     let Some(h) = cand_history else {
-        if installed.history.is_some() {
+        if installed.history.is_some() || installed.history_hash.is_some() {
             return Err(fork(
                 "the new version has no history, and the installed one has".to_string(),
             ));
@@ -238,6 +253,16 @@ pub fn check_continuity(
     }
     if let Some(old) = &installed.history {
         if h.len() < old.len() || h[..old.len()] != old[..] {
+            return Err(fork("the history of the new version does not begin with the history of the installed one".to_string()));
+        }
+    } else if let Some(want) = &installed.history_hash {
+        // The files of the installed version are missing. Its history is all that came before it, so the hash of that part of the new one must be the signed one.
+        let before: Vec<Entry> = h
+            .iter()
+            .filter(|(r, _)| *r < installed.revision)
+            .copied()
+            .collect();
+        if history_hash(encode_history(&before).as_bytes()) != *want {
             return Err(fork("the history of the new version does not begin with the history of the installed one".to_string()));
         }
     }
@@ -310,7 +335,7 @@ pub fn note_release(
     revision: u64,
     version: &str,
 ) -> Result<()> {
-    let have = crate::trust::read(appdir);
+    let have = crate::trust::read_known(appdir)?;
     if floor > have.as_ref().map_or(0, |s| s.floor)
         || revision > have.as_ref().map_or(0, |s| s.seen_revision)
     {
@@ -461,6 +486,9 @@ mod tests {
             revision,
             channel: "stable".into(),
             signed: h(revision as u8),
+            history_hash: hist
+                .as_ref()
+                .map(|h| history_hash(encode_history(h).as_bytes())),
             history: hist,
             floor: 0,
         }
@@ -693,6 +721,19 @@ mod tests {
         );
         // The history of the installed release is the beginning of the new one's, not another past.
         assert!(check_continuity(&chained, 4, Some(&[(1, h(1)), (2, h(2)), (3, h(3))])).is_ok());
+        // The files of the installed version are missing: the hash of its history stands for it.
+        let no_files = Installed {
+            history: None,
+            ..chained.clone()
+        };
+        let next = |second: u8| [(1, h(1)), (2, h(second)), (3, h(3))];
+        assert!(check_continuity(&no_files, 4, Some(&next(2))).is_ok());
+        for wrong in [Some(&next(8)[..]), Some(&next(2)[1..]), None] {
+            assert_eq!(
+                code(check_continuity(&no_files, 4, wrong).unwrap_err()),
+                ErrorCode::E4006
+            );
+        }
         assert_eq!(
             code(
                 check_continuity(&chained, 4, Some(&[(1, h(1)), (2, h(8)), (3, h(3))]))
@@ -718,6 +759,12 @@ mod tests {
         assert_eq!(seen_floor(&d), 4);
         note_floor(&d, 9).unwrap();
         assert_eq!(seen_floor(&d), 9);
+        // Every check follows what the person set aside, until a higher floor comes.
+        assert!(check_floor(&d, &rel(3, "stable")).is_err());
+        crate::trust::modify(&d, |s| s.waived_floor = 9).unwrap();
+        assert!(seen_floor(&d) == 0 && check_floor(&d, &rel(3, "stable")).is_ok());
+        note_floor(&d, 10).unwrap();
+        assert!(check_floor(&d, &rel(9, "stable")).is_err());
         std::fs::write(d.join(crate::trust::FILE), "floor=junk\n").unwrap();
         assert_eq!(seen_floor(&d), 0);
         let _ = std::fs::remove_dir_all(&d);

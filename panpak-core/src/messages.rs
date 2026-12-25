@@ -322,6 +322,8 @@ pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {r
 pub const ROLLBACK_RUNNING: &str = "{name} cannot go back to version {old} while it is open: close all its windows and background processes, and try again.";
 /// After "Go back", when the app is open and stays open.
 pub const ROLLBACK_LATER: &str = "{name} is open, so it cannot go back to version {old} now. Close it: Panpak asks again the next time you open it.";
+/// Said by `panpak rollback` before anything changes, when the last version that worked cannot be used and the previous one comes back.
+pub const ROLLBACK_INSTEAD: &str = "The last version of {name} that worked is damaged or missing: going back to version {old} instead.";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
 // An update of an app that needs a newer panpak (`[format].min_panpak`, an unknown compression or critical field, `[runtime].min_runtime`): the notice, given
 // once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is `HOW_SOURCE` or `HOW_SYSTEM`.
@@ -711,6 +713,7 @@ pub const ALL: &[&str] = &[
     ROLLBACK_FAILED,
     ROLLBACK_RUNNING,
     ROLLBACK_LATER,
+    ROLLBACK_INSTEAD,
     ROLLED_BACK,
     ROLLBACK_NOTHING,
     ROLLBACK_KEY_CHANGED,

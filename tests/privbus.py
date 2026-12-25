@@ -103,7 +103,10 @@ if mode == "print":
     if res["exists"] and name == "nocups":
         c = conn()
         t0 = time.monotonic()
-        c.sendall(post("/", 0x4002))
+        try:
+            c.sendall(post("/", 0x4002))
+        except BrokenPipeError:
+            pass   # the router has nobody to give the request to, and may have answered and closed already: the answer is still there to read
         res["nocups"] = answer(c)
         res["nocups_s"] = time.monotonic() - t0
     elif res["exists"]:

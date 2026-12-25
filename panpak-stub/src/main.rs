@@ -3828,13 +3828,16 @@ fn real_main() -> Result<()> {
     let app_dir = store.join("apps").join(&man.app.id);
     if installed_mode {
         let pinned = panpak_core::trust::read(&app_dir)
-            .context("app not installed (no trust record): use `panpak install`")?;
+            .ok_or_else(|| panpak_core::trust::why_none(&app_dir))?;
         // One key, or two for the moment in which an update replaces the key (`panpak apply`): either is the pin.
-        ensure_code!(
-            pinned.roots.iter().any(|l| l.trim() == key.trim()),
-            ErrorCode::E1004,
-            "key differs from the pinned key: unauthorized update, reinstall"
-        );
+        if !pinned.roots.iter().any(|l| l.trim() == key.trim()) {
+            // A damaged file is not a package of somebody else.
+            panpak_core::trust::read_pinned(&app_dir)?;
+            bail_code!(
+                ErrorCode::E1004,
+                "key differs from the pinned key: unauthorized update, reinstall"
+            );
+        }
         // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
         // the app was installed). An app installed with --force-host is not refused for them.
         start_host_check(&man, pinned.forced_host)?;
@@ -3888,6 +3891,9 @@ fn real_main() -> Result<()> {
     without_view_consent(&man, consent_dir, view_usable)?;
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
+    let started_without = own_sandbox_off.is_some();
+    let own_sandbox_off = own_sandbox_off
+        .or_else(|| own_sandbox_left_out(&mut man, in_view, own_sandbox_needs_permission));
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -4145,7 +4151,7 @@ fn real_main() -> Result<()> {
         .env("PANPAK_APP_ID", &man.app.id)
         .env_remove("PANPAK_SOCKET_PROBE")
         .env_remove(WITHOUT_OWN_SANDBOX);
-    if own_sandbox_off.is_some() {
+    if started_without {
         cmd.env(OWN_SANDBOX_MARK.0, OWN_SANDBOX_MARK.1);
     } else {
         cmd.env_remove(OWN_SANDBOX_MARK.0);
@@ -4186,6 +4192,9 @@ fn real_main() -> Result<()> {
             stage("the recorded environment of the start script is used");
         }
     }
+    // A converted app that keeps its own sandbox: its start script does not turn it off (PANPAK-FORMAT.md §9.10). A script that runs again at this start (no
+    // record of its environment) still can.
+    let qt_off = take_qt_switch(&man, &mut cmd);
     // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
     if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
@@ -4265,6 +4274,8 @@ fn real_main() -> Result<()> {
             exit_job: exit_job(&pkg),
             watch: installed_panpak(&pkg),
             store_paths,
+            person_args: app_args.len(),
+            qt_off,
             // One link of the farm read (and, only when it is the package's Enchant, the folders of the list): PANPAK-FORMAT.md §7.7.
             hidden: panpak_core::abi::hidden_system_dirs(&plan),
             dbus: std::cell::Cell::new(dbus_early),
@@ -4699,10 +4710,9 @@ fn start_again_without_own_sandbox() -> ! {
 /// or a `panpak` that does not know the dialog, is not asked: the start goes on, and fails as before.
 fn own_sandbox_permission(man: &panpak_core::Manifest, pkg: &Path, in_view: bool) {
     if !in_view
-        || panpak_core::inner_sandbox::of(man).is_none()
+        || verified_profile(man).is_none()
         || ASKED_WITHOUT_OWN_SANDBOX.get().copied().unwrap_or(false)
-        || !panpak_core::userns_restricted()
-        || panpak_core::helper_state() == panpak_core::HelperState::Usable
+        || !own_sandbox_needs_permission()
     {
         return;
     }
@@ -4736,6 +4746,74 @@ fn own_sandbox_permission(man: &panpak_core::Manifest, pkg: &Path, in_view: bool
     }
 }
 
+/// Whether AppArmor restricts user namespaces and the sandbox helper is not usable: an app cannot have its own sandbox in the view.
+fn own_sandbox_needs_permission() -> bool {
+    panpak_core::userns_restricted()
+        && panpak_core::helper_state() != panpak_core::HelperState::Usable
+}
+
+/// The variable that turns the sandbox of the web engine of Qt off. The start script of a conversion may set it (Whatsie).
+const QT_SANDBOX_OFF: &str = "QTWEBENGINE_DISABLE_SANDBOX";
+
+/// A converted app that goes on where its own sandbox cannot come on (`inner_sandbox::goes_on`): without the view, or without the permission of the
+/// system, this start is the one of its author, as for an app without the permission. Returns the argument to add.
+fn own_sandbox_left_out(
+    man: &mut panpak_core::Manifest,
+    in_view: bool,
+    needs_permission: impl FnOnce() -> bool,
+) -> Option<&'static str> {
+    if !panpak_core::inner_sandbox::goes_on(man) || (in_view && !needs_permission()) {
+        return None;
+    }
+    let off = author_switch(man);
+    panpak_core::inner_sandbox::leave_out(man);
+    stage("own sandbox: not available here, started as without it");
+    off
+}
+
+/// The switch that the author of a converted app had put in its start and `convert` took away.
+fn author_switch(man: &panpak_core::Manifest) -> Option<&'static str> {
+    use panpak_core::inner_sandbox::{of, otherwise, Else};
+    (otherwise(man) == Some(Else::NoSandbox))
+        .then(|| of(man).map(|p| p.pages.off))
+        .flatten()
+}
+
+/// Takes `QT_SANDBOX_OFF` out of the environment of a converted app that has its own sandbox at this start, and returns it.
+fn take_qt_switch(man: &panpak_core::Manifest, cmd: &mut Command) -> Option<(String, String)> {
+    panpak_core::inner_sandbox::otherwise(man)?;
+    let set = cmd.get_envs().find(|(k, _)| *k == QT_SANDBOX_OFF);
+    let value = match set {
+        Some((_, v)) => v.map(|v| v.to_os_string()),
+        None => std::env::var_os(QT_SANDBOX_OFF),
+    };
+    cmd.env_remove(QT_SANDBOX_OFF);
+    Some((QT_SANDBOX_OFF.to_string(), value?.into_string().ok()?))
+}
+
+/// The profile that the outer stub verifies, and for which it asks for the permission of the system. An app that goes on without its own sandbox is never closed
+/// nor asked.
+fn verified_profile(
+    man: &panpak_core::Manifest,
+) -> Option<&'static panpak_core::inner_sandbox::Profile> {
+    panpak_core::inner_sandbox::of(man).filter(|_| !panpak_core::inner_sandbox::goes_on(man))
+}
+
+/// What the inner stub puts back when no user namespace can be made in the view: the start of the author. `person_args`: how many arguments at the end
+/// are the person's; `env`: the variable of Qt that the outer stub took away.
+fn own_else(
+    man: &panpak_core::Manifest,
+    args: usize,
+    person_args: usize,
+    env: Option<&(String, String)>,
+) -> Option<view::OwnElse> {
+    panpak_core::inner_sandbox::goes_on(man).then(|| view::OwnElse {
+        at: args.saturating_sub(person_args),
+        arg: author_switch(man).map(String::from),
+        env: env.cloned(),
+    })
+}
+
 /// A start after "Start without protection" (`WITHOUT_OWN_SANDBOX` is 1): for this start the app has no profile (no shape, no right on `/proc`: the filter and the
 /// Landlock rules of an app without `inner_sandbox`, the view whole), and it gets the argument that turns its own sandbox off. Returns that argument, or None for
 /// a start as usual (the variable is ignored for an app without a profile).
@@ -4751,9 +4829,7 @@ fn without_own_sandbox_if(asked: bool, man: &mut panpak_core::Manifest) -> Optio
     if !asked {
         return None;
     }
-    if let Some(p) = man.permissions.as_mut() {
-        p.inner_sandbox = None;
-    }
+    panpak_core::inner_sandbox::leave_out(man);
     use panpak_core::{
         i18n::{fill, tr},
         messages as m,
@@ -4767,9 +4843,12 @@ fn without_own_sandbox_if(asked: bool, man: &mut panpak_core::Manifest) -> Optio
 }
 
 /// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) never starts without the isolated view: there the permission would open
-/// nothing, and the filter and the Landlock rules would be those of every app.
+/// nothing, and the filter and the Landlock rules would be those of every app. A converted app that is no browser goes on without it (`own_sandbox_left_out`).
 fn own_sandbox_without_view_refused(man: &panpak_core::Manifest, in_view: bool) -> Result<()> {
-    if in_view || panpak_core::inner_sandbox::of(man).is_none() {
+    if in_view
+        || panpak_core::inner_sandbox::of(man).is_none()
+        || panpak_core::inner_sandbox::goes_on(man)
+    {
         return Ok(());
     }
     Err(needs_view(man))
@@ -4810,6 +4889,10 @@ struct ViewStart<'a> {
     exit_job: Option<(PathBuf, String)>,
     /// The `panpak` of the store and the id of an installed app: its starts are counted.
     watch: Option<(PathBuf, String)>,
+    /// How many arguments at the end of the command are the person's.
+    person_args: usize,
+    /// The variable of the start script that turns the sandbox of Qt off, taken away for this start.
+    qt_off: Option<(String, String)>,
     /// What the inner stub and the app read from the store: library folders and the loader.
     store_paths: Vec<PathBuf>,
     /// Folders of the system that the view shows empty (`abi::hidden_system_dirs`, read from the farm).
@@ -5363,6 +5446,12 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             })
         }),
         program: plan.place(&parts.program),
+        own_else: own_else(
+            ctx.man,
+            parts.args.len(),
+            ctx.person_args,
+            ctx.qt_off.as_ref(),
+        ),
         args: parts.args,
         env_set: parts.env_set,
         env_remove: parts.env_remove,
@@ -5413,8 +5502,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .unwrap_or_default();
     let exit_lock = ctx.early_lock.and_then(|f| f.try_clone().ok());
     // An app with its own sandbox: the outer stub stays to verify it (PANPAK-FORMAT.md §9.10).
-    let own = panpak_core::inner_sandbox::of(ctx.man).map(|profile| view::OwnSandbox {
+    let own = verified_profile(ctx.man).map(|profile| view::OwnSandbox {
         profile,
+        ask_when_off: panpak_core::inner_sandbox::otherwise(ctx.man)
+            == Some(panpak_core::inner_sandbox::Else::Ask),
         not_on: own_sandbox_not_on(ctx.man, watch.clone()),
     });
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
@@ -5804,6 +5895,8 @@ fn run_inner(fd: i32) -> Result<()> {
         w.wait(&mut job.env_set, &mut job.env_remove);
         stage("inner: bus layer ready");
     }
+    // Before Landlock, whose rules depend on the profile.
+    let tested = job.go_on_without_own_sandbox(panpak_core::inner_sandbox::test_child);
     let access = Access {
         rw: job.rw.clone(),
         ro: job.ro.clone(),
@@ -5850,7 +5943,7 @@ fn run_inner(fd: i32) -> Result<()> {
     // failure is a permission of the system, and the person is told as for a package that needs the view.
     let profile = panpak_core::inner_sandbox::of(&job.manifest);
     if let Some(p) = profile {
-        if !panpak_core::inner_sandbox::test_child(p.probe) {
+        if !tested && !panpak_core::inner_sandbox::test_child(p.probe) {
             return Err(needs_view(&job.manifest));
         }
         stage("inner: a user namespace can be made in the view");
@@ -6212,6 +6305,67 @@ mod tests {
             ..Default::default()
         });
         assert!(panpak_core::inner_sandbox::of(&man).is_none());
+    }
+
+    #[test]
+    fn a_converted_app_that_is_no_browser_starts_as_its_author_made_it_where_its_sandbox_cannot_come_on(
+    ) {
+        let (_, key) = test_keypair();
+        let of = |otherwise: &str| -> panpak_core::Manifest {
+            let mut m: panpak_core::Manifest = toml::from_str(&format!(
+                "{}\n[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n",
+                std::str::from_utf8(&fake_toml(&key, "")).unwrap()
+            ))
+            .unwrap();
+            m.permissions = Some(panpak_core::Permissions {
+                inner_sandbox: Some("chromium".into()),
+                inner_sandbox_else: Some(otherwise.into()),
+                ..Default::default()
+            });
+            m
+        };
+        let own = |m: &panpak_core::Manifest| panpak_core::inner_sandbox::of(m).is_some();
+        for (v, arg) in [("as-it-is", None), ("no-sandbox", Some("--no-sandbox"))] {
+            assert!(own_sandbox_without_view_refused(&of(v), false).is_ok());
+            // In the view, with the permission of the system: it keeps its sandbox.
+            let mut m = of(v);
+            assert_eq!(own_sandbox_left_out(&mut m, true, || false), None);
+            assert!(own(&m), "{v}");
+            for (in_view, needs) in [(false, false), (true, true)] {
+                let mut m = of(v);
+                assert_eq!(own_sandbox_left_out(&mut m, in_view, || needs), arg, "{v}");
+                assert!(!own(&m), "{v}");
+            }
+            // Found only in the view: the switch goes before the arguments of the person.
+            let e = own_else(&of(v), 3, 1, Some(&("Q".into(), "1".into()))).unwrap();
+            assert_eq!((e.at, e.arg.as_deref()), (2, arg));
+            assert_eq!(e.env, Some(("Q".into(), "1".into())));
+        }
+        // Qt: the variable of the start script goes away only where the app has its sandbox.
+        let mut left_out = of("as-it-is");
+        panpak_core::inner_sandbox::leave_out(&mut left_out);
+        let set = |m: &panpak_core::Manifest| {
+            let mut c = Command::new("x");
+            c.env(QT_SANDBOX_OFF, "1");
+            let taken = take_qt_switch(m, &mut c);
+            let kept = c
+                .get_envs()
+                .any(|(k, v)| k == QT_SANDBOX_OFF && v.is_some());
+            (taken.is_some(), kept)
+        };
+        assert_eq!(set(&of("as-it-is")), (true, false));
+        assert_eq!(set(&left_out), (false, true));
+        // Only a browser is verified, and so closed.
+        assert!(
+            verified_profile(&of("as-it-is")).is_none()
+                && verified_profile(&of("no-sandbox")).is_none()
+        );
+        assert!(verified_profile(&of("ask")).is_some());
+        // A browser never goes on by itself.
+        let mut m = of("ask");
+        assert!(own_sandbox_without_view_refused(&m, false).is_err());
+        assert_eq!(own_sandbox_left_out(&mut m, true, || true), None);
+        assert!(own(&m) && own_else(&m, 3, 1, None).is_none());
     }
 
     #[test]
@@ -6777,10 +6931,14 @@ mod tests {
         let pinned = |key: &str| {
             panpak_core::trust::modify(&appdir, |s| s.roots = vec![key.to_string()]).unwrap()
         };
-        pinned("ed25519:AAAA");
+        let (ours, theirs) = (
+            "ed25519:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "ed25519:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+        );
+        pinned(ours);
         let manifest = || -> panpak_core::Manifest {
             let text = fake_toml(
-                "ed25519:AAAA",
+                ours,
                 "[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\nexec_written = true\n",
             );
             toml::from_str(std::str::from_utf8(&text).unwrap()).unwrap()
@@ -6810,7 +6968,7 @@ mod tests {
         assert_eq!(protected_start(&mut m, &root), Some(true));
         assert_eq!(net(&m), (Some(true), Some(vec![443]), Some(false)));
         // The floor is that of the author who signed the installed app: a package of another key is not judged by it.
-        pinned("ed25519:BBBB");
+        pinned(theirs);
         let mut m = manifest();
         assert_eq!(protected_start(&mut m, &root), None);
         assert_eq!(net(&m), asked);

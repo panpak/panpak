@@ -479,9 +479,11 @@ jobs:
       - name: Patches (pack --previous writes them, update downloads a patch instead of the chunks, a missing or damaged patches file leaves the chunks)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/patches.py
-      - name: The collection keeps what it cannot read the links of (P2-04)
-        timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/gc_unreadable.py
+      - name: What Panpak cannot read is not missing, for the collection, the key, a rollback and a repair (P2-04)
+        timeout-minutes: 5
+        run: |
+          python3 tests/with_timeout.py 60 tests/gc_unreadable.py
+          python3 tests/with_timeout.py 200 tests/record_unreadable.py
       - name: Help, version and a wrong command write nothing; the personal key is made when a package is signed
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/no_side_effects.py

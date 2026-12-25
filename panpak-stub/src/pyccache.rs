@@ -483,10 +483,13 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         .cloned()
         .collect();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
+    // The compile needs no sandbox of the app, and gets nothing of its rights.
+    let mut manifest = c.man.clone();
+    panpak_core::inner_sandbox::leave_out(&mut manifest);
     let job = view::Job {
         version: view::JOB_VERSION,
         tree: at(&canon(c.tree)),
-        manifest: c.man.clone(),
+        manifest,
         rw: vec![c.dir.clone()],
         ro: Vec::new(),
         sockets: Vec::new(),
@@ -497,6 +500,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         x11_path: Some(String::new()),
         sound_dir: None,
         exec: Vec::new(),
+        own_else: None,
         open: None,
         program: at(&c.python),
         args: {

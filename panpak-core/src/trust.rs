@@ -418,6 +418,88 @@ pub fn read(appdir: &Path) -> Option<State> {
         .map(|t| State::parse(&t))
 }
 
+/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no end of line at
+/// the end, no number after `floor`, `seen_revision` and `waived_floor`, a root that is not a key, a recovery commitment that is not one), is an error: never an app without a pin, or one whose floor is 0.
+pub fn read_known(appdir: &Path) -> Result<Option<State>> {
+    let path = appdir.join(FILE);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(not_given(&path, &e)),
+    };
+    let number = |text: &str, key: &str| {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
+            .is_some_and(|v| v.trim().parse::<u64>().is_ok())
+    };
+    match String::from_utf8(bytes) {
+        // `waived_floor` may be missing: then nothing was set aside.
+        Ok(t)
+            if t.ends_with('\n')
+                && number(&t, "floor")
+                && number(&t, "seen_revision")
+                && (number(&t, "waived_floor")
+                    || !t.lines().any(|l| l.trim().starts_with("waived_floor"))) =>
+        {
+            let state = State::parse(&t);
+            let recovery = state.recovery.as_deref();
+            if state.roots.iter().all(|r| crate::parse_pubkey(r).is_ok())
+                && recovery.is_none_or(|c| parse_commitment(c).is_ok())
+            {
+                Ok(Some(state))
+            } else {
+                Err(damaged(appdir))
+            }
+        }
+        _ => Err(damaged(appdir)),
+    }
+}
+
+fn not_given(path: &Path, e: &std::io::Error) -> anyhow::Error {
+    anyhow::anyhow!(
+        "the record of the author's key of the app could not be read now; nothing was changed ({}: {e})",
+        path.display()
+    )
+}
+
+/// What the removal of an app with a damaged record of its key means for the person: said wherever the removal is.
+pub const REMOVE_AND_TRUST_AGAIN: &str =
+    "then install it again only from a source that you trust: its data stay, and the app that you install next can read them";
+
+fn damaged(appdir: &Path) -> anyhow::Error {
+    let id = appdir.file_name().unwrap_or_default().to_string_lossy();
+    crate::coded(
+        crate::ErrorCode::E1004,
+        format!("the record of the author's key of {id} is damaged, so Panpak cannot tell whether a package is from the same author; nothing was changed. To go on, remove the app with `panpak remove {id}`, {REMOVE_AND_TRUST_AGAIN} ({})", appdir.join(FILE).display()),
+    )
+}
+
+/// The pin of an app that may be installed: `None` for a first install. An installed app (`current` is there) without a whole pin is an error, not a first install.
+pub fn read_pinned(appdir: &Path) -> Result<Option<State>> {
+    let state = read_known(appdir)?;
+    let pinned = state.as_ref().is_some_and(|s| s.pin().is_some());
+    let installed = std::fs::symlink_metadata(appdir.join("current"));
+    match installed {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(state.filter(|_| pinned)),
+        _ if pinned => Ok(state),
+        Err(e) => Err(not_given(&appdir.join("current"), &e)),
+        _ => Err(damaged(appdir)),
+    }
+}
+
+/// Why an installed app cannot be started without a state (`read` gave none): the file is missing, damaged, or not given by the system now. Only the first two ask for a removal.
+pub fn why_none(appdir: &Path) -> anyhow::Error {
+    let path = appdir.join(FILE);
+    match read_known(appdir) {
+        Err(e) => e,
+        Ok(None) => crate::coded(
+            crate::ErrorCode::E1004,
+            format!("no record of the author's key: install the app with `panpak install`; if `panpak list` shows it, remove it first with `panpak remove`, {REMOVE_AND_TRUST_AGAIN}"),
+        ),
+        Ok(Some(_)) => not_given(&path, &std::io::Error::other("it is there again: start the app again")),
+    }
+}
+
 /// Whether the package of `man` is signed by the key pinned in `appdir` (either of the two while a key is replaced): the rule of every start. An app with no
 /// record pins nothing.
 pub fn is_pinned_key(appdir: &Path, man: &crate::Manifest) -> bool {
@@ -434,7 +516,7 @@ pub fn write(appdir: &Path, state: &State) -> Result<()> {
 
 /// Read the state (an empty one when there is none), let `f` change it, write it back.
 pub fn modify(appdir: &Path, f: impl FnOnce(&mut State)) -> Result<()> {
-    let mut s = read(appdir).unwrap_or_else(|| State {
+    let mut s = read_known(appdir)?.unwrap_or_else(|| State {
         source: SOURCE_AUTHOR.to_string(),
         ..State::default()
     });

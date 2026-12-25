@@ -17,6 +17,7 @@
 """
 import fcntl
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -299,6 +300,9 @@ def broken_states(lab, a1):
         p = lab.install(a1, *accept, ok=False)
         assert 'PANPAK-E4003' in p.stderr and f'panpak allow-unsafe-versions {ID}' in p.stderr, (state, p.stderr)
         assert 'before 5.0' in lab.cli('allow-unsafe-versions', '--yes', ID).stdout, state
+        if state == 'damaged':   # nobody knows what is there, and a later version was seen: the person says that an older one is meant
+            assert 'PANPAK-E4001' in lab.install(a1, *accept, ok=False).stderr
+            accept.append('--allow-downgrade')
         lab.install(a1, *accept)
         assert 'network open' in lab.start().stdout and lab.fields()['waived_floor'] == '5', (state, lab.fields())
     # The floor of a package that enters over a damaged record is remembered, and what the person chose for protected mode ends with it.
@@ -320,15 +324,44 @@ def broken_states(lab, a1):
     assert not (lab.app / 'current').exists()
     lab.install(eight, '--use-existing-data')
     assert lab.fields()['floor'] == '8', lab.fields()
-    # The pin is lost, and the version that is there can be read: the command that the refusal names works there too.
-    (lab.app / 'trust').unlink()
-    assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
-    assert 'before 8.0' in lab.cli('allow-unsafe-versions', '--yes', ID).stdout
-    # A package of another author, given the data by the person, takes the place of that version whole: the pin and the version agree.
-    (lab.app / 'trust').unlink(missing_ok=True)
-    lab.install(lab.pack('B8', 'b', 8), '--use-existing-data')
+    # The key record is lost or damaged: no package enters, whoever signed it, and nothing beside the data changes. The way out is the removal: the author is known from
+    # the installed version, so a package of the same author finds the data, and one of another author is refused until the person gives them to it.
+    b8 = lab.pack('B8', 'b', 8)
+    whole = (lab.app / 'trust').read_bytes()
+    for spoiled in (None, whole.replace(b'floor=8', b'floor=x'), whole[:40]):
+        if spoiled is None:
+            (lab.app / 'trust').unlink()
+        else:
+            (lab.app / 'trust').write_bytes(spoiled)
+        had = lab.owner.read_bytes()
+        for pkg in (eight, a1, b8):
+            assert 'PANPAK-E1004' in lab.install(pkg, '--use-existing-data', ok=False).stderr
+        lab.cli('doctor', '--fix', ok=None)
+        assert lab.owner.read_bytes() == had, 'what is not whole was copied beside the data'
+        p = lab.cli('remove', '--yes', ID)
+        assert 'To go on' not in p.stdout + p.stderr, p.stdout + p.stderr
+        assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, 'the warning outlives a damaged record'
+        assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr
+        lab.install(eight)
+        assert lab.fields()['floor'] == '8', lab.fields()
+    # An app that was not migrated yet, with a damaged key record: the removal writes down who the author is, from the installed version.
+    lab.owner.unlink()
+    (lab.app / 'trust').write_bytes(whole.replace(b'floor=8', b'floor=x').replace(b'space=', b'old_space='))
+    lab.cli('remove', '--yes', ID)
+    assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr and 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
+    lab.install(eight)
+    # A name of the space that is not of this app is never used as the name of a file.
+    text = (lab.app / 'trust').read_text()
+    (lab.app / 'trust').write_text(re.sub('(?m)^space=.*$', 'space=../outside', text))
+    lab.cli('doctor', '--fix', ok=None)
+    assert not (lab.owner.parent.parent / 'outside').exists() and not (lab.owner.parent / 'outside').exists()
+    (lab.app / 'trust').write_text(text)
+    lab.cli('remove', '--yes', ID)
+    lab.install(b8, '--use-existing-data')
     assert 'B8 finds' in lab.start().stdout
     lab.cli('remove', '--yes', '--purge-data', ID)
+    assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, 'the warning outlives the data too'
+    lab.cli('allow-unsafe-versions', '--yes', ID)
     lab.install(a1)
     print('  a damaged app and an install that was stopped: the warning holds, can be set aside, and foreign data are not opened PASS')
 

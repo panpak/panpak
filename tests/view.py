@@ -860,8 +860,23 @@ def main():
         p, rep = run_report(lab, [], mask=True)
         assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
         lab.cli('remove', '--yes', app_dirs.ID)
-        assert lab.install('').returncode == 0
         print('a converted package with a sandbox of its own: does not start without the view, cannot be allowed: ok')
+        # One that is no browser goes on without it: it can be allowed and starts as its author made it, with the switch that convert took away.
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub,
+                   lab.convert('[permissions]\ninner_sandbox = "chromium"\ninner_sandbox_else = "no-sandbox"\n'))
+        assert p.returncode == 0, p.stdout + p.stderr
+        lab.cli('allow', app_dirs.ID)
+        p, rep = run_report(lab, ['person'], mask=True)
+        assert p.returncode == 0 and rep['args'] == '--no-sandbox person', (p.stderr, rep.get('args'))
+        # In the view the switch comes only where the system does not let the sandbox come on (Ubuntu without the sandbox helper).
+        sysctl = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
+        restricted = sysctl.exists() and sysctl.read_text().strip() == '1'
+        want = '--no-sandbox person' if restricted and not os.access('/usr/libexec/panpak/sandbox-helper', os.X_OK) else 'person'
+        p, rep = run_report(lab, ['person'], mask=False)
+        assert p.returncode == 0 and rep['args'] == want, (p.stderr, want, rep.get('args'))
+        print('a converted app that is no browser: starts without its own sandbox where it cannot come on; in the view here:', rep['args'], ': ok')
+        lab.cli('remove', '--yes', app_dirs.ID)
+        assert lab.install('').returncode == 0
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.
@@ -1238,7 +1253,8 @@ def main():
             pids = work / 'browser-pids'
             # The script starts a new shell with -c so that its own script descriptor is not in the list.
             fake_programs.program(slow / 'xdg-open',
-                '#!/bin/sh\nexec /bin/sh -c \'echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $(ls /proc/$$/fd | tr "\\n" ,) $1" >> '
+                # The shell lists its own descriptors, without a pipe: in `$(ls ...)` it may still have the other end of that pipe open, and it would be in the list.
+                '#!/bin/sh\nexec /bin/sh -c \'l=; for f in /proc/$$/fd/*; do l="$l${f##*/},"; done; echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $l $1" >> '
                 + str(pids) + '; exec sleep 300\' sh "$1"\n')
             lab.env['PANPAK_TEST_TOOLS_DIR'] = str(slow)
             t0 = time.monotonic()

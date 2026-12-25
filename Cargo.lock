@@ -698,6 +698,7 @@ dependencies = [
  "http",
  "landlock",
  "libc",
+ "memchr",
  "mimalloc",
  "panpak-core",
  "panpak-icon",

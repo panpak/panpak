@@ -251,7 +251,8 @@ pub fn withdrawn_floor(appdir: &Path) -> Option<u64> {
 
 /// Is the previous version always kept? (`panpak keep-previous`.)
 pub fn keeps_previous(appdir: &Path) -> bool {
-    appdir.join(KEEP_PREVIOUS).exists()
+    // A choice of the person that cannot be looked at is taken as made.
+    !matches!(appdir.join(KEEP_PREVIOUS).try_exists(), Ok(false))
 }
 
 pub fn set_keep_previous(appdir: &Path, on: bool) -> Result<()> {
@@ -306,9 +307,7 @@ pub fn record_end(appdir: &Path, root: &str, outcome: Outcome) -> Result<Event> 
 
 /// The root (hex) in the name of a record, `<id>@<version>@<root>.rec` (or with a part more, `record::place`); `None` for any other name.
 fn record_root(rec: &Path) -> Option<&str> {
-    let name = rec.file_name()?.to_str()?.strip_suffix(".rec")?;
-    let root = name.split('@').nth(2)?;
-    (root.len() == 64 && root.bytes().all(|b| b.is_ascii_hexdigit())).then_some(root)
+    crate::record::name_parts(rec.file_name()?.to_str()?).map(|(_, root)| root)
 }
 
 /// The failed starts in a row are forgotten (the good ones are kept): after the version was changed (an install, an update that is applied, a rollback) and after the person chose

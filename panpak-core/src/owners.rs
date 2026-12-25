@@ -8,7 +8,7 @@
 //! The file ends with a hash of what is above it. A file that does not pass (cut short, edited, copied from another space) means "the owner is not known":
 //! never "there is no owner", never a floor of 0, and nothing is deleted because of it.
 use crate::{trust, Manifest};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::{
     fs,
     io::Read,
@@ -384,11 +384,17 @@ pub enum Synced {
 /// the lock of the app. Every step can be done again: the line of the app is written last.
 pub fn sync(store: &Path, app_id: &str) -> Result<Synced> {
     let appdir = store.join("apps").join(app_id);
-    let st = trust::read(&appdir).context("the app has no trust record")?;
+    // A file that is damaged or not given now is not one that says less: its floor or its key would be written beside the data as if the app said so.
+    let st = trust::read_known(&appdir)?.context("the app has no trust record")?;
     let current = crate::durable::resolve_link(&appdir.join("current"))?;
     let opened = crate::record::open_verified(&current)?;
     let man = &opened.manifest;
     let space = st.space.clone().unwrap_or_else(|| app_id.to_string());
+    // The line has no checksum, and it is the name of a file here.
+    ensure!(
+        id_of_space(&space) == Some(app_id),
+        "the record of the app names data of another app"
+    );
     let package = crate::record::signed_hash_of(&current).map(|h| crate::hex(&h))?;
     let mut new = Owner::of_installed(&space, &st, man, &package).context("the app has no pin")?;
     let have = match read(store, &space) {
@@ -446,7 +452,7 @@ pub fn sync(store: &Path, app_id: &str) -> Result<Synced> {
 
 /// Whether `sync` has something to do for an installed app: the app does not name its space, or the file does not say what the app says.
 pub fn needs_sync(store: &Path, app_id: &str) -> bool {
-    let Some(st) = trust::read(&store.join("apps").join(app_id)) else {
+    let Ok(Some(st)) = trust::read_known(&store.join("apps").join(app_id)) else {
         return false;
     };
     let Some(space) = &st.space else { return true };
@@ -462,18 +468,42 @@ pub fn needs_sync(store: &Path, app_id: &str) -> bool {
     }
 }
 
+/// What the pin of an app would say from its installed version alone.
+fn said_by(man: &crate::Manifest) -> trust::State {
+    let mut s = trust::State::default();
+    if let Some(t) = &man.trust {
+        s.roots = t.root.first().cloned().into_iter().collect();
+        s.recovery = Some(t.recovery.clone());
+    }
+    if let Some(r) = &man.release {
+        (s.floor, s.seen_revision) = (r.floor, r.revision);
+        s.floor_version = (r.floor > 0 && r.floor == r.revision).then(|| man.app.version.clone());
+    }
+    s
+}
+
 /// Before the folder of an installed app goes away (`appdir`, where it is now): what only the store knows is kept beside the data. Trouble is returned after
 /// everything that could be done was done, and never stops a removal.
 pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
-    let st = trust::read(appdir).context("the app has no trust record")?;
-    let mine = (|| {
+    // The folder may have been moved aside by a removal that was stopped: the record is known by its name.
+    let installed = (|| {
         let link = crate::durable::resolve_link(&appdir.join("current")).ok()?;
-        // The folder may have been moved aside by a removal that was stopped: the record is known by its name.
         let current = store.join("packages").join(link.file_name()?);
         let man = crate::record::open_verified(&current).ok()?.manifest;
         let package = crate::record::signed_hash_of(&current).ok()?;
-        Owner::of_installed(app_id, &st, &man, &crate::hex(&package))
+        Some((man, crate::hex(&package)))
     })();
+    // Without a key record that is whole, what the installed version says of itself: it was signed by the key that was pinned. Nothing of the record itself is copied.
+    let known = trust::read_known(appdir)
+        .and_then(|s| s.context("the app has no record of the author's key"));
+    let (st, trouble) = match (known, &installed) {
+        (Ok(st), _) => (st, None),
+        (Err(e), Some((man, _))) => (said_by(man), Some(e)),
+        (Err(e), None) => return Err(e),
+    };
+    let mine = installed
+        .as_ref()
+        .and_then(|(man, package)| Owner::of_installed(app_id, &st, man, package));
     // The record of an app whose removal was stopped may be gone: its trust record is enough for the key and the floor.
     let mine = match (mine, st.pin()) {
         (Some(o), _) => o,
@@ -493,10 +523,10 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
     // The floor holds for the installed package also when the data are of another owner.
     let floor = keep_floor(store, &mine);
     let here = appdir == store.join("apps").join(app_id);
-    let synced = if here {
-        sync(store, app_id).map(|_| ())
-    } else {
-        Ok(())
+    let synced = match trouble {
+        Some(e) => Err(e),
+        None if here => sync(store, app_id).map(|_| ()),
+        None => Ok(()),
     };
     // Whatever went wrong above: a file of a key that this app does not have (`sync` followed the chain, when there is one) must not stay. An older panpak put the app where
     // the data of another one were, and it has used them: from here on they are of neither for sure, and an install asks.
@@ -506,7 +536,8 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
             others = keep_floor(store, &o);
             put_aside(store, app_id)?;
         }
-        Found::None if !here => write(store, &mine)?,
+        // `sync` writes it, but not for a version that cannot be read: the key and the floor are known all the same.
+        Found::None if !here || synced.is_err() => write(store, &mine)?,
         _ => {}
     }
     synced.and(floor).and(others).map(|_| ())
@@ -536,7 +567,8 @@ pub enum State {
 }
 
 pub fn state(store: &Path, app_id: &str) -> State {
-    let Some(st) = trust::read(&store.join("apps").join(app_id)) else {
+    // The trouble of the key record is said by itself (`list`, `doctor`).
+    let Ok(Some(st)) = trust::read_known(&store.join("apps").join(app_id)) else {
         return State::Good;
     };
     let space = st.space.as_deref().unwrap_or(app_id);
@@ -554,8 +586,15 @@ pub fn state(store: &Path, app_id: &str) -> State {
         {
             blocked().unwrap_or(State::OfAnother)
         }
+        // Of a version that cannot be read (damaged, of a newer panpak) that is what is said, by itself: nothing can be written before it is put right.
+        _ if !readable(store, app_id) => State::Good,
         _ => blocked().unwrap_or_else(|| State::Waiting(failures(store, app_id))),
     }
+}
+
+fn readable(store: &Path, app_id: &str) -> bool {
+    crate::durable::resolve_link(&store.join("apps").join(app_id).join("current"))
+        .is_ok_and(|r| matches!(crate::record::look(&r), crate::record::Look::Readable(_)))
 }
 
 /// Why nothing can be written in `dir`, or in the folder of the files of the owners in it. Nothing is written to find out.
@@ -615,6 +654,9 @@ pub fn sync_quietly(store: &Path, app_id: &str) {
     }
     if crate::debug_enabled() {
         eprintln!("panpak: the owner of the data of {app_id}: {done:?}");
+    }
+    if !readable(store, app_id) {
+        return;
     }
     let n = failures(store, app_id) + 1;
     let _ = crate::durable::write_file(&count, format!("{n}\n").as_bytes(), 0o600);

@@ -326,7 +326,7 @@ FORMAT_LEVEL = 1
 KNOWN_CRITICAL = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
-                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox",
+                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox", "inner_sandbox_else",
                     "host", "home", "processes", "host_files", "ssh_agent"},
     "launch": {"args", "env"},
     "abi": {"needs", "prefer_host", "modules"},
@@ -375,6 +375,18 @@ def check_inner_sandbox(man):
         raise Fail("invalid manifest field permissions.inner_sandbox")
     if v not in INNER_SANDBOX_PROFILES:
         raise Fail(f"permissions.inner_sandbox {v!r} is not implemented by this reader: update panpak")
+
+
+def check_inner_sandbox_else(man):
+    """`permissions.inner_sandbox_else` (section 3.1.13): only with `[origin]` and `inner_sandbox`, and the same form and rule for a value that is not known."""
+    p = man.get("permissions", {})
+    if "inner_sandbox_else" not in p:
+        return
+    v = p["inner_sandbox_else"]
+    if not (isinstance(v, str) and re.fullmatch(r"[a-z0-9-]{1,32}", v)) or "inner_sandbox" not in p or "origin" not in man:
+        raise Fail("invalid manifest field permissions.inner_sandbox_else")
+    if v not in ("ask", "as-it-is", "no-sandbox"):
+        raise Fail(f"permissions.inner_sandbox_else {v!r} is not implemented by this reader: update panpak")
 
 
 HOST_VALUES = {"never", "always"}
@@ -571,6 +583,7 @@ def check_fields(man):
     check_host(man)
     check_devices(man)
     check_inner_sandbox(man)
+    check_inner_sandbox_else(man)
     check_outside(man)
     check_home_paths(man)
     check_xdg_dirs(man)

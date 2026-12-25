@@ -654,8 +654,8 @@ The first run of the harness with the desktop binaries showed two defects of the
 | Removal of the tree | `remove_dir_all` at the end of the success path only | the guard, always; it does not follow links |
 
 What `convert` only reads: the existence check of the entry (`is_file`, follows links, no effect), the first 4 bytes of the entry (ELF or not), the
-ELF head of the `AppRun` (does it name an interpreter), the regular files named `chrome-sandbox` and the paths that end with `resources/app.asar` or
-`resources/app` (a Chromium browser, §7.9), the walk for the AppStream file (skips links; at most 64 files `*.xml` of at most 1 MiB in `share/metainfo` or `share/appdata`), the walk of `detects_libcups` (skips links; the first 4 bytes of every regular file, and the whole of each ELF file for its
+ELF head of the `AppRun` (does it name an interpreter), the names of the files of a web engine and the paths that end with `resources/app.asar` or
+`resources/app` (§7.9), for an Electron app its code (at most 512 MiB, as text), the walk for the AppStream file (skips links; at most 64 files `*.xml` of at most 1 MiB in `share/metainfo` or `share/appdata`), the walk of `detects_libcups` (skips links; the first 4 bytes of every regular file, and the whole of each ELF file for its
 `DT_NEEDED` names), the `.desktop` file that it just wrote itself, and the icons (read inside the tree only). `pack` reads the tree with `lstat` and opens regular files only.
 
 `install` and `update` also print a non-blocking warning when the manifest of a signed package has keys this panpak does not know

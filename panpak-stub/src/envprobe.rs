@@ -215,8 +215,8 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         tree_link: Some(p.tree.to_path_buf()),
         cameras: Vec::new(),
         env: Vec::new(),
-        // The probe is not an app with its own sandbox: bwrap of the system, as for every other app.
-        own_sandbox: false,
+        // As the start that will use the record: a script may ask whether a user namespace can be made.
+        own_sandbox: panpak_core::inner_sandbox::of(p.man).is_some(),
         stub,
         fd: -1,
         systemd_run: None,
@@ -248,6 +248,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         x11_path: Some(String::new()),
         sound_dir: None,
         exec: Vec::new(),
+        own_else: None,
         open: None,
         program: plan.place(p.entry),
         args: p.launch_args.to_vec(),
@@ -277,7 +278,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     let args = view::bwrap_args(&plan);
     let mut inherit = vec![write_end.as_raw_fd(), job_fd.as_raw_fd()];
     inherit.extend(plan.systemd_run);
-    let mut cmd = panpak_core::bwrap_command()?;
+    let mut cmd = panpak_core::view_command(plan.own_sandbox)?;
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null());
     // SAFETY: only fcntl, which is async-signal-safe, between fork and exec.
     unsafe {

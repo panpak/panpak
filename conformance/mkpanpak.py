@@ -33,7 +33,7 @@ CRITICAL_SECTIONS = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "abi": {"needs", "prefer_host", "modules"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
-                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox",
+                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox", "inner_sandbox_else",
                     "host", "home", "processes", "host_files", "ssh_agent"},
     "launch": {"args", "env"},
     "runtime": {"min_runtime", "stub_hash"},

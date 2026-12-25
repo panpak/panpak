@@ -553,6 +553,22 @@ pub fn validate_manifest_to_sign(man: &Manifest) -> Result<()> {
     Ok(())
 }
 
+/// The form of a value of a closed list of `inner_sandbox` and `inner_sandbox_else`.
+fn profile_name(field: &str, v: &str) -> Result<()> {
+    if v.is_empty()
+        || v.len() > 32
+        || !v
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(bad_field(
+            field,
+            "must be 1 to 32 characters of a-z, 0-9 and -",
+        ));
+    }
+    Ok(())
+}
+
 pub fn validate_manifest(man: &Manifest) -> Result<()> {
     validate_app_id(&man.app.id)?;
     display_text("app.name", &man.app.name, MAX_NAME_LEN)?;
@@ -638,21 +654,27 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         // PANPAK-FORMAT.md §3.1.13: a closed list of values (the profiles of `inner_sandbox`); a value of the right form that this panpak does not know
         // needs a newer one.
         if let Some(v) = &p.inner_sandbox {
-            if v.is_empty()
-                || v.len() > 32
-                || !v
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            {
-                return Err(bad_field(
-                    "permissions.inner_sandbox",
-                    "must be 1 to 32 characters of a-z, 0-9 and -",
-                ));
-            }
+            profile_name("permissions.inner_sandbox", v)?;
             if crate::inner_sandbox::profile(v).is_none() {
                 return Err(coded(
                     ErrorCode::E0002,
                     format!("this package keeps its own sandbox of the kind {v:?}, which this panpak does not know: update panpak to the latest version"),
+                ));
+            }
+        }
+        if let Some(v) = &p.inner_sandbox_else {
+            let field = "permissions.inner_sandbox_else";
+            profile_name(field, v)?;
+            if p.inner_sandbox.is_none() || man.origin.is_none() {
+                return Err(bad_field(
+                    field,
+                    "is only for a package converted from an AppImage, with permissions.inner_sandbox",
+                ));
+            }
+            if crate::inner_sandbox::Else::parse(v).is_none() {
+                return Err(coded(
+                    ErrorCode::E0002,
+                    format!("this package follows the rule {v:?} where its own sandbox does not come on, which this panpak does not know: update panpak to the latest version"),
                 ));
             }
         }
@@ -821,6 +843,41 @@ mod tests {
             let e = validate_manifest(&man(v)).unwrap_err();
             assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
         }
+    }
+
+    #[test]
+    fn inner_sandbox_else_is_only_for_a_converted_app_with_its_own_sandbox() {
+        let man = |perms: &str, converted: bool| -> Manifest {
+            let origin = if converted {
+                format!("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"{}\"\nsigned_by_upstream = false\n", "0".repeat(64))
+            } else {
+                String::new()
+            };
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n{origin}[permissions]\n{perms}")).unwrap()
+        };
+        let own = "inner_sandbox = \"chromium\"\n";
+        for (v, goes_on) in [("ask", false), ("as-it-is", true), ("no-sandbox", true)] {
+            let key = format!("inner_sandbox_else = \"{v}\"\n");
+            let m = man(&format!("{own}{key}"), true);
+            assert!(
+                validate_manifest(&m).is_ok(),
+                "{v}: {:?}",
+                validate_manifest(&m)
+            );
+            assert_eq!(crate::inner_sandbox::goes_on(&m), goes_on, "{v}");
+            assert_eq!(crate::outside::may_start_without_view(&m), goes_on, "{v}");
+            for bad in [man(&key, true), man(&format!("{own}{key}"), false)] {
+                let e = validate_manifest(&bad).unwrap_err();
+                assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
+                assert!(!crate::inner_sandbox::goes_on(&bad), "{v}");
+            }
+        }
+        for (v, code) in [("open", ErrorCode::E0002), ("Ask", ErrorCode::E0007)] {
+            let other = man(&format!("{own}inner_sandbox_else = \"{v}\"\n"), true);
+            let e = validate_manifest(&other).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), code, "{v}");
+        }
+        assert!(!crate::outside::may_start_without_view(&man(own, true)));
     }
 
     use super::*;

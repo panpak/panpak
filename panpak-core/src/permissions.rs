@@ -521,6 +521,9 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     let more_sound = session_sound(new, &n) && !session_sound(old, &o);
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
+    // A converted app that was closed when its own sandbox did not come on, and is not any more (`inner_sandbox_else`, PANPAK-FORMAT.md §3.1.13).
+    let goes_on = crate::inner_sandbox::goes_on;
+    let less_strict = !goes_on(old) && goes_on(new);
     // The two lists come from the same manifest, so they have the same rows in the same order; a row that sorted or merged translated subjects would break that.
     debug_assert!(
         n.len() == shown.len()
@@ -556,7 +559,10 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
             .subjects
             .iter()
             .zip(&show.subjects)
-            .filter(|(s, _)| !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s)))
+            .filter(|(s, _)| {
+                (it.id == "inner-sandbox" && less_strict)
+                    || !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s))
+            })
             .map(|(_, w)| w.clone())
             .collect();
         if fresh.is_empty() {
@@ -1348,6 +1354,24 @@ mod tests {
             ids("[permissions]\ninner_sandbox=\"chromium\"\n").is_empty(),
             "the same value is not new"
         );
+        // A converted browser that would stay open without its sandbox is new; the other way is not.
+        let conv = |v: &str| {
+            man(&format!("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n[permissions]\ninner_sandbox=\"chromium\"\n{v}"))
+        };
+        let (ask, open, off) = (
+            conv("inner_sandbox_else=\"ask\"\n"),
+            conv("inner_sandbox_else=\"as-it-is\"\n"),
+            conv("inner_sandbox_else=\"no-sandbox\"\n"),
+        );
+        for (old, new, n) in [
+            (&ask, &open, 1),
+            (&conv(""), &off, 1),
+            (&open, &ask, 0),
+            (&open, &off, 0),
+            (&conv(""), &ask, 0),
+        ] {
+            assert_eq!(added_in(None, old, new).len(), n);
+        }
         // The value is compared, never shown: the sentence stays the approved one.
         let changed = added_in(None, &man("[permissions]\ninner_sandbox=\"webkit\"\n"), &m);
         assert_eq!(changed[0].text, its[0].text);

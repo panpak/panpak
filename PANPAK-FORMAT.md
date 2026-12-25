@@ -723,7 +723,7 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 
 The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
 `update` and `provenance` are not. A new section MUST be classified before a Reader can read it. A critical field MAY have a closed list of values
-(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
+(`permissions.devices`, `permissions.inner_sandbox`, `permissions.inner_sandbox_else`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
 implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. A value
 reserved for a later version (`permissions.host_files = "rw"`, §3.1.14) is refused in the same way. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
@@ -756,7 +756,12 @@ check again, because the floor may have risen):
 `install` of a package over another installed version is an update: when its checks have passed and the person accepted the new permissions, the package is staged and applied as §6.6 says.
 So the version before stays in `previous`, and while a copy of the app runs the installed version MUST stay: the new one enters at the next start with no copy open. The same package again
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
-record of the installed version cannot be read, the package takes its place at once, with no copy open: that is a repair, where the floor holds and every permission is asked as new.
+record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
+package of another version, or with other files, and with a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
+(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision, a `waived_floor` that is not a number):
+that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app and to install it again; a client that says so MUST say too that the data stay and that the app installed next can read them (after the question of §6.11, when it is not of the same owner). When the system does not give
+`trust`, every package is refused too, but it may be whole: a client MUST NOT ask for a removal then, nor when the installed version was made with a newer Panpak (a client that is already the latest may say that the record is then damaged). When the files of the installed version are missing, `install` puts them back; the
+history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.
 
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
@@ -910,6 +915,15 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
+
+**`permissions.inner_sandbox_else`** (string; a critical field). What a converted app does where its own sandbox does not come on. It is valid
+only with `[origin]` and `inner_sandbox`; a Reader MUST refuse it elsewhere as a malformed field. Its values are a closed list, of the form of `inner_sandbox`, and an unknown one is refused with "update panpak".
+
+- `"ask"`: a browser. It is closed and the person is asked (§9.10), also when the app itself turned its sandbox off.
+- `"as-it-is"`: the app starts, and stays open, as without `inner_sandbox`.
+- `"no-sandbox"`: the same, and the start gets back the `--no-sandbox` that its author had put there and `convert` took away.
+
+It has no row of its own. An update from an app that is closed when its sandbox does not come on to one that stays open MUST count as a new `inner_sandbox`. Without it (a package built from source, or converted before the field) §9.10 holds as it is written for every app.
 
 ### 3.1.14 Outside the isolation [NORMATIVE]
 
@@ -1450,7 +1464,7 @@ needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. Th
 
 `panpak apply <app id>` (and the update that `panpak update` makes when the user is there) moves `current` to the staged version, in this order, under the lock of the app (6.4):
 
-1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or its files are gone, the link is taken away and nothing else is done;
+1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or damaged, or its files are gone, the link is taken away and nothing else is done; one that was made with a newer Panpak, or that the system does not give, stays staged;
 2. the key of the staged version is the pin or a chain that leads from the pin to it (§3.2, checked again here, not trusted from the staging); a key that replaces the pin is written to `trust` as two `root` lines (the old key, the new) so that a stop between the next steps leaves a start that works (the stub accepts either line);
 3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version, unless the person accepted it already while a copy of the app was running. That yes is `accepted=<hash>:<hash>` in `pending-state`, the BLAKE3 of the staged record and of the installed one, written after the link `pending`: it holds for those two records only, so after another staging, a rollback or a stop between two writes the question MUST be asked again;
 4. the exclusive lock of the copies of the app is tried: **no copy of the app may be running** (two versions of one app never run at once); if one is, the update stays staged. A version that enters only by `--allow-downgrade` or `--switch-channel` is refused instead (`PANPAK-E2002`) and its staging is taken away, because the next start has no such option; for the same reason `update --stage` refuses the two (`PANPAK-E5001`);
@@ -1509,7 +1523,14 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
-- **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
+- **records**: the ones that `current`, `previous`, `pending` or `last_good` of an app name, and the ones that any other link in `apps/<id>/` names: a link whose name this Panpak does not know MUST keep its record and all that has its root, as
+  `current` does, so a later version of Panpak can keep a version for a reason of its own: such a link MUST be in the folder itself, not in a folder below it, and lead to a record, directly or through other links. When such a link cannot be followed, or the folder of the app cannot be listed whole, the whole app is kept. (What a stop left of a link that was being replaced,
+  `<name>.tmp<pid>` with a name that this Panpak knows, is not such a link.) A record made with a newer Panpak, or one that the system does not give, that no link names is kept too, and the collection says so: nobody knows here who uses it. It goes only
+  with a `previous` or `last_good` that named it and is taken out by the rule above. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
+- **a record that this Panpak cannot open** (made with a newer Panpak, damaged, a read that failed) is not a record that nothing uses. When it is kept, by a link or by the rule above, everything
+  below lives for the root in its name (`<id>@<version>@<root>.rec`, §6.3), and for the root in its footer when that is another one: a wrong name can keep too much, never too little. When the name does not say a root,
+  or the folder `apps/` or `packages/` cannot be listed whole, the collection MUST take nothing at all, and says so. A removal keeps the tree of a root under the same rule. (A Panpak from before this rule collects the
+  files of such a version.) A link `current` or `pending` whose record is gone counts as a record that cannot be opened;
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`, `.langs`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
@@ -1537,7 +1558,8 @@ The cache folder of an app (the `XDG_CACHE_HOME` of the app, `$XDG_CACHE_HOME/pa
 
 A client keeps, for an installed app, the installed version, a staged version, and the *last good* version: the last version that worked, named by the link `apps/<id>/last_good`
 (the record, as `current` names one). The previous version (`previous`) is kept until the installed version has worked, and always when the person asked (the file
-`apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one;
+`apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one; when the last good version was made with a newer Panpak, or the system does not give its
+record, the rollback MUST be refused and nothing changed: another version never takes its place without a word; when it is damaged or missing the previous version comes back, and the command MUST say so before it changes anything (a collection takes out a `last_good` whose record is gone, §6.8: after that there is nothing left to say);
 it is refused for a version below the floor (§3.1.10). A version that the pinned key did not sign (the author changed the key after it, §3.2) would be refused at every start: a client MUST NOT
 offer it in the question below, a rollback takes the previous version when that one is signed by the pinned key, and with neither it MUST be refused before any link moves
 (`PANPAK-E1004`), with the reason. While a copy of the app is open a rollback MUST be refused before any link moves (`PANPAK-E2002`): two versions of one app never run at once on the same data, and it does not wait for the next start as an update does (§6.6), because it is a choice of now and a version that waits must be newer. A client that cannot tell whether a copy is open MUST refuse too. The answer "Go back" to the question below MUST change nothing when another version is installed by then; when the app is open and stays open (30 seconds), the client says so and the question stays pending. A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never
@@ -1589,6 +1611,9 @@ kept. The file `apps/<id>/trust` names the space of the installed app (`space`).
 
 *The owner* is the pinned key, or a key that a valid succession (§3.2) makes from it. Only forward: a key that was replaced is not the owner any more. An `earlier` key is a key that was the owner
 on this computer, or one that signed a step of the chain of a package (`from`) with every step after it signed too. A key that a step only names (`to`) MUST NOT be taken: it signed nothing.
+
+*A key record of the app that is not whole* (§6.6) is never copied here: it is not a record that says less. At a removal the key, the recovery commitment and the floor are then taken from the installed version, which the pinned key signed; the same when the
+installed version cannot be read but the key record is whole. A space in `trust` that is not of the app is an error.
 
 *When it is written.* After every change of the pin or of the floor, before the folder of the app goes away in a removal, and once for an app that was installed before this file existed: by the
 next command that changes the installation, or beside the next start of the app, which it never delays. No file of the app is read, copied, moved or changed for it, and no path of the app
@@ -2122,7 +2147,7 @@ record starts they get the runtime's library path, which has every library of th
 (a library of the system that the script's value would find first is not compared).
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
-of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree), to the identity of the entry
+of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree) and whether the app has its own sandbox at that start (§9.10), to the identity of the entry
 script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key gives a new probe (an update has a new
 root). Two kinds of failure are kept apart:
 - a refusal of what the script did (the rules above, the libraries, a probe with the start mark that wrote no frame or a damaged one) is kept with its
@@ -2412,19 +2437,28 @@ here, so that they can go together with `convert`:
 - **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
   Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
   Qt whenever it carries the core, and the same lack is an error.
-- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` writes `inner_sandbox = "chromium"` when the AppImage carries a
-  Chromium browser: a regular file named `chrome-sandbox` (the helper of Chromium's own sandbox), and no Electron app, that is no path that
-  ends with `resources/app.asar` or `resources/app` (Electron apps carry their own `chrome-sandbox` next to it; Thorium 138 is a browser, and
-  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, read from their files, 2026-12-19). The app gets the shapes of the
-  browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
-  such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
-  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
-  drops it from the arguments of `Exec=` in every spelling that Chromium reads (`--no-sandbox`, `-no-sandbox`, with or without `=value`); an `AppRun` that passes it itself cannot be seen by a conversion in one
-  pass, and then `inspect` says "off, turned off by the app" (§9.10). With
-  `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
-  the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
-  start, `sandbox: false`), which a conversion in one pass cannot read; for an app that does, the key opens its shapes for nothing, and
-  `inspect` says "off, turned off by the app" (§9.10).
+- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` looks for a web engine in the AppImage and decides by what the app is.
+  The engine of Chromium is known from the files without which it does not run, all in one folder: `icudtl.dat`, a V8 snapshot
+  (`v8_context_snapshot.bin` or `snapshot_blob.bin`) and a `*_100_percent.pak`; an older one also from a regular file named `chrome-sandbox`. The engine
+  of Qt is known from `QtWebEngineProcess`.
+
+  | The app | `inner_sandbox` | `inner_sandbox_else` |
+  |---|---|---|
+  | a browser: its desktop file has the category `WebBrowser`; for Chromium by itself (no Electron, no Qt, no `libcef.so`) also when it opens `x-scheme-handler/http` or `https` | `"chromium"` | `"ask"` |
+  | Electron (a path that ends with `resources/app.asar` or `resources/app`), with a sign in its code | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
+  | the engine of Qt, or Chromium with a `chrome-sandbox` in an app that does not say what it is | `"chromium"` | `"as-it-is"`, or `"no-sandbox"` |
+  | Electron with no sign, the engine inside another program (`libcef.so`), or without a `chrome-sandbox` | none | none |
+
+  A sign is a use of pages apart from the windows of the app, or a request of the sandbox: `webviewTag: true`, `<webview`, `createElement("webview")`,
+  `WebContentsView`, `BrowserView`, `sandbox: true`. `convert` looks for them, as text, in the `.asar` archives below `resources` (not those of Electron itself) or in the scripts below `resources/app`,
+  up to 512 MiB in all; code that is compressed or compiled, or longer, shows none. The signs are not a proof: one may be in code that
+  is never used, and an app without signs may use the sandbox. A browser that does not say so in its desktop file follows the rule of the other apps. When a new version of
+  the app has a sign that the old one had not, the permission is new and is asked as every other one; when the sign goes, so does the permission.
+
+  Where the permission is given, `convert` drops `--no-sandbox` from the arguments of `Exec=`, in every spelling that Chromium reads
+  (`--no-sandbox`, `-no-sandbox`, with or without `=value`), and `"no-sandbox"` says that it was there. An `AppRun` that passes it itself is not seen by a conversion. The
+  files and the texts are chosen by the author of the AppImage: an app that imitates another kind gets the same shapes (THREAT-MODEL.md).
+  With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, so that it never starts with its pages unprotected and nothing said, and `convert` warns when the file does not declare `inner_sandbox` for one.
 - **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
   starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
   `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
@@ -2473,7 +2507,7 @@ here, so that they can go together with `convert`:
   read, and the program is never run to ask its version. A built package writes its version in `[app]` itself.
 - **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,
   `music`, `videos`, `download` in `xdg_dirs`, `rw`: never the whole home nor a hidden folder), `network`, `audio`, `notifications` and
-  `printing`, `x11` with the environment of "X11 and Wayland" below, and for a Chromium browser `inner_sandbox` (above); the window, the GPU
+  `printing`, `x11` with the environment of "X11 and Wayland" below, and for some apps with a web engine `inner_sandbox` (above); the window, the GPU
   and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
   work on files (a vault of Obsidian or Logseq, a project of Kdenlive or Shotcut) keep them in the personal folders; a file elsewhere is opened
   with the file dialog. With `--permissions` the file gives every permission: nothing of this list is added, nor `[launch.env]`, and
@@ -2534,7 +2568,7 @@ here, so that they can go together with `convert`:
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
   original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
-  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). The programs under `/t` are
+  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and does not go on without it (`inner_sandbox_else`, §3.1.13), and one with programs under `/t` (below). The programs under `/t` are
   counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
   shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
   isolation, like the AppImage it comes from. You will be asked at its first start." (without the last sentence once the person allowed it) at the level Not isolated, the first line "No isolation:
@@ -2767,9 +2801,9 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
    isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
    do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
-   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
+   (§9.10) that does not go on without it (§3.1.13), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
    docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs a package without it,
-   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` or with programs
+   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` that does not go on without it or with programs
    under `/t`, which it refuses as above (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
    `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
    isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
@@ -3444,7 +3478,7 @@ namespaces of its test child and the processes that the verification checks, and
 is a new profile. The decision, its measures
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
-*The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
+*The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2), except a converted app that goes on without its own sandbox (*Converted apps that go on without it*, below): without it the permission opens nothing, and
 the filter and the Landlock rules would be those of every app. It also does not start where the view cannot give the app's sandbox what it
 needs: on Ubuntu 24.04 and later (the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns
 = 1`) without the sandbox helper and its profiles (below). There the user namespace is made, but the capabilities in it are refused. In both
@@ -3455,6 +3489,11 @@ there (for `"chromium"` a PID and a network namespace; the second step needs the
 which a security module can take away after letting the namespace be made: under the AppArmor restriction of Ubuntu the namespace is made,
 and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are refused, and so is `clone` with
 `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` (EPERM; measured on 24.04 and 26.04, decision 0010)).
+
+*Converted apps that go on without it.* An app whose `inner_sandbox_else` is `"as-it-is"` or `"no-sandbox"` (§3.1.13) is not refused and not asked in these cases, since the
+original file starts there: without the view, without the sandbox helper that Ubuntu needs, or when the test child fails, the runtime takes the permission out for that start (no shape, no
+right on `/proc`), and with `"no-sandbox"` adds that argument before those of the person. The verification below does not close it. Where the sandbox can come on, the runtime does not pass
+`QTWEBENGINE_DISABLE_SANDBOX`, from the session or from the recorded environment of the start script (§7.5), to a converted app with `inner_sandbox_else`; a script that runs again at that start may still set it.
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.
@@ -3500,7 +3539,8 @@ the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the ut
 sandbox (`--type=utility`, started by the zygote; each MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
 that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox` (or `-no-sandbox`, alone or with `=value`); in a browser whose `cmdline` was split at the
-whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. `inspect` reads the same
+whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. Such an app is left open, except one with `inner_sandbox_else = "ask"`, for which
+it counts as "not on". `inspect` reads the same
 state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
 the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
 for its process title. It shows one line, and for two states a detail under it:
@@ -3533,7 +3573,7 @@ does not start: a window says "Web page protection for {name} is not active. To 
 `--no-sandbox` and with the filter and the Landlock rules of an app without `inner_sandbox` (no shape, no right to write `/proc`; the view
 stays whole and the app gets nothing more). The terminal says "{name} started without its web page protection, for this start only." The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
-`sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
+`sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing; a converted browser (`"ask"`) is closed and asked as here.
 
 *Ubuntu.* The way is the same code as on every system, with one program in front of bubblewrap. Panpak's system package installs the
 sandbox helper, `/usr/libexec/panpak/sandbox-helper` (the program `panpak-sandbox-helper` of the build), and the AppArmor profiles of

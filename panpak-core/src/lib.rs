@@ -570,6 +570,8 @@ pub struct Permissions {
     pub dbus_own: Option<Vec<String>>,
     /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
     pub inner_sandbox: Option<String>,
+    /// What a converted app does where its own sandbox does not come on (PANPAK-FORMAT.md §3.1.13): one of `inner_sandbox::Else`.
+    pub inner_sandbox_else: Option<String>,
     /// Outside the isolation (PANPAK-FORMAT.md §3.1.14): `"never"` (the default) or `"always"`, the app asks to run with full access to the
     /// computer, which the person grants or refuses at its first start. A string, not an enum, so that a value this panpak does not know is
     /// refused with "update panpak" and not as a manifest that does not read.
@@ -975,6 +977,7 @@ const PERM_KEYS: &[&str] = &[
     "printing",
     "dbus_own",
     "inner_sandbox",
+    "inner_sandbox_else",
     "host",
     "home",
     "processes",

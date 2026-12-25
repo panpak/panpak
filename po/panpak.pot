@@ -547,6 +547,9 @@ msgstr ""
 msgid "The key is not shown because {domain} confirms it (--show-key shows it)."
 msgstr ""
 
+msgid "The last version of {name} that worked is damaged or missing: going back to version {old} instead."
+msgstr ""
+
 msgid "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix"
 msgstr ""
 

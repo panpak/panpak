@@ -31,8 +31,8 @@ Flatpak" phase. Inkscape's site was unreachable, so it was not added.
 | Cura 5.13.0 | Qt 6 | converts now; does not start | | PyInstaller bundle: `GLIBC_2.38 not found` from the `libc.so.6` of the farm (defect 26 below) |
 | FreeCAD 1.1.4 | Qt 6 | converts and installs (round 2); does not start | | `libQt63DAnimation.so.6` and other Qt 6 libraries missing on the host, not in the image;  `abi.needs` holds a name the install validation rejects (fixed in round 2: a `DT_NEEDED` with a path, `/home/runner/work/FreeCAD/.../libsqlite3.so`, in the plugin `libqsqlite.so`) |
 | GIMP 3.2.6 | GTK 3 | works (with `--entry usr/bin/gimp-3.2`) | 4.26 s / 0.64 s | convert now passes (`libLLVM`); 39 `allow_missing`; 278 MB / 824 MB |
-| balenaEtcher 2.1.3 (prerelease) | Electron | converts now; aborts | | Chromium: `The SUID sandbox helper binary was found, but is not configured correctly`; needs `--no-sandbox` (see Defects); root case not reached |
-| VSCodium 1.143 | Electron | converts (DwarFS, 2026-12-19) | | the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file; the start is measured with the parity PR |
+| balenaEtcher 2.1.3 (prerelease) | Electron | opens (2026-12-24; aborted before) | | keeps its own sandbox now, without which it aborts (`The SUID sandbox helper binary was found, but is not configured correctly`): on Ubuntu 24.04 it needs the sandbox helper; writing a disk not tried |
+| VSCodium 1.143 | Electron | converts, does not start (2026-12-24) | | its start script needs user namespaces, which the sandbox refuses, and opens a terminal or a dialog that says so instead of the app; the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file |
 | LMMS 1.2.2 | Qt 5 | fails | | image does not carry Qt 5 or `libFLAC.so.8`; host has none |
 | OpenShot 4.0.1 | Qt/PyQt | fails | | image expects host libs not present (Qt5Designer, ImageMagick 6, OpenEXR 2.3) |
 | Shotcut 26.9.27 | Qt 6 | fails | | many Qt 6 libs and `libCuteLogger.so` reported missing (libraries in `AppRun` paths) |
@@ -145,7 +145,7 @@ environment (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`, `XDG_SESSION_TYPE=waylan
 | thorium | hard | alive, no window | window (X11) | window (X11) | window (X11) |
 | tldraw | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
 | vision | hard | window (X11) | window (X11) | window (X11) | window (X11) |
-| vscodium | hard | no | window (Wayland) | no | window (Wayland) |
+| vscodium | hard | no | an error, not the app (corrected 2026-12-24) | no | an error, not the app (corrected 2026-12-24) |
 | whatsie | hard | window (X11) | window (X11) | window (X11) | window (X11) |
 | zen | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
 | qbittorrent-x11 | built | - | no | - | no |
@@ -154,14 +154,43 @@ environment (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`, `XDG_SESSION_TYPE=waylan
 | text-editor-x11 | built | - | window (X11) | - | window (X11) |
 
 Totals:
-- Silverblue: popular, native 13 alive, Panpak 17 (17 with a window); hard, native 14, Panpak 19 (18 with a window).
-- Bluefin: popular, native 17, Panpak 17 (17 with a window); hard, native 18, Panpak 19 (18 with a window).
+- Silverblue: popular, native 13 alive, Panpak 17 (17 with a window); hard, native 14, Panpak 18 (17 with a window).
+- Bluefin: popular, native 17, Panpak 17 (17 with a window); hard, native 18, Panpak 18 (17 with a window).
 - No app is alive native and not in Panpak, on either system. Alive in Panpak and not native: on Silverblue bauh, Bitwarden, Heroic,
   Obsidian, RawTherapee, ScreenCloud, Shotcut and Super Productivity (all eight native ones stop on the missing FUSE 2, which Silverblue
-  does not have) and VSCodium; on Bluefin VSCodium.
+  does not have); on Bluefin none.
+- **Corrected on 2026-12-24.** VSCodium was counted as alive with a window on both systems (19 and 18 of the hard apps). The script counted
+  windows and nobody had looked at them: that window was a message of its start script ("unprivileged user-namespaces are disabled!"), in a
+  terminal on Silverblue and in a dialog of zenity on Bluefin. Seen in a picture on Silverblue, with the build of this table and with main
+  of 2026-12-24 (9162605d); on Bluefin read from the log of 2026-12-20. It never worked, so this is not a regression.
 - The native columns of the 19 popular apps were measured again with this script. They differ from the table of #231 above in one cell:
   LibreOffice native on Bluefin is "no" here (see below), "yes" there, measured another way. With these numbers the measure of #231
   still has no app below the native one.
+
+**Looked at, one by one (2026-12-24, main 9162605d, Silverblue 45).** The 39 conversions were started again with the same script, the same files
+(LibreOffice is a newer build of the same address) and a picture of the screen for each. No app does worse than on 2026-12-19.
+- 34 show their own window, first-run pages included. Krita and bauh were still loading after 30 s and were there after 90 s.
+- Flameshot runs without a window: it lives in the tray, which GNOME does not have. appimagetool is a command of the terminal.
+- LibreOffice ends with status 81 at its first start, which asks to be started again; the second start opens its Start Center.
+- KeePassXC is refused at the install (`libcrypto.so.3` is missing there). VSCodium shows the error above.
+
+The pictures say that an app opens, not that every function of it works; they are kept by the maintainer.
+
+**Web pages with the sandbox of the app (2026-12-24, f2ed4383, Silverblue 45 and Ubuntu 24.04 with the sandbox helper, three starts each).** `convert` now leaves their own sandbox to the apps that use it
+(PANPAK-FORMAT.md §7.9). Data: `docs/bench-data/web-engines-2026-12-24/`.
+
+| App | Page processes with the sandbox of the app | Before |
+|---|---|---|
+| Thorium 138, ungoogled-chromium 159 | all | Thorium all; ungoogled-chromium did not start |
+| Bitwarden, Super Productivity, tldraw, Whatsie | all | none |
+| Zettlr | its main window; not its welcome window | none |
+| Joplin | 1 of 4 | none |
+| Heroic, Obsidian | not their window, but a page of the internet opened in it | none |
+| balenaEtcher | none, but it opens | did not start |
+| Logseq, ONLYOFFICE | none: they get no `inner_sandbox` | none; ONLYOFFICE was closed by Panpak after 20 seconds |
+
+In all of these but the browsers and ONLYOFFICE the windows without it are so by the choice of the app, which `inspect` says. On Ubuntu without the sandbox helper every app starts as before, and
+the browsers ask for the permission. No app of the table opens less than before.
 
 Known limits:
 
@@ -245,7 +274,7 @@ Open, in the converter unless noted:
 - Medium: AppImages that rely on system libraries that are absent (LMMS, OpenShot, Shotcut, OrcaSlicer, Nextcloud with KF6) must be told clearly at convert and at install, not crash at start.
 - Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes the version that the AppImage says, in a fixed order, or one made from the date of the conversion, PANPAK-FORMAT.md §7.9); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
-- Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
+- Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Corrected on 2026-12-24: it gets `inner_sandbox` (below).
 
 ## Graphics libraries of a default install (measured 2026-12-01)
 
