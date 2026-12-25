@@ -39,7 +39,7 @@ def check(ok, what, detail=''):
         LEFT.append(f'{what}: {str(detail).strip()[:600]}')
 
 
-def pack(work, env, app_id, version, revision, body='payload', previous=None, secret=41, url=None):
+def pack(work, env, app_id, version, revision, body='payload', previous=None, secret=41, url=None, permissions=''):
     tree = work / f'tree-{app_id}-{version}-{secret}'
     key, public = work / f'secret-{secret}.key', Ed25519PrivateKey.from_private_bytes(bytes([secret]) * 32).public_key().public_bytes_raw().hex()
     key.write_text((bytes([secret]) * 32).hex() + '\n')
@@ -48,7 +48,7 @@ def pack(work, env, app_id, version, revision, body='payload', previous=None, se
     (tree / 'hello').write_text(f'#!/bin/sh\necho "{body}"\n')
     (tree / 'hello').chmod(0o755)
     (tree / 'data.bin').write_bytes((body.encode() + bytes(range(256))) * 700)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{public}"\n' + (f'url="{url}"\n' if url else '') + f'[release]\nrevision={revision}\n')
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{public}"\n' + (f'url="{url}"\n' if url else '') + f'[release]\nrevision={revision}\n{permissions}')
     out = work / f'{app_id}-{version}-{secret}.panpak'
     run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, *(['--previous', previous] if previous else []), '-o', out], env)
     return out
@@ -459,6 +459,8 @@ def main():
     for what, now in (('a newer format', had.replace(b'format=1\n', b'format=2\n')), ('damaged', had.replace(b'floor=0', b'floor=x'))):
         key.write_bytes(now)
         one, every, internet = run([*protected, A], env, ok=False), run(protected, env), run([PANPAK, 'allow-internet', '--yes', A], env, ok=False)
+        plain = run([PANPAK, 'protected', A], env, ok=False)
+        check(plain.returncode != 0 and 'not in protected mode' not in plain.stdout and f'{A}: not known' in run([PANPAK, 'protected'], env).stdout, f'{what}: nor in the plain text', plain.stdout + plain.stderr)
         check(one.returncode != 0 and f'"unreadable":["{A}"]' in every.stdout.replace(' ', ''), f'{what}: `protected` does not say that the app is out of the mode', one.stdout + every.stdout)
         check(internet.returncode != 0 and "author's key" in internet.stderr and (key.parent / 'protected').exists(), f'{what}: `allow-internet` says why, and changes nothing', internet.stdout + internet.stderr)
     (key.parent / 'protected').unlink()
@@ -502,6 +504,20 @@ def main():
     out = run([PANPAK, 'rollback', A], env, ok=False)
     check(out.returncode != 0 and record(store, A) == here and 'update Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback with a key file of a newer Panpak: nothing changes', out.stdout + out.stderr)
     key.write_bytes(had)
+
+    print('the floor, for a start that names the record and not the app')
+    net = 'org.example.net'
+    install(env, pack(work, env, net, '1', 1, '$(grep -c : /proc/net/dev)', permissions='[permissions]\nnetwork = true\n'))
+    interfaces = lambda path: run([BIN / 'panpak-stub', 'run', path], env, ok=False).stdout.strip()
+    paths = [store / 'apps' / net / 'current', record(store, net)]
+    before = [interfaces(p) for p in paths]
+    trust = store / 'apps' / net / 'trust'
+    trust.write_text(trust.read_text().replace('floor=0', 'floor=2'))
+    after = [interfaces(p) for p in paths]
+    if before[0] in ('', '1'):
+        isolation.skip_part('record_unreadable: the floor of a start by the path of the record', 'no network interface to take away, or no view')
+    else:
+        check(before[0] == before[1] and after == ['1', '1'], 'protected mode holds for both: no network', [before, after])
 
     print('the way out: removed by the person, installed again, with its data')
     data = store / 'userdata' / A / 'data' / 'kept'

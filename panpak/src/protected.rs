@@ -996,6 +996,10 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
         Some(id) => vec![id.to_string()],
         None => installed_ids(),
     };
+    // One app whose trust record cannot be read is an error: it is not known whether it is in the mode.
+    if let Some(id) = app_id {
+        status_of(id)?;
+    }
     let states: Vec<Status> = ids
         .iter()
         .filter_map(|id| status_of(id).ok().flatten())
@@ -1003,7 +1007,6 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
     if json {
         // An app that is not here, or whose record cannot be read, is an error: `null` would say that it is not in protected mode.
         if let Some(id) = app_id {
-            status_of(id)?;
             panpak_core::ensure_code!(
                 installed_opened(&appdir_of(id)?).is_some(),
                 ErrorCode::E2004,
@@ -1052,6 +1055,9 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
     }
     for st in &states {
         println!("{}", doctor_text(st));
+    }
+    for (id, e) in ids.iter().filter_map(|id| Some((id, status_of(id).err()?))) {
+        println!("{id}: not known: {}", panpak_core::err_text(&e));
     }
     Ok(())
 }

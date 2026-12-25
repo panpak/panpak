@@ -382,6 +382,7 @@ def main():
     bad_trust("invalid-trust-update-key.panpak", manifest(extra=f'[update]\nkey = "{PUBHEX}"\n'), "update")
     bad_trust("invalid-trust-chain-too-long.panpak", manifest(trust_extra=step() * 9), "longer than 8")
     bad_trust("invalid-trust-chain-unknown-by.panpak", manifest(trust_extra=step(by="threshold")), "update panpak")
+    bad_trust("invalid-trust-chain-new-key-type.panpak", manifest(trust_extra=step(to="ml-dsa-65:AbC0")), "update panpak")
     bad_trust("invalid-trust-chain-bad-step.panpak", manifest(trust_extra=step(to="ed25519:00")), "malformed")
     put("valid-trust-domain.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(trust_extra='domain = "example.org"\n'), blobs=std_index()[2]), True)
     put("valid-trust-chain.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(trust_extra=step() + step(by="recovery")), blobs=std_index()[2]), True)

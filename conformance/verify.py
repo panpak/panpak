@@ -497,6 +497,8 @@ def check_trust(man):
             raise Fail("a step of [trust].chain has unknown or missing keys")
         if s["by"] not in ("root", "recovery"):
             raise Fail("a succession is signed by something this reader does not know: update panpak")
+        if newer_type(s["from"], "ed25519") or newer_type(s["to"], "ed25519") or newer_type(s["recovery"], "blake3"):
+            raise Fail("a step of [trust].chain has a key or a commitment of a type that this reader does not know: update panpak")
         if not (key_ok(s["from"]) and key_ok(s["to"]) and commit_ok(s["recovery"]) and isinstance(s["sig"], str) and re.fullmatch(r"[0-9a-f]{128}", s["sig"])):
             raise Fail("a step of [trust].chain is malformed")
     if "key" in man.get("update", {}):

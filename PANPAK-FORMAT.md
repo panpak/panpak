@@ -1035,7 +1035,7 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    - **A higher number, or a key or a commitment of a type that the client does not know**, is of a newer Panpak (`PANPAK-E0002`), not damaged. A type is unknown when the text is well written, `<type>:<value>`: the
      type is a lowercase letter and up to 31 more lowercase letters, digits or `-`, the value is visible ASCII and not empty. A key that starts with `ed25519:` and is not 64 lowercase hex characters is damaged. The
      client MUST say to update Panpak, MUST NOT change the file and MUST NOT ask for a removal. A key of an unknown type in the `[trust]` of a package is refused in the same way, before its signature is checked (it cannot be), and so is a commitment. Nothing
-     vouches for such a package, so it is an ordinary refusal: the background job does not take it for an update that needs a newer Panpak (§6.6).
+     vouches for such a package, so it is an ordinary refusal: the background job does not take it for an update that needs a newer Panpak (§6.7).
    - **A start** reads the file once, whole, before anything of the app is prepared. When it is missing, damaged or of a newer Panpak the app MUST NOT start and the reason MUST be said: it may hold a rule of safety that
      the client cannot read, and its floor (§3.1.10) MUST NOT count as 0.
    - `list` and `doctor` say when the file names another key than the one that signed the installed version. The commitment is not compared: after a rollback to a version from before the author changed it, the file rightly holds the later one.
