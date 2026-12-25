@@ -964,7 +964,9 @@ fn print_report(rep: &Report, dry_run: bool) {
     let verb = if dry_run { "would remove" } else { "removed" };
     if rep.deferred {
         println!("another panpak command is working on the store (install, update, repair or remove): the collection was left for the next time");
-        return;
+        if rep.items.is_empty() {
+            return;
+        }
     }
     for (what, why) in &rep.kept_whole {
         println!("kept whole: {what}: {why}");

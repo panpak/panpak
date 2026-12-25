@@ -50,10 +50,18 @@ def wait_for(cond, what, seconds=30):
 
 
 def end_all(started):
-    """Nothing that this test started stays alive when it fails (one is stopped, another sleeps)."""
+    """Nothing that this test started stays alive when it fails (one is stopped, another sleeps). Only the ones still running: a number that is free may be of another program."""
     for p in started:
+        if p.poll() is not None:
+            continue
         with contextlib.suppress(ProcessLookupError):
             os.killpg(p.pid, signal.SIGKILL)
+
+
+def signals(ignore_hup):
+    """In the new process: as in a terminal, whatever who started this test had ignored."""
+    for s in ASKED:
+        signal.signal(s, signal.SIG_IGN if ignore_hup and s == signal.SIGHUP else signal.SIG_DFL)
 
 
 def listing(d):
@@ -92,7 +100,7 @@ def main():
             asked.unlink(missing_ok=True)
             cmd = what or [PANPAK, 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', pkg]
             started.append(subprocess.Popen([str(x) for x in cmd], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
-                                            preexec_fn=(lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignore_hup else None))
+                                            preexec_fn=lambda: signals(ignore_hup)))
             return started[-1]
 
         def run(*cmd):
@@ -109,14 +117,17 @@ def main():
 
         def writes(pid):
             """Does the process have a file of the output folder open? One with no name is `<folder>/#<number> (deleted)`."""
-            fds = Path(f'/proc/{pid}/fd')
-            try:
-                return any(os.readlink(f).startswith(f'{out}/') for f in list(fds.iterdir()))
-            except OSError:
-                return False
+            for f in os.listdir(f'/proc/{pid}/fd'):
+                with contextlib.suppress(OSError):   # closed meanwhile
+                    if os.readlink(f'/proc/{pid}/fd/{f}').startswith(f'{out}/'):
+                        return True
+            return False
 
         def packing(p):
-            wait_for(lambda: writes(p.pid), 'the package is being written')
+            def reached():
+                assert p.poll() is None, f'the conversion ended before it was seen writing: {p.communicate()}'
+                return writes(p.pid)
+            wait_for(reached, 'the package is being written')
 
         def end(p, sig, what, before):
             os.kill(p.pid, sig)
@@ -161,6 +172,16 @@ def main():
                 (work / 'unpack-old123').rmdir()
                 assert listing(out) == before, listing(out)
             print(f'  convert, {"over an earlier package" if earlier else "a new package"}: Ctrl+C, kill, end of the session: the output folder is as it was, and no work folder stays')
+
+        # The end of a session: the request to end, and the hang-up right after it.
+        before = listing(out)
+        p = start()
+        unpacking(p)
+        os.kill(p.pid, signal.SIGTERM)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(p.pid, signal.SIGHUP)
+        p.communicate(timeout=30)
+        assert p.returncode == -signal.SIGTERM and folders() == [] and listing(out) == before, (p.returncode, folders())
 
         # A signal that the caller ignores (nohup) does not stop it.
         p = start(ignore_hup=True)

@@ -3,7 +3,8 @@
 //!
 //! `OutFile`: a package is written to a file with no name (`O_TMPFILE`), which gets its name when it is complete and on the disk. A stop at any moment (Ctrl+C, a kill, a
 //! power cut) leaves no file, and the package that was there before is untouched. Where the file system has no nameless files (FAT, some network folders) the file has a name
-//! of its own beside the result, `.<name>.panpak-partial-XXXXXX`, locked by the one who writes it; the next run for the same result takes away the ones that nobody holds.
+//! of its own beside the result, `.<name>.panpak-partial-XXXXXX`, locked by the one who writes it; on a disk of this computer the next run for the same result takes away the
+//! ones that nobody holds.
 //!
 //! `HeldDir`: a work folder that its process holds with a lock on the folder itself. The kernel lets the lock go when the process ends, however it ends, so a folder of ours
 //! that nobody holds is abandoned: a process number would not say it, since another process can have it by then. A lock tells only of this computer, so on a network folder
@@ -45,8 +46,8 @@ fn try_lock(f: &File) -> io::Result<bool> {
 /// Is the file or folder on a disk of this computer? On a network folder, or behind a program (FUSE), a lock can be of this computer alone, and whoever works from another
 /// one is not seen. Anything that is not known is taken for one of those.
 fn is_local(f: &File) -> bool {
-    // ext2/3/4, btrfs, xfs, f2fs, bcachefs, zfs, tmpfs, overlayfs, ecryptfs, FAT, exFAT, NTFS (the driver of the kernel).
-    const LOCAL: [u64; 12] = [
+    // ext2/3/4, btrfs, xfs, f2fs, bcachefs, zfs, tmpfs, overlayfs, FAT, exFAT, NTFS (the driver of the kernel).
+    const LOCAL: [u64; 11] = [
         0xef53,
         0x9123_683e,
         0x5846_5342,
@@ -55,7 +56,6 @@ fn is_local(f: &File) -> bool {
         0x2fc1_2fc1,
         0x0102_1994,
         0x794c_7630,
-        0xf15f,
         0x4d44,
         0x2011_bab0,
         0x7366_746e,
@@ -66,6 +66,19 @@ fn is_local(f: &File) -> bool {
         libc::fstatfs(f.as_raw_fd(), &mut st) == 0
             && LOCAL.contains(&(st.f_type as u64 & 0xffff_ffff))
     }
+}
+
+/// Open a path only to look at what it is: the kernel follows links by its rules, and nothing waits or changes. (Not with `custom_flags`: for musl `O_PATH` is an access mode,
+/// which the standard library takes out of them without a word.)
+fn look_at(path: &Path) -> io::Result<File> {
+    let c = cstr(path)?;
+    // SAFETY: open(2) with a NUL-terminated path.
+    let fd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a descriptor that was just opened, owned by nobody else.
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 /// Is the thing at `path` still the one that `f` has open? (Between the making of a name and its lock, somebody could have taken it for abandoned.)
@@ -94,7 +107,6 @@ fn sweep(dir: &Path, prefix: &OsStr, folders: bool, dry_run: bool) -> Vec<PathBu
             continue;
         }
         let path = e.path();
-        // A file is opened for writing: a network folder gives the lock of one only then.
         let kind = if folders {
             libc::O_DIRECTORY
         } else {
@@ -145,9 +157,11 @@ pub const NOT_HELD: &str = "work-";
 
 impl HeldDir {
     pub fn new_in(base: &Path) -> Result<HeldDir> {
-        loop {
+        // Asked before the name: the computer that shares the folder sees it as one of its own disks.
+        let local = look_at(base).is_ok_and(|f| is_local(&f));
+        for _ in 0..16 {
             let mut template = base
-                .join(format!("{HELD}XXXXXX"))
+                .join(format!("{}XXXXXX", if local { HELD } else { NOT_HELD }))
                 .into_os_string()
                 .into_vec();
             template.push(0);
@@ -167,12 +181,14 @@ impl HeldDir {
             };
             let guard = interrupt::on_interrupt(&path, &f);
             // A lock says something only where every user of the folder asks the same kernel: on a network folder another computer may be at work.
-            let lock = if is_local(&f) {
-                try_lock(&f)
-            } else {
-                Err(io::ErrorKind::Unsupported.into())
-            };
-            match lock {
+            if !local {
+                return Ok(HeldDir {
+                    path,
+                    _lock: None,
+                    _guard: guard,
+                });
+            }
+            match try_lock(&f) {
                 Ok(true) if still_there(&f, &path) => {
                     return Ok(HeldDir {
                         path,
@@ -181,7 +197,7 @@ impl HeldDir {
                     })
                 }
                 Ok(_) => continue,
-                // No locks here, or not of this computer alone: a name that is never taken for abandoned.
+                // No locks here: a name that is never taken for abandoned.
                 Err(_) => {
                     let end =
                         path.file_name().unwrap_or_default().as_bytes()[HELD.len()..].to_vec();
@@ -197,6 +213,10 @@ impl HeldDir {
                 }
             }
         }
+        anyhow::bail!(
+            "another program takes every new folder of {}",
+            base.display()
+        )
     }
 
     pub fn path(&self) -> &Path {
@@ -251,12 +271,17 @@ pub fn check_name(dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn partial_prefix(dest: &Path) -> OsString {
+/// The beginning of the name of a partial file for `dest`; `swept`: of the kind that the next run takes away when nobody holds it.
+fn partial_prefix(dest: &Path, swept: bool) -> OsString {
     let mut n = OsString::from(".");
     // A name has at most 255 bytes: the end of a long one is left out.
     let full = dest.file_name().unwrap_or_default().as_bytes();
     n.push(OsStr::from_bytes(&full[..full.len().min(200)]));
-    n.push(".panpak-partial-");
+    n.push(if swept {
+        ".panpak-partial-"
+    } else {
+        ".panpak-part-"
+    });
     n
 }
 
@@ -264,8 +289,8 @@ impl OutFile {
     pub fn create(dest: &Path) -> Result<OutFile> {
         let said = format!("create {}", dest.display());
         // Whatever the kernel says of the path as it was given comes first: in a folder that everybody writes it refuses to follow the link of another user, and a path
-        // resolved here would go round that.
-        let old = match File::options().write(true).open(dest) {
+        // resolved here would go round that. Only a look: it waits for nobody at a named pipe, and has no effect on one.
+        let old = match look_at(dest) {
             Ok(f) => Some(f.metadata().with_context(|| said.clone())?),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e).context(said),
@@ -277,22 +302,34 @@ impl OutFile {
         match &old {
             // `/dev/stdout`, a pipe of the shell, a device: nothing to replace. The file of another user that this one may write: it stays theirs. Written as any program does.
             Some(m) if !m.is_file() || m.uid() != me => return Self::direct(dest).context(said),
-            // A link stays a link: the file that it names is the one replaced, when it is still the one that was opened.
-            Some(m) if is_link => {
-                dest = std::fs::canonicalize(&dest).with_context(|| said.clone())?;
+            Some(m) => {
+                // A file that the person may not write is not replaced, though its folder would allow it.
+                let f = File::options()
+                    .write(true)
+                    .open(&dest)
+                    .with_context(|| said.clone())?;
+                // A link stays a link: the file that it names is the one replaced, when it is still the one that was looked at.
+                if is_link {
+                    dest = std::fs::canonicalize(&dest).with_context(|| said.clone())?;
+                }
                 let now = std::fs::symlink_metadata(&dest).with_context(|| said.clone())?;
+                let opened = f.metadata().with_context(|| said.clone())?;
+                let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
                 ensure!(
-                    (now.dev(), now.ino()) == (m.dev(), m.ino()),
-                    "{said}: the link changed meanwhile"
+                    id(&now) == id(m) && id(&opened) == id(m),
+                    "{said}: the file changed meanwhile"
                 );
             }
             // A link that leads to nothing yet: the kernel makes the file, or refuses.
             None if is_link => return Self::direct(dest).context(said),
-            _ => {}
+            None => {}
         }
         check_name(&dest).with_context(|| said.clone())?;
         let dir = folder_of(&dest);
-        sweep(&dir, &partial_prefix(&dest), false, false);
+        let local = look_at(&dir).is_ok_and(|f| is_local(&f));
+        if local {
+            sweep(&dir, &partial_prefix(&dest, true), false, false);
+        }
         // The name is given through /proc: without it there is no use in a nameless file.
         if Path::new("/proc/self/fd").is_dir() {
             if let Ok(file) = nameless(&dir) {
@@ -303,7 +340,7 @@ impl OutFile {
                 });
             }
         }
-        match partial(&dir, &dest) {
+        match partial(&dir, &dest, local) {
             Ok((file, path, guard)) => Ok(OutFile {
                 file,
                 dest,
@@ -318,6 +355,7 @@ impl OutFile {
         }
     }
 
+    /// Opened once: whoever reads from a named pipe takes the first close for the end.
     fn direct(dest: PathBuf) -> io::Result<OutFile> {
         Ok(OutFile {
             file: File::create(&dest)?,
@@ -351,8 +389,9 @@ impl OutFile {
                     // A name is not taken from another file in one step: a name beside it first, then the rename, which is one step. A stop between the two leaves the
                     // earlier result, and a file that the next run takes away.
                     let _ = try_lock(&self.file);
+                    let local = is_local(&self.file);
                     let beside = loop {
-                        let p = dir.join(beside_name(&self.dest)?);
+                        let p = dir.join(beside_name(&self.dest, local)?);
                         match give_name(&self.file, &p) {
                             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                             r => break r.map(|()| p)?,
@@ -433,23 +472,23 @@ fn give_name(f: &File, path: &Path) -> io::Result<()> {
     }
 }
 
-fn beside_name(dest: &Path) -> io::Result<OsString> {
+fn beside_name(dest: &Path, swept: bool) -> io::Result<OsString> {
     const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     let mut r = [0u8; 6];
     // SAFETY: getrandom(2) fills at most the length of the buffer that is passed.
     if unsafe { libc::getrandom(r.as_mut_ptr().cast(), r.len(), 0) } != r.len() as isize {
         return Err(io::Error::last_os_error());
     }
-    let mut n = partial_prefix(dest);
+    let mut n = partial_prefix(dest, swept);
     let end: Vec<u8> = r.iter().map(|b| LETTERS[*b as usize % 36]).collect();
     n.push(OsStr::from_bytes(&end));
     Ok(n)
 }
 
-/// A new file with a name beside the result, locked by this process.
-fn partial(dir: &Path, dest: &Path) -> io::Result<(File, PathBuf, interrupt::Guard)> {
+/// A new file with a name beside the result, locked by this process. `local`: in a folder of a disk of this computer.
+fn partial(dir: &Path, dest: &Path, local: bool) -> io::Result<(File, PathBuf, interrupt::Guard)> {
     for _ in 0..16 {
-        let path = dir.join(beside_name(dest)?);
+        let path = dir.join(beside_name(dest, local)?);
         let f = match File::options().write(true).create_new(true).open(&path) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             r => r?,
@@ -555,11 +594,13 @@ pub mod interrupt {
     extern "C" fn told(signal: libc::c_int) {
         ASKED.store(true, Ordering::SeqCst);
         let b = signal as u8;
-        // Only what a handler may do: one byte into the pipe. A second signal, of any of the three kinds, finds the default action and ends the program at once.
+        // Only what a handler may do: one byte into the pipe. A second Ctrl+C or kill finds the default action and ends the program at once. The hang-up is ignored from here:
+        // the end of a session sends it right after the request to end.
         // SAFETY: signal(2) and write(2) are async-signal-safe; the byte is on the stack.
         unsafe {
             for s in SIGNALS {
-                libc::signal(s, libc::SIG_DFL);
+                let hup = s == libc::SIGHUP && signal != libc::SIGHUP;
+                libc::signal(s, if hup { libc::SIG_IGN } else { libc::SIG_DFL });
             }
             libc::write(PIPE.load(Ordering::SeqCst), (&b as *const u8).cast(), 1);
         }
@@ -653,14 +694,14 @@ mod tests {
         let d = dir();
         let out = d.path().join("a.panpak");
         std::fs::write(&out, "before").unwrap();
-        let (file, path, guard) = partial(d.path(), &out).unwrap();
+        let (file, path, guard) = partial(d.path(), &out, true).unwrap();
         let mut f = OutFile {
             file,
             dest: out.clone(),
             name: Name::Partial(path.clone(), guard),
         };
         f.write_all(b"half").unwrap();
-        let prefix = partial_prefix(&out);
+        let prefix = partial_prefix(&out, true);
         assert!(
             sweep(d.path(), &prefix, false, false).is_empty(),
             "somebody holds it"
@@ -668,6 +709,15 @@ mod tests {
         f.finish(Some(0o755)).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "half");
         assert_eq!(names(d.path()), ["a.panpak"]);
+        // On a network folder it has a name that no run takes away, on whatever computer.
+        let (_file, path, guard) = partial(d.path(), &out, false).unwrap();
+        assert!(is_made_from(
+            path.file_name().unwrap(),
+            &partial_prefix(&out, false)
+        ));
+        assert!(!is_made_from(path.file_name().unwrap(), &prefix));
+        std::fs::remove_file(&path).unwrap();
+        drop(guard);
         // One that nobody holds goes at the next run; the ones of another result, a link and a name that is not ours stay.
         let left = d.path().join(".a.panpak.panpak-partial-abc123");
         std::fs::write(&left, "x").unwrap();
@@ -717,13 +767,28 @@ mod tests {
         f.write_all(b"piped").unwrap();
         f.finish(None).unwrap();
         drop(w);
+        // A named pipe with one reader, which takes the first close for the end.
+        let fifo = d.path().join("fifo");
+        // SAFETY: mkfifo(3) with a NUL-terminated path.
+        assert_eq!(
+            unsafe { libc::mkfifo(cstr(&fifo).unwrap().as_ptr(), 0o600) },
+            0
+        );
+        let reader = {
+            let fifo = fifo.clone();
+            std::thread::spawn(move || std::fs::read_to_string(fifo).unwrap())
+        };
+        let mut f = OutFile::create(&fifo).unwrap();
+        f.write_all(b"through").unwrap();
+        f.finish(Some(0o755)).unwrap();
+        assert_eq!(reader.join().unwrap(), "through");
         let mut got = String::new();
         io::Read::read_to_string(&mut r, &mut got).unwrap();
         assert_eq!(got, "piped");
     }
 
     #[test]
-    fn a_result_is_never_emptied_for_want_of_room_and_a_long_name_is_said_at_once() {
+    fn a_long_name_is_said_at_once_and_a_folder_that_takes_nothing_new_is_written_in_place() {
         let d = dir();
         let long = d.path().join("n".repeat(255));
         let mut f = OutFile::create(&long).unwrap();
