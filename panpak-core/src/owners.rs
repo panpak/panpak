@@ -824,10 +824,11 @@ pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
             }
             write_floors(store, id, &l)
         }
-        // Not read now, or of a newer panpak: not damaged.
-        Err(_) => can_waive_kept(store, id).and_then(|()| {
+        Err(e) if crate::code_of(&e, crate::ErrorCode::E2000) == crate::ErrorCode::E4003 => {
             fs::remove_file(floors_file(store, id)).context("forget the damaged warning")
-        }),
+        }
+        // Not read now, or of a newer panpak: not damaged.
+        Err(e) => Err(e),
     }
 }
 
