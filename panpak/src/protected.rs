@@ -372,7 +372,9 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
     };
     let man = &opened.manifest;
     let revision = revision_of(man);
-    let Some(floor) = release::protected_floor(&appdir, revision) else {
+    // A trust record that cannot be read is an error: it does not say that the app is not in the mode.
+    let seen = panpak_core::trust::read_known(&appdir)?.map_or(0, |s| s.floor);
+    let Some(floor) = release::below(revision, seen) else {
         return Ok(None);
     };
     // Only for an app in protected mode: without the view this reads the interpreters of the programs of the tree (`under_t_in_store`).
@@ -913,7 +915,8 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
         println!("{}", internet_off_text(&name, reach));
         return Ok(());
     }
-    if release::protected_floor(&appdir, revision_of(&man)).is_none() {
+    let seen = panpak_core::trust::read_known(&appdir)?.map_or(0, |s| s.floor);
+    if release::below(revision_of(&man), seen).is_none() {
         if ask {
             tell(
                 &fill(&tr(m::PROTECTED_TITLE), &vals()),
@@ -1027,7 +1030,10 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
                 apps: docs,
                 unreadable: ids
                     .iter()
-                    .filter(|id| appdir_of(id).is_ok_and(|d| installed_opened(&d).is_none()))
+                    .filter(|id| {
+                        status_of(id).is_err()
+                            || appdir_of(id).is_ok_and(|d| installed_opened(&d).is_none())
+                    })
                     .cloned()
                     .collect(),
             })?,

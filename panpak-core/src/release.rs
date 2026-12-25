@@ -738,8 +738,12 @@ mod tests {
         assert_eq!(seen_floor(&d), 4);
         note_floor(&d, 9).unwrap();
         assert_eq!(seen_floor(&d), 9);
+        // A record that is not whole does not take the mark of protected mode away.
+        assert!(sync_protected(&d, 1).unwrap());
         std::fs::write(d.join(crate::trust::FILE), "floor=junk\n").unwrap();
         assert_eq!(seen_floor(&d), 0);
+        assert!(sync_protected(&d, 1).is_err());
+        assert!(is_marked_protected(&d));
         let _ = std::fs::remove_dir_all(&d);
     }
 

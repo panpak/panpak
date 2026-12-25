@@ -758,7 +758,7 @@ So the version before stays in `previous`, and while a copy of the app runs the 
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
 record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
 package of another version, or with other files, and with a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
-(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision):
+(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision or more than one), unless it is of a newer Panpak (`PANPAK-E0002`, §3.2):
 that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app and to install it again; a client that says so MUST say too that the data stay and that the app installed next can read them. When the system does not give
 `trust`, every package is refused too, but it may be whole: a client MUST NOT ask for a removal then, nor when the installed version was made with a newer Panpak (a client that is already the latest may say that the record is then damaged). When the files of the installed version are missing, `install` puts them back; the
 history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.
@@ -1031,13 +1031,14 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
 2. The client keeps the confirmed root and the recovery commitment in `apps/<id>/trust` (§6), with where updates come from (`source`, `author`: the
    `[update].url` the author named; other values are reserved for a catalog or a distribution) and the floor and the highest revision seen.
    - **The format of the file** is the number of its line `format=` (`1` now), the first line after the comment; a file without the line is of format 1. A client looks at it before the other lines, also in a
-     file that is not whole. The number grows only when a client of the format before would be wrong about the file; an unknown line MUST be kept and needs no new number.
+     file that is not whole, and the highest number counts. The number grows only when a client of the format before would be wrong about the file; an unknown line MUST be kept and needs no new number.
    - **A higher number, or a key or a commitment of a type that the client does not know**, is of a newer Panpak (`PANPAK-E0002`), not damaged. A type is unknown when the text is well written, `<type>:<value>`: the
      type is a lowercase letter and up to 31 more lowercase letters, digits or `-`, the value is visible ASCII and not empty. A key that starts with `ed25519:` and is not 64 lowercase hex characters is damaged. The
-     client MUST say to update Panpak, MUST NOT change the file and MUST NOT ask for a removal. The same holds for a key or a commitment in the `[trust]` of a package, before its signature is checked.
+     client MUST say to update Panpak, MUST NOT change the file and MUST NOT ask for a removal. A key of an unknown type in the `[trust]` of a package is refused in the same way, before its signature is checked (it cannot be), and so is a commitment. Nothing
+     vouches for such a package, so it is an ordinary refusal: the background job does not take it for an update that needs a newer Panpak (§6.6).
    - **A start** reads the file once, whole, before anything of the app is prepared. When it is missing, damaged or of a newer Panpak the app MUST NOT start and the reason MUST be said: it may hold a rule of safety that
      the client cannot read, and its floor (§3.1.10) MUST NOT count as 0.
-   - `list` and `doctor` compare the key and the commitment with the signed `[trust]` of the installed version, and say when they are not the same (while a key is replaced, only the key).
+   - `list` and `doctor` say when the file names another key than the one that signed the installed version. The commitment is not compared: after a rollback to a version from before the author changed it, the file rightly holds the later one.
 3. Updates MUST have the pinned root and the pinned commitment, or a chain that leads to them (rule 4). The client shows where updates come from
    (the host of `[update].url`, or that the app does not update itself) when it installs, and in `list` and `doctor`.
 4. **The chain.** A package signed by a new root carries `[trust].chain`. The client takes the steps that start from its pin (the ones before are history and are
@@ -1469,7 +1470,7 @@ not changed, so a running copy and a start see the installed version until the s
 others. It MUST NOT accept new permissions: a version that asks for permissions that the installed one does not have is staged (with `needs_accept=1`) and
 not applied, and `--all` with `--accept-new-permissions` is refused. The other choices of trust are made for one app at a time as well: `--all` with
 `--allow-downgrade`, `--switch-channel`, `--force-host` or `--despite-domain-mismatch` is refused. The exit status is 1 when the update of any app failed and 0 otherwise; an app that
-needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. The texts are in `docs/UPDATES.md`.
+needs a newer Panpak (a signed package that says so, `PANPAK-E0002`) or waits for the user is not a failure. The texts are in `docs/UPDATES.md`.
 
 `panpak apply <app id>` (and the update that `panpak update` makes when the user is there) moves `current` to the staged version, in this order, under the lock of the app (6.4):
 

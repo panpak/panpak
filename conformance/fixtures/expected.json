@@ -882,6 +882,18 @@
   ],
   "ok": false
  },
+ "invalid-trust-new-key-type.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
+ "invalid-trust-new-recovery-type.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-trust-threshold-two.panpak": {
   "err": [
    "update panpak"

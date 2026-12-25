@@ -391,6 +391,7 @@ def main():
         'the key damaged': had[:root] + b'zz' + had[root + 2:],
         'the recovery commitment damaged': had.replace(b'recovery=blake3:', b'recovery=blake3:x'),
         'the floor damaged': had.replace(b'floor=', b'floor=x'),
+        'a second floor, damaged': had + b'floor=x\n',
         'not text': had + b'\xff\n',
         'other text': b'this is another file\n',
         'missing': None,
@@ -440,14 +441,28 @@ def main():
     print('a key file that is whole but not the one of the installed version')
     text = had.decode()
     foreign = Ed25519PrivateKey.from_private_bytes(bytes([42]) * 32).public_key().public_bytes_raw().hex()
-    for what, now, can_start in (('another key', re.sub('root=ed25519:.*', f'root=ed25519:{foreign}', text), False),
-                                 ('another commitment', re.sub('recovery=blake3:.*', 'recovery=blake3:' + 'ab' * 32, text), True)):
+    other_key = 'names another key than the one of the installed version'
+    key.write_text(re.sub('root=ed25519:.*', f'root=ed25519:{foreign}', text))
+    said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout]
+    check(all(other_key in s and f'panpak remove {A}' in s for s in said) and not starts(env, A)[0], 'another key: list and doctor say it, and the app does not start', said)
+    # Two keys while one is replaced; a commitment that the author changed after this version, as a rollback leaves it.
+    for what, now in (('two keys', re.sub('(root=ed25519:.*)', rf'\1\nroot=ed25519:{foreign}', text)), ('a later commitment', re.sub('recovery=blake3:.*', 'recovery=blake3:' + 'ab' * 32, text)), ('the right one', text)):
         key.write_text(now)
-        said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout]
-        check(all('is not the one of the installed version' in s and f'panpak remove {A}' in s for s in said), f'{what}: list and doctor say it', said)
-        check(starts(env, A)[0] == can_start, f'{what}: the app {"starts" if can_start else "does not start"}, as before')
+        said = run([PANPAK, 'list'], env).stdout + run([PANPAK, 'doctor'], env, ok=False).stdout
+        check(starts(env, A)[0] and "author's key" not in said, f'{what}: the app starts, and no removal is advised', said)
+
+    print('protected mode with a key file that cannot be read')
+    protected = [PANPAK, 'protected', '--json']
+    key.write_bytes(had.replace(b'floor=0', b'floor=9'))
+    (key.parent / 'protected').write_text('9\n')
+    check('"floor":9' in run([*protected, A], env).stdout.replace(' ', ''), 'whole: the app is in the mode', run([*protected, A], env).stdout)
+    for what, now in (('a newer format', had.replace(b'format=1\n', b'format=2\n')), ('damaged', had.replace(b'floor=0', b'floor=x'))):
+        key.write_bytes(now)
+        one, every, internet = run([*protected, A], env, ok=False), run(protected, env), run([PANPAK, 'allow-internet', '--yes', A], env, ok=False)
+        check(one.returncode != 0 and f'"unreadable":["{A}"]' in every.stdout.replace(' ', ''), f'{what}: `protected` does not say that the app is out of the mode', one.stdout + every.stdout)
+        check(internet.returncode != 0 and "author's key" in internet.stderr and (key.parent / 'protected').exists(), f'{what}: `allow-internet` says why, and changes nothing', internet.stdout + internet.stderr)
+    (key.parent / 'protected').unlink()
     key.write_bytes(had)
-    check('is not the one of' not in run([PANPAK, 'list'], env).stdout + run([PANPAK, 'doctor'], env, ok=False).stdout, 'the right one: nothing is said')
 
     if os.geteuid() == 0:
         isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')

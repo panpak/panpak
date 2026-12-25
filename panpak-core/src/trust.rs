@@ -315,7 +315,8 @@ pub const FILE: &str = "trust";
 /// the file: a line that may be ignored needs no new number, since unknown lines are kept.
 pub const FORMAT: u64 = 1;
 
-/// What the lines `format=` say. Only whole lines count (a line that was cut may be a shorter number), and the highest number decides.
+/// What the lines `format=` say: the highest number decides. A last line without its end was cut, and the number may have been longer: it counts only when it is
+/// already higher than the one of this panpak.
 #[derive(Debug, PartialEq, Eq)]
 enum FormatLine {
     Known,
@@ -326,9 +327,7 @@ enum FormatLine {
 fn format_of(bytes: &[u8]) -> FormatLine {
     let mut found = FormatLine::Known;
     for line in bytes.split_inclusive(|b| *b == b'\n') {
-        let Some(line) = line.strip_suffix(b"\n") else {
-            continue;
-        };
+        let whole = line.ends_with(b"\n");
         let line = String::from_utf8_lossy(line);
         let Some((k, v)) = line.split_once('=') else {
             continue;
@@ -340,9 +339,11 @@ fn format_of(bytes: &[u8]) -> FormatLine {
         let digits = !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit());
         match v.parse::<u64>() {
             Ok(n) if digits && (1..=FORMAT).contains(&n) => {}
-            Ok(0) => found = FormatLine::Damaged,
+            Ok(0) if whole => found = FormatLine::Damaged,
             // A number too large for this reader is a higher one.
-            _ if digits => return FormatLine::Newer,
+            Ok(n) if digits && n > FORMAT => return FormatLine::Newer,
+            Err(_) if digits => return FormatLine::Newer,
+            _ if !whole => {}
             _ => found = FormatLine::Damaged,
         }
     }
@@ -464,7 +465,7 @@ pub fn read(appdir: &Path) -> Option<State> {
 }
 
 /// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no end of line at
-/// the end, no number after `floor` and `seen_revision`, a root that is not a key, a recovery commitment that is not one), is an error: never an app without a pin, or one whose floor is 0.
+/// the end, not one line `floor` and one `seen_revision` with a number, a root that is not a key, a recovery commitment that is not one), is an error: never an app without a pin, or one whose floor is 0.
 /// A file of a newer format, or with a key of a type that this panpak does not know, is `PANPAK-E0002`: it is looked at first, so that no removal is asked for it.
 pub fn read_known(appdir: &Path) -> Result<Option<State>> {
     let path = appdir.join(FILE);
@@ -478,10 +479,14 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
         FormatLine::Newer => return Err(by_a_newer_panpak(appdir)),
         FormatLine::Damaged => return Err(damaged(appdir)),
     }
+    // The lines are told apart as `State::parse` does: a second one would win there over the one that was looked at here.
     let number = |text: &str, key: &str| {
-        text.lines()
-            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
-            .is_some_and(|v| v.trim().parse::<u64>().is_ok())
+        let mut values = text
+            .lines()
+            .filter_map(|l| l.trim().split_once('='))
+            .filter(|(k, _)| k.trim() == key)
+            .map(|(_, v)| v.trim().parse::<u64>());
+        matches!((values.next(), values.next()), (Some(Ok(_)), None))
     };
     match String::from_utf8(bytes) {
         Ok(t) if t.ends_with('\n') && number(&t, "floor") && number(&t, "seen_revision") => {
@@ -554,12 +559,11 @@ pub fn read_to_start(appdir: &Path) -> Result<State> {
     }
 }
 
-/// Whether the pin is the one of the installed version, whose signed `[trust]` is `installed`: a whole file with another key, or another recovery commitment, stops the
-/// start or the updates. While a key is replaced (two roots) only the key is compared, since the commitment may be the one before or the one after.
+/// Whether the key of the installed version, whose signed `[trust]` is `installed`, is one that the file pins: with another key the app does not start. The recovery
+/// commitment is not compared: after a rollback to a version from before the author changed it, the file rightly holds the later one.
 pub fn pins(state: &State, installed: &Trust) -> bool {
     let key = installed.root.first().map(|k| k.trim());
     state.roots.iter().any(|r| Some(r.trim()) == key)
-        && (state.roots.len() > 1 || state.recovery.as_deref() == Some(installed.recovery.trim()))
 }
 
 /// Whether the package of `man` is signed by the key pinned in `appdir` (either of the two while a key is replaced): the rule of every start. An app with no
@@ -1094,6 +1098,7 @@ mod tests {
             format!("{body}format=2\n"),
             format!("format=1\nformat=3\n{body}"),
             "format=2\nroot=".into(),
+            format!("{body}format=2"),
             "format=99999999999999999999999999\n".into(),
             format!("root={root}\nroot=ed448:aa\nrecovery={rec}\nfloor=4\nseen_revision=9\n"),
             format!("root={root}\nrecovery=sha3:aa\nfloor=4\nseen_revision=9\n"),
@@ -1110,13 +1115,17 @@ mod tests {
             }
             assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), newer);
         }
-        // Damaged: also a line of the format that is no number, and a number that was cut.
+        // Damaged: also a line of the format that is no number, one that was cut, and a second floor.
         for bad in [
             format!("format=\n{body}"),
             format!("format=0\n{body}"),
             format!("format=+2\n{body}"),
             format!("format=x\n{body}"),
-            format!("{body}format=2"),
+            format!("{body}format=1"),
+            format!("{body}floor=x\n"),
+            format!("{body}floor=2\n"),
+            format!("{body}floor =\n"),
+            format!("{body}seen_revision=9\n"),
             format!("root={root}\nrecovery={rec}\nfloor=x\nseen_revision=9\n"),
             format!("root={root}\nroot=ed448:aa\nrecovery=blake3:zz\nfloor=4\nseen_revision=9\n"),
             format!("root={root}\nfloor=4\nseen_revision=9\n"),
@@ -1145,8 +1154,8 @@ mod tests {
         };
         assert!(pins(&s, &installed));
         s.recovery = Some(commitment_of(&key(8).verifying_key()));
-        assert!(!pins(&s, &installed));
-        // While a key is replaced the commitment may be the one before.
+        assert!(pins(&s, &installed), "after a rollback it is the later one");
+        // While a key is replaced either is the pin.
         s.roots.push(pubkey(&key(2)));
         assert!(pins(&s, &installed));
         assert!(!pins(&s, &trust(&key(3), &rec, vec![])));

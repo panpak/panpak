@@ -293,7 +293,7 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         .as_ref()
         .and_then(|m| m.release.as_ref())
         .map_or(0, |r| r.revision);
-    let trust = panpak_core::trust::read(&appdir);
+    let trust = panpak_core::trust::read_known(&appdir).ok().flatten();
     let seen = trust.as_ref().map_or(0, |t| t.seen_revision);
     let converted = man.as_ref().is_some_and(|m| m.origin.is_some());
     let host = f.updates_host.as_deref().map(third_party);

@@ -785,10 +785,20 @@ pub fn key_problem(
     };
     let e = match panpak_core::trust::read_pinned(appdir) {
         Ok(state) => {
-            let other = !panpak_core::trust::pins(&state?, installed?);
+            // Looked at twice: an update may have changed the key between the reading of the version and the one of the record.
+            let same_now = || {
+                let now = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
+                let now = panpak_core::record::open_verified(&now)
+                    .ok()?
+                    .manifest
+                    .trust?;
+                let state = panpak_core::trust::read(appdir)?;
+                Some(panpak_core::trust::pins(&state, &now))
+            };
+            let other = !panpak_core::trust::pins(&state?, installed?) && same_now() == Some(false);
             return other.then(|| {
                 format!(
-                    "the record of its author's key is not the one of the installed version: {}",
+                    "the record of its author's key names another key than the one of the installed version: {}",
                     way_out()
                 )
             });
