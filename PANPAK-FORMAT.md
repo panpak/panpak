@@ -1612,8 +1612,8 @@ kept. The file `apps/<id>/trust` names the space of the installed app (`space`).
 *The owner* is the pinned key, or a key that a valid succession (§3.2) makes from it. Only forward: a key that was replaced is not the owner any more. An `earlier` key is a key that was the owner
 on this computer, or one that signed a step of the chain of a package (`from`) with every step after it signed too. A key that a step only names (`to`) MUST NOT be taken: it signed nothing.
 
-*A key record of the app that is not whole* (§6.6) is never copied here: it is not a record that says less. At a removal the key, the recovery commitment and the floor are then taken from the installed version, which the pinned key signed; the same when the
-installed version cannot be read but the key record is whole. A space in `trust` that is not of the app is an error.
+*A key record of the app that is not whole* (§6.6) is never copied here: it is not a record that says less. At a removal the key, the recovery commitment and the floor are then taken from the installed version, which the pinned key signed. It knows only its own floor: a higher one that was seen later stays only if it was written here before. When it is the
+installed version that cannot be read, and the key record is whole, they come from the key record. A space in `trust` that is not of the app is an error.
 
 *When it is written.* After every change of the pin or of the floor, before the folder of the app goes away in a removal, and once for an app that was installed before this file existed: by the
 next command that changes the installation, or beside the next start of the app, which it never delays. No file of the app is read, copied, moved or changed for it, and no path of the app

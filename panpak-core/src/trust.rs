@@ -439,7 +439,7 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
                 && number(&t, "floor")
                 && number(&t, "seen_revision")
                 && (number(&t, "waived_floor")
-                    || !t.lines().any(|l| l.trim().starts_with("waived_floor"))) =>
+                    || !t.lines().any(|l| l.trim().starts_with("waived_floor="))) =>
         {
             let state = State::parse(&t);
             let recovery = state.recovery.as_deref();

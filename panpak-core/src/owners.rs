@@ -491,11 +491,13 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
         let current = store.join("packages").join(link.file_name()?);
         let man = crate::record::open_verified(&current).ok()?.manifest;
         let package = crate::record::signed_hash_of(&current).ok()?;
-        Some((man, crate::hex(&package)))
+        (man.app.id == app_id).then(|| (man, crate::hex(&package)))
     })();
     // Without a key record that is whole, what the installed version says of itself: it was signed by the key that was pinned. Nothing of the record itself is copied.
-    let known = trust::read_known(appdir)
-        .and_then(|s| s.context("the app has no record of the author's key"));
+    let known = trust::read_known(appdir).and_then(|s| {
+        s.filter(|s| s.pin().is_some())
+            .context("the app has no whole record of the author's key")
+    });
     let (st, trouble) = match (known, &installed) {
         (Ok(st), _) => (st, None),
         (Err(e), Some((man, _))) => (said_by(man), Some(e)),

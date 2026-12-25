@@ -328,7 +328,7 @@ def broken_states(lab, a1):
     # the installed version, so a package of the same author finds the data, and one of another author is refused until the person gives them to it.
     b8 = lab.pack('B8', 'b', 8)
     whole = (lab.app / 'trust').read_bytes()
-    for spoiled in (None, whole.replace(b'floor=8', b'floor=x'), whole[:40]):
+    for spoiled in (None, whole.replace(b'floor=8', b'floor=x'), whole[:40], whole.replace(b'root=', b'rOot=')):
         if spoiled is None:
             (lab.app / 'trust').unlink()
         else:
@@ -345,11 +345,32 @@ def broken_states(lab, a1):
         lab.install(eight)
         assert lab.fields()['floor'] == '8', lab.fields()
     # An app that was not migrated yet, with a damaged key record: the removal writes down who the author is, from the installed version.
-    lab.owner.unlink()
-    (lab.app / 'trust').write_bytes(whole.replace(b'floor=8', b'floor=x').replace(b'space=', b'old_space='))
+    # The same when it is the installed version that is damaged, and the key record is whole.
+    def no_file():
+        for f in (lab.owner, *lab.floors.glob('*')):
+            f.unlink(missing_ok=True)
+    not_migrated = whole.replace(b'space=', b'old_space=')
+    for what in ('key', 'version'):
+        no_file()
+        (lab.app / 'trust').write_bytes(not_migrated.replace(b'floor=8', b'floor=x') if what == 'key' else not_migrated)
+        if what == 'version':
+            record = (lab.app / 'current').resolve()
+            record.chmod(0o644)
+            record.write_bytes(record.read_bytes()[:-9])
+        lab.cli('remove', '--yes', ID)
+        assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr, what
+        assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, what
+        lab.install(eight)
+    # An older Panpak put this app where the data of another author were, and its key record is damaged: the data are of neither for sure.
+    mine = lab.owner.read_bytes()
     lab.cli('remove', '--yes', ID)
-    assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr and 'PANPAK-E4003' in lab.install(a1, ok=False).stderr
-    lab.install(eight)
+    lab.install(b8, '--use-existing-data')
+    lab.owner.write_bytes(mine)
+    (lab.app / 'trust').write_bytes(b'')
+    lab.cli('remove', '--yes', ID)
+    for pkg in (eight, b8):
+        assert 'PANPAK-E2013' in lab.install(pkg, ok=False).stderr
+    lab.install(eight, '--use-existing-data')
     # A name of the space that is not of this app is never used as the name of a file.
     text = (lab.app / 'trust').read_text()
     (lab.app / 'trust').write_text(re.sub('(?m)^space=.*$', 'space=../outside', text))
