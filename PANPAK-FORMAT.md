@@ -756,7 +756,9 @@ check again, because the floor may have risen):
 `install` of a package over another installed version is an update: when its checks have passed and the person accepted the new permissions, the package is staged and applied as §6.6 says.
 So the version before stays in `previous`, and while a copy of the app runs the installed version MUST stay: the new one enters at the next start with no copy open. The same package again
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
-record of the installed version cannot be read, the package takes its place at once, with no copy open: that is a repair, where the floor holds and every permission is asked as new.
+record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
+package with other files and a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
+(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed.
 
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
@@ -1457,7 +1459,7 @@ needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. Th
 
 `panpak apply <app id>` (and the update that `panpak update` makes when the user is there) moves `current` to the staged version, in this order, under the lock of the app (6.4):
 
-1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or its files are gone, the link is taken away and nothing else is done;
+1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or damaged, or its files are gone, the link is taken away and nothing else is done; one that was made with a newer Panpak, or that the system does not give, stays staged;
 2. the key of the staged version is the pin or a chain that leads from the pin to it (§3.2, checked again here, not trusted from the staging); a key that replaces the pin is written to `trust` as two `root` lines (the old key, the new) so that a stop between the next steps leaves a start that works (the stub accepts either line);
 3. **new permissions**: when the staged version asks for permissions that the installed one does not have, it is applied only when the user accepts them (`--accept-new-permissions`, or an answer at a terminal); the stub never applies such a version, unless the person accepted it already while a copy of the app was running. That yes is `accepted=<hash>:<hash>` in `pending-state`, the BLAKE3 of the staged record and of the installed one, written after the link `pending`: it holds for those two records only, so after another staging, a rollback or a stop between two writes the question MUST be asked again;
 4. the exclusive lock of the copies of the app is tried: **no copy of the app may be running** (two versions of one app never run at once); if one is, the update stays staged. A version that enters only by `--allow-downgrade` or `--switch-channel` is refused instead (`PANPAK-E2002`) and its staging is taken away, because the next start has no such option; for the same reason `update --stage` refuses the two (`PANPAK-E5001`);
@@ -1517,6 +1519,10 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
 - **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
+- **a record that this Panpak cannot open** (made with a newer Panpak, damaged, a read that failed) is not a record that nothing uses. Whether it is kept is decided by the links, as for any record. When it is kept, everything
+  below lives for the root in its name (`<id>@<version>@<root>.rec`, §6.3), and for the root in its footer when that is another one: a wrong name can keep too much, never too little. When the name does not say a root,
+  or the folder `apps/` or `packages/` cannot be listed whole, the collection MUST take nothing at all, and says so. A removal keeps the tree of a root under the same rule. (A Panpak from before this rule collects the
+  files of such a version.);
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`, `.langs`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;

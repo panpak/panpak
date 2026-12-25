@@ -6,8 +6,11 @@
 //! that a stop in the middle leaves things that the next run finishes and never a link that names nothing: records, trees, farms, blobs, then what is only a cache.
 //! No clock decides anything about work in progress: every command that makes or changes what an app is made of holds the store lock shared for as long as it
 //! works, and a collection takes it exclusive without waiting, so it never sees work that is half done (when it cannot, it is left for the next time).
+//! A record that this panpak cannot open (made with a newer one, damaged, a read that failed) is not a record that nothing uses: when it is kept, what has the root of its name
+//! is kept too, and when its name does not say the root nothing is collected at all.
 //! Time is used only for what costs space and nothing else: the ABI cache (30 days) and the folders of abandoned downloads (7 days).
 use super::*;
+use panpak_core::record::{self, Look};
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, SystemTime};
@@ -24,7 +27,7 @@ pub struct Report {
     pub bytes: u64,
     /// A command was working on the store: nothing was done.
     pub deferred: bool,
-    /// What was kept whole because its links could not be read: (what, why). An app or "every record".
+    /// What was kept because it could not be read: (what, why). An app, a record or "everything".
     pub kept_whole: Vec<(String, String)>,
 }
 
@@ -128,9 +131,43 @@ fn dir_size(p: &Path) -> u64 {
 
 struct Rec {
     path: PathBuf,
-    id: String,
-    root: String,
+    /// Whose record it is; `None` when neither the record nor its name says it.
+    id: Option<String>,
+    /// The roots of the files that it keeps: its own, or the ones that it may have when it cannot be opened. `None` when they are not known.
+    roots: Option<Vec<String>>,
+    /// Why this panpak cannot open it.
+    unread: Option<String>,
     bytes: u64,
+}
+
+/// The names in a folder of the store; none when there is no such folder. An error when it cannot be read whole.
+fn names_in(dir: &Path) -> Result<Vec<std::ffi::OsString>> {
+    let list = || -> std::io::Result<Vec<_>> {
+        fs::read_dir(dir)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect()
+    };
+    match list() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        r => r.with_context(|| format!("list {}", dir.display())),
+    }
+}
+
+/// The report of a collection that took nothing, and why.
+fn nothing_collected(mut rep: Report, why: String) -> Report {
+    rep.kept_whole.push(("everything".into(), why));
+    rep
+}
+
+/// Why this panpak does not open a record, after "its record".
+fn why_unread(l: &Look) -> String {
+    match l {
+        Look::Readable(_) => "is readable".into(),
+        Look::Missing => "is missing".into(),
+        Look::Newer(_) => "was made with a newer Panpak: update Panpak".into(),
+        Look::Damaged(e) => format!("is damaged ({})", panpak_core::err_text(e)),
+        Look::NotRead(e) => format!("could not be read now ({})", panpak_core::err_text(e)),
+    }
 }
 
 /// Run the collection. `held` are the ids whose app lock the caller already holds (an apply, a removal). Locks of the other apps are taken without waiting
@@ -144,29 +181,29 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         return Ok(rep);
     };
     let apps_dir = store.join("apps");
-    let ids: Vec<String> = fs::read_dir(&apps_dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| panpak_core::validate_app_id(n).is_ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let packages = store.join("packages");
+    // A folder that cannot be listed whole is not an empty one: without the names nothing can be told dead.
+    let (app_names, package_names) = match (names_in(&apps_dir), names_in(&packages)) {
+        (Ok(a), Ok(p)) => (a, p),
+        (Err(e), _) | (_, Err(e)) => return Ok(nothing_collected(rep, e.to_string())),
+    };
+    let ids: Vec<String> = app_names
+        .iter()
+        .filter_map(|n| n.to_str())
+        .filter(|n| panpak_core::validate_app_id(n).is_ok())
+        .map(String::from)
+        .collect();
     // A folder of `apps/` that is not the folder of an app (its name is not an app id) holds links that nobody reads: the records it names cannot be told from the
     // ones nothing names, so every record is kept.
-    let strange: Vec<String> = fs::read_dir(&apps_dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| {
-                    e.file_name()
-                        .into_string()
-                        .ok()
-                        .or_else(|| Some("(a name that is not text)".into()))
-                })
-                .filter(|n| panpak_core::validate_app_id(n).is_err())
-                .collect()
+    let strange: Vec<String> = app_names
+        .iter()
+        .map(|n| {
+            n.to_str()
+                .unwrap_or("(a name that is not text)")
+                .to_string()
         })
-        .unwrap_or_default();
+        .filter(|n| panpak_core::validate_app_id(n).is_err())
+        .collect();
     // The locks: each app, so that its links are read as one. An app that cannot be locked, or has a copy running, is kept whole.
     let mut locks = Vec::new();
     let mut busy: HashSet<String> = HashSet::new();
@@ -190,48 +227,58 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         }
     }
     // The records.
-    let packages = store.join("packages");
     let mut recs: Vec<Rec> = Vec::new();
     let mut tmps: Vec<(PathBuf, u64)> = Vec::new();
-    if let Ok(rd) = fs::read_dir(&packages) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(m) = fs::symlink_metadata(e.path()) else {
-                continue;
-            };
-            if !m.file_type().is_file() {
-                continue;
+    for file_name in package_names {
+        let name = file_name.to_string_lossy().into_owned();
+        let path = packages.join(&file_name);
+        let m = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Ok(nothing_collected(
+                    rep,
+                    format!("read {}: {e}", path.display()),
+                ))
             }
-            if name.contains(".rec.tmp") {
-                let pid = name
-                    .rsplit(".tmp")
-                    .next()
-                    .and_then(|p| p.parse::<i32>().ok());
-                if !pid.is_some_and(pid_alive) {
-                    tmps.push((e.path(), m.len()));
-                }
-                continue;
-            }
-            // A `.panpak` here is a package that a store from before step 8a kept: kept only while a link names it, like a record.
-            if !name.ends_with(".rec") && !name.ends_with(".panpak") {
-                continue;
-            }
-            match panpak_core::record::open_verified(&e.path()) {
-                Ok(o) => recs.push(Rec {
-                    path: e.path(),
-                    id: o.manifest.app.id.clone(),
-                    root: panpak_core::hex(&o.footer.root),
-                    bytes: m.len(),
-                }),
-                // One that does not verify: nothing can start from it, and no link may name it (checked below by the path).
-                _ => recs.push(Rec {
-                    path: e.path(),
-                    id: String::new(),
-                    root: String::new(),
-                    bytes: m.len(),
-                }),
-            }
+        };
+        if !m.file_type().is_file() {
+            continue;
         }
+        if name.contains(".rec.tmp") {
+            let pid = name
+                .rsplit(".tmp")
+                .next()
+                .and_then(|p| p.parse::<i32>().ok());
+            if !pid.is_some_and(pid_alive) {
+                tmps.push((path, m.len()));
+            }
+            continue;
+        }
+        // A `.panpak` here is a package that a store from before step 8a kept: kept only while a link names it, like a record.
+        if !name.ends_with(".rec") && !name.ends_with(".panpak") {
+            continue;
+        }
+        let (id, roots, unread) = match record::look(&path) {
+            Look::Readable(o) => (
+                Some(o.manifest.app.id.clone()),
+                Some(vec![panpak_core::hex(&o.footer.root)]),
+                None,
+            ),
+            // Not readable by this panpak: its name says whose it is and which files it has. Whether it is kept is decided by the links, as for any record.
+            not => (
+                record::name_parts(&name).map(|(id, _)| id.to_string()),
+                record::possible_roots(&path),
+                Some(why_unread(&not)),
+            ),
+        };
+        recs.push(Rec {
+            path,
+            id,
+            roots,
+            unread,
+            bytes: m.len(),
+        });
     }
     let by_path: HashMap<PathBuf, usize> = recs
         .iter()
@@ -239,6 +286,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         .map(|(i, r)| (r.path.clone(), i))
         .collect();
     let mut keep = vec![false; recs.len()];
+    let mut linked_roots: HashSet<String> = HashSet::new();
     // The links `previous` and `last_good` that are not kept (dropped by the rules below, or naming a record that is gone): taken out before the records, so that
     // no link is left that names nothing (PANPAK-FORMAT.md section 6.8).
     let mut unlink: Vec<(String, PathBuf)> = Vec::new();
@@ -305,14 +353,16 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {
                     busy.insert(id.clone());
-                    rep.kept_whole.push((id.clone(), format!("{link}: {e}")));
+                    rep.kept_whole
+                        .push((id.clone(), format!("the link {link} cannot be read: {e}")));
                     continue;
                 }
                 Ok(_) => match panpak_core::durable::resolve_link(&path) {
                     Ok(t) => t,
                     Err(e) => {
                         busy.insert(id.clone());
-                        rep.kept_whole.push((id.clone(), format!("{link}: {e}")));
+                        rep.kept_whole
+                            .push((id.clone(), format!("the link {link} cannot be read: {e}")));
                         continue;
                     }
                 },
@@ -327,19 +377,45 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             let Some(name) = t.file_name() else { continue };
             if let Some(&i) = by_path.get(&packages.join(name)) {
                 keep[i] = true;
+            } else if let Some((_, root)) = name.to_str().and_then(record::name_parts) {
+                // The record is gone (or is not a file): its files may be all that is left of the version.
+                linked_roots.insert(root.to_string());
+            } else {
+                return Ok(nothing_collected(
+                    rep,
+                    format!("the link {link} of {id} names {}, which is not there and does not say which files it has", name.to_string_lossy()),
+                ));
             }
         }
     }
     for (i, r) in recs.iter().enumerate() {
-        if busy.contains(&r.id) {
+        // A record that says nowhere whose it is may be of an app that is kept whole.
+        let of_busy = match &r.id {
+            Some(id) => busy.contains(id),
+            None => !busy.is_empty(),
+        };
+        if of_busy || !strange.is_empty() {
             keep[i] = true;
         }
     }
     if !strange.is_empty() {
-        keep.iter_mut().for_each(|k| *k = true);
         rep.kept_whole.push((
             "every record".into(),
             format!("apps/{} is not the folder of an app", strange[0]),
+        ));
+    }
+    for (r, _) in recs.iter().zip(&keep).filter(|(_, k)| **k) {
+        let Some(why) = &r.unread else { continue };
+        let name = r.path.file_name().unwrap_or_default().to_string_lossy();
+        if r.roots.is_none() {
+            return Ok(nothing_collected(
+                rep,
+                format!("the record {name} {why}, and its name does not say which files it has"),
+            ));
+        }
+        rep.kept_whole.push((
+            r.id.clone().unwrap_or_else(|| name.to_string()),
+            format!("its record {why}"),
         ));
     }
     // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything). A link goes
@@ -377,7 +453,8 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         .iter()
         .zip(&keep)
         .filter(|(_, k)| **k)
-        .map(|(r, _)| r.root.clone())
+        .flat_map(|(r, _)| r.roots.iter().flatten().cloned())
+        .chain(linked_roots)
         .collect();
 
     // 1. records
@@ -743,7 +820,7 @@ fn print_report(rep: &Report, dry_run: bool) {
         return;
     }
     for (what, why) in &rep.kept_whole {
-        println!("kept whole: {what}: a link cannot be read ({why})");
+        println!("kept whole: {what}: {why}");
     }
     if rep.items.is_empty() {
         println!("nothing to collect");
@@ -778,7 +855,7 @@ pub fn after(store: &Path, held: &[&str]) {
         Ok(rep) if rep.deferred => eprintln!("panpak: the collection of the store was left for the next time: another command is working on it"),
         Ok(rep) => {
             for (what, why) in &rep.kept_whole {
-                eprintln!("panpak: the collection kept {what} whole: a link cannot be read ({why})");
+                eprintln!("panpak: the collection kept {what} whole: {why}");
             }
         }
         Err(e) => eprintln!("panpak: the collection of the store did not run: {}", panpak_core::err_text(&e)),

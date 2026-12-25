@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Panpak never deletes or replaces the files of an app that it cannot read.** The collection of the store (`panpak gc`, and the one after an update or a removal) kept the record of an app made with a newer Panpak, or damaged,
+  but deleted its files: the app did not start any more. It now keeps what has the root in the name of the record, and takes nothing at all when the name does not say it or a folder of the store cannot be listed.
+  A staged version made with a newer Panpak stays staged; `install` refuses to put a package in the place of an app made with a newer Panpak, and a package older than the latest one seen in the place of a damaged
+  one; the removal of an app leaves the files that another app shares with it also when that one cannot be read. `list` and `doctor` tell "made with a newer Panpak" from "damaged", and say when the files are missing.
+  **Earlier builds keep the defect: do not run one on a store where a newer Panpak installed apps.**
 - **`panpak convert` keeps the web page sandbox of more apps.** It knows a web engine from its own files, so a browser without `chrome-sandbox` starts, and an app with an engine inside (ONLYOFFICE) is no longer taken for a browser
   and closed after 20 seconds. Electron apps whose code uses the sandbox, and apps with the web engine of Qt, get `inner_sandbox` too; where it cannot come on they start as before. A converted browser that turns its
   own sandbox off is closed and the person is asked. The new key `permissions.inner_sandbox_else` says which rule an app follows; an older Panpak refuses such a package and asks to be updated.

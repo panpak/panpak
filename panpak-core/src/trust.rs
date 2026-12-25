@@ -395,6 +395,19 @@ pub fn read(appdir: &Path) -> Option<State> {
         .map(|t| State::parse(&t))
 }
 
+/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give is an error, never an app without a pin.
+pub fn read_known(appdir: &Path) -> Result<Option<State>> {
+    let path = appdir.join(FILE);
+    match std::fs::read(&path) {
+        Ok(b) => Ok(Some(State::parse(&String::from_utf8_lossy(&b)))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(anyhow::anyhow!(
+            "the trust record of the app could not be read now; nothing was changed ({}: {e})",
+            path.display()
+        )),
+    }
+}
+
 /// Whether the package of `man` is signed by the key pinned in `appdir` (either of the two while a key is replaced): the rule of every start. An app with no
 /// record pins nothing.
 pub fn is_pinned_key(appdir: &Path, man: &crate::Manifest) -> bool {
@@ -411,7 +424,7 @@ pub fn write(appdir: &Path, state: &State) -> Result<()> {
 
 /// Read the state (an empty one when there is none), let `f` change it, write it back.
 pub fn modify(appdir: &Path, f: impl FnOnce(&mut State)) -> Result<()> {
-    let mut s = read(appdir).unwrap_or_else(|| State {
+    let mut s = read_known(appdir)?.unwrap_or_else(|| State {
         source: SOURCE_AUTHOR.to_string(),
         ..State::default()
     });

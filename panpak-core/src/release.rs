@@ -144,6 +144,18 @@ pub fn check_floor(appdir: &std::path::Path, cand: &Release) -> Result<()> {
     Ok(())
 }
 
+/// A candidate that repairs an app whose installed version cannot be read: not older than the latest revision seen for the app, unless the person allowed it.
+pub fn check_seen(appdir: &std::path::Path, cand: &Release, allow: Allow) -> Result<()> {
+    let seen = crate::trust::read(appdir).map_or(0, |s| s.seen_revision);
+    crate::ensure_code!(
+        cand.revision >= seen || allow.downgrade,
+        ErrorCode::E4001,
+        "this package has revision {} and the latest one seen for this app is {seen}: the damaged version would be replaced by an older one; to do it anyway use --allow-downgrade",
+        cand.revision
+    );
+    Ok(())
+}
+
 /// A candidate that enters over an installed release (an `install` of a file, an `update`, an `apply`): its revision, its channel and
 /// the floor. `candidate_signed` is the hash of its signed message.
 pub fn check_entering(

@@ -71,6 +71,103 @@ pub fn open_verified(path: &Path) -> Result<Opened> {
     })
 }
 
+/// What came of reading the record of an installed version. "This panpak cannot read it" is never "it is not there": what may delete or replace files of an app must
+/// tell the cases apart (PANPAK-FORMAT.md section 6.8).
+pub enum Look {
+    Readable(Box<Opened>),
+    /// There is no such file.
+    Missing,
+    /// Made with a newer panpak (`PANPAK-E0002`): another panpak reads it.
+    Newer(anyhow::Error),
+    /// The file was read and is not a whole record.
+    Damaged(anyhow::Error),
+    /// The system did not give the file (permissions, a fault of the disk): nothing is known about it.
+    NotRead(anyhow::Error),
+}
+
+/// Open the record at `path` and say what it is.
+pub fn look(path: &Path) -> Look {
+    match File::open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Look::Missing,
+        Err(e) => return Look::NotRead(e.into()),
+        Ok(_) => {}
+    }
+    match open_verified(path) {
+        Ok(o) => Look::Readable(Box::new(o)),
+        Err(e) if crate::code_of(&e, ErrorCode::E2000) == ErrorCode::E0002 => Look::Newer(e),
+        Err(e) if not_read(&e) => Look::NotRead(e),
+        Err(e) => Look::Damaged(e),
+    }
+}
+
+/// Did the system fail to give the bytes? A file that ends too soon is a damaged file, not a fault of the reading.
+pub fn not_read(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<std::io::Error>())
+        .any(|io| io.raw_os_error().is_some())
+}
+
+/// The record of an installed version, for a command that needs it: an error says which of the cases of `look` it is and what to do.
+pub fn open_installed(path: &Path, app_id: &str) -> Result<Opened> {
+    match look(path) {
+        Look::Readable(o) => Ok(*o),
+        other => Err(cannot_read(other, app_id)),
+    }
+}
+
+/// The error of a command that cannot go on without the record of `app_id`.
+pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
+    match what {
+        Look::Readable(_) => anyhow::anyhow!("the record of {app_id} is readable"),
+        Look::Missing => coded(
+            ErrorCode::E2007,
+            format!("the record of the installed version of {app_id} is missing: install the app again (its data stay)"),
+        ),
+        Look::Newer(e) => coded(
+            ErrorCode::E0002,
+            format!("{app_id} was made with a newer Panpak: update Panpak; nothing was changed ({e})"),
+        ),
+        Look::Damaged(e) => coded(
+            ErrorCode::E2007,
+            format!("the record of the installed version of {app_id} is damaged: install the app again (its data stay) ({e})"),
+        ),
+        Look::NotRead(e) => coded(
+            ErrorCode::E2000,
+            format!("the record of the installed version of {app_id} could not be read now; nothing was changed ({e})"),
+        ),
+    }
+}
+
+/// The app id and the root in the name of a record, `<id>@<version>@<root>.rec` (or with a part more, `place`); also of the file that is being written
+/// (`.rec.tmp<pid>`). `None` for any other name.
+pub fn name_parts(name: &str) -> Option<(&str, &str)> {
+    let stem = match name.strip_suffix(".rec") {
+        Some(s) => s,
+        None if crate::removal::is_record_tmp(name) => name.rsplit_once(".rec.tmp")?.0,
+        None => return None,
+    };
+    let parts: Vec<&str> = stem.split('@').collect();
+    let (id, root) = match parts[..] {
+        [id, _, root] | [id, _, root, _] => (id, root),
+        _ => return None,
+    };
+    (crate::validate_app_id(id).is_ok() && crate::removal::valid_root(root)).then_some((id, root))
+}
+
+/// The roots that the record at `path` may have, when it cannot be opened: the one of its name and, when the end of the file looks like a footer, the one there. Used only
+/// to keep files, so one too many does no harm. `None` when the name does not say the root: then nothing can be told apart.
+pub fn possible_roots(path: &Path) -> Option<Vec<String>> {
+    let (_, root) = name_parts(path.file_name()?.to_str()?)?;
+    let mut roots = vec![root.to_string()];
+    let in_footer = File::open(path).ok().and_then(|mut f| {
+        let size = f.metadata().ok()?.len();
+        let b = read_at(&mut f, size.checked_sub(FOOTER_LEN)?, FOOTER_LEN).ok()?;
+        (&b[0..8] == RECORD_MAGIC).then(|| crate::hex(&b[48..80]))
+    });
+    roots.extend(in_footer.filter(|r| r != root));
+    Some(roots)
+}
+
 /// Does this version carry the mark of a security update for the one that is installed? `[release].security` is the number of the latest revision
 /// that fixed a vulnerability, so a version that has a `security` above the installed revision fixes something that the installed one still has.
 /// A number and not a yes or no: a user who skipped a version does not lose the mark.
@@ -171,11 +268,16 @@ pub fn place(
                 format!("{}: another version of the app has the name of this record: nothing was changed; the author has to publish it again", own.display()),
             ))
         }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(anyhow::anyhow!("read {}: {e}", own.display()))
+        }
         _ => {}
     }
     match std::fs::read(&plain) {
-        Ok(have) if have != bytes => Ok(own),
-        _ => Ok(plain),
+        Ok(have) if have == bytes => Ok(plain),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(plain),
+        // Another record, or one that cannot be read now: it stays.
+        _ => Ok(own),
     }
 }
 
@@ -277,6 +379,60 @@ mod tests {
             let long = own_name(&id, &v, &root, b"x");
             assert!(long.len() + 24 <= 255, "{} {v}", long.len());
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_name_of_a_record_says_whose_it_is_and_its_root() {
+        let root = "ab".repeat(32);
+        for n in [
+            format!("org.a@1.0@{root}.rec"),
+            format!("org.a@1.0@{root}@0123456789abcdef.rec"),
+            format!("org.a@1.0@{root}.rec.tmp12"),
+        ] {
+            assert_eq!(name_parts(&n), Some(("org.a", root.as_str())), "{n}");
+        }
+        for n in [
+            format!("org.a@1.0@{}.rec", &root[..63]),
+            format!("org.a@1.0@{}.rec", root.to_uppercase()),
+            format!("org.a@{root}.rec"),
+            format!("a@b@1.0@{root}@x.rec"),
+            format!("../x@1.0@{root}.rec"),
+            format!("org.a-1.0-{root}.panpak"),
+            "odd.rec".into(),
+        ] {
+            assert_eq!(name_parts(&n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_record_that_does_not_open_says_why_and_which_files_it_may_have() {
+        let d = tmp("look");
+        let (named, inside) = ("ab".repeat(32), "05".repeat(32));
+        let rec = d.join(format!("org.a@1@{named}.rec"));
+        assert!(matches!(look(&rec), Look::Missing));
+        assert_eq!(possible_roots(&rec), Some(vec![named.clone()]));
+        // A whole record of another root (its name is wrong), with a signature that does not verify.
+        fs::write(&rec, record_bytes(b"i", b"m", b"s", [5; 32])).unwrap();
+        assert!(matches!(look(&rec), Look::Damaged(_)));
+        assert_eq!(possible_roots(&rec), Some(vec![named.clone(), inside]));
+        // A later version of the format in the footer.
+        let mut b = fs::read(&rec).unwrap();
+        let at = b.len() - FOOTER_LEN as usize + 8;
+        b[at] = 9;
+        fs::write(&rec, &b).unwrap();
+        assert!(matches!(look(&rec), Look::Newer(_)));
+        // Too short to be anything.
+        fs::write(&rec, b"x").unwrap();
+        assert!(matches!(look(&rec), Look::Damaged(_)));
+        assert_eq!(possible_roots(&rec), Some(vec![named]));
+        // The system does not give the file (root reads it all the same).
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&rec, fs::Permissions::from_mode(0)).unwrap();
+        if File::open(&rec).is_err() {
+            assert!(matches!(look(&rec), Look::NotRead(_)));
+        }
+        assert_eq!(possible_roots(&d.join("odd.rec")), None);
         let _ = fs::remove_dir_all(&d);
     }
 

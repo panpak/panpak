@@ -141,6 +141,11 @@ pub(crate) fn json_str(s: &str) -> String {
     o
 }
 
+/// What `list` says of a version that this panpak cannot read.
+pub const UNREAD_NEWER: &str = "made with a newer Panpak: update Panpak";
+pub const UNREAD_DAMAGED: &str = "its record is damaged: install the app again";
+pub const UNREAD_NOW: &str = "its record could not be read now";
+
 /// What the manifest and footer of a package file say.
 struct PkgInfo {
     id: String,
@@ -151,13 +156,26 @@ struct PkgInfo {
     perms: Vec<panpak_core::permissions::Item>,
 }
 
-fn read_pkg(packages: &Dir, name: &OsStr) -> Option<PkgInfo> {
-    let mut f = packages.open_file(name).ok()?;
-    let (ft, _) = panpak_core::record::read_any_footer(&mut f).ok()?;
-    let (m, _) = panpak_core::verify(&mut f, &ft).ok()?;
+/// The package, or what to tell the person when this panpak cannot read it: a package made with a newer panpak is not a damaged one.
+fn read_pkg(packages: &Dir, name: &OsStr) -> std::result::Result<PkgInfo, &'static str> {
+    let read = || -> Result<_> {
+        let mut f = packages.open_file(name)?;
+        let (ft, _) = panpak_core::record::read_any_footer(&mut f)?;
+        let (m, _) = panpak_core::verify(&mut f, &ft)?;
+        Ok((ft, m))
+    };
+    let (ft, m) = read().map_err(|e| {
+        if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E0002 {
+            UNREAD_NEWER
+        } else if panpak_core::record::not_read(&e) {
+            UNREAD_NOW
+        } else {
+            UNREAD_DAMAGED
+        }
+    })?;
     let perms = panpak_core::permissions::items(&m);
     let revision = m.release.as_ref().map_or(0, |r| r.revision);
-    Some(PkgInfo {
+    Ok(PkgInfo {
         id: m.app.id,
         name: m.app.name,
         version: m.app.version,
@@ -247,6 +265,18 @@ struct Ctx {
 }
 
 impl Ctx {
+    /// Is the tree of `root` there and complete? A tree that the system does not let us look at is not reported as missing.
+    fn has_files(&self, root: &str) -> bool {
+        let Some(trees) = &self.trees else {
+            return false;
+        };
+        match trees.open_dir_opt(OsStr::new(root)) {
+            Ok(Some(t)) => !matches!(t.lstat(OsStr::new(".complete")), Ok(None)),
+            Ok(None) => false,
+            Err(_) => true,
+        }
+    }
+
     fn open() -> Result<Ctx> {
         let store = Store::open()?;
         let (apps, packages, trees, farms, userdata) = match &store {
@@ -365,7 +395,7 @@ impl Ctx {
                             .ok()
                             .and_then(|d| panpak_core::pending::read_state(&d));
                         if let (Some(t), Some(p)) = (target, self.packages.as_ref()) {
-                            if let Some(i) = read_pkg(p, OsStr::new(&t)) {
+                            if let Ok(i) = read_pkg(p, OsStr::new(&t)) {
                                 f.pending =
                                     Some((i.version, state.is_some_and(|s| s.needs_accept)));
                                 f.pending_accepted = state.is_some_and(|s| s.accepted);
@@ -400,25 +430,37 @@ impl Ctx {
                 .filter(|n| n.starts_with(&prefix))
             {
                 let info = read_pkg(p, OsStr::new(&n));
-                let ours = info.as_ref().is_none_or(|i| i.id == id);
+                let ours = info.as_ref().map_or(true, |i| i.id == id);
                 if !ours {
                     continue;
                 }
                 if let Ok(Some(st)) = p.lstat(OsStr::new(&n)) {
                     f.package_bytes += st.blocks * 512;
                 }
-                if let Some(i) = info {
-                    if current_pkg.as_deref() == Some(n.as_str()) {
-                        f.name = Some(i.name.clone());
-                        f.version = Some(i.version.clone());
-                        f.perms = Some(i.perms.clone());
-                        f.protected = (i.revision < floor_seen).then_some(internet_back_on);
+                let is_current = current_pkg.as_deref() == Some(n.as_str());
+                if is_current {
+                    // Only whether they are there, so that the list stays fast; `panpak doctor <app>` reads them.
+                    let root = info.as_ref().ok().map(|i| i.root.as_str());
+                    let root = root.or(panpak_core::record::name_parts(&n).map(|(_, r)| r));
+                    if root.is_some_and(|r| !self.has_files(r)) {
+                        f.problems.push(files_missing(id, f.updates_host.is_some()));
                     }
-                    if !f.roots.contains(&i.root) {
-                        f.roots.push(i.root);
+                }
+                match info {
+                    Ok(i) => {
+                        if current_pkg.as_deref() == Some(n.as_str()) {
+                            f.name = Some(i.name.clone());
+                            f.version = Some(i.version.clone());
+                            f.perms = Some(i.perms.clone());
+                            f.protected = (i.revision < floor_seen).then_some(internet_back_on);
+                        }
+                        if !f.roots.contains(&i.root) {
+                            f.roots.push(i.root);
+                        }
                     }
-                } else if !is_record_tmp(&n) {
-                    f.problems.push(format!("package {n} is unreadable"));
+                    Err(_) if is_record_tmp(&n) => {}
+                    Err(why) if is_current => f.problems.push(why.into()),
+                    Err(why) => f.problems.push(format!("another version ({n}): {why}")),
                 }
                 f.packages.push(n);
             }
@@ -714,37 +756,36 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
     }
 }
 
-/// The roots of the trees that the packages left in the store use.
-fn roots_in_use(packages: &Option<Dir>) -> HashSet<String> {
-    let mut set = HashSet::new();
-    if let Some(p) = packages {
-        for n in package_names(packages) {
-            if let Ok(mut f) = p.open_file(OsStr::new(&n)) {
-                if let Ok((ft, _)) = panpak_core::record::read_any_footer(&mut f) {
-                    set.insert(panpak_core::hex(&ft.root));
-                }
-            }
-        }
+/// What `list` and `doctor` say of an installed app whose files are not in the store.
+pub fn files_missing(id: &str, updates: bool) -> String {
+    if updates {
+        format!("its files are missing: run `panpak repair {id}`")
+    } else {
+        "its files are missing: install the app again".into()
     }
-    set
 }
 
-/// The roots of the trees that packages other than `ours` use.
-fn roots_of_other_packages(packages: &Option<Dir>, ours: &[String]) -> HashSet<String> {
+/// The roots of the trees that the packages in the store use, but for the packages `ours`. `None` when it cannot be known (the folder cannot be listed, or a name does not say
+/// the root): then a tree may be in use by another app, and it stays for the collection. The names are enough: a package that this panpak cannot read uses its tree too.
+fn roots_in_use(packages: &Option<Dir>, ours: &[String]) -> Option<HashSet<String>> {
     let mut set = HashSet::new();
-    if let Some(p) = packages {
-        for n in package_names(packages)
-            .into_iter()
-            .filter(|n| !ours.contains(n))
+    let Some(p) = packages else { return Some(set) };
+    for n in p.list().ok()? {
+        let n = n.to_str()?;
+        let record = n.ends_with(".rec") || n.ends_with(".panpak") || is_record_tmp(n);
+        if !record || ours.iter().any(|o| o == n) {
+            continue;
+        }
+        set.insert(panpak_core::record::name_parts(n)?.1.to_string());
+        if let Ok((ft, _)) = p
+            .open_file(OsStr::new(n))
+            .map_err(anyhow::Error::from)
+            .and_then(|mut f| panpak_core::record::read_any_footer(&mut f))
         {
-            if let Ok(mut f) = p.open_file(OsStr::new(&n)) {
-                if let Ok((ft, _)) = panpak_core::record::read_any_footer(&mut f) {
-                    set.insert(panpak_core::hex(&ft.root));
-                }
-            }
+            set.insert(panpak_core::hex(&ft.root));
         }
     }
-    set
+    Some(set)
 }
 
 /// Delete what the journal lists from the shared parts of the store.
@@ -761,8 +802,15 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
             }
         }
     }
-    let used = roots_in_use(&ctx.packages);
+    let used = roots_in_use(&ctx.packages, &[]);
     for r in &j.roots {
+        let Some(used) = &used else {
+            out.push(format!(
+                "tree {} stays (another package may use it)",
+                &r[..12]
+            ));
+            continue;
+        };
         if used.contains(r) {
             out.push(format!("tree {} stays (another package uses it)", &r[..12]));
             continue;
@@ -1121,9 +1169,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
     // What the removal will free, worked out before anything goes: the packages, the trees no other app's
     // package uses, and the data and cache if they are deleted too. The shared blobs stay and are not counted.
-    let others = roots_of_other_packages(&ctx.packages, &facts.packages);
+    let others = roots_in_use(&ctx.packages, &facts.packages);
     let mut freed = facts.package_bytes;
-    for r in facts.roots.iter().filter(|r| !others.contains(*r)) {
+    let goes = |r: &&String| others.as_ref().is_some_and(|o| !o.contains(*r));
+    for r in facts.roots.iter().filter(goes) {
         for t in [&ctx.trees, &ctx.farms].into_iter().flatten() {
             freed += t.disk_usage(OsStr::new(r)).unwrap_or(0);
         }

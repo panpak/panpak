@@ -479,7 +479,9 @@ jobs:
         run: python3 tests/with_timeout.py 120 tests/patches.py
       - name: The collection keeps what it cannot read the links of (P2-04)
         timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/gc_unreadable.py
+        run: |
+          python3 tests/with_timeout.py 60 tests/gc_unreadable.py
+          python3 tests/with_timeout.py 100 tests/record_unreadable.py
       - name: Help, version and a wrong command write nothing; the personal key is made when a package is signed
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/no_side_effects.py
