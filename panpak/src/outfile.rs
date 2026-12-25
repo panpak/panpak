@@ -805,11 +805,9 @@ mod tests {
         assert_eq!(std::fs::read(&long).unwrap(), b"y");
         assert!(OutFile::create(&d.path().join("n".repeat(256))).is_err());
         assert_eq!(names(d.path()).len(), 1);
+        // A folder that takes nothing new (root writes everywhere): an existing result is written over, a new one is an error.
         // SAFETY: geteuid has no conditions.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
-        // A folder that takes nothing new: an existing result is written over, a new one is an error.
+        let root = unsafe { libc::geteuid() } == 0;
         let set = |m| std::fs::set_permissions(d.path(), PermissionsExt::from_mode(m)).unwrap();
         set(0o500);
         let old = OutFile::create(&long).map(|mut f| {
@@ -818,7 +816,7 @@ mod tests {
         });
         let new = OutFile::create(&d.path().join("new"));
         set(0o700);
-        assert!(old.is_ok() && new.is_err());
+        assert!(old.is_ok() && (root || new.is_err()));
         assert_eq!(std::fs::read(&long).unwrap(), b"z");
     }
 
