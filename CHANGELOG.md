@@ -3,10 +3,11 @@
 ## Unreleased
 
 - **A damaged key record is no longer a first install.** When the file that keeps the key of the author of an installed app (`trust`) was damaged or missing, a package signed with another key could take the place of the app. It is now refused (`PANPAK-E1004`)
-  and nothing changes; `list` and `doctor` say it. The way out is a choice of the person: `panpak remove` (the data stay), then a new install.
+  and nothing changes; `list` and `doctor` say it. The way out is a choice of the person: `panpak remove`, then a new install from a trusted source (the data stay, and the app installed next can read them). A file that cannot be read now, or the one of an app made
+  with a newer Panpak, never asks for a removal, also at a start and in `panpak update`.
 - **What Panpak cannot read is no longer taken for missing.** The collection of the store (`panpak gc`, and the one after an update or a removal) kept the record of an app made with a newer Panpak, or damaged, but deleted its files: the app did not
-  start any more. It now keeps what has the root in the name of the record, and takes nothing at all when the name does not say it or a folder of the store cannot be listed. A staged version made with a newer Panpak stays staged; `install` puts no package in the
-  place of an app made with a newer Panpak, and an older one in the place of a damaged version only with `--allow-downgrade`; `rollback` stops when it cannot read the last version that worked; the removal of an app leaves the files that another app shares with it
+  start any more. It now keeps what has the root in the name of the record, and takes nothing at all when the name does not say it or a folder of the store cannot be listed. A link of an app that this Panpak does not know keeps the version that it names, and a version made with a newer Panpak that no link names stays, and is said. A staged version made with a newer Panpak stays staged; `install` puts no package in the
+  place of an app made with a newer Panpak, and an older one in the place of a damaged version only with `--allow-downgrade`; `rollback` stops when it cannot read the last version that worked, and when that one is damaged or missing it says, before it changes anything, that the previous one comes back; the removal of an app leaves the files that another app shares with it
   also when that one cannot be read. `list` and `doctor` tell "made with a newer Panpak" from "damaged", and say when the files are missing; installing
   the app again puts them back, also for an app with a release history. **Earlier builds keep the defect: do not run one on a store where a newer Panpak installed apps.**
 - **`panpak convert` keeps the web page sandbox of more apps.** It knows a web engine from its own files, so a browser without `chrome-sandbox` starts, and an app with an engine inside (ONLYOFFICE) is no longer taken for a browser

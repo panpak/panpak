@@ -7,7 +7,7 @@
 //! No clock decides anything about work in progress: every command that makes or changes what an app is made of holds the store lock shared for as long as it
 //! works, and a collection takes it exclusive without waiting, so it never sees work that is half done (when it cannot, it is left for the next time).
 //! A record that this panpak cannot open (made with a newer one, damaged, a read that failed) is not a record that nothing uses: when it is kept, what has the root of its name
-//! is kept too, and when its name does not say the root nothing is collected at all.
+//! is kept too, and when its name does not say the root nothing is collected at all. The same for a link of an app that this panpak does not know: a newer one may keep a version by it.
 //! Time is used only for what costs space and nothing else: the ABI cache (30 days) and the folders of abandoned downloads (7 days).
 use super::*;
 use panpak_core::record::{self, Look};
@@ -137,6 +137,8 @@ struct Rec {
     roots: Option<Vec<String>>,
     /// Why this panpak cannot open it.
     unread: Option<String>,
+    /// Kept also when no link names it: nobody knows here who uses it (made with a newer panpak), or what it is (a read that failed).
+    stays: bool,
     bytes: u64,
 }
 
@@ -151,6 +153,49 @@ fn names_in(dir: &Path) -> Result<Vec<std::ffi::OsString>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         r => r.with_context(|| format!("list {}", dir.display())),
     }
+}
+
+/// The links of an app that this panpak reads: the ones to its versions, and the one to its icon.
+const KNOWN_LINKS: [&str; 5] = [
+    "current",
+    "previous",
+    panpak_core::pending::LINK,
+    panpak_core::starts::LAST_GOOD,
+    "icon.png",
+];
+
+/// The links in the folder of an app that name a record and that this panpak does not know: a newer one keeps a version by them. An error when the folder cannot be
+/// listed whole, or a link cannot be followed. What a stop left of a link that this panpak was replacing (`<name>.tmp<pid>`) is not one.
+fn other_links(appdir: &Path, packages: &Path) -> Result<Vec<std::ffi::OsString>> {
+    let mut out = Vec::new();
+    for name in names_in(appdir)? {
+        let known = name.to_str().is_some_and(|n| {
+            let base = match n.rsplit_once(".tmp") {
+                Some((b, pid)) if !pid.is_empty() && pid.bytes().all(|c| c.is_ascii_digit()) => b,
+                _ => n,
+            };
+            KNOWN_LINKS.contains(&base)
+        });
+        if known {
+            continue;
+        }
+        let path = appdir.join(&name);
+        let shown = name.to_string_lossy().into_owned();
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => anyhow::bail!("the link {shown} cannot be read: {e}"),
+            Ok(m) if !m.file_type().is_symlink() => continue,
+            Ok(_) => {}
+        }
+        let t = panpak_core::durable::resolve_link(&path)
+            .map_err(|e| anyhow::anyhow!("the link {shown} cannot be read: {e}"))?;
+        if t.parent() == Some(packages) {
+            out.push(name);
+        } else if t.starts_with(packages) {
+            anyhow::bail!("the link {shown} does not name a record");
+        }
+    }
+    Ok(out)
 }
 
 /// The report of a collection that took nothing, and why.
@@ -263,13 +308,15 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         if !name.ends_with(".rec") && !name.ends_with(".panpak") {
             continue;
         }
-        let (id, roots, unread) = match record::look(&path) {
+        let found = record::look(&path);
+        let stays = name.ends_with(".rec") && matches!(found, Look::Newer(_) | Look::NotRead(_));
+        let (id, roots, unread) = match found {
             Look::Readable(o) => (
                 Some(o.manifest.app.id.clone()),
                 Some(vec![panpak_core::hex(&o.footer.root)]),
                 None,
             ),
-            // Not readable by this panpak: its name says whose it is and which files it has. Whether it is kept is decided by the links, as for any record.
+            // Not readable by this panpak: its name says whose it is and which files it has.
             not => (
                 record::name_parts(&name).map(|(id, _)| id.to_string()),
                 record::possible_roots(&path),
@@ -281,6 +328,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             id,
             roots,
             unread,
+            stays,
             bytes: m.len(),
         });
     }
@@ -311,13 +359,16 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 .and_then(|o| o.manifest.release)
                 .is_some_and(|r| r.revision < floor)
         };
-        for link in [
-            "current",
-            "previous",
-            panpak_core::pending::LINK,
-            panpak_core::starts::LAST_GOOD,
-        ] {
-            let path = appdir.join(link);
+        // The links that this panpak does not know keep what they name, as `current` does.
+        let others = other_links(&appdir, &packages).unwrap_or_else(|e| {
+            busy.insert(id.clone());
+            rep.kept_whole.push((id.clone(), panpak_core::err_text(&e)));
+            Vec::new()
+        });
+        let versions = KNOWN_LINKS.iter().filter(|l| **l != "icon.png");
+        for name in versions.map(std::ffi::OsString::from).chain(others) {
+            let path = appdir.join(&name);
+            let link = &*name.to_string_lossy();
             let dropped = match link {
                 "previous" => {
                     // A previous version below the floor of its author is not kept (PANPAK-FORMAT.md section 6.10); the file `withdrawn` says why it is gone, so that
@@ -406,13 +457,28 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             keep[i] = true;
         }
     }
+    // A record of a newer panpak, or one that the system did not give now, stays without a link too; not when a link that this panpak knows named it and is taken out by
+    // the rules above: then it is known who used it, and that it is not needed.
+    let let_go: HashSet<usize> = unlink
+        .iter()
+        .filter_map(|(_, p)| panpak_core::durable::resolve_link(p).ok())
+        .filter_map(|t| t.file_name().map(|n| packages.join(n)))
+        .filter_map(|r| by_path.get(&r).copied())
+        .collect();
+    let mut no_link = vec![false; recs.len()];
+    for (i, r) in recs.iter().enumerate() {
+        if r.stays && !keep[i] && !let_go.contains(&i) {
+            keep[i] = true;
+            no_link[i] = true;
+        }
+    }
     if !strange.is_empty() {
         rep.kept_whole.push((
             "every record".into(),
             format!("apps/{} is not the folder of an app", strange[0]),
         ));
     }
-    for (r, _) in recs.iter().zip(&keep).filter(|(_, k)| **k) {
+    for (i, r) in recs.iter().enumerate().filter(|(i, _)| keep[*i]) {
         let Some(why) = &r.unread else { continue };
         let name = r.path.file_name().unwrap_or_default().to_string_lossy();
         if r.roots.is_none() {
@@ -423,7 +489,11 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         }
         rep.kept_whole.push((
             r.id.clone().unwrap_or_else(|| name.to_string()),
-            format!("its record {why}"),
+            if no_link[i] {
+                format!("a record that no link names {why}")
+            } else {
+                format!("its record {why}")
+            },
         ));
     }
     // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything). A link goes

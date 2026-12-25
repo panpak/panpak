@@ -3782,7 +3782,7 @@ fn real_main() -> Result<()> {
     let app_dir = store.join("apps").join(&man.app.id);
     if installed_mode {
         let pinned = panpak_core::trust::read(&app_dir)
-            .context("no trust record: install the app with `panpak install`; if `panpak list` shows it, remove it first (its data stay)")?;
+            .ok_or_else(|| panpak_core::trust::why_none(&app_dir))?;
         // One key, or two for the moment in which an update replaces the key (`panpak apply`): either is the pin.
         ensure_code!(
             pinned.roots.iter().any(|l| l.trim() == key.trim()),

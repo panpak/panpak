@@ -416,14 +416,9 @@ impl Ctx {
                     Ok(Some(_)) => f.problems.push("`current` is not a link".into()),
                     _ => f.problems.push("no `current` link".into()),
                 }
-                if !matches!(d.lstat(OsStr::new(panpak_core::trust::FILE)), Ok(Some(_))) {
-                    f.problems.push("no key pin".into());
-                } else if let Some(why) = crate::protected::appdir_of(id)
+                key_trouble = crate::protected::appdir_of(id)
                     .ok()
-                    .and_then(|d| key_problem(&d, id))
-                {
-                    key_trouble = Some(why);
-                }
+                    .and_then(|d| key_problem(&d, id));
             } else {
                 f.problems.push("its store folder cannot be opened".into());
             }
@@ -470,8 +465,12 @@ impl Ctx {
                 f.packages.push(n);
             }
         }
-        // A version of a newer Panpak may have a key record that this one does not read: only the newer Panpak is said.
-        if !f.problems.iter().any(|p| p == UNREAD_NEWER) {
+        // A version of a newer Panpak may have a key record that this one does not read, and one that could not be read now may be such a version: only that is said.
+        if !f
+            .problems
+            .iter()
+            .any(|p| p == UNREAD_NEWER || p == UNREAD_NOW)
+        {
             f.problems.extend(key_trouble);
         }
         if f.in_apps {
@@ -770,9 +769,12 @@ pub fn key_problem(appdir: &std::path::Path, id: &str) -> Option<String> {
     let e = panpak_core::trust::read_pinned(appdir).err()?;
     Some(
         if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E1004 {
-            format!("the record of its author's key is damaged: remove it with `panpak remove {id}` (its data stay) and install it again")
+            format!("the record of its author's key is damaged or missing: remove the app with `panpak remove {id}`, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN)
         } else {
-            "the record of its author's key could not be read now".into()
+            let file = appdir.join(panpak_core::trust::FILE);
+            let why = std::fs::read(&file).err();
+            let why = why.map_or(String::new(), |e| format!(" ({}: {e})", file.display()));
+            format!("the record of its author's key could not be read now{why}")
         },
     )
 }

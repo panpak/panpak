@@ -741,12 +741,16 @@ fn cmd_update(
         .join(".local/bin")
         .join(app_id);
     check_replaceable(&launcher, "launcher", &|s| launcher_is_ours(s, app_id))?;
-    let pin = pinned(&appdir)?;
+    // The installed version is its record (the signed index and manifest) and its tree. It is read before the pin: of a version made with a newer Panpak only that is said, since
+    // its key record may be one that this Panpak does not read.
     let current_link = appdir.join("current");
-    let current_pkg =
-        panpak_core::durable::resolve_link(&current_link).context("missing current: reinstall")?;
-    // The installed version is its record (the signed index and manifest) and its tree.
-    let old = panpak_core::record::open_installed(&current_pkg, app_id)?;
+    let current = panpak_core::durable::resolve_link(&current_link).ok();
+    let old = current
+        .as_deref()
+        .map(|p| panpak_core::record::open_installed(p, app_id))
+        .transpose()?;
+    let pin = pinned(&appdir)?;
+    let (current_pkg, old) = current.zip(old).context("missing current: reinstall")?;
     let (old_ft, old_man, old_raw) = (old.footer, old.manifest, old.raw_index);
     let (old_chunks0, old_entries0) = panpak_core::parse_index(&old_raw)?;
     let url = old_man
@@ -2052,6 +2056,8 @@ pub(crate) struct Back {
     name: String,
     pub(crate) version: String,
     pub(crate) revision: u64,
+    /// The last version that worked is damaged or missing, so the previous one comes back: said before anything changes.
+    instead: bool,
 }
 
 /// Which version `panpak rollback` brings back, or why none: every rule of the command is here, so that a front end offers what the command would do. It changes
@@ -2062,16 +2068,21 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     let cur_t = panpak_core::durable::resolve_link(&current).context("missing current")?;
     // The version that came before and worked (`last_good`, PANPAK-FORMAT.md section 6.10) comes back when there is one that is not the installed one; else the
     // previous version, as before.
-    let good = panpak_core::starts::last_good(appdir)
-        .filter(|g| g != &cur_t && fs::symlink_metadata(g).is_ok());
     // A version signed by another key than the pinned one (the author changed the key after it) would be refused at every start: the previous version is taken
     // instead when it is another one that can start, and else nothing is changed (below).
     // Not readable by this panpak is not "of another key": another version must not take its place without a word.
-    if let Some(g) = &good {
-        match panpak_core::record::look(g) {
+    let mut lost = false;
+    let mut good = panpak_core::starts::last_good(appdir).filter(|g| g != &cur_t);
+    if let Some(g) = good.clone() {
+        match panpak_core::record::look(&g) {
             Look::Newer(_) => bail_code!(ErrorCode::E0002, "the last version of {app_id} that worked was made with a newer Panpak: update Panpak; nothing was changed"),
             Look::NotRead(e) => bail_code!(ErrorCode::E2000, "the last version of {app_id} that worked could not be read now; nothing was changed ({})", panpak_core::err_text(&e)),
-            _ => {}
+            Look::Damaged(_) => lost = true,
+            Look::Missing => {
+                lost = true;
+                good = None;
+            }
+            Look::Readable(_) => {}
         }
     }
     let signed_by_the_pin = |rec: &Path| {
@@ -2082,6 +2093,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         (Some(g), Ok(p)) if !signed_by_the_pin(&g) && p != cur_t && signed_by_the_pin(&p) => None,
         (g, _) => g,
     };
+    let instead = lost && good.is_none();
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
         Some(g) => (g, appdir.join(panpak_core::starts::LAST_GOOD)),
@@ -2146,9 +2158,14 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         }
         // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
         // trust record has no key to compare: it does not start with any version, and the start says why.
-        if panpak_core::trust::read_known(appdir)?.is_some()
-            && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor)
-        {
+        let key = panpak_core::trust::read_known(appdir).map_err(|e| {
+            // The key record of a version made with a newer Panpak may be one that this Panpak does not read: only the newer Panpak is said.
+            match panpak_core::record::look(&cur_t) {
+                l @ Look::Newer(_) => panpak_core::record::cannot_read(l, app_id),
+                _ => e,
+            }
+        })?;
+        if key.is_some() && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor) {
             let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
             let now = panpak_core::record::open_verified(&cur_t)?.manifest;
             return Err(panpak_core::coded(
@@ -2186,6 +2203,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         name,
         version,
         revision,
+        instead,
     })
 }
 
@@ -2208,6 +2226,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
         back: prev_t,
         name: back_name,
         version: back_version,
+        instead,
         ..
     } = rollback_target(&store, &appdir, app_id)?;
     let (current, previous) = (appdir.join("current"), appdir.join("previous"));
@@ -2226,6 +2245,16 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
             ),
         )
     })?;
+    if instead {
+        let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+        println!(
+            "{}",
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_INSTEAD),
+                &[("name", clean(&back_name)), ("old", clean(&back_version))],
+            )
+        );
+    }
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
     panpak_core::failpoint!("rollback.between_links");
@@ -3334,8 +3363,7 @@ fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
 
 /// The root and the recovery commitment that an installed app pins, from its trust record.
 fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
-    let st = panpak_core::trust::read_known(appdir)?
-        .context("app not installed (missing trust record)")?;
+    let st = panpak_core::trust::read_pinned(appdir)?.context("app not installed")?;
     st.pin().context("the trust record of the app has no key or no recovery commitment: remove the app (its data stay) and install it again")
 }
 
@@ -10130,8 +10158,8 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             !matches!(complete.try_exists(), Ok(false))
         };
         let found = panpak_core::record::look(&rec);
-        // A version of a newer Panpak may have a key record that this one does not read: only the newer Panpak is said.
-        if !matches!(found, Look::Newer(_)) {
+        // A version of a newer Panpak may have a key record that this one does not read, and one that could not be read now may be such a version: only that is said.
+        if !matches!(found, Look::Newer(_) | Look::NotRead(_)) {
             if let Some(why) = remove::key_problem(&appdir, &id) {
                 line(false, &format!("{id}: {why}"));
             }
