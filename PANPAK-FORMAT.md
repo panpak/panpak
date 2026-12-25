@@ -757,7 +757,7 @@ check again, because the floor may have risen):
 So the version before stays in `previous`, and while a copy of the app runs the installed version MUST stay: the new one enters at the next start with no copy open. The same package again
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
 record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
-package with other files and a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
+package of another version, or with other files, and with a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
 (`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, not given by the system, no text, no root, no recovery commitment, no floor or seen revision):
 that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app, whose data stay, and to install it again. When the files of the installed version are missing, `install` puts them back; the
 history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.

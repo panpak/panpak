@@ -322,7 +322,7 @@ pub fn note_floor(appdir: &std::path::Path, floor: u64) -> Result<()> {
 
 /// Remember the floor and the revision of a release whose signature was verified here: both only grow.
 pub fn note_release(appdir: &std::path::Path, floor: u64, revision: u64) -> Result<()> {
-    let have = crate::trust::read(appdir);
+    let have = crate::trust::read_known(appdir)?;
     if floor > have.as_ref().map_or(0, |s| s.floor)
         || revision > have.as_ref().map_or(0, |s| s.seen_revision)
     {

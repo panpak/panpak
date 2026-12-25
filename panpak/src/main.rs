@@ -844,7 +844,8 @@ fn cmd_update(
     ensure_code!(
         old_tree.join(".complete").exists(),
         ErrorCode::E2007,
-        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {url}`"
+        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {}`",
+        sh_quote(&url)
     );
     check_host(
         &man,
@@ -1954,7 +1955,7 @@ fn cmd_repair(
             let (foot, total) = http_suffix(&agent, &url, panpak_core::FOOTER_LEN)?;
             let rft = panpak_core::parse_footer(total, &foot)?;
             panpak_core::check_layout(total, &rft)?;
-            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): install that one with `panpak install {url}`, or give the package of the installed version with --from <package>");
+            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): install that one with `panpak install {}`, or give the package of the installed version with --from <package>", sh_quote(&url));
             ranges::fetch_chunks(
                 &staging,
                 &needed,
@@ -3333,10 +3334,9 @@ fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
 
 /// The root and the recovery commitment that an installed app pins, from its trust record.
 fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
-    let st =
-        panpak_core::trust::read(appdir).context("app not installed (missing trust record)")?;
-    st.pin()
-        .context("the trust record of the app has no key or no recovery commitment: reinstall it")
+    let st = panpak_core::trust::read_known(appdir)?
+        .context("app not installed (missing trust record)")?;
+    st.pin().context("the trust record of the app has no key or no recovery commitment: remove the app (its data stay) and install it again")
 }
 
 /// What a package says about trust beside the signing key: the recovery commitment (from the first package on), a succession to carry, and an external signer.
@@ -9429,7 +9429,14 @@ fn cmd_install(
             let added = panpak_core::permissions::added(old, &man);
             accept_new_permissions(&added, yes, accept_new, "package")?;
             accepted = !added.is_empty();
-        } else if appdir.join("current").symlink_metadata().is_ok() {
+        } else if link.symlink_metadata().is_err() {
+            // An install that stopped after it pinned the key: a first install, but the floor that was seen holds.
+            let rel = man
+                .release
+                .as_ref()
+                .context("the package has no [release]")?;
+            panpak_core::release::check_floor(&appdir, rel)?;
+        } else {
             // A repair: the record of the installed version is damaged or missing, so nobody knows what it could do. The floor holds as always, every permission is asked, and a
             // package older than the latest one seen for the app is a downgrade, as over a version that can be read.
             let rel = man

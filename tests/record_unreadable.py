@@ -280,6 +280,16 @@ def main():
         key.chmod(0o644)
         check(out.returncode != 0 and record(store, A) == rec, 'not given by the system: it is not a first install', out.stdout + out.stderr)
 
+    work, env, store = lab('u-key-staged')
+    first, key = record(store, A), store / 'apps' / A / 'trust'
+    install(env, pack(work, env, A, '2', 2, 'two'))
+    second = record(store, A)
+    link(store, A, 'current', first)
+    link(store, A, 'pending', second)
+    key.write_bytes(key.read_bytes().replace(b'floor=', b'floor=x'))
+    out = run([PANPAK, 'apply', A], env, ok=False)
+    check(out.returncode != 0 and record(store, A) == first and record(store, A, 'pending') == second, 'no floor: a staged version is not applied half way', out.stdout + out.stderr)
+
     print('missing files, and the way out that is said')
     for tag, over in (('same', 1), ('later', 2)):
         work, env, store = lab(f'u-files-{tag}')
