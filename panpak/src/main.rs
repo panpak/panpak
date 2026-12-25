@@ -9051,6 +9051,7 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     if let Some(e) = owners::not_known_now(app_id, &found).filter(|_| by_data) {
         return Err(e);
     }
+    owners::can_waive_kept(&store, app_id)?;
     let mut owner = match found {
         owners::Found::Owner(o) => Some(o),
         _ => None,

@@ -277,6 +277,13 @@ def floors(lab, a1):
     # A higher one holds.
     lab.install(lab.pack('A6beta', 'a', 6, floor=6, channel='channel="beta"\n'), ok=False)
     assert 'network closed' in lab.start().stdout
+    # The kept warnings cannot be set aside (of a newer panpak): then nothing is, not even for the installed app.
+    text = kept[0].read_text()
+    kept[0].write_text(text.replace('format=1', 'format=2'))
+    trust = (lab.app / 'trust').read_text()
+    assert 'PANPAK-E0002' in lab.cli('allow-unsafe-versions', '--yes', ID, ok=False).stderr
+    assert (lab.app / 'trust').read_text() == trust and 'network closed' in lab.start().stdout
+    kept[0].write_text(text)
     p = lab.cli('allow-unsafe-versions', '--yes', ID)
     assert 'before 6.0' in p.stdout, p.stdout
     assert 'network open' in lab.start().stdout

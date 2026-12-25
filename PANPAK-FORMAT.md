@@ -1638,7 +1638,7 @@ it could not do it more than once, when the file is damaged, and when it cannot 
 *A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
 nothing is deleted because of it. With the app installed the file is put aside (`<space>.unreadable`, never read again) and made again from the installed app. An older
 client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or that is of a newer client (a higher
-`format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside, and no package is installed until it can be read (`PANPAK-E2013`), also when there are no data.
+`format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside, and while no app with the id is installed no package is installed until the file can be read (`PANPAK-E2013`), also when there are no data.
 
 *Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
 says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an

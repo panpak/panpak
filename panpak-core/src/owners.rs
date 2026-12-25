@@ -727,7 +727,7 @@ fn floors(store: &Path, id: &str) -> Result<Vec<(String, Kept)>> {
     if trust::format_of(&b, FORMAT) == trust::FormatLine::Newer {
         return Err(crate::coded(
             crate::ErrorCode::E0002,
-            format!("the warnings of the author about versions of {id} were kept by a newer Panpak: update Panpak. Nothing was changed"),
+            format!("the warnings of the author about versions of {id} were kept by a newer Panpak: update Panpak"),
         ));
     }
     let text = String::from_utf8(b).map_err(|_| broken())?;
@@ -806,6 +806,14 @@ pub fn any_kept_holds(store: &Path, id: &str) -> bool {
     })
 }
 
+/// Whether `waive_kept` can do its work: asked before anything else is changed for the same word of the person.
+pub fn can_waive_kept(store: &Path, id: &str) -> Result<()> {
+    match floors(store, id) {
+        Err(e) if crate::code_of(&e, crate::ErrorCode::E2000) != crate::ErrorCode::E4003 => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Set aside every warning that was kept for `id`, as it is now. A file that was read and is damaged goes: which warning it held is not known, and the person was told so.
 pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
     match floors(store, id) {
@@ -816,11 +824,10 @@ pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
             }
             write_floors(store, id, &l)
         }
-        Err(e) if crate::code_of(&e, crate::ErrorCode::E2000) == crate::ErrorCode::E4003 => {
-            fs::remove_file(floors_file(store, id)).context("forget the damaged warning")
-        }
         // Not read now, or of a newer panpak: not damaged.
-        Err(e) => Err(e),
+        Err(_) => can_waive_kept(store, id).and_then(|()| {
+            fs::remove_file(floors_file(store, id)).context("forget the damaged warning")
+        }),
     }
 }
 
