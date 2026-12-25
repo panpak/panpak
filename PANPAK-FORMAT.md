@@ -1206,7 +1206,7 @@ the index. A Reader MUST refuse a `patch_len` of 0 or above 2^30 and an offset t
 a Reader that does not know bit 3 refuses the package like any other flag it does not know.
 
 *Whole or not at all.* A Writer SHOULD give a package its name only when it is complete and on the disk, so that a stop never leaves a part of one under that name, nor in the place of an earlier package. `pack`, `convert` and `build` write to a file with no name
-(`O_TMPFILE`) and link it at the end; where the file system has none, to `.<name>.panpak-partial-XXXXXX` beside the result, locked while it is written: the next run for the same result removes the ones that nobody holds.
+(`O_TMPFILE`) and link it at the end; where the file system has none, to `.<name>.panpak-partial-XXXXXX` beside the result, locked while it is written: the next run for the same result removes the ones that nobody holds. Only where the result is not a regular file (a pipe), belongs to another user, is a link that leads to nothing yet, or can be written but its folder takes no new file, is it written in place. On a network folder a partial file is never taken for abandoned: a lock tells only of this computer.
 
 *The patches file.* A Writer that makes patches writes them one after the other, with nothing between them, in the file that has the name of the package and `.patches`
 (`app-1.2.panpak` has `app-1.2.panpak.patches`), beside the package. A client asks for it at the address of the package and `.patches` (an address with a query or a fragment has none) with the
@@ -1544,7 +1544,7 @@ SHARED for as long as they work, and take it before the lock of an app. `panpak 
 linked, a record written and not yet named by a link), whatever the time that work takes. A command that is short of time (the application of a staged update at a start) does not wait for a collection: it leaves its work for later.
 
 `convert` unpacks in a folder of the cache (`<cache>/panpak/convert/held-XXXXXX`) that it holds with a lock on the folder itself. At a Ctrl+C or at the end of the session it goes at once. The kernel lets the lock go when the process ends, however it ends: a folder of the same user with that form of name that nobody
-holds is removed by the next conversion and by the collection. A process number would not be enough, since another process can have it. A folder with another name (an earlier Panpak) is left, and `panpak gc` names it.
+holds is removed by the next conversion and by the collection. A process number would not be enough, since another process can have it. A folder with another name (of an earlier Panpak, or on a network folder, where a lock says nothing of another computer) is left, and `panpak gc` names it.
 
 Other rules: the app lock of each installed app is taken without waiting for long, and an app that is busy, or that has a copy running, keeps everything it has; the caller that holds the lock of an app passes it. A name that is not of the forms above is never touched. The order is
 links, records, trees, farms, blobs, then the caches, so that a stop in the middle leaves things that the next run takes out and never a link that names nothing (the test points `gc.*` check it). It runs after an apply (not at a start), after an update or a removal, and when the last copy of an app ends,

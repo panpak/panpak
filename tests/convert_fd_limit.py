@@ -96,7 +96,7 @@ def main():
         (d / 'f').write_text('x\n')
         deep_image = tmp / 'deep.squashfs'
         # (case 2 may leave its work folder: under a limit of 6 even removing it fails; only what case 3 makes is looked at)
-        before = set((tmp / 'cache').rglob('unpack-*'))
+        before = set((tmp / 'cache/panpak/convert').glob('*'))
         p = subprocess.run(['mksquashfs', deep, deep_image, '-noappend', '-no-progress', '-quiet', '-all-root'], capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
         appimage_head.wrap(deep_image)
@@ -104,7 +104,7 @@ def main():
                  '-o', tmp / 'deep.panpak'], env)
         text = p.stdout + p.stderr
         assert p.returncode != 0 and 'more than the 128' in text, f'a path of 130 names was not refused:\n{text[-1500:]}'
-        left = [x for x in (tmp / 'cache').rglob('unpack-*') if x not in before]
+        left = [x for x in (tmp / 'cache/panpak/convert').glob('*') if x not in before]
         assert not left, f'something was unpacked: {left[:3]}'
         print('a path of 130 names is refused from the index, nothing unpacked')
     print('convert fd limit tests passed')

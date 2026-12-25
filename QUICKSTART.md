@@ -160,7 +160,7 @@ panpak update --all                # every installed app; a version with new per
 panpak rollback org.example.app    # back to the previous version (the one before the last update or install)
 panpak repair org.example.app      # the files right again, from the update URL or from `--from <package>`
 panpak verify org.example.app      # reads every file against the signed index now; changes nothing
-panpak gc                          # takes out of the store what no installed version reaches (`--dry-run` shows it)
+panpak gc                          # takes out of the store what no installed version reaches, and what stopped conversions left (`--dry-run` shows it)
 panpak sbom pkg.panpak             # the SBOM (CycloneDX 1.6): the way to give a package to a scanner of dependencies
 panpak sbom --export pkg.panpak    # the same, completed with the name, id and version, a serial number and the time
 ```

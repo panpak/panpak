@@ -6,7 +6,8 @@
 //! of its own beside the result, `.<name>.panpak-partial-XXXXXX`, locked by the one who writes it; the next run for the same result takes away the ones that nobody holds.
 //!
 //! `HeldDir`: a work folder that its process holds with a lock on the folder itself. The kernel lets the lock go when the process ends, however it ends, so a folder of ours
-//! that nobody holds is abandoned: a process number would not say it, since another process can have it by then.
+//! that nobody holds is abandoned: a process number would not say it, since another process can have it by then. A lock tells only of this computer, so on a network folder
+//! nothing is ever taken for abandoned.
 //!
 //! Ctrl+C, the end of the session and a polite kill take the named things away at once (`interrupt`).
 
@@ -19,7 +20,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{
             ffi::{OsStrExt, OsStringExt},
-            fs::{FileTypeExt, MetadataExt, PermissionsExt},
+            fs::{MetadataExt, PermissionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -38,6 +39,32 @@ fn try_lock(f: &File) -> io::Result<bool> {
     match io::Error::last_os_error() {
         e if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
         e => Err(e),
+    }
+}
+
+/// Is the file or folder on a disk of this computer? On a network folder, or behind a program (FUSE), a lock can be of this computer alone, and whoever works from another
+/// one is not seen. Anything that is not known is taken for one of those.
+fn is_local(f: &File) -> bool {
+    // ext2/3/4, btrfs, xfs, f2fs, bcachefs, zfs, tmpfs, overlayfs, ecryptfs, FAT, exFAT, NTFS (the driver of the kernel).
+    const LOCAL: [u64; 12] = [
+        0xef53,
+        0x9123_683e,
+        0x5846_5342,
+        0xf2f5_2010,
+        0xca45_1a4e,
+        0x2fc1_2fc1,
+        0x0102_1994,
+        0x794c_7630,
+        0xf15f,
+        0x4d44,
+        0x2011_bab0,
+        0x7366_746e,
+    ];
+    // SAFETY: fstatfs(2) on a descriptor that `f` owns, into a zeroed struct of the right type.
+    unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        libc::fstatfs(f.as_raw_fd(), &mut st) == 0
+            && LOCAL.contains(&(st.f_type as u64 & 0xffff_ffff))
     }
 }
 
@@ -67,8 +94,13 @@ fn sweep(dir: &Path, prefix: &OsStr, folders: bool, dry_run: bool) -> Vec<PathBu
             continue;
         }
         let path = e.path();
-        let kind = if folders { libc::O_DIRECTORY } else { 0 };
-        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | kind;
+        // A file is opened for writing: a network folder gives the lock of one only then.
+        let kind = if folders {
+            libc::O_DIRECTORY
+        } else {
+            libc::O_RDWR
+        };
+        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | kind;
         let Ok(c) = cstr(&path) else { continue };
         // SAFETY: open(2) with a NUL-terminated path.
         let fd = unsafe { libc::open(c.as_ptr(), flags) };
@@ -83,7 +115,7 @@ fn sweep(dir: &Path, prefix: &OsStr, folders: bool, dry_run: bool) -> Vec<PathBu
                 && (if folders { m.is_dir() } else { m.is_file() })
         });
         // The lock stays held while the thing goes, so that two runs do not take it together.
-        if !ours || !try_lock(&f).unwrap_or(false) || !still_there(&f, &path) {
+        if !ours || !is_local(&f) || !try_lock(&f).unwrap_or(false) || !still_there(&f, &path) {
             continue;
         }
         let done = dry_run
@@ -108,14 +140,14 @@ pub struct HeldDir {
 
 /// The beginning of the name of a held folder. The folders of an earlier panpak (`unpack-XXXXXX`) have another one: nothing says whether their process lives.
 const HELD: &str = "held-";
-/// Of a folder that could not be locked (some network folders): never taken for abandoned.
-const NOT_HELD: &str = "work-";
+/// Of a folder that could not be locked (some network folders): never taken for abandoned, only named by the collection.
+pub const NOT_HELD: &str = "work-";
 
 impl HeldDir {
     pub fn new_in(base: &Path) -> Result<HeldDir> {
-        for prefix in [HELD, HELD, HELD, NOT_HELD] {
+        loop {
             let mut template = base
-                .join(format!("{prefix}XXXXXX"))
+                .join(format!("{HELD}XXXXXX"))
                 .into_os_string()
                 .into_vec();
             template.push(0);
@@ -128,26 +160,43 @@ impl HeldDir {
             );
             template.pop();
             let path = PathBuf::from(OsString::from_vec(template));
-            let guard = interrupt::on_interrupt(&path);
-            if prefix == NOT_HELD {
-                return Ok(HeldDir {
-                    path,
-                    _lock: None,
-                    _guard: guard,
-                });
+            // Until it is locked, another run may take the new folder for abandoned: then one more is made.
+            let f = match File::open(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                r => r.with_context(|| format!("open {}", path.display()))?,
+            };
+            let guard = interrupt::on_interrupt(&path, &f);
+            // A lock says something only where every user of the folder asks the same kernel: on a network folder another computer may be at work.
+            let lock = if is_local(&f) {
+                try_lock(&f)
+            } else {
+                Err(io::ErrorKind::Unsupported.into())
+            };
+            match lock {
+                Ok(true) if still_there(&f, &path) => {
+                    return Ok(HeldDir {
+                        path,
+                        _lock: Some(f),
+                        _guard: guard,
+                    })
+                }
+                Ok(_) => continue,
+                // No locks here, or not of this computer alone: a name that is never taken for abandoned.
+                Err(_) => {
+                    let end =
+                        path.file_name().unwrap_or_default().as_bytes()[HELD.len()..].to_vec();
+                    let mut name = OsString::from(NOT_HELD);
+                    name.push(OsStr::from_bytes(&end));
+                    let to = base.join(name);
+                    std::fs::rename(&path, &to).context("name the work folder")?;
+                    return Ok(HeldDir {
+                        _guard: interrupt::on_interrupt(&to, &f),
+                        path: to,
+                        _lock: None,
+                    });
+                }
             }
-            let f = File::open(&path).with_context(|| format!("open {}", path.display()))?;
-            if try_lock(&f).unwrap_or(false) && still_there(&f, &path) {
-                return Ok(HeldDir {
-                    path,
-                    _lock: Some(f),
-                    _guard: guard,
-                });
-            }
-            // No lock here, or a collection took the new folder in between: again.
-            let _ = std::fs::remove_dir(&path);
         }
-        unreachable!("the last name needs no lock")
     }
 
     pub fn path(&self) -> &Path {
@@ -183,6 +232,25 @@ pub struct OutFile {
     name: Name,
 }
 
+fn folder_of(dest: &Path) -> PathBuf {
+    match dest.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// Can `dest` be the name of a file? Asked before the work, since the name is given after it.
+pub fn check_name(dest: &Path) -> io::Result<()> {
+    let bytes = dest.as_os_str().as_bytes();
+    if bytes.ends_with(b"/") || dest.file_name().is_none() {
+        return Err(io::Error::from_raw_os_error(libc::EISDIR));
+    }
+    if dest.file_name().is_some_and(|n| n.len() > 255) {
+        return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
+    }
+    Ok(())
+}
+
 fn partial_prefix(dest: &Path) -> OsString {
     let mut n = OsString::from(".");
     // A name has at most 255 bytes: the end of a long one is left out.
@@ -194,36 +262,36 @@ fn partial_prefix(dest: &Path) -> OsString {
 
 impl OutFile {
     pub fn create(dest: &Path) -> Result<OutFile> {
-        // A link to the result stays a link: the file that it names is the one replaced.
-        let dest = match std::fs::symlink_metadata(dest) {
-            Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(dest)
-                .with_context(|| format!("follow the link {}", dest.display()))?,
-            _ => dest.to_path_buf(),
+        let said = format!("create {}", dest.display());
+        // Whatever the kernel says of the path as it was given comes first: in a folder that everybody writes it refuses to follow the link of another user, and a path
+        // resolved here would go round that.
+        let old = match File::options().write(true).open(dest) {
+            Ok(f) => Some(f.metadata().with_context(|| said.clone())?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).context(said),
         };
-        let direct = |dest: PathBuf| -> Result<OutFile> {
-            let file = File::create(&dest).with_context(|| format!("create {}", dest.display()))?;
-            Ok(OutFile {
-                file,
-                dest,
-                name: Name::Direct,
-            })
-        };
-        let there = std::fs::metadata(&dest).ok();
-        if let Some(m) = &there {
-            let t = m.file_type();
-            if t.is_char_device() || t.is_block_device() || t.is_fifo() || t.is_socket() {
-                return direct(dest);
+        let mut dest = dest.to_path_buf();
+        let is_link = std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink());
+        // SAFETY: geteuid has no conditions.
+        let me = unsafe { libc::geteuid() };
+        match &old {
+            // `/dev/stdout`, a pipe of the shell, a device: nothing to replace. The file of another user that this one may write: it stays theirs. Written as any program does.
+            Some(m) if !m.is_file() || m.uid() != me => return Self::direct(dest).context(said),
+            // A link stays a link: the file that it names is the one replaced, when it is still the one that was opened.
+            Some(m) if is_link => {
+                dest = std::fs::canonicalize(&dest).with_context(|| said.clone())?;
+                let now = std::fs::symlink_metadata(&dest).with_context(|| said.clone())?;
+                ensure!(
+                    (now.dev(), now.ino()) == (m.dev(), m.ino()),
+                    "{said}: the link changed meanwhile"
+                );
             }
-            // A file that the person may not write is not replaced, though its folder would allow it; a folder is said as such.
-            File::options()
-                .write(true)
-                .open(&dest)
-                .with_context(|| format!("create {}", dest.display()))?;
+            // A link that leads to nothing yet: the kernel makes the file, or refuses.
+            None if is_link => return Self::direct(dest).context(said),
+            _ => {}
         }
-        let dir = match dest.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-            _ => PathBuf::from("."),
-        };
+        check_name(&dest).with_context(|| said.clone())?;
+        let dir = folder_of(&dest);
         sweep(&dir, &partial_prefix(&dest), false, false);
         // The name is given through /proc: without it there is no use in a nameless file.
         if Path::new("/proc/self/fd").is_dir() {
@@ -241,10 +309,21 @@ impl OutFile {
                 dest,
                 name: Name::Partial(path, guard),
             }),
-            // A folder that takes no new file, with a result in it that can be written.
-            Err(_) if there.is_some() => direct(dest),
-            Err(e) => Err(e).with_context(|| format!("create {}", dest.display())),
+            // A result that can be written, in a folder where nothing new can be made: the only way is to write over it. Any other trouble (no space, too many open files)
+            // leaves it as it is.
+            Err(e) if old.is_some() && e.kind() == io::ErrorKind::PermissionDenied => {
+                Self::direct(dest).context(said)
+            }
+            Err(e) => Err(e).context(said),
         }
+    }
+
+    fn direct(dest: PathBuf) -> io::Result<OutFile> {
+        Ok(OutFile {
+            file: File::create(&dest)?,
+            dest,
+            name: Name::Direct,
+        })
     }
 
     /// The file is whole: on the disk first, then its name. `mode` is what the file gets, when it is not the usual one.
@@ -255,26 +334,23 @@ impl OutFile {
 
     fn place(mut self, mode: Option<u32>) -> io::Result<()> {
         self.file.flush()?;
-        if let Some(m) = mode {
+        if let Some(m) = mode.filter(|_| self.file.metadata().is_ok_and(|m| m.is_file())) {
             self.file.set_permissions(PermissionsExt::from_mode(m))?;
         }
-        let dir = self
-            .dest
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .to_path_buf();
+        let dir = folder_of(&self.dest);
         match std::mem::replace(&mut self.name, Name::Direct) {
             Name::Direct => return Ok(()),
             Name::None => {
                 self.file.sync_all()?;
+                // Asked to end meanwhile: what this file was made from may be half gone, and the earlier result stays.
+                interrupt::wait_if_asked();
                 if let Err(e) = give_name(&self.file, &self.dest) {
                     if e.kind() != io::ErrorKind::AlreadyExists {
                         return Err(e);
                     }
                     // A name is not taken from another file in one step: a name beside it first, then the rename, which is one step. A stop between the two leaves the
                     // earlier result, and a file that the next run takes away.
-                    try_lock(&self.file)?;
+                    let _ = try_lock(&self.file);
                     let beside = loop {
                         let p = dir.join(beside_name(&self.dest)?);
                         match give_name(&self.file, &p) {
@@ -282,7 +358,8 @@ impl OutFile {
                             r => break r.map(|()| p)?,
                         }
                     };
-                    let _guard = interrupt::on_interrupt(&beside);
+                    let _guard = interrupt::on_interrupt(&beside, &self.file);
+                    interrupt::wait_if_asked();
                     std::fs::rename(&beside, &self.dest).inspect_err(|_| {
                         let _ = std::fs::remove_file(&beside);
                     })?;
@@ -291,7 +368,10 @@ impl OutFile {
             Name::Partial(path, _guard) => {
                 self.file
                     .sync_all()
-                    .and_then(|()| std::fs::rename(&path, &self.dest))
+                    .and_then(|()| {
+                        interrupt::wait_if_asked();
+                        std::fs::rename(&path, &self.dest)
+                    })
                     .inspect_err(|_| {
                         let _ = std::fs::remove_file(&path);
                     })?;
@@ -368,58 +448,104 @@ fn beside_name(dest: &Path) -> io::Result<OsString> {
 
 /// A new file with a name beside the result, locked by this process.
 fn partial(dir: &Path, dest: &Path) -> io::Result<(File, PathBuf, interrupt::Guard)> {
-    loop {
+    for _ in 0..16 {
         let path = dir.join(beside_name(dest)?);
         let f = match File::options().write(true).create_new(true).open(&path) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             r => r?,
         };
-        let guard = interrupt::on_interrupt(&path);
-        // Without locks (some network folders) nobody can take the lock to sweep it either: it stays until the person removes it.
+        let guard = interrupt::on_interrupt(&path, &f);
+        // Where there are no locks nobody can take it for abandoned either.
         if !matches!(try_lock(&f), Ok(false)) && still_there(&f, &path) {
             return Ok((f, path, guard));
         }
+        let _ = std::fs::remove_file(&path);
     }
+    Err(io::Error::other(
+        "another program takes every new file of this folder",
+    ))
 }
 
 /// What to take away when the person or the system asks the program to end.
 pub mod interrupt {
     use std::{
+        fs::File,
+        os::unix::fs::MetadataExt,
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicBool, AtomicI32, Ordering},
             Mutex, Once,
         },
+        time::Duration,
     };
 
-    static PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static THINGS: Mutex<Vec<Thing>> = Mutex::new(Vec::new());
     static PIPE: AtomicI32 = AtomicI32::new(-1);
     static ASKED: AtomicBool = AtomicBool::new(false);
     static START: Once = Once::new();
     const SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 
-    /// While it lives, its path goes at an interrupt.
-    pub struct Guard(PathBuf);
+    /// A file or a folder of this process, known by what it is and not only by its path: somebody who writes in the same folder can put another thing there.
+    #[derive(Clone, PartialEq)]
+    pub(super) struct Thing {
+        path: PathBuf,
+        is_dir: bool,
+        id: (u64, u64),
+    }
 
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            if let Ok(mut p) = PATHS.lock() {
-                p.retain(|x| *x != self.0);
+    impl Thing {
+        pub(super) fn new(path: &Path, f: &File) -> Option<Thing> {
+            let m = f.metadata().ok()?;
+            Some(Thing {
+                // The whole path: the folder of the process may change.
+                path: std::path::absolute(path).ok()?,
+                is_dir: m.is_dir(),
+                id: (m.dev(), m.ino()),
+            })
+        }
+
+        /// Take it away; a few tries, since the program may still be writing in it.
+        pub(super) fn take_away(&self) {
+            for _ in 0..100 {
+                let same = std::fs::symlink_metadata(&self.path)
+                    .is_ok_and(|m| m.is_dir() == self.is_dir && (m.dev(), m.ino()) == self.id);
+                if !same {
+                    return;
+                }
+                let r = if self.is_dir {
+                    std::fs::remove_dir_all(&self.path)
+                } else {
+                    std::fs::remove_file(&self.path)
+                };
+                if r.is_err() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
             }
         }
     }
 
-    pub fn on_interrupt(path: &Path) -> Guard {
-        START.call_once(start);
-        // From here on the folder of the process may change: the whole path.
-        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        if let Ok(mut p) = PATHS.lock() {
-            p.push(path.clone());
+    /// While it lives, its thing goes at an interrupt.
+    pub struct Guard(Option<Thing>);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let (Ok(mut t), Some(mine)) = (THINGS.lock(), &self.0) {
+                t.retain(|x| x != mine);
+            }
         }
-        Guard(path)
     }
 
-    /// The program is being ended: an error that comes from what is taken away under its feet is not one to print. Does not return then.
+    /// `f` is the thing at `path`, open.
+    pub fn on_interrupt(path: &Path, f: &File) -> Guard {
+        START.call_once(start);
+        let thing = Thing::new(path, f);
+        if let (Ok(mut t), Some(mine)) = (THINGS.lock(), &thing) {
+            t.push(mine.clone());
+        }
+        Guard(thing)
+    }
+
+    /// The program is being ended: an error that comes from what is taken away under its feet is not one to print, and nothing more gets its name. Does not return then.
     pub fn wait_if_asked() {
         while ASKED.load(Ordering::SeqCst) {
             std::thread::park();
@@ -427,11 +553,14 @@ pub mod interrupt {
     }
 
     extern "C" fn told(signal: libc::c_int) {
-        // Only what a handler may do: one byte into the pipe. A second signal finds the default action and ends the program at once.
+        ASKED.store(true, Ordering::SeqCst);
         let b = signal as u8;
+        // Only what a handler may do: one byte into the pipe. A second signal, of any of the three kinds, finds the default action and ends the program at once.
         // SAFETY: signal(2) and write(2) are async-signal-safe; the byte is on the stack.
         unsafe {
-            libc::signal(signal, libc::SIG_DFL);
+            for s in SIGNALS {
+                libc::signal(s, libc::SIG_DFL);
+            }
             libc::write(PIPE.load(Ordering::SeqCst), (&b as *const u8).cast(), 1);
         }
     }
@@ -450,26 +579,16 @@ pub mod interrupt {
                 let mut b = 0u8;
                 // SAFETY: read(2) of one byte into a variable of this thread.
                 while unsafe { libc::read(read_end, (&mut b as *mut u8).cast(), 1) } != 1 {}
-                ASKED.store(true, Ordering::SeqCst);
-                let paths = PATHS.lock().map(|p| p.clone()).unwrap_or_default();
-                for p in paths {
-                    // The program may still be writing there: a few tries, until nothing comes back.
-                    for _ in 0..100 {
-                        let r = match std::fs::symlink_metadata(&p) {
-                            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&p),
-                            Ok(_) => std::fs::remove_file(&p),
-                            Err(_) => break,
-                        };
-                        if r.is_err() {
-                            std::thread::sleep(std::time::Duration::from_millis(20));
-                        }
-                    }
+                let things = THINGS.lock().map(|t| t.clone()).unwrap_or_default();
+                for t in things {
+                    t.take_away();
                 }
-                // End as the signal would have ended it, so that who started it knows.
-                // SAFETY: the default action of a signal that ends a process.
+                // End as the signal would have ended it, so that who started it knows. The first process of a container gets no signal that way: it ends by itself.
+                // SAFETY: a signal to this process, with its default action, then the end of the process.
                 unsafe {
-                    libc::signal(b as libc::c_int, libc::SIG_DFL);
                     libc::kill(libc::getpid(), b as libc::c_int);
+                    std::thread::sleep(Duration::from_millis(200));
+                    libc::_exit(128 + b as libc::c_int);
                 }
             })
             .is_ok();
@@ -479,7 +598,9 @@ pub mod interrupt {
         for s in SIGNALS {
             // SAFETY: a handler that only does what is allowed in one. A signal that is ignored (nohup) stays ignored.
             unsafe {
-                if libc::signal(s, libc::SIG_IGN) != libc::SIG_IGN {
+                let mut old: libc::sigaction = std::mem::zeroed();
+                libc::sigaction(s, std::ptr::null(), &mut old);
+                if old.sa_sigaction != libc::SIG_IGN {
                     libc::signal(s, told as extern "C" fn(libc::c_int) as libc::sighandler_t);
                 }
             }
@@ -578,6 +699,79 @@ mod tests {
         f.write_all(b"x").unwrap();
         f.finish(None).unwrap();
         assert!(OutFile::create(d.path()).is_err(), "a folder");
+        assert!(OutFile::create(&d.path().join("new/")).is_err(), "a folder");
+        // A link that leads to nothing yet: its file is made. A pipe of the shell is a link to something that has no path.
+        std::os::unix::fs::symlink("not-yet", d.path().join("link2")).unwrap();
+        let mut f = OutFile::create(&d.path().join("link2")).unwrap();
+        f.write_all(b"new").unwrap();
+        f.finish(None).unwrap();
+        assert_eq!(std::fs::read(d.path().join("not-yet")).unwrap(), b"new");
+        let mut fds = [0i32; 2];
+        // SAFETY: pipe2(2) fills the two descriptors, which the files below own.
+        let (mut r, w) = unsafe {
+            assert_eq!(libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC), 0);
+            (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1]))
+        };
+        let mut f =
+            OutFile::create(Path::new(&format!("/proc/self/fd/{}", w.as_raw_fd()))).unwrap();
+        f.write_all(b"piped").unwrap();
+        f.finish(None).unwrap();
+        drop(w);
+        let mut got = String::new();
+        io::Read::read_to_string(&mut r, &mut got).unwrap();
+        assert_eq!(got, "piped");
+    }
+
+    #[test]
+    fn a_result_is_never_emptied_for_want_of_room_and_a_long_name_is_said_at_once() {
+        let d = dir();
+        let long = d.path().join("n".repeat(255));
+        let mut f = OutFile::create(&long).unwrap();
+        f.write_all(b"x").unwrap();
+        f.finish(None).unwrap();
+        let mut f = OutFile::create(&long).unwrap();
+        f.write_all(b"y").unwrap();
+        f.finish(None).unwrap();
+        assert_eq!(std::fs::read(&long).unwrap(), b"y");
+        assert!(OutFile::create(&d.path().join("n".repeat(256))).is_err());
+        assert_eq!(names(d.path()).len(), 1);
+        // SAFETY: geteuid has no conditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        // A folder that takes nothing new: an existing result is written over, a new one is an error.
+        let set = |m| std::fs::set_permissions(d.path(), PermissionsExt::from_mode(m)).unwrap();
+        set(0o500);
+        let old = OutFile::create(&long).map(|mut f| {
+            f.write_all(b"z").unwrap();
+            f.finish(None).unwrap();
+        });
+        let new = OutFile::create(&d.path().join("new"));
+        set(0o700);
+        assert!(old.is_ok() && new.is_err());
+        assert_eq!(std::fs::read(&long).unwrap(), b"z");
+    }
+
+    #[test]
+    fn at_an_interrupt_only_the_thing_itself_goes() {
+        let d = dir();
+        let (p, theirs) = (d.path().join("p"), d.path().join("theirs"));
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("kept"), "x").unwrap();
+        let f = File::create(&p).unwrap();
+        let thing = interrupt::Thing::new(&p, &f).unwrap();
+        // Somebody puts a folder, then another file, where the file was.
+        std::fs::rename(&p, d.path().join("away")).unwrap();
+        std::fs::rename(&theirs, &p).unwrap();
+        thing.take_away();
+        assert!(p.join("kept").exists());
+        std::fs::rename(&p, &theirs).unwrap();
+        std::fs::write(&p, "another").unwrap();
+        thing.take_away();
+        assert!(p.exists());
+        std::fs::rename(d.path().join("away"), &p).unwrap();
+        thing.take_away();
+        assert!(!p.exists() && theirs.join("kept").exists());
     }
 
     #[test]
@@ -593,9 +787,15 @@ mod tests {
         assert!(HeldDir::abandoned(d.path(), false).is_empty());
         let left = d.path().join("held-abc123");
         std::fs::create_dir_all(left.join("sub")).unwrap();
-        assert_eq!(HeldDir::abandoned(d.path(), true), [left.clone()]);
+        assert_eq!(
+            HeldDir::abandoned(d.path(), true),
+            std::slice::from_ref(&left)
+        );
         assert!(left.exists(), "a dry run takes nothing");
-        assert_eq!(HeldDir::abandoned(d.path(), false), [left.clone()]);
+        assert_eq!(
+            HeldDir::abandoned(d.path(), false),
+            std::slice::from_ref(&left)
+        );
         assert!(!left.exists() && h.path().join("x").exists());
         let p = h.path().to_path_buf();
         drop(h);

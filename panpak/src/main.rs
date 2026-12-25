@@ -4207,6 +4207,11 @@ fn cmd_pack(
         None => PathBuf::from(format!("{}.panpak", man.app.id)),
     };
 
+    if prev_files.is_some() {
+        outfile::check_name(&patches_file_of(&out_path)).context(
+            "the name of the patches file, which is the one of the package and `.patches`",
+        )?;
+    }
     // It gets its name when it is whole: a stop leaves nothing, and the package that was there before stays.
     let mut fout = outfile::OutFile::create(&out_path).context("create output")?;
     let stub_bytes = fs::read(stub).context("read stub")?;

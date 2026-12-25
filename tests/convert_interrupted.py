@@ -8,6 +8,7 @@ being written: the output folder is as it was, and the earlier package has the s
 ended by that signal; after a SIGKILL it goes with the next conversion, or with `panpak gc`; the folder of a conversion that is running is never touched, nor one that an
 earlier panpak made. `pack` and its patches file are checked too. A power cut cannot be tried here: the file has no name until it is on the disk (panpak/src/outfile.rs).
 """
+import contextlib
 import hashlib
 import os
 from pathlib import Path
@@ -48,6 +49,13 @@ def wait_for(cond, what, seconds=30):
     raise AssertionError(f'not seen in {seconds} s: {what}')
 
 
+def end_all(started):
+    """Nothing that this test started stays alive when it fails (one is stopped, another sleeps)."""
+    for p in started:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+
+
 def listing(d):
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(d.iterdir())}
 
@@ -57,7 +65,9 @@ def main():
     public = Ed25519PrivateKey.from_private_bytes(SECRET).public_key().public_bytes_raw().hex()
     base = ROOT / 'target' / 'test-work'
     base.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='panpak-interrupted-', dir=base) as tmp:
+    started = []
+    with tempfile.TemporaryDirectory(prefix='panpak-interrupted-', dir=base) as tmp, contextlib.ExitStack() as at_end:
+        at_end.callback(end_all, started)
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
         env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'), LC_ALL='C', PANPAK_NO_BACKGROUND='1')
@@ -78,10 +88,12 @@ def main():
         out.mkdir()
         pkg = out / 'app.panpak'
 
-        def start(what=None):
+        def start(what=None, ignore_hup=False):
             asked.unlink(missing_ok=True)
             cmd = what or [PANPAK, 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', pkg]
-            return subprocess.Popen([str(x) for x in cmd], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+            started.append(subprocess.Popen([str(x) for x in cmd], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                            preexec_fn=(lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignore_hup else None))
+            return started[-1]
 
         def run(*cmd):
             return subprocess.run([str(x) for x in (PANPAK, *cmd)], env=env, capture_output=True, text=True)
@@ -92,11 +104,19 @@ def main():
         def whole(p):
             return run('inspect', p).returncode == 0
 
-        def unpacking():
+        def unpacking(p):
             wait_for(lambda: any(len(list((work / f).glob('usr/data*'))) > 3 for f in folders()), 'files in the work folder')
 
-        def packing():
-            wait_for(lambda: any((work / f / 'panpak.toml').exists() for f in folders()), 'the tree is ready and the package is being written')
+        def writes(pid):
+            """Does the process have a file of the output folder open? One with no name is `<folder>/#<number> (deleted)`."""
+            fds = Path(f'/proc/{pid}/fd')
+            try:
+                return any(os.readlink(f).startswith(f'{out}/') for f in list(fds.iterdir()))
+            except OSError:
+                return False
+
+        def packing(p):
+            wait_for(lambda: writes(p.pid), 'the package is being written')
 
         def end(p, sig, what, before):
             os.kill(p.pid, sig)
@@ -105,7 +125,6 @@ def main():
             assert 'PANPAK-' not in said[1], f'{what}: an error of its own making was printed: {said[1]}'
             assert listing(out) == before, f'{what}: the output folder changed: {listing(out)}'
 
-        (tmp / 'data/panpak').mkdir(parents=True)   # `gc` wants a store
         for earlier in (False, True):
             if earlier:
                 p = start()
@@ -116,32 +135,40 @@ def main():
             for when, reach in (('while it unpacks', unpacking), ('while it writes the package', packing)):
                 for sig in ASKED:
                     p = start()
-                    reach()
+                    reach(p)
                     end(p, sig, f'{sig.name} {when}', before)
                     assert folders() == [], f'{sig.name} {when}: left {folders()}'
                 p = start()
-                reach()
+                reach(p)
                 end(p, signal.SIGKILL, f'SIGKILL {when}', before)
                 left = folders()
                 assert len(left) == 1, left
                 # Nobody holds it: the next conversion takes it away. That one, stopped in the middle but alive, is held: the collection leaves it, with one of an earlier panpak.
                 p = start()
                 wait_for(lambda: folders() and left[0] not in folders(), 'the folder that was left behind goes')
-                unpacking()
+                unpacking(p)
                 os.kill(p.pid, signal.SIGSTOP)
                 running = folders()
                 (work / 'unpack-old123').mkdir()
                 said = run('gc').stdout
-                assert folders() == running + ['unpack-old123'] and 'unpack-old123' in said and 'work folder(s)' not in said, (said, folders())
+                assert folders() == running + ['unpack-old123'] and 'unpack-old123' in said and 'unfinished' not in said, (said, folders())
                 os.kill(p.pid, signal.SIGKILL)
                 p.communicate(timeout=30)
                 said = run('gc', '--dry-run').stdout
-                assert 'would remove 1 work folder' in said and folders() == running + ['unpack-old123'], (said, folders())
+                assert 'would remove 1 unfinished conversion' in said and 'nothing to collect' not in said and folders() == running + ['unpack-old123'], (said, folders())
                 said = run('gc').stdout
-                assert 'removed 1 work folder' in said and folders() == ['unpack-old123'], (said, folders())
+                assert 'removed 1 unfinished conversion' in said and folders() == ['unpack-old123'], (said, folders())
                 (work / 'unpack-old123').rmdir()
                 assert listing(out) == before, listing(out)
             print(f'  convert, {"over an earlier package" if earlier else "a new package"}: Ctrl+C, kill, end of the session: the output folder is as it was, and no work folder stays')
+
+        # A signal that the caller ignores (nohup) does not stop it.
+        p = start(ignore_hup=True)
+        unpacking(p)
+        os.kill(p.pid, signal.SIGHUP)
+        said = p.communicate(timeout=120)
+        assert p.returncode == 0 and whole(pkg) and folders() == [], (p.returncode, said, folders())
+        print('  a hang-up that the caller ignores does not stop a conversion')
 
         # `pack` from a folder, with its patches: stopped when both are complete and only the signature is missing.
         tree = tmp / 'tree'
