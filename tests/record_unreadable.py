@@ -284,7 +284,7 @@ def main():
         check(out.returncode != 0 and record(store, A) == second and 'could not be read now' in out.stderr, 'the system does not give it: nothing changes', out.stdout + out.stderr)
     truncated(first)
     out = run([PANPAK, 'rollback', A], env, ok=False)
-    check(out.returncode != 0 and record(store, A) == second and 'is damaged, and there is no other version' in out.stderr, 'damaged, and it is the only one: nothing changes, and that is said', out.stdout + out.stderr)
+    check(out.returncode != 0 and record(store, A) == second and 'is damaged, and no other version can be used now' in out.stderr, 'damaged, and it is the only one: nothing changes, and that is said', out.stdout + out.stderr)
 
     print('a link that this panpak does not know')
     for tag, spoil in (('readable', None), ('of a newer Panpak', newer), ('damaged', truncated)):

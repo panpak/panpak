@@ -2104,7 +2104,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     };
     let instead = lost && good.is_none();
     if lost && !instead {
-        bail_code!(ErrorCode::E2007, "the last version of {app_id} that worked is damaged, and there is no other version to go back to; nothing was changed");
+        bail_code!(ErrorCode::E2007, "the last version of {app_id} that worked is damaged, and no other version can be used now; nothing was changed");
     }
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
