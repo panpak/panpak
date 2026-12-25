@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A conversion that is stopped leaves nothing behind.** Ctrl+C, the end of the session, a kill or a power cut during `panpak convert`, `pack` or `build` left a package cut in the middle under its final name, in the place of the one that was there, and `convert` left its
+  work folder in the cache, some gigabytes for a large app. A package now gets its name only when it is complete and on the disk. The work folder goes at a Ctrl+C; after a kill or a power cut the next conversion, or `panpak gc`, removes it. Folders that an earlier Panpak
+  left are named by `panpak gc` and not touched: nothing says whether a conversion still uses them.
 - **A damaged key record is no longer a first install.** When the file that keeps the key of the author of an installed app (`trust`) was damaged or missing, a package signed with another key could take the place of the app. It is now refused (`PANPAK-E1004`)
   and nothing changes; `list` and `doctor` say it. The way out is a choice of the person: `panpak remove`, then a new install from a trusted source (the data stay, and the app installed next can read them). A file that cannot be read now, or the one of an app made
   with a newer Panpak, never asks for a removal, also at a start and in `panpak update`.

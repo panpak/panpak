@@ -914,7 +914,26 @@ pub fn cmd_gc(dry_run: bool) -> Result<()> {
     );
     let rep = run(&store, &Options { dry_run }, &[])?;
     print_report(&rep, dry_run);
+    work_folders(dry_run);
     Ok(())
+}
+
+/// The work folders of `convert` and `floor-check` whose process is gone (they are in the cache, not in the store).
+fn work_folders(dry_run: bool) {
+    let Some(base) = dirs::cache_dir().map(|c| treewriter::work_path(&c)) else {
+        return;
+    };
+    let n = outfile::HeldDir::abandoned(&base, dry_run).len();
+    if n > 0 {
+        let verb = if dry_run { "would remove" } else { "removed" };
+        println!("{verb} {n} work folder(s) of conversions that did not end");
+    }
+    // An earlier panpak did not hold its folders: nothing says whether a conversion is still using them.
+    let old = names_in(&base).unwrap_or_default();
+    let old = old.iter().filter_map(|n| n.to_str());
+    for name in old.filter(|n| n.starts_with("unpack-") || n.starts_with("floor-check-")) {
+        println!("left: {}: a conversion of an earlier Panpak did not end, or is still running; if none is running, you can delete it", base.join(name).display());
+    }
 }
 
 fn print_report(rep: &Report, dry_run: bool) {
@@ -955,6 +974,9 @@ fn print_report(rep: &Report, dry_run: bool) {
 /// After a step that changes what is alive (apply, remove): collect quietly. The caller has let go of its store lock. A failure never fails the step, and a store
 /// that is busy says so and waits for the next time.
 pub fn after(store: &Path, held: &[&str]) {
+    if let Some(c) = dirs::cache_dir() {
+        outfile::HeldDir::abandoned(&treewriter::work_path(&c), false);
+    }
     match run(store, &Options { dry_run: false }, held) {
         Ok(rep) if rep.deferred => eprintln!("panpak: the collection of the store was left for the next time: another command is working on it"),
         Ok(rep) => {

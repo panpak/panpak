@@ -12,20 +12,27 @@ use std::{
     collections::HashSet,
     ffi::{OsStr, OsString},
     io::Read,
-    os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
 };
 
-/// A private temporary folder (`mkdtemp`, mode 0700) that is removed, whatever is in it, when this value is dropped.
+/// A private temporary folder (`mkdtemp`, mode 0700) that is removed, whatever is in it, when this value is dropped. For tests: a command uses `outfile::HeldDir`.
+#[cfg(test)]
 pub struct TempTree {
     path: PathBuf,
+}
+
+/// The folder of `work_dir`, whether it is there or not.
+pub fn work_path(cache: &Path) -> PathBuf {
+    cache.join("panpak").join("convert")
 }
 
 /// The folder where `convert` (and `floor-check`, named by `command` in the messages) unpacks: `panpak/convert` in the cache folder of the user (`$XDG_CACHE_HOME`, or `~/.cache`), made private (0700). Never the temporary
 /// folder, which is often in memory, and a cache folder that is in memory (tmpfs, ramfs) is refused: an AppImage that is large, or made to be, would fill the memory of the machine.
 pub fn work_dir(cache: Option<&Path>, command: &str) -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
-    let dir = cache.with_context(|| format!("no cache folder (set XDG_CACHE_HOME or HOME): `{command}` does not unpack in the temporary folder, which may be in memory"))?.join("panpak").join("convert");
+    let cache = cache.with_context(|| format!("no cache folder (set XDG_CACHE_HOME or HOME): `{command}` does not unpack in the temporary folder, which may be in memory"))?;
+    let dir = work_path(cache);
     // Nothing is made in memory: the file system is looked at on the nearest folder that exists.
     let existing = dir
         .ancestors()
@@ -60,15 +67,16 @@ fn in_memory(dir: &Path) -> Result<bool> {
     Ok(t == TMPFS_MAGIC || t == RAMFS_MAGIC)
 }
 
+#[cfg(test)]
 impl TempTree {
-    /// In the temporary folder: for the tests of this module only.
-    #[cfg(test)]
+    /// In the temporary folder.
     pub fn new(prefix: &str) -> Result<TempTree> {
         Self::new_in(&std::env::temp_dir(), prefix)
     }
 
     /// A new folder `<prefix>-XXXXXX` in `base`.
     pub fn new_in(base: &Path, prefix: &str) -> Result<TempTree> {
+        use std::os::unix::ffi::OsStringExt;
         let mut template = base
             .join(format!("{prefix}-XXXXXX"))
             .into_os_string()
@@ -91,6 +99,7 @@ impl TempTree {
     }
 }
 
+#[cfg(test)]
 impl Drop for TempTree {
     fn drop(&mut self) {
         // Does not follow links; a folder without the write bit is opened up first, as `remove` does.
