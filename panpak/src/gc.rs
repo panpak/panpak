@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `panpak gc`: what no record reaches is taken out of the store. PANPAK-FORMAT.md section 6.8.
 //!
-//! Liveness comes from the records, never from counts: the records that `current`, `previous` or `pending` of an app name are alive; their roots keep the
+//! Liveness comes from the records, never from counts: the records that `current`, `previous`, `pending` or `last_good` of an app name are alive; their roots keep the
 //! trees and the farms (a farm lives while any record with its root lives); a blob that no tree links is dead. The order is the order of the dependencies, so
 //! that a stop in the middle leaves things that the next run finishes and never a link that names nothing: records, trees, farms, blobs, then what is only a cache.
 //! No clock decides anything about work in progress: every command that makes or changes what an app is made of holds the store lock shared for as long as it
@@ -164,10 +164,12 @@ const KNOWN_LINKS: [&str; 5] = [
     "icon.png",
 ];
 
-/// The links in the folder of an app that name a record and that this panpak does not know: a newer one keeps a version by them. An error when the folder cannot be
-/// listed whole, or a link cannot be followed. What a stop left of a link that this panpak was replacing (`<name>.tmp<pid>`) is not one.
-fn other_links(appdir: &Path, packages: &Path) -> Result<Vec<std::ffi::OsString>> {
+/// The links in the folder of an app that lead to a record and that this panpak does not know, with the record: a newer panpak keeps a version by them. A link that goes through
+/// another link is followed. An error when the folder is not there (only its name was listed: a link to a disk that is not mounted) or cannot be listed whole, or when a link
+/// cannot be followed. What a stop left of a link that this panpak was replacing (`<name>.tmp<pid>`) is not one.
+fn other_links(appdir: &Path, packages: &Path) -> Result<Vec<(std::ffi::OsString, PathBuf)>> {
     let mut out = Vec::new();
+    fs::read_dir(appdir).map_err(|e| anyhow::anyhow!("its folder cannot be read: {e}"))?;
     for name in names_in(appdir)? {
         let known = name.to_str().is_some_and(|n| {
             let base = match n.rsplit_once(".tmp") {
@@ -179,20 +181,32 @@ fn other_links(appdir: &Path, packages: &Path) -> Result<Vec<std::ffi::OsString>
         if known {
             continue;
         }
-        let path = appdir.join(&name);
         let shown = name.to_string_lossy().into_owned();
-        match fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => anyhow::bail!("the link {shown} cannot be read: {e}"),
-            Ok(m) if !m.file_type().is_symlink() => continue,
-            Ok(_) => {}
+        let lost = |why: String| {
+            anyhow::anyhow!(
+                "this Panpak does not know the link {shown} and cannot follow it: {why}"
+            )
+        };
+        let mut at = appdir.join(&name);
+        // The kernel follows 40 links; a store has no reason for more than a few.
+        for step in 0..=8 {
+            match fs::symlink_metadata(&at) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(lost(e.to_string())),
+                Ok(m) if !m.file_type().is_symlink() => break,
+                Ok(_) if step == 8 => return Err(lost("too many links".into())),
+                Ok(_) => {}
+            }
+            let to = fs::read_link(&at).map_err(|e| lost(e.to_string()))?;
+            if to.is_absolute() {
+                return Err(lost("it is absolute".into()));
+            }
+            at = panpak_core::durable::resolve_link(&at).map_err(|e| lost(e.to_string()))?;
         }
-        let t = panpak_core::durable::resolve_link(&path)
-            .map_err(|e| anyhow::anyhow!("the link {shown} cannot be read: {e}"))?;
-        if t.parent() == Some(packages) {
-            out.push(name);
-        } else if t.starts_with(packages) {
-            anyhow::bail!("the link {shown} does not name a record");
+        if at.parent() == Some(packages) {
+            out.push((name, at));
+        } else if at.starts_with(packages) {
+            return Err(lost("it does not name a record".into()));
         }
     }
     Ok(out)
@@ -366,7 +380,8 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             Vec::new()
         });
         let versions = KNOWN_LINKS.iter().filter(|l| **l != "icon.png");
-        for name in versions.map(std::ffi::OsString::from).chain(others) {
+        let versions = versions.map(|l| (std::ffi::OsString::from(l), None));
+        for (name, followed) in versions.chain(others.into_iter().map(|(n, t)| (n, Some(t)))) {
             let path = appdir.join(&name);
             let link = &*name.to_string_lossy();
             let dropped = match link {
@@ -412,15 +427,17 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                         .push((id.clone(), format!("the link {link} cannot be read: {e}")));
                     continue;
                 }
-                Ok(_) => match panpak_core::durable::resolve_link(&path) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        busy.insert(id.clone());
-                        rep.kept_whole
-                            .push((id.clone(), format!("the link {link} cannot be read: {e}")));
-                        continue;
+                Ok(_) => {
+                    match followed.map_or_else(|| panpak_core::durable::resolve_link(&path), Ok) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            busy.insert(id.clone());
+                            rep.kept_whole
+                                .push((id.clone(), format!("the link {link} cannot be read: {e}")));
+                            continue;
+                        }
                     }
-                },
+                }
             };
             // A previous or last good version whose record is gone (left by a collection of an earlier panpak) is nothing to go back to: its link goes.
             if matches!(link, "previous" | panpak_core::starts::LAST_GOOD)
@@ -487,14 +504,14 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 format!("the record {name} {why}, and its name does not say which files it has"),
             ));
         }
-        rep.kept_whole.push((
-            r.id.clone().unwrap_or_else(|| name.to_string()),
-            if no_link[i] {
-                format!("a record that no link names {why}")
-            } else {
-                format!("its record {why}")
-            },
-        ));
+        rep.kept_whole.push(if no_link[i] {
+            (name.to_string(), format!("no link names it, and it {why}"))
+        } else {
+            (
+                r.id.clone().unwrap_or_else(|| name.to_string()),
+                format!("its record {why}"),
+            )
+        });
     }
     // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything). A link goes
     // only with what it names: a record that another link keeps (a last good version that is also the previous one) keeps its link too, since the question of

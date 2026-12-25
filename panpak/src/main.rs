@@ -744,7 +744,11 @@ fn cmd_update(
     // The installed version is its record (the signed index and manifest) and its tree. It is read before the pin: of a version made with a newer Panpak only that is said, since
     // its key record may be one that this Panpak does not read.
     let current_link = appdir.join("current");
-    let current = panpak_core::durable::resolve_link(&current_link).ok();
+    let current = match panpak_core::durable::resolve_link(&current_link) {
+        Ok(p) => Some(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).context("the link to the installed version cannot be read"),
+    };
     let old = current
         .as_deref()
         .map(|p| panpak_core::record::open_installed(p, app_id))
@@ -2072,7 +2076,12 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
     // instead when it is another one that can start, and else nothing is changed (below).
     // Not readable by this panpak is not "of another key": another version must not take its place without a word.
     let mut lost = false;
-    let mut good = panpak_core::starts::last_good(appdir).filter(|g| g != &cur_t);
+    // Only a link that is not there is "no such version".
+    let mut good = match panpak_core::durable::resolve_link(&appdir.join(panpak_core::starts::LAST_GOOD)) {
+        Ok(g) => Some(g).filter(|g| g != &cur_t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => bail_code!(ErrorCode::E2000, "the link to the last version of {app_id} that worked cannot be read; nothing was changed ({e})"),
+    };
     if let Some(g) = good.clone() {
         match panpak_core::record::look(&g) {
             Look::Newer(_) => bail_code!(ErrorCode::E0002, "the last version of {app_id} that worked was made with a newer Panpak: update Panpak; nothing was changed"),
@@ -2094,6 +2103,9 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         (g, _) => g,
     };
     let instead = lost && good.is_none();
+    if lost && !instead {
+        bail_code!(ErrorCode::E2007, "the last version of {app_id} that worked is damaged, and there is no other version to go back to; nothing was changed");
+    }
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
         Some(g) => (g, appdir.join(panpak_core::starts::LAST_GOOD)),
@@ -2159,9 +2171,11 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
         // trust record has no key to compare: it does not start with any version, and the start says why.
         let key = panpak_core::trust::read_known(appdir).map_err(|e| {
-            // The key record of a version made with a newer Panpak may be one that this Panpak does not read: only the newer Panpak is said.
+            // The key record of a version made with a newer Panpak may be one that this Panpak does not read: only that is said.
             match panpak_core::record::look(&cur_t) {
-                l @ Look::Newer(_) => panpak_core::record::cannot_read(l, app_id),
+                l @ (Look::Newer(_) | Look::NotRead(_)) => {
+                    panpak_core::record::cannot_read(l, app_id)
+                }
                 _ => e,
             }
         })?;
@@ -3364,7 +3378,9 @@ fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
 /// The root and the recovery commitment that an installed app pins, from its trust record.
 fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
     let st = panpak_core::trust::read_pinned(appdir)?.context("app not installed")?;
-    st.pin().context("the trust record of the app has no key or no recovery commitment: remove the app (its data stay) and install it again")
+    st.pin().context(
+        "the trust record of the app has no key or no recovery commitment: install the app again",
+    )
 }
 
 /// What a package says about trust beside the signing key: the recovery commitment (from the first package on), a succession to carry, and an external signer.
@@ -9400,7 +9416,7 @@ fn cmd_install(
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = panpak_core::trust::read_pinned(&appdir)? {
-        ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
+        ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
         print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);

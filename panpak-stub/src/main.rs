@@ -3784,11 +3784,14 @@ fn real_main() -> Result<()> {
         let pinned = panpak_core::trust::read(&app_dir)
             .ok_or_else(|| panpak_core::trust::why_none(&app_dir))?;
         // One key, or two for the moment in which an update replaces the key (`panpak apply`): either is the pin.
-        ensure_code!(
-            pinned.roots.iter().any(|l| l.trim() == key.trim()),
-            ErrorCode::E1004,
-            "key differs from the pinned key: unauthorized update, reinstall"
-        );
+        if !pinned.roots.iter().any(|l| l.trim() == key.trim()) {
+            // A damaged file is not a package of somebody else.
+            panpak_core::trust::read_pinned(&app_dir)?;
+            bail_code!(
+                ErrorCode::E1004,
+                "key differs from the pinned key: unauthorized update, reinstall"
+            );
+        }
         // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
         // the app was installed). An app installed with --force-host is not refused for them.
         start_host_check(&man, pinned.forced_host)?;

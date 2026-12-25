@@ -264,6 +264,28 @@ def main():
         said = [out.stdout.find('that worked is damaged or missing: going back to version 2'), out.stdout.find('Back to T 2')]
         check(out.returncode == 0 and record(store, A) == second and -1 < said[0] < said[1], f'the version to go back to is {tag}: the previous one comes back, and that is said first', out.stdout + out.stderr)
 
+    work, env, store = lab('u-back-link')
+    first = record(store, A)
+    install(env, pack(work, env, A, '2', 2, 'two'))
+    good = store / 'apps' / A / 'last_good'
+    for tag, make in (('absolute', lambda: good.symlink_to(first)), ('a file', lambda: good.write_text('x'))):
+        make()
+        second = record(store, A)
+        out = run([PANPAK, 'rollback', A], env, ok=False)
+        check(out.returncode != 0 and record(store, A) == second and 'cannot be read' in out.stderr, f'the link to it cannot be read ({tag}): nothing changes', out.stdout + out.stderr)
+        good.unlink()
+    link(store, A, 'last_good', first)
+    if os.geteuid() == 0:
+        isolation.skip_part('record_unreadable: a rollback to a record that cannot be read', 'root reads it')
+    else:
+        first.chmod(0)
+        out = run([PANPAK, 'rollback', A], env, ok=False)
+        first.chmod(0o644)
+        check(out.returncode != 0 and record(store, A) == second and 'could not be read now' in out.stderr, 'the system does not give it: nothing changes', out.stdout + out.stderr)
+    truncated(first)
+    out = run([PANPAK, 'rollback', A], env, ok=False)
+    check(out.returncode != 0 and record(store, A) == second and 'is damaged, and there is no other version' in out.stderr, 'damaged, and it is the only one: nothing changes, and that is said', out.stdout + out.stderr)
+
     print('a link that this panpak does not know')
     for tag, spoil in (('readable', None), ('of a newer Panpak', newer), ('damaged', truncated)):
         work, env, store = lab('u-link')
@@ -281,6 +303,13 @@ def main():
         kept = {f'packages/{first.name}', f'trees/{root_of(first)}', f'farms/{root_of(first)}', f'captured/{root_of(first)}.toml', f'pyc/{root_of(first)}'}
         check(kept <= left, f'{tag}: the version that it names stays, with its files', kept - left)
         check(not any(root_of(second) in t for t in left), f'{tag}: a version that nothing names goes', [t for t in left if root_of(second) in t])
+    work, env, store = lab('u-link-chain')
+    first = record(store, A)
+    install(env, pack(work, env, A, '2', 2, 'two'))
+    (store / 'apps' / A / 'of-the-future').symlink_to('previous')
+    link(store, A, 'last_good', record(store, A))   # so `previous` is not kept for itself
+    run(gc, env)
+    check(any(root_of(first) in t for t in things(store)), 'one that leads to a record through another link keeps it')
     work, env, store = lab('u-link-odd')
     first = record(store, A)
     install(env, pack(work, env, A, '2', 2, 'two'))
@@ -289,7 +318,7 @@ def main():
     odd = store / 'apps' / A / 'of-the-future'
     odd.symlink_to(first)
     out = run(gc, env).stdout
-    check(things(store) == before and 'of-the-future cannot be read' in out, 'one that cannot be followed: the whole app stays', out)
+    check(things(store) == before and 'does not know the link of-the-future' in out, 'one that cannot be followed: the whole app stays', out)
     odd.unlink()
     left_by_a_stop = store / 'apps' / A / 'current.tmp999999'
     left_by_a_stop.symlink_to(f'../../packages/{first.name}')
@@ -300,11 +329,19 @@ def main():
         out = run(gc, env).stdout
         (store / 'apps' / A).chmod(0o755)
         check(things(store) == before, 'the folder of the app cannot be listed: the whole app stays', out)
+    away = work / 'a-disk'
+    (store / 'apps' / A).rename(away)
+    (store / 'apps' / A).symlink_to(work / 'not-mounted')
+    out = run(gc, env).stdout
+    check(things(store) == before and 'its folder cannot be read' in out, 'the folder of the app is a link to a disk that is not there: the whole app stays', out)
+    (store / 'apps' / A).unlink()
+    away.rename(store / 'apps' / A)
     run(gc, env)
     check(not any(root_of(first) in t for t in things(store)), 'what a stop left of a link that is known keeps nothing')
 
     print('a record that no link names')
-    for tag, spoil, stays in (('of a newer Panpak', newer, True), ('damaged', truncated, False)):
+    unread = [('not given by the system', lambda r: r.chmod(0), True)] if os.geteuid() else []
+    for tag, spoil, stays in (('of a newer Panpak', newer, True), ('damaged', truncated, False), *unread):
         work, env, store = lab('u-nolink')
         first = record(store, A)
         install(env, pack(work, env, A, '2', 2, 'two'))
@@ -369,7 +406,11 @@ def main():
             out = install(env, pkg, ok=False)
             said = f'panpak remove {A}' in out.stderr or what == 'whole'
             check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
+            check('the app that you install next can read them' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
             check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
+        if what in ('empty', 'the word root damaged', 'the key damaged', 'missing'):
+            ok, said = starts(env, A)
+            check(not ok and 'PANPAK-E1004' in said and 'the app that you install next can read them' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
         key.write_bytes(had)
     if os.geteuid() == 0:
         isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')
@@ -391,6 +432,19 @@ def main():
     said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout, run([PANPAK, 'update', A], env, ok=False).stderr, install(env, mine, ok=False).stderr]
     check(all('newer Panpak' in s and 'panpak remove' not in s for s in said), 'an app made with a newer Panpak, with a key file that this one does not read: only the newer Panpak is said', said)
     rec.write_bytes(whole)
+    if os.geteuid():
+        rec.chmod(0)
+        said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout]
+        rec.chmod(0o644)
+        check(all('its record could not be read now' in s and 'panpak remove' not in s for s in said), 'a record that the system does not give, with a key file that is not whole: no removal is asked', said)
+    key.write_bytes(had)
+    install(env, mine)
+    link(store, A, 'previous', rec)
+    whole = newer(record(store, A))
+    key.write_bytes(had.replace(b'floor=', b'floor=x'))
+    out = run([PANPAK, 'rollback', A], env, ok=False)
+    check(out.returncode != 0 and 'newer Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback of it says only the newer Panpak too', out.stdout + out.stderr)
+    record(store, A).write_bytes(whole)
     key.write_bytes(had)
 
     print('the way out: removed by the person, installed again, with its data')
@@ -452,6 +506,8 @@ def main():
                 if s.connect_ex(('127.0.0.1', port)) == 0:
                     break
             time.sleep(0.1)
+        else:
+            sys.exit('the server of the test did not start')
         repair = [PANPAK, 'repair', '--allow-insecure-http', A]   # the flag only for the server of the test
         for tag, offered in (('the installed version', one), ('a later version', two)):
             shutil.copy2(offered, served / 'remote.panpak')

@@ -462,7 +462,10 @@ pub fn why_none(appdir: &Path) -> anyhow::Error {
     let path = appdir.join(FILE);
     match read_known(appdir) {
         Err(e) => e,
-        Ok(None) => anyhow::anyhow!("no record of the author's key: install the app with `panpak install`; if `panpak list` shows it, remove it first with `panpak remove`, {REMOVE_AND_TRUST_AGAIN}"),
+        Ok(None) => crate::coded(
+            crate::ErrorCode::E1004,
+            format!("no record of the author's key: install the app with `panpak install`; if `panpak list` shows it, remove it first with `panpak remove`, {REMOVE_AND_TRUST_AGAIN}"),
+        ),
         Ok(Some(_)) => not_given(&path, &std::io::Error::other("it is there again: start the app again")),
     }
 }
