@@ -21,6 +21,7 @@
   own sandbox off is closed and the person is asked. The new key `permissions.inner_sandbox_else` says which rule an app follows; an older Panpak refuses such a package and asks to be updated.
 - **`panpak install-runtime` refuses a release of Panpak older than the installed one** (`PANPAK-E4001`), says both versions and installs nothing of it. An older release has a good signature too, so whoever
   serves the files could bring back a corrected fault. `--allow-downgrade` installs it.
+- The DwarFS reader of `panpak convert` no longer goes past the lowest field id that a made-up image can give (found by the fuzz; a shipped build was not affected).
 - `lru`, used by `panpak convert` for DwarFS images, goes from 0.14 to 0.19.2 (GHSA-rhfx-m35p-ff5j, low: the unsound code was never used by Panpak). Two crates less: a second `hashbrown` and `allocator-api2`.
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
