@@ -408,10 +408,47 @@ def main():
             check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
             check('the app that you install next can read them' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
             check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
-        if what in ('empty', 'the word root damaged', 'the key damaged', 'missing'):
+        if what != 'whole':
             ok, said = starts(env, A)
             check(not ok and 'PANPAK-E1004' in said and 'the app that you install next can read them' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
         key.write_bytes(had)
+    print('a key file of a newer Panpak, or with a key of a type that this one does not know')
+    line = had.index(b'format=1\n')
+    of_the_future = {
+        'a higher format': had.replace(b'format=1\n', b'format=2\n'),
+        'a higher format, with lines of its own': b'format=7\n[keys]\nroot = "ed448:AbC"\n',
+        'a higher format, cut': had[:line] + b'format=2\nroo',
+        'a key of another type': had[:root - len(b'ed25519:')] + b'ml-dsa-65:' + had[root:],
+        'a commitment of another type': had.replace(b'recovery=blake3:', b'recovery=sha3-256:'),
+    }
+    for what, now in of_the_future.items():
+        key.write_bytes(now)
+        ok, started = starts(env, A)
+        said = {
+            'the start': started, 'list': run([PANPAK, 'list'], env).stdout, 'doctor': run([PANPAK, 'doctor'], env, ok=False).stdout,
+            'update': run([PANPAK, 'update', A], env, ok=False).stderr,
+            'install': install(env, mine, ok=False).stderr, 'install of another key': install(env, other, ok=False).stderr,
+        }
+        wrong = {n: s for n, s in said.items() if 'update Panpak' not in s or 'panpak remove' in s}
+        check(not ok and not wrong, f'{what}: the app does not start, and everything says to update Panpak and never to remove the app', wrong or started)
+        run(gc, env)
+        check(key.read_bytes() == now and record(store, A) == rec and rec.exists(), f'{what}: the file and the app are as they were')
+    key.write_bytes(had.replace(b'format=1\n', b''))
+    ok, said = starts(env, A)
+    check(ok and "author's key" not in run([PANPAK, 'list'], env).stdout, 'a file from before the number of the format: the app starts', said)
+
+    print('a key file that is whole but not the one of the installed version')
+    text = had.decode()
+    foreign = Ed25519PrivateKey.from_private_bytes(bytes([42]) * 32).public_key().public_bytes_raw().hex()
+    for what, now, can_start in (('another key', re.sub('root=ed25519:.*', f'root=ed25519:{foreign}', text), False),
+                                 ('another commitment', re.sub('recovery=blake3:.*', 'recovery=blake3:' + 'ab' * 32, text), True)):
+        key.write_text(now)
+        said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout]
+        check(all('is not the one of the installed version' in s and f'panpak remove {A}' in s for s in said), f'{what}: list and doctor say it', said)
+        check(starts(env, A)[0] == can_start, f'{what}: the app {"starts" if can_start else "does not start"}, as before')
+    key.write_bytes(had)
+    check('is not the one of' not in run([PANPAK, 'list'], env).stdout + run([PANPAK, 'doctor'], env, ok=False).stdout, 'the right one: nothing is said')
+
     if os.geteuid() == 0:
         isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')
     else:
@@ -445,6 +482,10 @@ def main():
     out = run([PANPAK, 'rollback', A], env, ok=False)
     check(out.returncode != 0 and 'newer Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback of it says only the newer Panpak too', out.stdout + out.stderr)
     record(store, A).write_bytes(whole)
+    here = record(store, A)
+    key.write_bytes(had.replace(b'format=1\n', b'format=2\n'))
+    out = run([PANPAK, 'rollback', A], env, ok=False)
+    check(out.returncode != 0 and record(store, A) == here and 'update Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback with a key file of a newer Panpak: nothing changes', out.stdout + out.stderr)
     key.write_bytes(had)
 
     print('the way out: removed by the person, installed again, with its data')

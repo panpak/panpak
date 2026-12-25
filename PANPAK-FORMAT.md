@@ -1030,6 +1030,14 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    domain does not confirm it; when it does, the name of the domain is the main text and the key MAY be left to the details.
 2. The client keeps the confirmed root and the recovery commitment in `apps/<id>/trust` (§6), with where updates come from (`source`, `author`: the
    `[update].url` the author named; other values are reserved for a catalog or a distribution) and the floor and the highest revision seen.
+   - **The format of the file** is the number of its line `format=` (`1` now), the first line after the comment; a file without the line is of format 1. A client looks at it before the other lines, also in a
+     file that is not whole. The number grows only when a client of the format before would be wrong about the file; an unknown line MUST be kept and needs no new number.
+   - **A higher number, or a key or a commitment of a type that the client does not know**, is of a newer Panpak (`PANPAK-E0002`), not damaged. A type is unknown when the text is well written, `<type>:<value>`: the
+     type is a lowercase letter and up to 31 more lowercase letters, digits or `-`, the value is visible ASCII and not empty. A key that starts with `ed25519:` and is not 64 lowercase hex characters is damaged. The
+     client MUST say to update Panpak, MUST NOT change the file and MUST NOT ask for a removal. The same holds for a key or a commitment in the `[trust]` of a package, before its signature is checked.
+   - **A start** reads the file once, whole, before anything of the app is prepared. When it is missing, damaged or of a newer Panpak the app MUST NOT start and the reason MUST be said: it may hold a rule of safety that
+     the client cannot read, and its floor (§3.1.10) MUST NOT count as 0.
+   - `list` and `doctor` compare the key and the commitment with the signed `[trust]` of the installed version, and say when they are not the same (while a key is replaced, only the key).
 3. Updates MUST have the pinned root and the pinned commitment, or a chain that leads to them (rule 4). The client shows where updates come from
    (the host of `[update].url`, or that the app does not update itself) when it installs, and in `list` and `doctor`.
 4. **The chain.** A package signed by a new root carries `[trust].chain`. The client takes the steps that start from its pin (the ones before are history and are
@@ -1291,7 +1299,7 @@ Reference-implementation layout (paths under
   apps/<id>/previous -> ...   # a record again, for rollback
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, and reserved hold, confirmed (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, and reserved hold, confirmed (§3.2)
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)

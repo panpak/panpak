@@ -73,6 +73,8 @@ To rotate the update key, sign with the new key and add
 `--rotate-from-file <old-key-file>` (same permission rules as
 `--secret-file`).
 
+A package that is made again replaces the one before only when it is complete, so there has to be room for the old one and the new one together.
+
 `panpak pack` chunks (FastCDC 16K/64K/256K), compresses (zstd level 19 on all the cores; `--level 1` to `22` says another one),
 dedups by BLAKE3 hash, signs `manifest || root_hash` and appends
 index + manifest + 80-byte footer to the stub.

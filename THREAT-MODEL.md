@@ -68,6 +68,10 @@ The local store (`~/.local/share/panpak`) is considered **trusted**
 - **TOFU + pin**: the key is self-signed (proves no identity); at the
   first `install` the fingerprint is shown and pinned, then enforced
   at every start (key change = refusal, tested).
+  The record of the pin is read whole at the start: one that is damaged, or
+  written by a newer Panpak, stops the app, and never counts as an app
+  without a floor (protected mode). A program of the user outside Panpak can
+  still write that file (tested: `tests/record_unreadable.py`).
 - **Fail-closed ABI**: missing libs or incoherent B-world = error with
   a message, never a silently wrong lib (4-distro matrix).
 - **Explicit file open** (`panpak open <app> <file>`, double click):

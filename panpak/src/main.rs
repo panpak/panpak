@@ -9401,9 +9401,10 @@ fn cmd_install(
 
     // What the package needs of the system (`[host]`): refused here, with what is needed, what is there and what to do, unless `--force-host`.
     let appdir = store.join("apps").join(&man.app.id);
+    let pinned_before = panpak_core::trust::read_pinned(&appdir)?;
     let host_forced = check_host(
         &man,
-        allow.force_host || panpak_core::trust::read(&appdir).is_some_and(|t| t.forced_host),
+        allow.force_host || pinned_before.as_ref().is_some_and(|t| t.forced_host),
     )?;
     fs::create_dir_all(&appdir)?;
     let revision_before = installed_record
@@ -9418,7 +9419,7 @@ fn cmd_install(
     let mut accepted = false;
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
-    if let Some(have) = panpak_core::trust::read_pinned(&appdir)? {
+    if let Some(have) = pinned_before {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
         print_isolation(&man, x11);
@@ -10179,7 +10180,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         let found = panpak_core::record::look(&rec);
         // A version of a newer Panpak may have a key record that this one does not read, and one that could not be read now may be such a version: only that is said.
         if !matches!(found, Look::Newer(_) | Look::NotRead(_)) {
-            if let Some(why) = remove::key_problem(&appdir, &id) {
+            let installed = match &found {
+                Look::Readable(o) => o.manifest.trust.as_ref(),
+                _ => None,
+            };
+            if let Some(why) = remove::key_problem(&appdir, &id, installed) {
                 line(false, &format!("{id}: {why}"));
             }
         }

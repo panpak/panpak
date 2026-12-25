@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The key record of an installed app says its format, and the start reads it whole.** The file `trust` has a line `format=1` (a file without it is of format 1, so nothing has to be migrated). A higher number, or a key of a type that this Panpak does not know, means "update Panpak"
+  (`PANPAK-E0002`): the app does not start until then, the file is not changed, and no command asks to remove the app. A start with a damaged record stops and says so: before, a damaged floor counted as no floor and the app started outside protected mode. `list` and
+  `doctor` also say when the record is whole but is not the one of the installed version.
 - **A conversion that is stopped leaves nothing behind.** Ctrl+C, the end of the session, a kill or a power cut during `panpak convert`, `pack` or `build` left a package cut in the middle under its final name, in the place of the one that was there, and `convert` left its
   work folder in the cache, some gigabytes for a large app. A package now gets its name only when it is complete and on the disk. The work folder goes at a Ctrl+C; after a kill or a power cut the next conversion, the collection after an update or a removal, or `panpak gc` removes it. An earlier package is replaced and not written over: a hard link to it keeps the old bytes, and there has to be room for both. Folders that an earlier Panpak
   left are named by `panpak gc` and not touched: nothing says whether a conversion still uses them.
