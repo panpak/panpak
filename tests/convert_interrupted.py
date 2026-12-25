@@ -202,7 +202,8 @@ def main():
         r = run('pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--recovery', recovery, '-o', p1)
         assert r.returncode == 0, r.stderr
         data = tree / 'usr/data1'
-        data.write_bytes(data.read_bytes()[:-5] + b'other')
+        was = data.read_bytes()
+        data.write_bytes(was[:100_000] + b'other' + was[100_005:])   # not at the end: a last chunk under 4 KiB gets no patch
 
         def pack(seconds):
             signer = f'{sys.executable} {tmp}/signer.py {asked} {seconds}'
