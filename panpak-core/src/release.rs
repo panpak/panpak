@@ -139,8 +139,7 @@ fn below_floor(revision: u64, floor: u64) -> anyhow::Error {
 
 /// The floor alone, for a package that enters where the installed release cannot be read.
 pub fn check_floor(appdir: &std::path::Path, cand: &Release) -> Result<()> {
-    let floor = crate::trust::read_known(appdir)?
-        .map_or(0, |s| crate::owners::effective(s.floor, s.waived_floor));
+    let floor = crate::trust::read_known(appdir)?.map_or(0, |s| s.floor_in_force());
     if cand.revision < floor {
         return Err(below_floor(cand.revision, floor));
     }
@@ -314,7 +313,7 @@ fn check_history_hash(bytes: &[u8], want: &str) -> Result<()> {
 /// any release of the app whose signature was verified here (an install, an update that was refused too, an apply). 0 when the person set this floor aside
 /// (`panpak allow-unsafe-versions`); a higher one holds again.
 pub fn seen_floor(appdir: &std::path::Path) -> u64 {
-    crate::trust::read(appdir).map_or(0, |s| crate::owners::effective(s.floor, s.waived_floor))
+    crate::trust::read(appdir).map_or(0, |s| s.floor_in_force())
 }
 
 /// `floor`, which the installed version carries, unless the person set it aside.
@@ -382,7 +381,10 @@ pub const PROTECTED_MARK: &str = "protected";
 pub fn sync_protected(appdir: &std::path::Path, installed_revision: u64) -> Result<bool> {
     let path = appdir.join(PROTECTED_MARK);
     let had = std::fs::symlink_metadata(&path).is_ok();
-    match protected_floor(appdir, installed_revision) {
+    // A trust record that cannot be read leaves the mark as it is: it is not a floor of 0.
+    let floor = crate::trust::read_known(appdir)?.map_or(0, |s| s.floor_in_force());
+    let floor = below(installed_revision, floor);
+    match floor {
         Some(floor) => crate::durable::write_file(&path, format!("{floor}\n").as_bytes(), 0o644)?,
         None => {
             if let Err(e) = std::fs::remove_file(&path) {
@@ -392,7 +394,7 @@ pub fn sync_protected(appdir: &std::path::Path, installed_revision: u64) -> Resu
             }
         }
     }
-    Ok(had != protected_floor(appdir, installed_revision).is_some())
+    Ok(had != floor.is_some())
 }
 
 /// Whether the mark is there (a regular file of the app folder).
@@ -411,7 +413,11 @@ pub const INTERNET_BACK_ON: &str = "protected-net";
 /// The floor that puts the installed version in protected mode: the highest floor seen for the app, when the installed revision is below it.
 /// Nothing is read but the one small file; an app that never saw a floor above its own revision is not in protected mode.
 pub fn protected_floor(appdir: &std::path::Path, installed_revision: u64) -> Option<u64> {
-    let floor = seen_floor(appdir);
+    below(installed_revision, seen_floor(appdir))
+}
+
+/// The rule of protected mode: `floor`, when the installed revision is below it.
+pub fn below(installed_revision: u64, floor: u64) -> Option<u64> {
     (installed_revision < floor).then_some(floor)
 }
 
@@ -765,8 +771,12 @@ mod tests {
         assert!(seen_floor(&d) == 0 && check_floor(&d, &rel(3, "stable")).is_ok());
         note_floor(&d, 10).unwrap();
         assert!(check_floor(&d, &rel(9, "stable")).is_err());
+        // A record that is not whole does not take the mark of protected mode away.
+        assert!(sync_protected(&d, 1).unwrap());
         std::fs::write(d.join(crate::trust::FILE), "floor=junk\n").unwrap();
         assert_eq!(seen_floor(&d), 0);
+        assert!(sync_protected(&d, 1).is_err());
+        assert!(is_marked_protected(&d));
         let _ = std::fs::remove_dir_all(&d);
     }
 

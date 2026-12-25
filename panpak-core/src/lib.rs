@@ -2328,9 +2328,30 @@ pub fn encode_index(chunks: &[Chunk], entries: &[Entry]) -> Vec<u8> {
     out
 }
 
+/// A text of the form `<type>:<value>` that is well written and of a type that this panpak does not know (PANPAK-FORMAT.md §3.2): a newer panpak made it. The
+/// type is a lowercase letter and up to 31 more lowercase letters, digits or `-`; the value is visible ASCII. Anything else is a damaged text, not a newer one.
+fn of_a_newer_type(s: &str, known: &str) -> bool {
+    let Some((ty, value)) = s.split_once(':') else {
+        return false;
+    };
+    ty != known
+        && ty.len() <= 32
+        && ty.starts_with(|c: char| c.is_ascii_lowercase())
+        && ty
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !value.is_empty()
+        && value.bytes().all(|b| b.is_ascii_graphic())
+}
+
 /// Strict public-key parsing (spec §3.2): exact prefix
-/// lowercase `ed25519:`, then exactly 64 [0-9a-f] characters.
+/// lowercase `ed25519:`, then exactly 64 [0-9a-f] characters. A key of a type that this panpak does not know is `PANPAK-E0002`.
 pub fn parse_pubkey(s: &str) -> Result<ed25519_dalek::VerifyingKey> {
+    if of_a_newer_type(s, "ed25519") {
+        return Err(newer_than_this(
+            "a key is of a type that this panpak does not know".into(),
+        ));
+    }
     let hexs = s
         .strip_prefix("ed25519:")
         .context("key without `ed25519:` prefix")?;

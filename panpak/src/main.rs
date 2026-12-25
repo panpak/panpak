@@ -23,6 +23,7 @@ mod helper_install;
 mod icons;
 mod image;
 mod json;
+mod outfile;
 mod phrase;
 mod protected;
 mod ranges;
@@ -4230,7 +4231,13 @@ fn cmd_pack(
         None => PathBuf::from(format!("{}.panpak", man.app.id)),
     };
 
-    let mut fout = File::create(&out_path).context("create output")?;
+    if prev_files.is_some() {
+        outfile::check_name(&patches_file_of(&out_path)).context(
+            "the name of the patches file, which is the one of the package and `.patches`",
+        )?;
+    }
+    // It gets its name when it is whole: a stop leaves nothing, and the package that was there before stays.
+    let mut fout = outfile::OutFile::create(&out_path).context("create output")?;
     let stub_bytes = fs::read(stub).context("read stub")?;
     // The stub is part of the signed data ([runtime].stub_hash): anyone
     // replacing the stub invalidates the signature (verified at every use).
@@ -4307,13 +4314,10 @@ fn cmd_pack(
 
     // The patches go to the file beside the package; the file is there only when a patch is.
     let patches_path = patches_file_of(&out_path);
-    let made_patches = match &prev_files {
+    let (n_patches, patch_bytes, patches) = match &prev_files {
         Some(prev) => make_patches(&mut payload, &chunks, prev, &patches_path)?,
-        None => (0, 0),
+        None => (0, 0, None),
     };
-    if made_patches.0 == 0 {
-        let _ = fs::remove_file(&patches_path);
-    }
     let entries: Vec<Entry> = payload.into_iter().map(|p| p.entry).collect();
     let raw_index = encode_index(&chunks, &entries);
     let comp_index = comp.encode_one(&raw_index)?;
@@ -4365,12 +4369,13 @@ fn cmd_pack(
         root,
     };
     fout.write_all(&encode_footer(&ft))?;
-    fout.flush()?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755))?;
+    // The package, then its patches: each names what it is made of by its hash, so a stop between the two leaves patches that a client does not use.
+    fout.finish(Some(0o755))?;
+    match patches {
+        Some(f) => f.finish(None)?,
+        None => {
+            let _ = fs::remove_file(&patches_path);
+        }
     }
     println!(
         "pack: {} references, {} unique chunks, {} entries, root={}",
@@ -4379,11 +4384,11 @@ fn cmd_pack(
         entries.len(),
         panpak_core::hex(&root)
     );
-    if made_patches.0 > 0 {
+    if n_patches > 0 {
         println!(
             "pack: {} patches from the earlier release, {} bytes, in {}",
-            made_patches.0,
-            made_patches.1,
+            n_patches,
+            patch_bytes,
             patches_path.display()
         );
     }
@@ -4419,7 +4424,7 @@ fn make_patches(
     chunks: &[Chunk],
     prev: &PrevFiles,
     path: &Path,
-) -> Result<(usize, u64)> {
+) -> Result<(usize, u64, Option<outfile::OutFile>)> {
     use panpak_core::patch;
     use std::sync::{Condvar, Mutex};
     struct Job {
@@ -4493,7 +4498,7 @@ fn make_patches(
         });
     }
     if jobs.is_empty() {
-        return Ok((0, 0));
+        return Ok((0, 0, None));
     }
     // The memory that the work may use: what is free, less a margin; with no figure, a share per core.
     let cores = std::thread::available_parallelism()
@@ -4568,7 +4573,7 @@ fn make_patches(
         return Err(e);
     }
     let made = made.into_inner().unwrap_or_default();
-    let mut out: Option<File> = None;
+    let mut out: Option<outfile::OutFile> = None;
     let (mut n, mut off) = (0usize, 0u64);
     for (job, m) in jobs.iter().zip(made) {
         let Some((bytes, base)) = m else { continue };
@@ -4578,8 +4583,7 @@ fn make_patches(
         }
         let f = match &mut out {
             Some(f) => f,
-            None => out
-                .insert(File::create(path).with_context(|| format!("create {}", path.display()))?),
+            None => out.insert(outfile::OutFile::create(path)?),
         };
         f.write_all(&bytes)?;
         payload[job.at].entry.info.patch = Some(patch::PatchRef {
@@ -4591,10 +4595,7 @@ fn make_patches(
         off += bytes.len() as u64;
         n += 1;
     }
-    if let Some(f) = &mut out {
-        f.flush()?;
-    }
-    Ok((n, off))
+    Ok((n, off, out))
 }
 
 /// `panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery blake3:<hash>] -o <out>`: the same files under another
@@ -5497,14 +5498,16 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut img = image::Image::open(src, &image_kind)?;
     let nodes = img.nodes()?;
 
-    // The tree is a private folder (mkdtemp, 0700) that goes away with `tmp`, on every way out. Everything written below it goes
+    // The tree is a private folder (mkdtemp, 0700) that goes away with `tmp`, on every way out (outfile.rs). Everything written below it goes
     // through folder descriptors that never follow a link (treewriter.rs): the AppImage is untrusted input.
     // The index says how many entries there are, how large the files are and how deep the paths go: it is checked before a folder is made. Then the work folder is on disk (the cache of the
     // user), never the temporary folder, which is often in memory.
     // Every path of the AppImage, and whether it is a link: a relative interpreter is checked against them while the files are written (below).
     let paths = check_image_index(&mut img, &nodes)?;
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "convert")?;
-    let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
+    // What a conversion that was killed left behind goes first; this one is held until its process ends, however it ends.
+    outfile::HeldDir::abandoned(&work, false);
+    let tmp = outfile::HeldDir::new_in(&work)?;
     let tree = tmp.path().to_path_buf();
     let mut tw = treewriter::TreeWriter::new(&tree)?;
     let mut dropped_links: Vec<(PathBuf, String)> = Vec::new();
@@ -9554,9 +9557,10 @@ fn cmd_install(
 
     // What the package needs of the system (`[host]`): refused here, with what is needed, what is there and what to do, unless `--force-host`.
     let appdir = store.join("apps").join(&man.app.id);
+    let pinned_before = panpak_core::trust::read_pinned(&appdir)?;
     let host_forced = check_host(
         &man,
-        allow.force_host || panpak_core::trust::read(&appdir).is_some_and(|t| t.forced_host),
+        allow.force_host || pinned_before.as_ref().is_some_and(|t| t.forced_host),
     )?;
     fs::create_dir_all(&appdir)?;
     let revision_before = installed_record
@@ -9593,7 +9597,7 @@ fn cmd_install(
     };
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
-    if let Some(have) = panpak_core::trust::read_pinned(&appdir)? {
+    if let Some(have) = pinned_before {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
         print_isolation(&man, x11);
@@ -10416,7 +10420,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         let found = panpak_core::record::look(&rec);
         // A version of a newer Panpak may have a key record that this one does not read, and one that could not be read now may be such a version: only that is said.
         if !matches!(found, Look::Newer(_) | Look::NotRead(_)) {
-            if let Some(why) = remove::key_problem(&appdir, &id) {
+            let installed = match &found {
+                Look::Readable(o) => o.manifest.trust.as_ref(),
+                _ => None,
+            };
+            if let Some(why) = remove::key_problem(&appdir, &id, installed) {
                 line(false, &format!("{id}: {why}"));
             }
         }
@@ -11640,6 +11648,8 @@ fn main() {
         std::process::exit(floorcheck::main(&args));
     }
     let done = real_main();
+    // Ended by a signal: what the command was writing is being taken away, and its error is not one to print.
+    outfile::interrupt::wait_if_asked();
     // Whatever the command changed of the key or of the floor of an app is written beside its data too, and an app from before these files gets its own. Apart from
     // the result of the command, which it never changes.
     if may_update_store(&std::env::args().collect::<Vec<_>>()) {

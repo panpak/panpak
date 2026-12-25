@@ -12,6 +12,12 @@
   clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
+- **The key record of an installed app says its format, and the start reads it whole.** The file `trust` has a line `format=1` (a file without it is of format 1, so nothing has to be migrated). A higher number, or a key of a type that this Panpak does not know, means "update Panpak"
+  (`PANPAK-E0002`): the app does not start until then, the file is not changed, and no command asks to remove the app. A start with a damaged record stops and says so: before, a damaged floor counted as no floor and the app started outside protected mode. The floor also holds
+  when the runtime is given the path of a record instead of the installed app. `list` and `doctor` say when the record names another key than the one of the installed version. Builds from before this change do not know the line and would write over a file of a later format.
+- **A conversion that is stopped leaves nothing behind.** Ctrl+C, the end of the session, a kill or a power cut during `panpak convert`, `pack` or `build` left a package cut in the middle under its final name, in the place of the one that was there, and `convert` left its
+  work folder in the cache, some gigabytes for a large app. A package now gets its name only when it is complete and on the disk. The work folder goes at a Ctrl+C; after a kill or a power cut the next conversion, the collection after an update or a removal, or `panpak gc` removes it. An earlier package is replaced and not written over: a hard link to it keeps the old bytes, and there has to be room for both. Folders that an earlier Panpak
+  left are named by `panpak gc` and not touched: nothing says whether a conversion still uses them.
 - **A damaged key record is no longer a first install.** When the file that keeps the key of the author of an installed app (`trust`) was damaged or missing, a package signed with another key could take the place of the app. It is now refused (`PANPAK-E1004`)
   and nothing changes; `list` and `doctor` say it. The way out is a choice of the person: `panpak remove`, then a new install from a trusted source (the data stay, and the app installed next can read them). A file that cannot be read now, or the one of an app made
   with a newer Panpak, never asks for a removal, also at a start and in `panpak update`.
@@ -25,6 +31,7 @@
   own sandbox off is closed and the person is asked. The new key `permissions.inner_sandbox_else` says which rule an app follows; an older Panpak refuses such a package and asks to be updated.
 - **`panpak install-runtime` refuses a release of Panpak older than the installed one** (`PANPAK-E4001`), says both versions and installs nothing of it. An older release has a good signature too, so whoever
   serves the files could bring back a corrected fault. `--allow-downgrade` installs it.
+- The DwarFS reader of `panpak convert` no longer goes past the lowest field id that a made-up image can give (found by the fuzz; a shipped build was not affected).
 - `lru`, used by `panpak convert` for DwarFS images, goes from 0.14 to 0.19.2 (GHSA-rhfx-m35p-ff5j, low: the unsound code was never used by Panpak). Two crates less: a second `hashbrown` and `allocator-api2`.
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.

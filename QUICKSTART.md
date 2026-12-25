@@ -73,6 +73,8 @@ To rotate the update key, sign with the new key and add
 `--rotate-from-file <old-key-file>` (same permission rules as
 `--secret-file`).
 
+A package that is made again replaces the one before only when it is complete, so there has to be room for the old one and the new one together.
+
 `panpak pack` chunks (FastCDC 16K/64K/256K), compresses (zstd level 19 on all the cores; `--level 1` to `22` says another one),
 dedups by BLAKE3 hash, signs `manifest || root_hash` and appends
 index + manifest + 80-byte footer to the stub.
@@ -164,7 +166,7 @@ panpak update --all                # every installed app; a version with new per
 panpak rollback org.example.app    # back to the previous version (the one before the last update or install)
 panpak repair org.example.app      # the files right again, from the update URL or from `--from <package>`
 panpak verify org.example.app      # reads every file against the signed index now; changes nothing
-panpak gc                          # takes out of the store what no installed version reaches (`--dry-run` shows it)
+panpak gc                          # takes out of the store what no installed version reaches, and what stopped conversions left (`--dry-run` shows it)
 panpak sbom pkg.panpak             # the SBOM (CycloneDX 1.6): the way to give a package to a scanner of dependencies
 panpak sbom --export pkg.panpak    # the same, completed with the name, id and version, a serial number and the time
 ```

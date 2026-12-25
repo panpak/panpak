@@ -216,7 +216,8 @@ impl<'de> de::MapAccess<'de> for StructDeserializer<'_, 'de> {
         self.value_type = Tag::try_from(b & 0xF)?;
 
         // Map range 1.. to 0.. for serde.
-        let field_id = (self.field_id - 1) as u64;
+        // Panpak: in 64 bits, since the image can give the lowest field id of 16 bits (such an id is of no field).
+        let field_id = (i64::from(self.field_id) - 1) as u64;
         seed.deserialize(de::value::U64Deserializer::new(field_id))
             .map(Some)
     }

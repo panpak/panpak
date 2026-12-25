@@ -1,0 +1,20 @@
+Subject: The lowest field id does not overflow
+
+Found by the fuzz target fuzz_dwarfs of Panpak: the schema in the image can give the field id -32768, and the step to the ids that serde
+counts from 0 went below 16 bits. A build with checks stopped there; a build without them took the id 32767, which no struct has. The step
+is made in 64 bits.
+Not reported upstream yet.
+
+---
+--- a/src/metadata/de_thrift.rs
++++ b/src/metadata/de_thrift.rs
+@@ -216,7 +216,8 @@ impl<'de> de::MapAccess<'de> for StructDeserializer<'_, 'de> {
+         self.value_type = Tag::try_from(b & 0xF)?;
+ 
+         // Map range 1.. to 0.. for serde.
+-        let field_id = (self.field_id - 1) as u64;
++        // Panpak: in 64 bits, since the image can give the lowest field id of 16 bits (such an id is of no field).
++        let field_id = (i64::from(self.field_id) - 1) as u64;
+         seed.deserialize(de::value::U64Deserializer::new(field_id))
+             .map(Some)
+     }

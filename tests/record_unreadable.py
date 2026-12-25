@@ -39,7 +39,7 @@ def check(ok, what, detail=''):
         LEFT.append(f'{what}: {str(detail).strip()[:600]}')
 
 
-def pack(work, env, app_id, version, revision, body='payload', previous=None, secret=41, url=None):
+def pack(work, env, app_id, version, revision, body='payload', previous=None, secret=41, url=None, permissions=''):
     tree = work / f'tree-{app_id}-{version}-{secret}'
     key, public = work / f'secret-{secret}.key', Ed25519PrivateKey.from_private_bytes(bytes([secret]) * 32).public_key().public_bytes_raw().hex()
     key.write_text((bytes([secret]) * 32).hex() + '\n')
@@ -48,7 +48,7 @@ def pack(work, env, app_id, version, revision, body='payload', previous=None, se
     (tree / 'hello').write_text(f'#!/bin/sh\necho "{body}"\n')
     (tree / 'hello').chmod(0o755)
     (tree / 'data.bin').write_bytes((body.encode() + bytes(range(256))) * 700)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{public}"\n' + (f'url="{url}"\n' if url else '') + f'[release]\nrevision={revision}\n')
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{public}"\n' + (f'url="{url}"\n' if url else '') + f'[release]\nrevision={revision}\n{permissions}')
     out = work / f'{app_id}-{version}-{secret}.panpak'
     run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, *(['--previous', previous] if previous else []), '-o', out], env)
     return out
@@ -391,6 +391,7 @@ def main():
         'the key damaged': had[:root] + b'zz' + had[root + 2:],
         'the recovery commitment damaged': had.replace(b'recovery=blake3:', b'recovery=blake3:x'),
         'the floor damaged': had.replace(b'floor=', b'floor=x'),
+        'a second floor, damaged': had + b'floor=x\n',
         'not text': had + b'\xff\n',
         'other text': b'this is another file\n',
         'missing': None,
@@ -408,10 +409,63 @@ def main():
             check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
             check('the app that you install next can read them' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
             check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
-        if what in ('empty', 'the word root damaged', 'the key damaged', 'missing'):
+        if what != 'whole':
             ok, said = starts(env, A)
             check(not ok and 'PANPAK-E1004' in said and 'the app that you install next can read them' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
         key.write_bytes(had)
+    print('a key file of a newer Panpak, or with a key of a type that this one does not know')
+    line = had.index(b'format=1\n')
+    of_the_future = {
+        'a higher format': had.replace(b'format=1\n', b'format=2\n'),
+        'a higher format, with lines of its own': b'format=7\n[keys]\nroot = "ed448:AbC"\n',
+        'a higher format, cut': had[:line] + b'format=2\nroo',
+        'a key of another type': had[:root - len(b'ed25519:')] + b'ml-dsa-65:' + had[root:],
+        'a commitment of another type': had.replace(b'recovery=blake3:', b'recovery=sha3-256:'),
+    }
+    for what, now in of_the_future.items():
+        key.write_bytes(now)
+        ok, started = starts(env, A)
+        said = {
+            'the start': started, 'list': run([PANPAK, 'list'], env).stdout, 'doctor': run([PANPAK, 'doctor'], env, ok=False).stdout,
+            'update': run([PANPAK, 'update', A], env, ok=False).stderr,
+            'install': install(env, mine, ok=False).stderr, 'install of another key': install(env, other, ok=False).stderr,
+        }
+        wrong = {n: s for n, s in said.items() if 'update Panpak' not in s or 'panpak remove' in s}
+        check(not ok and not wrong, f'{what}: the app does not start, and everything says to update Panpak and never to remove the app', wrong or started)
+        run(gc, env)
+        check(key.read_bytes() == now and record(store, A) == rec and rec.exists(), f'{what}: the file and the app are as they were')
+    key.write_bytes(had.replace(b'format=1\n', b''))
+    ok, said = starts(env, A)
+    check(ok and "author's key" not in run([PANPAK, 'list'], env).stdout, 'a file from before the number of the format: the app starts', said)
+
+    print('a key file that is whole but not the one of the installed version')
+    text = had.decode()
+    foreign = Ed25519PrivateKey.from_private_bytes(bytes([42]) * 32).public_key().public_bytes_raw().hex()
+    other_key = 'names another key than the one of the installed version'
+    key.write_text(re.sub('root=ed25519:.*', f'root=ed25519:{foreign}', text))
+    said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout]
+    check(all(other_key in s and f'panpak remove {A}' in s for s in said) and not starts(env, A)[0], 'another key: list and doctor say it, and the app does not start', said)
+    # Two keys while one is replaced; a commitment that the author changed after this version, as a rollback leaves it.
+    for what, now in (('two keys', re.sub('(root=ed25519:.*)', rf'\1\nroot=ed25519:{foreign}', text)), ('a later commitment', re.sub('recovery=blake3:.*', 'recovery=blake3:' + 'ab' * 32, text)), ('the right one', text)):
+        key.write_text(now)
+        said = run([PANPAK, 'list'], env).stdout + run([PANPAK, 'doctor'], env, ok=False).stdout
+        check(starts(env, A)[0] and "author's key" not in said, f'{what}: the app starts, and no removal is advised', said)
+
+    print('protected mode with a key file that cannot be read')
+    protected = [PANPAK, 'protected', '--json']
+    key.write_bytes(had.replace(b'floor=0', b'floor=9'))
+    (key.parent / 'protected').write_text('9\n')
+    check('"floor":9' in run([*protected, A], env).stdout.replace(' ', ''), 'whole: the app is in the mode', run([*protected, A], env).stdout)
+    for what, now in (('a newer format', had.replace(b'format=1\n', b'format=2\n')), ('damaged', had.replace(b'floor=0', b'floor=x'))):
+        key.write_bytes(now)
+        one, every, internet = run([*protected, A], env, ok=False), run(protected, env), run([PANPAK, 'allow-internet', '--yes', A], env, ok=False)
+        plain = run([PANPAK, 'protected', A], env, ok=False)
+        check(plain.returncode != 0 and 'not in protected mode' not in plain.stdout and f'{A}: not known' in run([PANPAK, 'protected'], env).stdout, f'{what}: nor in the plain text', plain.stdout + plain.stderr)
+        check(one.returncode != 0 and f'"unreadable":["{A}"]' in every.stdout.replace(' ', ''), f'{what}: `protected` does not say that the app is out of the mode', one.stdout + every.stdout)
+        check(internet.returncode != 0 and "author's key" in internet.stderr and (key.parent / 'protected').exists(), f'{what}: `allow-internet` says why, and changes nothing', internet.stdout + internet.stderr)
+    (key.parent / 'protected').unlink()
+    key.write_bytes(had)
+
     if os.geteuid() == 0:
         isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')
     else:
@@ -446,7 +500,42 @@ def main():
     out = run([PANPAK, 'rollback', A], env, ok=False)
     check(out.returncode != 0 and 'newer Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback of it says only the newer Panpak too', out.stdout + out.stderr)
     record(store, A).write_bytes(whole)
+    here = record(store, A)
+    key.write_bytes(had.replace(b'format=1\n', b'format=2\n'))
+    out = run([PANPAK, 'rollback', A], env, ok=False)
+    check(out.returncode != 0 and record(store, A) == here and 'update Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback with a key file of a newer Panpak: nothing changes', out.stdout + out.stderr)
     key.write_bytes(had)
+
+    print('the floor, for a start that names the record and not the app')
+    net = 'org.example.net'
+    file = pack(work, env, net, '1', 1, '$(grep -c : /proc/net/dev)', permissions='[permissions]\nnetwork = true\n')
+    install(env, file)
+    interfaces = lambda path: run([BIN / 'panpak-stub', 'run', path], env, ok=False).stdout.strip()
+    paths = [store / 'apps' / net / 'current', record(store, net)]
+    before = [interfaces(p) for p in paths]
+    trust = store / 'apps' / net / 'trust'
+    trust.write_text(trust.read_text().replace('floor=0', 'floor=2'))
+    after = [interfaces(p) for p in paths]
+    if before[0] in ('', '1'):
+        isolation.skip_part('record_unreadable: the floor of a start by the path of the record', 'no network interface to take away, or no view')
+    else:
+        check(before[0] == before[1] and after == ['1', '1'], 'protected mode holds for both: no network', [before, after])
+        # The package file by itself does not need the record to start, but a record that cannot be read is not one without a floor.
+        whole = trust.read_text().replace('floor=2', 'floor=0')
+        owner = store / 'userdata' / '.owners' / net
+        run([PANPAK, 'sync-owner', net], env, ok=False)
+        kept = owner.read_bytes()
+        alone = lambda: run([file], env, ok=False).stdout.strip()
+        trust.write_text(whole)
+        check(alone() == before[0], 'the package file by itself: the network is there', alone())
+        for what, text in [('of a newer Panpak', whole.replace('format=1', 'format=2')), ('damaged', whole.replace('floor=0', 'floor=x')),
+                           ('with two floors set aside', whole + 'waived_floor=0\nwaived_floor=9\n')]:
+            trust.write_text(text)
+            check(alone() == '1', f'the package file by itself, the record {what}: no network', alone())
+            run([PANPAK, 'gc'], env, ok=False)
+            run([PANPAK, 'sync-owner', net], env, ok=False)
+            check(trust.read_text() == text and owner.read_bytes() == kept, f'the record {what}: neither it nor what is kept beside the data changes')
+        trust.write_text(whole)
 
     print('the way out: removed by the person, installed again, with its data')
     data = store / 'userdata' / A / 'data' / 'kept'

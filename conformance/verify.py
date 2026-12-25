@@ -62,7 +62,14 @@ def zstd_decompress(data: bytes, what: str) -> bytes:
     return p.stdout
 
 
+def newer_type(text, known):
+    """A text `<type>:<value>` that is well written and of another type than `known`: a newer panpak made it (section 3.2)."""
+    return isinstance(text, str) and not text.startswith(known + ":") and re.fullmatch(r"[a-z][a-z0-9-]{0,31}:[!-~]+", text) is not None
+
+
 def ed25519_verify(vk_hex: str, msg: bytes, sig: bytes):
+    if newer_type(vk_hex, "ed25519"):
+        raise Fail("the key is of a type that this reader does not know: update panpak")
     # Key in strict "ed25519:" + 64 lowercase-hex format.
     if not vk_hex.startswith("ed25519:"):
         raise Fail("key without ed25519: prefix")
@@ -474,6 +481,8 @@ def check_trust(man):
         raise Fail("more than one root key is reserved: update panpak")
     if t.get("threshold") != 1 or isinstance(t.get("threshold"), bool):
         raise Fail("a threshold other than 1 is reserved: update panpak")
+    if newer_type(t.get("recovery"), "blake3"):
+        raise Fail("[trust].recovery is of a type that this reader does not know: update panpak")
     if not key_ok(root[0]):
         raise Fail("[trust].root is not a key")
     if not commit_ok(t.get("recovery")):
@@ -488,6 +497,8 @@ def check_trust(man):
             raise Fail("a step of [trust].chain has unknown or missing keys")
         if s["by"] not in ("root", "recovery"):
             raise Fail("a succession is signed by something this reader does not know: update panpak")
+        if newer_type(s["from"], "ed25519") or newer_type(s["to"], "ed25519") or newer_type(s["recovery"], "blake3"):
+            raise Fail("a step of [trust].chain has a key or a commitment of a type that this reader does not know: update panpak")
         if not (key_ok(s["from"]) and key_ok(s["to"]) and commit_ok(s["recovery"]) and isinstance(s["sig"], str) and re.fullmatch(r"[0-9a-f]{128}", s["sig"])):
             raise Fail("a step of [trust].chain is malformed")
     if "key" in man.get("update", {}):

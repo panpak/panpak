@@ -858,6 +858,12 @@
   ],
   "ok": false
  },
+ "invalid-trust-chain-new-key-type.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-trust-chain-too-long.panpak": {
   "err": [
    "longer than 8"
@@ -879,6 +885,18 @@
  "invalid-trust-domain-one-label.panpak": {
   "err": [
    "domain"
+  ],
+  "ok": false
+ },
+ "invalid-trust-new-key-type.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
+ "invalid-trust-new-recovery-type.panpak": {
+  "err": [
+   "update panpak"
   ],
   "ok": false
  },

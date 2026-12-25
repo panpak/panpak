@@ -155,6 +155,7 @@ struct PkgInfo {
     root: String,
     revision: u64,
     perms: Vec<panpak_core::permissions::Item>,
+    trust: Option<panpak_core::trust::Trust>,
 }
 
 /// The package, or what to tell the person when this panpak cannot read it: a package made with a newer panpak is not a damaged one.
@@ -183,6 +184,7 @@ fn read_pkg(packages: &Dir, name: &OsStr) -> std::result::Result<PkgInfo, &'stat
         root: panpak_core::hex(&ft.root),
         revision,
         perms,
+        trust: m.trust,
     })
 }
 
@@ -357,20 +359,21 @@ impl Ctx {
                 _ => None,
             });
         let mut current_pkg: Option<String> = None;
-        let mut key_trouble: Option<String> = None;
+        let mut installed_trust: Option<panpak_core::trust::Trust> = None;
         // What the folder of the app says about protected mode: the highest floor seen, and the person's choice.
         let (mut floor_seen, mut internet_back_on) = (0u64, false);
+        let mut opened = false;
         if let Some((apps, st)) = appdir {
             f.in_apps = true;
             if st.kind != Kind::Dir {
                 f.problems
                     .push("its store folder is a link or a file".into());
             } else if let Ok(d) = apps.open_dir(OsStr::new(id)) {
-                let state = read_text(&d, OsStr::new(panpak_core::trust::FILE))
-                    .map(|t| panpak_core::trust::State::parse(&t));
-                floor_seen = state.as_ref().map_or(0, |s| {
-                    panpak_core::owners::effective(s.floor, s.waived_floor)
-                });
+                opened = true;
+                let state = crate::protected::appdir_of(id)
+                    .ok()
+                    .and_then(|d| panpak_core::trust::read(&d));
+                floor_seen = state.as_ref().map_or(0, |s| s.floor_in_force());
                 if let Some(s) = &state {
                     f.updates_source = s.source.clone();
                 }
@@ -418,9 +421,6 @@ impl Ctx {
                     Ok(Some(_)) => f.problems.push("`current` is not a link".into()),
                     _ => f.problems.push("no `current` link".into()),
                 }
-                key_trouble = crate::protected::appdir_of(id)
-                    .ok()
-                    .and_then(|d| key_problem(&d, id));
             } else {
                 f.problems.push("its store folder cannot be opened".into());
             }
@@ -454,6 +454,7 @@ impl Ctx {
                             f.name = Some(i.name.clone());
                             f.version = Some(i.version.clone());
                             f.perms = Some(i.perms.clone());
+                            installed_trust = i.trust.clone();
                             f.protected = (i.revision < floor_seen).then_some(internet_back_on);
                         }
                         if !f.roots.contains(&i.root) {
@@ -472,8 +473,11 @@ impl Ctx {
             .problems
             .iter()
             .any(|p| p == UNREAD_NEWER || p == UNREAD_NOW)
+            && opened
         {
-            f.problems.extend(key_trouble);
+            let appdir = crate::protected::appdir_of(id).ok();
+            f.problems
+                .extend(appdir.and_then(|d| key_problem(&d, id, installed_trust.as_ref())));
         }
         if f.in_apps {
             match &current_pkg {
@@ -766,19 +770,56 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
     }
 }
 
-/// What `list` and `doctor` say of an installed app whose trust record is not whole, or could not be read now: only the first asks for a removal.
-pub fn key_problem(appdir: &std::path::Path, id: &str) -> Option<String> {
-    let e = panpak_core::trust::read_pinned(appdir).err()?;
-    Some(
-        if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E1004 {
-            format!("the record of its author's key is damaged or missing: remove the app with `panpak remove {id}`, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN)
-        } else {
+/// What `list` and `doctor` say of an installed app whose trust record is not whole, is not the one of the installed version (whose signed `[trust]` is `installed`, when it
+/// could be read), is of a newer panpak, or could not be read now: only the first two ask for a removal.
+pub fn key_problem(
+    appdir: &std::path::Path,
+    id: &str,
+    installed: Option<&panpak_core::trust::Trust>,
+) -> Option<String> {
+    let way_out = || {
+        format!(
+            "remove the app with `panpak remove {id}`, {}",
+            panpak_core::trust::REMOVE_AND_TRUST_AGAIN
+        )
+    };
+    let e = match panpak_core::trust::read_pinned(appdir) {
+        Ok(state) => {
+            // Looked at twice: an update may have changed the key between the reading of the version and the one of the record.
+            let same_now = || {
+                let now = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
+                let now = panpak_core::record::open_verified(&now)
+                    .ok()?
+                    .manifest
+                    .trust?;
+                let state = panpak_core::trust::read(appdir)?;
+                Some(panpak_core::trust::pins(&state, &now))
+            };
+            let other = !panpak_core::trust::pins(&state?, installed?) && same_now() == Some(false);
+            return other.then(|| {
+                format!(
+                    "the record of its author's key names another key than the one of the installed version: {}",
+                    way_out()
+                )
+            });
+        }
+        Err(e) => e,
+    };
+    Some(match panpak_core::code_of(&e, ErrorCode::E2000) {
+        ErrorCode::E1004 => format!(
+            "the record of its author's key is damaged or missing: {}",
+            way_out()
+        ),
+        ErrorCode::E0002 => {
+            "the record of its author's key was written by a newer Panpak: update Panpak".into()
+        }
+        _ => {
             let file = appdir.join(panpak_core::trust::FILE);
             let why = std::fs::read(&file).err();
             let why = why.map_or(String::new(), |e| format!(" ({}: {e})", file.display()));
             format!("the record of its author's key could not be read now{why}")
-        },
-    )
+        }
+    })
 }
 
 /// What `list` and `doctor` say of an installed app whose files are not in the store.

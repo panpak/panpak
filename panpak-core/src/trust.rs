@@ -68,6 +68,11 @@ pub fn commitment_of(vk: &VerifyingKey) -> String {
 
 /// The 32 bytes of a commitment text, which must be `blake3:` and 64 lowercase hex characters.
 pub fn parse_commitment(s: &str) -> Result<[u8; 32]> {
+    if crate::of_a_newer_type(s, "blake3") {
+        return Err(crate::newer_than_this(
+            "a recovery commitment is of a type that this panpak does not know".into(),
+        ));
+    }
     let h = s
         .strip_prefix("blake3:")
         .context("a recovery commitment starts with `blake3:`")?;
@@ -135,6 +140,20 @@ fn bad(what: &str) -> anyhow::Error {
     )
 }
 
+/// Is this error the one of a newer panpak (`PANPAK-E0002`), and not of a damaged text?
+pub(crate) fn is_newer(e: &anyhow::Error) -> bool {
+    crate::code_of(e, ErrorCode::E2000) == ErrorCode::E0002
+}
+
+/// A key or a commitment that does not read: of a newer panpak, or `bad`.
+fn newer_or_bad(e: anyhow::Error, what: &str) -> anyhow::Error {
+    if is_newer(&e) {
+        e
+    } else {
+        bad(what)
+    }
+}
+
 /// The message for a package that has no `[trust]` table: it was made before the table existed.
 pub fn require(man: &crate::Manifest) -> Result<&Trust> {
     man.trust.as_ref().ok_or_else(|| coded(ErrorCode::E0011, "this package has no [trust] table: it was made with a test version of panpak; make it again with the current panpak"))
@@ -161,9 +180,13 @@ pub fn check(man: &crate::Manifest) -> Result<()> {
         return Err(newer(&format!("this package asks for {} signatures of the root, which this panpak does not understand", t.threshold)));
     }
     crate::parse_pubkey(&t.root[0])
-        .map_err(|_| bad("root is not a key of the form ed25519:<64 hex>"))?;
-    parse_commitment(&t.recovery)
-        .map_err(|_| bad("recovery is not a commitment of the form blake3:<64 hex>"))?;
+        .map_err(|e| newer_or_bad(e, "root is not a key of the form ed25519:<64 hex>"))?;
+    parse_commitment(&t.recovery).map_err(|e| {
+        newer_or_bad(
+            e,
+            "recovery is not a commitment of the form blake3:<64 hex>",
+        )
+    })?;
     if let Some(d) = &t.domain {
         crate::ensure_code!(domain_fits_id(d, &man.app.id), ErrorCode::E0003, "[trust] domain {d:?} does not fit the app id {}: the domain, read backwards, must be the beginning of the id (example.org for org.example.app)", man.app.id);
     }
@@ -177,10 +200,12 @@ pub fn check(man: &crate::Manifest) -> Result<()> {
                 s.by
             )));
         }
-        crate::parse_pubkey(&s.from).map_err(|_| bad("a succession has a bad `from` key"))?;
-        crate::parse_pubkey(&s.to).map_err(|_| bad("a succession has a bad `to` key"))?;
+        crate::parse_pubkey(&s.from)
+            .map_err(|e| newer_or_bad(e, "a succession has a bad `from` key"))?;
+        crate::parse_pubkey(&s.to)
+            .map_err(|e| newer_or_bad(e, "a succession has a bad `to` key"))?;
         parse_commitment(&s.recovery)
-            .map_err(|_| bad("a succession has a bad recovery commitment"))?;
+            .map_err(|e| newer_or_bad(e, "a succession has a bad recovery commitment"))?;
         if s.sig.len() != 128
             || !s
                 .sig
@@ -294,6 +319,45 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
 /// The file, in the folder of the app.
 pub const FILE: &str = "trust";
 
+/// The format of the file, on its line `format=`; a file without the line is of format 1. It grows only when a reader of the format before would be wrong about
+/// the file: a line that may be ignored needs no new number, since unknown lines are kept.
+pub const FORMAT: u64 = 1;
+
+/// What the lines `format=` say: the highest number decides. A last line without its end was cut, and the number may have been longer: it counts only when it is
+/// already higher than the one of this panpak.
+#[derive(Debug, PartialEq, Eq)]
+enum FormatLine {
+    Known,
+    Newer,
+    Damaged,
+}
+
+fn format_of(bytes: &[u8]) -> FormatLine {
+    let mut found = FormatLine::Known;
+    for line in bytes.split_inclusive(|b| *b == b'\n') {
+        let whole = line.ends_with(b"\n");
+        let line = String::from_utf8_lossy(line);
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        if k.trim() != "format" {
+            continue;
+        }
+        let v = v.trim();
+        let digits = !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit());
+        match v.parse::<u64>() {
+            Ok(n) if digits && (1..=FORMAT).contains(&n) => {}
+            Ok(0) if whole => found = FormatLine::Damaged,
+            // A number too large for this reader is a higher one.
+            Ok(n) if digits && n > FORMAT => return FormatLine::Newer,
+            Err(_) if digits => return FormatLine::Newer,
+            _ if !whole => {}
+            _ => found = FormatLine::Damaged,
+        }
+    }
+    found
+}
+
 /// What the client keeps for an installed app, as `key=value` lines. One writer replaces the whole file (`durable::write_file`), so a stop leaves the old
 /// one or the new one. `root` may be on two lines for a moment while a key is replaced (the start accepts either). Unknown lines are kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -345,6 +409,8 @@ impl State {
             };
             let v = v.trim();
             match k.trim() {
+                // Looked at before the lines are read (`format_of`), and always written.
+                "format" => {}
                 "root" if !v.is_empty() => s.roots.push(v.to_string()),
                 "recovery" if !v.is_empty() => s.recovery = Some(v.to_string()),
                 "source" if !v.is_empty() => s.source = v.to_string(),
@@ -366,7 +432,7 @@ impl State {
     }
 
     pub fn render(&self) -> String {
-        let mut out = String::from("# Kept by panpak for this app. Do not edit.\n");
+        let mut out = format!("# Kept by panpak for this app. Do not edit.\nformat={FORMAT}\n");
         for r in &self.roots {
             out.push_str(&format!("root={r}\n"));
         }
@@ -402,6 +468,11 @@ impl State {
         out
     }
 
+    /// The floor that holds: 0 when the person set this one, or a higher one, aside.
+    pub fn floor_in_force(&self) -> u64 {
+        crate::owners::effective(self.floor, self.waived_floor)
+    }
+
     /// The pin: the first root and the commitment, when both are there.
     pub fn pin(&self) -> Option<Pin> {
         Some(Pin {
@@ -411,15 +482,19 @@ impl State {
     }
 }
 
-/// The state of an app, if it has a file. A file that cannot be read is no state (the app then has no pin and is not started).
+/// The state of an app, for what is only shown or can do without it: what the lines of the file say, also when the file is not whole. None for a file that cannot
+/// be read, and for one of a newer format, whose lines may mean something else. The start and every command that changes the app use `read_known`.
 pub fn read(appdir: &Path) -> Option<State> {
-    std::fs::read_to_string(appdir.join(FILE))
-        .ok()
-        .map(|t| State::parse(&t))
+    let bytes = std::fs::read(appdir.join(FILE)).ok()?;
+    if format_of(&bytes) == FormatLine::Newer {
+        return None;
+    }
+    String::from_utf8(bytes).ok().map(|t| State::parse(&t))
 }
 
 /// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no end of line at
-/// the end, no number after `floor`, `seen_revision` and `waived_floor`, a root that is not a key, a recovery commitment that is not one), is an error: never an app without a pin, or one whose floor is 0.
+/// the end, not one line `floor` and one `seen_revision` with a number, more than one `waived_floor` or one that is not a number, a root that is not a key, a recovery commitment that is not one), is an error: never an app without a pin, or one whose floor is 0.
+/// A file of a newer format, or with a key of a type that this panpak does not know, is `PANPAK-E0002`: it is looked at first, so that no removal is asked for it.
 pub fn read_known(appdir: &Path) -> Result<Option<State>> {
     let path = appdir.join(FILE);
     let bytes = match std::fs::read(&path) {
@@ -427,10 +502,19 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(not_given(&path, &e)),
     };
+    match format_of(&bytes) {
+        FormatLine::Known => {}
+        FormatLine::Newer => return Err(by_a_newer_panpak(appdir)),
+        FormatLine::Damaged => return Err(damaged(appdir)),
+    }
+    // The lines are told apart as `State::parse` does: a second one would win there over the one that was looked at here.
     let number = |text: &str, key: &str| {
-        text.lines()
-            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
-            .is_some_and(|v| v.trim().parse::<u64>().is_ok())
+        let mut values = text
+            .lines()
+            .filter_map(|l| l.trim().split_once('='))
+            .filter(|(k, _)| k.trim() == key)
+            .map(|(_, v)| v.trim().parse::<u64>());
+        matches!((values.next(), values.next()), (Some(Ok(_)), None))
     };
     match String::from_utf8(bytes) {
         // `waived_floor` may be missing: then nothing was set aside.
@@ -439,14 +523,19 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
                 && number(&t, "floor")
                 && number(&t, "seen_revision")
                 && (number(&t, "waived_floor")
-                    || !t.lines().any(|l| l.trim().starts_with("waived_floor="))) =>
+                    || !t
+                        .lines()
+                        .filter_map(|l| l.split_once('='))
+                        .any(|(k, _)| k.trim() == "waived_floor")) =>
         {
             let state = State::parse(&t);
-            let recovery = state.recovery.as_deref();
-            if state.roots.iter().all(|r| crate::parse_pubkey(r).is_ok())
-                && recovery.is_none_or(|c| parse_commitment(c).is_ok())
-            {
+            let keys = state.roots.iter().map(|r| crate::parse_pubkey(r).err());
+            let recovery = state.recovery.iter().map(|c| parse_commitment(c).err());
+            let wrong: Vec<anyhow::Error> = keys.chain(recovery).flatten().collect();
+            if wrong.is_empty() {
                 Ok(Some(state))
+            } else if wrong.iter().all(is_newer) {
+                Err(by_a_newer_panpak(appdir))
             } else {
                 Err(damaged(appdir))
             }
@@ -459,6 +548,14 @@ fn not_given(path: &Path, e: &std::io::Error) -> anyhow::Error {
     anyhow::anyhow!(
         "the record of the author's key of the app could not be read now; nothing was changed ({}: {e})",
         path.display()
+    )
+}
+
+fn by_a_newer_panpak(appdir: &Path) -> anyhow::Error {
+    let id = appdir.file_name().unwrap_or_default().to_string_lossy();
+    crate::coded(
+        crate::ErrorCode::E0002,
+        format!("the record of the author's key of {id} was written by a newer Panpak: update Panpak; nothing was changed ({})", appdir.join(FILE).display()),
     )
 }
 
@@ -487,17 +584,24 @@ pub fn read_pinned(appdir: &Path) -> Result<Option<State>> {
     }
 }
 
-/// Why an installed app cannot be started without a state (`read` gave none): the file is missing, damaged, or not given by the system now. Only the first two ask for a removal.
-pub fn why_none(appdir: &Path) -> anyhow::Error {
-    let path = appdir.join(FILE);
-    match read_known(appdir) {
-        Err(e) => e,
-        Ok(None) => crate::coded(
+/// The state of an installed app for its start: a whole file with a whole pin, or the reason why the app does not start. Only a file that is missing or damaged asks for a
+/// removal; one of a newer panpak may hold a rule of safety that this one cannot read, so it stops the start too.
+pub fn read_to_start(appdir: &Path) -> Result<State> {
+    match read_known(appdir)? {
+        Some(s) if s.pin().is_some() => Ok(s),
+        Some(_) => Err(damaged(appdir)),
+        None => Err(crate::coded(
             crate::ErrorCode::E1004,
             format!("no record of the author's key: install the app with `panpak install`; if `panpak list` shows it, remove it first with `panpak remove`, {REMOVE_AND_TRUST_AGAIN}"),
-        ),
-        Ok(Some(_)) => not_given(&path, &std::io::Error::other("it is there again: start the app again")),
+        )),
     }
+}
+
+/// Whether the key of the installed version, whose signed `[trust]` is `installed`, is one that the file pins: with another key the app does not start. The recovery
+/// commitment is not compared: after a rollback to a version from before the author changed it, the file rightly holds the later one.
+pub fn pins(state: &State, installed: &Trust) -> bool {
+    let key = installed.root.first().map(|k| k.trim());
+    state.roots.iter().any(|r| Some(r.trim()) == key)
 }
 
 /// Whether the package of `man` is signed by the key pinned in `appdir` (either of the two while a key is replaced): the rule of every start. An app with no
@@ -927,5 +1031,173 @@ mod tests {
         assert!(s.render().contains("future=1") && s.render().contains("switch_note=rev 3"));
         assert!(s.pin().is_some());
         assert!(State::parse("floor=1\n").pin().is_none());
+    }
+
+    fn code(e: anyhow::Error) -> ErrorCode {
+        crate::code_of(&e, ErrorCode::E2000)
+    }
+
+    #[test]
+    fn a_key_of_a_new_type_is_of_a_newer_panpak_and_a_badly_written_one_is_damaged() {
+        let hex = "ab".repeat(32);
+        for new in [
+            format!("ed448:{hex}"),
+            "ml-dsa-65:AbC+/=_".into(),
+            "x:1".into(),
+        ] {
+            assert_eq!(
+                code(crate::parse_pubkey(&new).unwrap_err()),
+                ErrorCode::E0002,
+                "{new}"
+            );
+            assert_eq!(
+                code(parse_commitment(&new).unwrap_err()),
+                ErrorCode::E0002,
+                "{new}"
+            );
+        }
+        for bad in [
+            String::new(),
+            format!("ed25519:{}", &hex[1..]),
+            format!("ed25519:{}zz", &hex[2..]),
+            format!("ed25519:{}", hex.to_uppercase()),
+            format!("Ed25519:{hex}"),
+            format!("ed25519{hex}"),
+            format!("9d:{hex}"),
+            format!(":{hex}"),
+            "ed448:".into(),
+            "ed448:a b".into(),
+            "ed448:\u{e8}".into(),
+            format!("{}:1", "a".repeat(33)),
+        ] {
+            let e = crate::parse_pubkey(&bad).unwrap_err();
+            assert_ne!(code(e), ErrorCode::E0002, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_package_of_a_key_of_a_new_type_asks_for_a_newer_panpak() {
+        let rec = commitment_of(&key(9).verifying_key());
+        let mut man: crate::Manifest =
+            toml::from_str("[app]\nid=\"org.x.app\"\nname=\"T\"\nversion=\"1\"\nentry=\"x\"\n")
+                .unwrap();
+        let mut with = |t: Trust| {
+            man.trust = Some(t);
+            code(check(&man).unwrap_err())
+        };
+        let mut t = trust(&key(1), &rec, vec![]);
+        t.root = vec!["ed448:aa".into()];
+        assert_eq!(with(t), ErrorCode::E0002);
+        let mut t = trust(&key(1), &rec, vec![]);
+        t.root = vec!["ed25519:aa".into()];
+        assert_eq!(with(t), ErrorCode::E0003);
+        assert_eq!(with(trust(&key(1), "sha3:aa", vec![])), ErrorCode::E0002);
+        let mut s = step("org.x.app", false, &key(1), &key(2), &rec);
+        s.to = "ed448:aa".into();
+        let t = trust(&key(1), &rec, vec![s]);
+        let pin = Pin {
+            root: pubkey(&key(1)),
+            recovery: rec.clone(),
+        };
+        let mut new = t.clone();
+        new.root = vec!["ed448:aa".into()];
+        assert_eq!(
+            code(follow("org.x.app", &pin, &new).unwrap_err()),
+            ErrorCode::E0002
+        );
+        assert_eq!(with(t), ErrorCode::E0002);
+    }
+
+    #[test]
+    fn the_file_says_its_format_and_a_newer_one_is_neither_read_nor_changed() {
+        let d = std::env::temp_dir().join(format!("panpak-trust-format-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (root, rec) = (pubkey(&key(1)), commitment_of(&key(9).verifying_key()));
+        let body = format!("root={root}\nrecovery={rec}\nfloor=4\nseen_revision=9\n");
+        let put = |s: &str| std::fs::write(d.join(FILE), s).unwrap();
+        // The files from before the line, and the ones with it.
+        for whole in [
+            body.clone(),
+            format!("# x\nformat=1\n{body}"),
+            format!("{body}format=1\n"),
+        ] {
+            put(&whole);
+            assert_eq!(read_to_start(&d).unwrap().floor, 4, "{whole}");
+            assert_eq!(read(&d).unwrap().floor, 4);
+        }
+        modify(&d, |s| s.floor = 5).unwrap();
+        let now = std::fs::read_to_string(d.join(FILE)).unwrap();
+        assert_eq!(now.matches("format=").count(), 1);
+        assert_eq!(now.lines().nth(1), Some("format=1"));
+        // A newer one, whole or cut, with lines that this panpak would take for its own.
+        for newer in [
+            format!("format=2\n{body}"),
+            format!("{body}format=2\n"),
+            format!("format=1\nformat=3\n{body}"),
+            "format=2\nroot=".into(),
+            format!("{body}format=2"),
+            "format=99999999999999999999999999\n".into(),
+            format!("root={root}\nroot=ed448:aa\nrecovery={rec}\nfloor=4\nseen_revision=9\n"),
+            format!("root={root}\nrecovery=sha3:aa\nfloor=4\nseen_revision=9\n"),
+        ] {
+            put(&newer);
+            for e in [
+                read_known(&d).unwrap_err(),
+                read_pinned(&d).unwrap_err(),
+                read_to_start(&d).unwrap_err(),
+                modify(&d, |s| s.floor = 9).unwrap_err(),
+            ] {
+                assert!(!e.to_string().contains("panpak remove"), "{newer}: {e}");
+                assert_eq!(code(e), ErrorCode::E0002, "{newer}");
+            }
+            assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), newer);
+        }
+        // Damaged: also a line of the format that is no number, one that was cut, and a second floor.
+        for bad in [
+            format!("format=\n{body}"),
+            format!("format=0\n{body}"),
+            format!("format=+2\n{body}"),
+            format!("format=x\n{body}"),
+            format!("{body}format=1"),
+            format!("{body}floor=x\n"),
+            format!("{body}floor=2\n"),
+            format!("{body}floor =\n"),
+            format!("{body}seen_revision=9\n"),
+            format!("root={root}\nrecovery={rec}\nfloor=x\nseen_revision=9\n"),
+            format!("root={root}\nroot=ed448:aa\nrecovery=blake3:zz\nfloor=4\nseen_revision=9\n"),
+            format!("root={root}\nfloor=4\nseen_revision=9\n"),
+            format!("recovery={rec}\nfloor=4\nseen_revision=9\n"),
+        ] {
+            put(&bad);
+            assert_eq!(
+                code(read_to_start(&d).unwrap_err()),
+                ErrorCode::E1004,
+                "{bad}"
+            );
+        }
+        std::fs::remove_file(d.join(FILE)).unwrap();
+        assert_eq!(code(read_to_start(&d).unwrap_err()), ErrorCode::E1004);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_pin_is_compared_with_the_installed_version() {
+        let rec = commitment_of(&key(9).verifying_key());
+        let installed = trust(&key(1), &rec, vec![]);
+        let mut s = State {
+            roots: vec![pubkey(&key(1))],
+            recovery: Some(rec.clone()),
+            ..State::default()
+        };
+        assert!(pins(&s, &installed));
+        s.recovery = Some(commitment_of(&key(8).verifying_key()));
+        assert!(pins(&s, &installed), "after a rollback it is the later one");
+        // While a key is replaced either is the pin.
+        s.roots.push(pubkey(&key(2)));
+        assert!(pins(&s, &installed));
+        assert!(!pins(&s, &trust(&key(3), &rec, vec![])));
+        s.roots = vec![pubkey(&key(2))];
+        assert!(!pins(&s, &installed));
     }
 }

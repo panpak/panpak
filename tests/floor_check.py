@@ -610,7 +610,7 @@ def main():
         assert p.stdout.splitlines()[-1] == 'floor check: 1 of 1 floor systems pass', p.stdout
         assert list(marks.iterdir()) == [], [x.read_text() if x.is_file() else x for x in marks.iterdir()]
         # The folder where the package was written is gone.
-        left = list((tmp / 'cache/panpak/convert').glob('floor-check-*'))
+        left = list((tmp / 'cache/panpak/convert').glob('*'))
         assert left == [], left
     print('floor_check: OK')
 

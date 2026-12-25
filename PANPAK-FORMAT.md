@@ -758,7 +758,7 @@ So the version before stays in `previous`, and while a copy of the app runs the 
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
 record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
 package of another version, or with other files, and with a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
-(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision, a `waived_floor` that is not a number):
+(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision or more than one, more than one `waived_floor` or one that is not a number), unless it is of a newer Panpak (`PANPAK-E0002`, §3.2):
 that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app and to install it again; a client that says so MUST say too that the data stay and that the app installed next can read them (after the question of §6.11, when it is not of the same owner). When the system does not give
 `trust`, every package is refused too, but it may be whole: a client MUST NOT ask for a removal then, nor when the installed version was made with a newer Panpak (a client that is already the latest may say that the record is then damaged). When the files of the installed version are missing, `install` puts them back; the
 history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.
@@ -1030,6 +1030,15 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    domain does not confirm it; when it does, the name of the domain is the main text and the key MAY be left to the details.
 2. The client keeps the confirmed root and the recovery commitment in `apps/<id>/trust` (§6), with where updates come from (`source`, `author`: the
    `[update].url` the author named; other values are reserved for a catalog or a distribution) and the floor and the highest revision seen.
+   - **The format of the file** is the number of its line `format=` (`1` now), the first line after the comment; a file without the line is of format 1. A client looks at it before the other lines, also in a
+     file that is not whole, and the highest number counts. The number grows only when a client of the format before would be wrong about the file; an unknown line MUST be kept and needs no new number.
+   - **A higher number, or a key or a commitment of a type that the client does not know**, is of a newer Panpak (`PANPAK-E0002`), not damaged. A type is unknown when the text is well written, `<type>:<value>`: the
+     type is a lowercase letter and up to 31 more lowercase letters, digits or `-`, the value is visible ASCII and not empty. A key that starts with `ed25519:` and is not 64 lowercase hex characters is damaged. The
+     client MUST say to update Panpak, MUST NOT change the file and MUST NOT ask for a removal. A key of an unknown type in the `[trust]` of a package is refused in the same way, before its signature is checked (it cannot be), and so is a commitment. Nothing
+     vouches for such a package, so it is an ordinary refusal: the background job does not take it for an update that needs a newer Panpak (§6.7).
+   - **A start** reads the file once, whole, before anything of the app is prepared. When it is missing, damaged or of a newer Panpak the app MUST NOT start and the reason MUST be said: it may hold a rule of safety that
+     the client cannot read, and its floor (§3.1.10) MUST NOT count as 0.
+   - `list` and `doctor` say when the file names another key than the one that signed the installed version. The commitment is not compared: after a rollback to a version from before the author changed it, the file rightly holds the later one.
 3. Updates MUST have the pinned root and the pinned commitment, or a chain that leads to them (rule 4). The client shows where updates come from
    (the host of `[update].url`, or that the app does not update itself) when it installs, and in `list` and `doctor`.
 4. **The chain.** A package signed by a new root carries `[trust].chain`. The client takes the steps that start from its pin (the ones before are history and are
@@ -1206,6 +1215,9 @@ built again, a database) and not its chunks. It is an optimisation and nothing d
 the index. A Reader MUST refuse a `patch_len` of 0 or above 2^30 and an offset that with the length passes 2^64. The field belongs to the format; it is not an extension, and
 a Reader that does not know bit 3 refuses the package like any other flag it does not know.
 
+*Whole or not at all.* A Writer SHOULD give a package its name only when it is complete and on the disk, so that a stop never leaves a part of one under that name, nor in the place of an earlier package. `pack`, `convert` and `build` write to a file with no name
+(`O_TMPFILE`) and link it at the end; where the file system has none, to `.<name>.panpak-partial-XXXXXX` beside the result, locked while it is written: the next run for the same result removes the ones that nobody holds. Only where the result is not a regular file (a pipe), belongs to another user, is a link that leads to nothing yet, or can be written but its folder takes no new file, is it written in place. On a network folder the partial file is `.<name>.panpak-part-XXXXXX` and no run removes it: a lock tells only of this computer.
+
 *The patches file.* A Writer that makes patches writes them one after the other, with nothing between them, in the file that has the name of the package and `.patches`
 (`app-1.2.panpak` has `app-1.2.panpak.patches`), beside the package. A client asks for it at the address of the package and `.patches` (an address with a query or a fragment has none) with the
 range requests of §3.4. The file has no index, no footer and no signature of its own: each patch is identified, and checked, by the hash in the signed index. A server that
@@ -1289,7 +1301,7 @@ Reference-implementation layout (paths under
   apps/<id>/previous -> ...   # a record again, for rollback
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11), and reserved hold, confirmed (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11), and reserved hold, confirmed (§3.2)
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)
@@ -1460,7 +1472,7 @@ not changed, so a running copy and a start see the installed version until the s
 others. It MUST NOT accept new permissions: a version that asks for permissions that the installed one does not have is staged (with `needs_accept=1`) and
 not applied, and `--all` with `--accept-new-permissions` is refused. The other choices of trust are made for one app at a time as well: `--all` with
 `--allow-downgrade`, `--switch-channel`, `--force-host` or `--despite-domain-mismatch` is refused. The exit status is 1 when the update of any app failed and 0 otherwise; an app that
-needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. The texts are in `docs/UPDATES.md`.
+needs a newer Panpak (a signed package that says so, `PANPAK-E0002`) or waits for the user is not a failure. The texts are in `docs/UPDATES.md`.
 
 `panpak apply <app id>` (and the update that `panpak update` makes when the user is there) moves `current` to the staged version, in this order, under the lock of the app (6.4):
 
@@ -1542,6 +1554,9 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 SHARED for as long as they work, and take it before the lock of an app. `panpak gc` takes it EXCLUSIVE without waiting; when it cannot, it does nothing, says that it was left for the next time, and ends well. So a collection never sees work that is half done (blobs named and not yet
 linked, a record written and not yet named by a link), whatever the time that work takes. A command that is short of time (the application of a staged update at a start) does not wait for a collection: it leaves its work for later.
 
+`convert` unpacks in a folder of the cache (`<cache>/panpak/convert/held-XXXXXX`) that it holds with a lock on the folder itself. At a Ctrl+C or at the end of the session it goes at once. The kernel lets the lock go when the process ends, however it ends: a folder of the same user with that form of name that nobody
+holds is removed by the next conversion and by the collection. A process number would not be enough, since another process can have it. A folder with another name (of an earlier Panpak, or on a network folder, where a lock says nothing of another computer) is left, and `panpak gc` names it.
+
 Other rules: the app lock of each installed app is taken without waiting for long, and an app that is busy, or that has a copy running, keeps everything it has; the caller that holds the lock of an app passes it. A name that is not of the forms above is never touched. The order is
 links, records, trees, farms, blobs, then the caches, so that a stop in the middle leaves things that the next run takes out and never a link that names nothing (the test points `gc.*` check it). It runs after an apply (not at a start), after an update or a removal, and when the last copy of an app ends,
 always after the command has let go of its own store lock; `userdata/` and the data of the apps are never touched.
@@ -1612,7 +1627,7 @@ kept. The file `apps/<id>/trust` names the space of the installed app (`space`).
 *The owner* is the pinned key, or a key that a valid succession (§3.2) makes from it. Only forward: a key that was replaced is not the owner any more. An `earlier` key is a key that was the owner
 on this computer, or one that signed a step of the chain of a package (`from`) with every step after it signed too. A key that a step only names (`to`) MUST NOT be taken: it signed nothing.
 
-*A key record of the app that is not whole* (§6.6) is never copied here: it is not a record that says less. At a removal the key, the recovery commitment and the floor are then taken from the installed version, which the pinned key signed. It knows only its own floor: a higher one that was seen later stays only if it was written here before. When it is the
+*A key record of the app that is not whole, or that is of a newer client* (§3.2, §6.6), is never copied here: it is not a record that says less. At a removal the key, the recovery commitment and the floor are then taken from the installed version, which the pinned key signed. It knows only its own floor: a higher one that was seen later stays only if it was written here before. When it is the
 installed version that cannot be read, and the key record is whole, they come from the key record. A space in `trust` that is not of the app is an error.
 
 *When it is written.* After every change of the pin or of the floor, before the folder of the app goes away in a removal, and once for an app that was installed before this file existed: by the
@@ -1622,15 +1637,15 @@ it could not do it more than once, when the file is damaged, and when it cannot 
 
 *A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
 nothing is deleted because of it. With the app installed the file is put aside (`<space>.unreadable`, never read again) and made again from the installed app. An older
-client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or has a higher `format`, is not
-written over.
+client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or that is of a newer client (a higher
+`format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside.
 
 *Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
 says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an
 app that is not installed, started by itself where there are no data, is the owner of what it writes.
 
 *The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
-(`PANPAK-E4003`), and started from its file it runs in protected mode. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
+(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
 key (a hash of the id, and of the id with the key; who knows an id can check it). An author who never gave a floor leaves nothing.
 
 *Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor

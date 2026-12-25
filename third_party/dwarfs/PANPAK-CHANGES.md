@@ -9,7 +9,7 @@ Source: `https://static.crates.io/crates/dwarfs/dwarfs-0.2.1.crate`, sha256
 
 ## What differs from the published crate
 
-1. **Five fixes (`src/archive.rs`, `src/metadata.rs`, `src/metadata/de_frozen.rs`), a limit of the bytes unpacked (`src/archive.rs`) and
+1. **Six fixes (`src/archive.rs`, `src/metadata.rs`, `src/metadata/de_frozen.rs`, `src/metadata/de_thrift.rs`), a limit of the bytes unpacked (`src/archive.rs`) and
    one change for fuzzing (`src/section.rs`)**, one file each in `patches/`, each with what it changes and why. Applied in order to the published files, they give the files here.
    - `0001-unpack-the-packed-shared-files-table.patch`: a packed `shared_files_table` was unpacked in a wrong way, so files read the content of
      other files or the image was refused ([issue #6](https://github.com/oxalica/dwarfs-rs/issues/6)).
@@ -31,7 +31,9 @@ Source: `https://static.crates.io/crates/dwarfs/dwarfs-0.2.1.crate`, sha256
    - `0007-count-the-bytes-unpacked.patch`: the archive counts the bytes of the blocks it unpacks and refuses a block past a limit that
      the caller sets (none by default): chunks of one byte that go back and forth between two blocks of 256 MiB would make it unpack a
      whole block for each byte. Panpak sets four times the bytes of the files plus 1 GiB. Found by the security review of Panpak.
-   Patches 0005 to 0007 are not reported upstream yet.
+   - `0008-the-lowest-field-id-does-not-overflow.patch`: a field id of -32768 in the schema went below 16 bits: a build with checks stopped, a
+     shipped one took a field id that nothing has. Found by `fuzz_dwarfs`; the input is `regress-lowest-field-id`.
+   Patches 0005 to 0008 are not reported upstream yet.
    Each place that a patch changes carries a comment that starts with `// Panpak:`.
 2. **`Cargo.toml`**, written for this copy:
    - `cfg(fuzzing)` declared, for patch 0004;

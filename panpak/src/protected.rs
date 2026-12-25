@@ -372,7 +372,9 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
     };
     let man = &opened.manifest;
     let revision = revision_of(man);
-    let Some(floor) = release::protected_floor(&appdir, revision) else {
+    // A trust record that cannot be read is an error: it does not say that the app is not in the mode.
+    let seen = panpak_core::trust::read_known(&appdir)?.map_or(0, |s| s.floor_in_force());
+    let Some(floor) = release::below(revision, seen) else {
         return Ok(None);
     };
     // Only for an app in protected mode: without the view this reads the interpreters of the programs of the tree (`under_t_in_store`).
@@ -913,7 +915,8 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
         println!("{}", internet_off_text(&name, reach));
         return Ok(());
     }
-    if release::protected_floor(&appdir, revision_of(&man)).is_none() {
+    let seen = panpak_core::trust::read_known(&appdir)?.map_or(0, |s| s.floor_in_force());
+    if release::below(revision_of(&man), seen).is_none() {
         if ask {
             tell(
                 &fill(&tr(m::PROTECTED_TITLE), &vals()),
@@ -993,6 +996,10 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
         Some(id) => vec![id.to_string()],
         None => installed_ids(),
     };
+    // One app whose trust record cannot be read is an error: it is not known whether it is in the mode.
+    if let Some(id) = app_id {
+        status_of(id)?;
+    }
     let states: Vec<Status> = ids
         .iter()
         .filter_map(|id| status_of(id).ok().flatten())
@@ -1000,7 +1007,6 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
     if json {
         // An app that is not here, or whose record cannot be read, is an error: `null` would say that it is not in protected mode.
         if let Some(id) = app_id {
-            status_of(id)?;
             panpak_core::ensure_code!(
                 installed_opened(&appdir_of(id)?).is_some(),
                 ErrorCode::E2004,
@@ -1027,7 +1033,10 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
                 apps: docs,
                 unreadable: ids
                     .iter()
-                    .filter(|id| appdir_of(id).is_ok_and(|d| installed_opened(&d).is_none()))
+                    .filter(|id| {
+                        status_of(id).is_err()
+                            || appdir_of(id).is_ok_and(|d| installed_opened(&d).is_none())
+                    })
                     .cloned()
                     .collect(),
             })?,
@@ -1046,6 +1055,9 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
     }
     for st in &states {
         println!("{}", doctor_text(st));
+    }
+    for (id, e) in ids.iter().filter_map(|id| Some((id, status_of(id).err()?))) {
+        println!("{id}: not known: {}", panpak_core::err_text(&e));
     }
     Ok(())
 }

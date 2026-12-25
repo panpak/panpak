@@ -11,7 +11,7 @@
 //!
 //! Exit codes: 0 every floor system passes, 1 some does not, 2 a wrong use or a file that cannot be read.
 
-use crate::treewriter;
+use crate::{outfile, treewriter};
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::abi::{self, Source};
 use std::{
@@ -36,6 +36,7 @@ pub fn main(args: &[String]) -> i32 {
         Ok(true) => 0,
         Ok(false) => 1,
         Err(e) => {
+            outfile::interrupt::wait_if_asked();
             eprintln!("panpak floor-check: {e:#}");
             2
         }
@@ -78,7 +79,8 @@ fn run(args: &[String]) -> Result<bool> {
         panpak_core::treefs::Tree::open_in_root(r)?;
     }
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "floor-check")?;
-    let tmp = treewriter::TempTree::new_in(&work, "floor-check")?;
+    outfile::HeldDir::abandoned(&work, false);
+    let tmp = outfile::HeldDir::new_in(&work)?;
     let tree = tmp.path().join("tree");
     let man = unpack(&package, &tree)?;
     let bundled = abi::bundled_libs(&panpak_core::treefs::Tree::open(&tree)?);

@@ -145,6 +145,13 @@ impl Owner {
                 _ => o.extra.push(l.into()),
             }
         }
+        // Sealed and whole, with a key of a type that comes later: of a newer panpak, not damaged.
+        let later = |r: Result<()>| r.is_err_and(|e| trust::is_newer(&e));
+        if later(crate::parse_pubkey(&o.key).map(|_| ()))
+            || later(trust::parse_commitment(&o.recovery).map(|_| ()))
+        {
+            return Err(true);
+        }
         let whole = o.space == space
             && id_of_space(space) == Some(o.id.as_str())
             && crate::parse_pubkey(&o.key).is_ok()
@@ -996,6 +1003,16 @@ mod tests {
                 "taken for good: {:?}",
                 String::from_utf8_lossy(&c[..c.len().min(300)])
             );
+        }
+        // A key or a commitment of a later type, in a file that is whole.
+        for (k, r) in [
+            (key(1).replace("ed25519", "ed448"), owner(1).recovery),
+            (key(1), owner(1).recovery.replace("blake3", "blake4")),
+        ] {
+            let mut o = owner(1);
+            (o.key, o.recovery) = (k, r);
+            fs::write(file(&s), o.render()).unwrap();
+            assert!(matches!(read(&s, ID), Found::Newer));
         }
         fs::write(file(&s), good.replace("format=1", "format=2")).unwrap();
         assert!(matches!(read(&s, ID), Found::Newer));

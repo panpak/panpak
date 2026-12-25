@@ -907,21 +907,66 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
 /// `panpak gc [--dry-run]`.
 pub fn cmd_gc(dry_run: bool) -> Result<()> {
     let store = store_dir()?;
+    let there = store.is_dir();
+    let mut rep = if there {
+        run(&store, &Options { dry_run }, &[])?
+    } else {
+        Report::default()
+    };
+    // The work folders of conversions are in the cache: a person who only converts has no store.
+    let left = work_folders(&mut rep, dry_run);
     ensure_code!(
-        store.is_dir(),
+        there || !rep.items.is_empty() || !left.is_empty(),
         ErrorCode::E2004,
         "there is no store yet: nothing to collect"
     );
-    let rep = run(&store, &Options { dry_run }, &[])?;
     print_report(&rep, dry_run);
+    for p in left {
+        println!("left: {}: a conversion that did not end, or that is still running; if none is running, you can delete it", p.display());
+    }
     Ok(())
 }
+
+/// Take away the work folders of `convert` and `floor-check` whose process is gone. Returns the ones that nothing tells about: an earlier panpak did not hold its folders, and
+/// some network folders have no locks.
+fn work_folders(rep: &mut Report, dry_run: bool) -> Vec<PathBuf> {
+    let Some(base) = dirs::cache_dir().map(|c| treewriter::work_path(&c)) else {
+        return Vec::new();
+    };
+    let sizes: HashMap<PathBuf, u64> = outfile::HeldDir::abandoned(&base, true)
+        .into_iter()
+        .map(|p| (p.clone(), dir_size(&p)))
+        .collect();
+    let gone = if dry_run {
+        sizes.keys().cloned().collect()
+    } else {
+        outfile::HeldDir::abandoned(&base, false)
+    };
+    for p in gone {
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        rep.add(UNFINISHED, name, sizes.get(&p).copied().unwrap_or(0));
+    }
+    let untold = ["unpack-", "floor-check-", outfile::NOT_HELD];
+    names_in(&base)
+        .unwrap_or_default()
+        .iter()
+        .filter(|n| {
+            n.to_str()
+                .is_some_and(|n| untold.iter().any(|u| n.starts_with(u)))
+        })
+        .map(|n| base.join(n))
+        .collect()
+}
+
+const UNFINISHED: &str = "unfinished conversion";
 
 fn print_report(rep: &Report, dry_run: bool) {
     let verb = if dry_run { "would remove" } else { "removed" };
     if rep.deferred {
         println!("another panpak command is working on the store (install, update, repair or remove): the collection was left for the next time");
-        return;
+        if rep.items.is_empty() {
+            return;
+        }
     }
     for (what, why) in &rep.kept_whole {
         println!("kept whole: {what}: {why}");
@@ -931,7 +976,7 @@ fn print_report(rep: &Report, dry_run: bool) {
         return;
     }
     for what in [
-        "link", "record", "tree", "farm", "blob", "work", "cache", "staging", "runtime",
+        "link", "record", "tree", "farm", "blob", "work", "cache", "staging", "runtime", UNFINISHED,
     ] {
         let n = rep.count(what);
         if n > 0 {
@@ -955,6 +1000,14 @@ fn print_report(rep: &Report, dry_run: bool) {
 /// After a step that changes what is alive (apply, remove): collect quietly. The caller has let go of its store lock. A failure never fails the step, and a store
 /// that is busy says so and waits for the next time.
 pub fn after(store: &Path, held: &[&str]) {
+    if let Some(c) = dirs::cache_dir() {
+        for p in outfile::HeldDir::abandoned(&treewriter::work_path(&c), false) {
+            eprintln!(
+                "panpak: removed {}, left by a conversion that did not end",
+                p.display()
+            );
+        }
+    }
     match run(store, &Options { dry_run: false }, held) {
         Ok(rep) if rep.deferred => eprintln!("panpak: the collection of the store was left for the next time: another command is working on it"),
         Ok(rep) => {
