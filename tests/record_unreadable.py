@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import isolation
 import sigfmt
 from gc_unreadable import ROOT, lab, run
-from incremental import BIN, PUBLIC
+from incremental import BIN
 
 KEY = Ed25519PrivateKey.from_private_bytes(bytes([41]) * 32)
 A, B = 'org.example.incremental', 'org.example.other'
@@ -34,15 +34,18 @@ def check(ok, what, detail=''):
         LEFT.append(f'{what}: {str(detail).strip()[:600]}')
 
 
-def pack(work, env, app_id, version, revision, body='payload', previous=None):
-    tree = work / f'tree-{app_id}-{version}'
+def pack(work, env, app_id, version, revision, body='payload', previous=None, secret=41):
+    tree = work / f'tree-{app_id}-{version}-{secret}'
+    key, public = work / f'secret-{secret}.key', Ed25519PrivateKey.from_private_bytes(bytes([secret]) * 32).public_key().public_bytes_raw().hex()
+    key.write_text((bytes([secret]) * 32).hex() + '\n')
+    key.chmod(0o600)
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "{body}"\n')
     (tree / 'hello').chmod(0o755)
     (tree / 'data.bin').write_bytes((body.encode() + bytes(range(256))) * 700)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n[release]\nrevision={revision}\n')
-    out = work / f'{app_id}-{version}.panpak'
-    run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', work / 'secret.key', *(['--previous', previous] if previous else []), '-o', out], env)
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{public}"\n[release]\nrevision={revision}\n')
+    out = work / f'{app_id}-{version}-{secret}.panpak'
+    run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, *(['--previous', previous] if previous else []), '-o', out], env)
     return out
 
 
@@ -259,26 +262,60 @@ def main():
     out = install(env, one, '--accept-new-permissions', '--allow-downgrade', ok=False)
     check(out.returncode == 0 and '@1.1@' in record(store, A).name, 'damaged: --allow-downgrade puts the older one', out.stdout + out.stderr)
 
-    print('the key of the app')
+    print('the key of the app: a package of another key is never a first install')
     work, env, store = lab('u-key')
     rec, key = record(store, A), store / 'apps' / A / 'trust'
-    two, had = pack(work, env, A, '2', 2, 'two'), key.read_bytes()
-    cases = {'empty': b'', 'no root': had.replace(b'root=', b'rOot='), 'no floor': had.replace(b'floor=', b'flo r='), 'not text': had + b'\xff\n', 'missing': None}
+    mine, other, had = pack(work, env, A, '2', 2, 'two'), pack(work, env, A, '3', 3, 'other', secret=42), key.read_bytes()
+    root = had.index(b'ed25519:') + len(b'ed25519:')
+    cases = {
+        'whole': had,
+        'empty': b'',
+        'cut in the middle': had[:len(had) // 2],
+        'cut before the last character': had[:-1],
+        'the word root damaged': had.replace(b'root=', b'rOot='),
+        'the key damaged': had[:root] + b'zz' + had[root + 2:],
+        'the floor damaged': had.replace(b'floor=', b'floor=x'),
+        'not text': had + b'\xff\n',
+        'other text': b'this is another file\n',
+        'missing': None,
+    }
     for what, now in cases.items():
         if now is None:
             key.unlink()
         else:
             key.write_bytes(now)
-        out = install(env, two, ok=False)
-        check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and record(store, A) == rec, f'{what}: it is not a first install', out.stdout + out.stderr)
+        for who, pkg in (('another key', other), ('the same key', mine)):
+            if what == 'whole' and pkg == mine:
+                continue
+            out = install(env, pkg, ok=False)
+            said = f'panpak remove {A}' in out.stderr or what == 'whole'
+            check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
+            check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
         key.write_bytes(had)
     if os.geteuid() == 0:
         isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')
     else:
         key.chmod(0)
-        out = install(env, two, ok=False)
+        for who, pkg in (('another key', other), ('the same key', mine)):
+            out = install(env, pkg, ok=False)
+            check(out.returncode != 0 and record(store, A) == rec, f'not given by the system: a package of {who} is refused', out.stdout + out.stderr)
         key.chmod(0o644)
-        check(out.returncode != 0 and record(store, A) == rec, 'not given by the system: it is not a first install', out.stdout + out.stderr)
+
+    print('the way out: removed by the person, installed again, with its data')
+    data = store / 'userdata' / A / 'data' / 'kept'
+    data.parent.mkdir(parents=True, exist_ok=True)
+    data.write_text('mine')
+    key.write_bytes(b'')
+    listed, doctor = run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout
+    check("author's key is damaged" in listed and f"KO   {A}: the record of its author's key is damaged" in doctor, 'list and doctor say it', listed + doctor)
+    run([PANPAK, 'remove', '--yes', A], env)
+    check(data.read_text() == 'mine', 'the removal leaves the data')
+    out = run([PANPAK, 'install', '--yes', mine], env, ok=False)
+    check(out.returncode != 0 and not (store / 'apps' / A / 'current').exists(), '--yes alone does not say whom to trust', out.stdout + out.stderr)
+    out = install(env, mine, ok=False)
+    check(out.returncode == 0 and starts(env, A)[0] and data.read_text() == 'mine', 'installed again by a choice of the person: it starts, with its data', out.stdout + out.stderr)
+    out = install(env, pack(work, env, 'org.example.fresh', '1', 1, 'new', secret=42), ok=False)
+    check(out.returncode == 0, 'an app that was never installed is installed as always', out.stdout + out.stderr)
 
     work, env, store = lab('u-key-staged')
     first, key = record(store, A), store / 'apps' / A / 'trust'

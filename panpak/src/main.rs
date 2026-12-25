@@ -10129,6 +10129,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             let complete = store.join("trees").join(root).join(".complete");
             !matches!(complete.try_exists(), Ok(false))
         };
+        if panpak_core::trust::read_pinned(&appdir).is_err() {
+            line(false, &format!("{id}: {}", remove::key_damaged(&id)));
+        }
         match panpak_core::record::look(&rec) {
             Look::Readable(o) => {
                 if !has_files(&panpak_core::hex(&o.footer.root)) {

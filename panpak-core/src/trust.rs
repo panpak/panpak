@@ -395,8 +395,8 @@ pub fn read(appdir: &Path) -> Option<State> {
         .map(|t| State::parse(&t))
 }
 
-/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no number after
-/// `floor` and `seen_revision`), is an error: never an app without a pin, or one whose floor is 0.
+/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no end of line at
+/// the end, no number after `floor` and `seen_revision`, a root that is not a key), is an error: never an app without a pin, or one whose floor is 0.
 pub fn read_known(appdir: &Path) -> Result<Option<State>> {
     let path = appdir.join(FILE);
     let bytes = match std::fs::read(&path) {
@@ -415,15 +415,23 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
             .is_some_and(|v| v.trim().parse::<u64>().is_ok())
     };
     match String::from_utf8(bytes) {
-        Ok(t) if number(&t, "floor") && number(&t, "seen_revision") => Ok(Some(State::parse(&t))),
-        _ => Err(damaged(&path)),
+        Ok(t) if t.ends_with('\n') && number(&t, "floor") && number(&t, "seen_revision") => {
+            let state = State::parse(&t);
+            if state.roots.iter().all(|r| crate::parse_pubkey(r).is_ok()) {
+                Ok(Some(state))
+            } else {
+                Err(damaged(appdir))
+            }
+        }
+        _ => Err(damaged(appdir)),
     }
 }
 
-fn damaged(path: &Path) -> anyhow::Error {
+fn damaged(appdir: &Path) -> anyhow::Error {
+    let id = appdir.file_name().unwrap_or_default().to_string_lossy();
     crate::coded(
         crate::ErrorCode::E1004,
-        format!("the trust record of the app is damaged, so Panpak cannot tell whether a package is of the same author; nothing was changed. To install it as a new app, remove this one first with `panpak remove` (its data stay) ({})", path.display()),
+        format!("the record of the author's key of {id} is damaged, so Panpak cannot tell whether a package is from the same author; nothing was changed. To go on, remove the app with `panpak remove {id}` (its data stay), then install it again from a source that you trust ({})", appdir.join(FILE).display()),
     )
 }
 
@@ -435,7 +443,7 @@ pub fn read_pinned(appdir: &Path) -> Result<Option<State>> {
     match installed {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(state.filter(|_| pinned)),
         _ if pinned => Ok(state),
-        _ => Err(damaged(&appdir.join(FILE))),
+        _ => Err(damaged(appdir)),
     }
 }
 

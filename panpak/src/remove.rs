@@ -417,6 +417,10 @@ impl Ctx {
                 }
                 if !matches!(d.lstat(OsStr::new(panpak_core::trust::FILE)), Ok(Some(_))) {
                     f.problems.push("no key pin".into());
+                } else if crate::protected::appdir_of(id)
+                    .is_ok_and(|d| panpak_core::trust::read_pinned(&d).is_err())
+                {
+                    f.problems.push(key_damaged(id));
                 }
             } else {
                 f.problems.push("its store folder cannot be opened".into());
@@ -753,6 +757,11 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
             )),
         }
     }
+}
+
+/// What `list` and `doctor` say of an installed app whose trust record is not whole.
+pub fn key_damaged(id: &str) -> String {
+    format!("the record of its author's key is damaged: remove it with `panpak remove {id}` (its data stay) and install it again")
 }
 
 /// What `list` and `doctor` say of an installed app whose files are not in the store.
