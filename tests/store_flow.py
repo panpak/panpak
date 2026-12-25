@@ -144,14 +144,15 @@ def main():
             assert 'not the installed version' in r.stderr, r.stderr
             r = run([BIN / 'panpak', 'repair', '--from', tmp / 'v1.panpak', ID], env)
             assert 'repaired' in r.stdout and (tree1 / 'payload6').read_bytes() == bytes([6]) * 180000, r.stdout
-            # The server now serves another version: the repair refuses, and says what to run instead.
+            # The server now serves another version: the repair refuses, and says what to run instead (the command that works also when every file is missing, which an update
+            # refuses; tests/record_unreadable.py runs it in both cases).
             (serve / 'remote.panpak').write_bytes(v2)
             victim = tree1 / 'payload6'
             victim.chmod(0o644)
             victim.write_bytes(b'y' * 10)
             victim.chmod(0o444)
             r = run([BIN / 'panpak', 'repair', '--allow-insecure-http', ID], env, ok=False)
-            assert 'serves another version' in r.stderr and 'panpak update' in r.stderr, r.stderr
+            assert 'serves another version' in r.stderr and "`panpak install 'http://" in r.stderr, r.stderr
             run([BIN / 'panpak', 'repair', '--from', tmp / 'v1.panpak', ID], env)
             print('doctor finds a damaged file; repair makes it right from the URL and from a package PASS')
 

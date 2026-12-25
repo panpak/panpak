@@ -525,6 +525,20 @@ def main():
             if named:
                 out = run([PANPAK, *shlex.split(named[1]), '--allow-insecure-http', '--yes'], env, ok=False)
                 check(out.returncode == 0 and '@1.2@' in record(store, A).name and runs(env, 'two'), 'that command puts the later version, and the app starts', out.stdout + out.stderr)
+        # The same with one damaged file: the URL has moved on, and the command that `repair` names has to do.
+        three = pack(work, env, A, '1.3', 4, 'three', previous=two, url=url)
+        shutil.copy2(three, served / 'remote.panpak')
+        victim = store / 'trees' / root_of(record(store, A)) / 'data.bin'
+        victim.chmod(0o644)
+        victim.write_bytes(b'x' * 10)
+        victim.chmod(0o444)
+        out = run(repair, env, ok=False)
+        named = re.search(r'`panpak (install [^`]*)`', out.stderr)
+        check(out.returncode != 0 and named, 'one damaged file, and the server has a later version: repair names the command', out.stdout + out.stderr)
+        if named:
+            out = run([PANPAK, *shlex.split(named[1]), '--allow-insecure-http', '--yes'], env, ok=False)
+            whole = (store / 'trees' / root_of(record(store, A)) / 'data.bin').read_bytes() == (b'three' + bytes(range(256))) * 700
+            check(out.returncode == 0 and '@1.3@' in record(store, A).name and whole and runs(env, 'three'), 'that command puts the later version with whole files, and the app starts', out.stdout + out.stderr)
     finally:
         server.terminate()
         server.wait()
