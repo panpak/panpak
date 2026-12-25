@@ -758,7 +758,9 @@ So the version before stays in `previous`, and while a copy of the app runs the 
 leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a choice of that moment: with a copy open such a package MUST be refused (`PANPAK-E2002`) and nothing stays staged. When the
 record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
 package with other files and a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
-(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed.
+(`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, not given by the system, no text, no root, no recovery commitment, no floor or seen revision):
+that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app, whose data stay, and to install it again. When the files of the installed version are missing, `install` puts them back; the
+history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.
 
 **The history.** `.panpak/history` is a file of the tree (so the signed index covers it and `[release].history` names its hash), written by
 `pack --previous`. It is text: the line `panpak-history 1`, then one line `<revision> <hash>` for each earlier release of the channel, in rising
@@ -1522,7 +1524,7 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **a record that this Panpak cannot open** (made with a newer Panpak, damaged, a read that failed) is not a record that nothing uses. Whether it is kept is decided by the links, as for any record. When it is kept, everything
   below lives for the root in its name (`<id>@<version>@<root>.rec`, §6.3), and for the root in its footer when that is another one: a wrong name can keep too much, never too little. When the name does not say a root,
   or the folder `apps/` or `packages/` cannot be listed whole, the collection MUST take nothing at all, and says so. A removal keeps the tree of a root under the same rule. (A Panpak from before this rule collects the
-  files of such a version.);
+  files of such a version.) A link `current` or `pending` whose record is gone counts as a record that cannot be opened;
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`, `.langs`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
@@ -1550,7 +1552,8 @@ The cache folder of an app (the `XDG_CACHE_HOME` of the app, `$XDG_CACHE_HOME/pa
 
 A client keeps, for an installed app, the installed version, a staged version, and the *last good* version: the last version that worked, named by the link `apps/<id>/last_good`
 (the record, as `current` names one). The previous version (`previous`) is kept until the installed version has worked, and always when the person asked (the file
-`apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one;
+`apps/<id>/keep_previous`, made by `panpak keep-previous`). A rollback goes to the last good version when there is one that is not the installed version, else to the previous one; when the last good version was made with a newer Panpak, or the system does not give its
+record, the rollback MUST be refused and nothing changed: another version never takes its place without a word;
 it is refused for a version below the floor (§3.1.10). A version that the pinned key did not sign (the author changed the key after it, §3.2) would be refused at every start: a client MUST NOT
 offer it in the question below, a rollback takes the previous version when that one is signed by the pinned key, and with neither it MUST be refused before any link moves
 (`PANPAK-E1004`), with the reason. While a copy of the app is open a rollback MUST be refused before any link moves (`PANPAK-E2002`): two versions of one app never run at once on the same data, and it does not wait for the next start as an update does (§6.6), because it is a choice of now and a version that waits must be newer. A client that cannot tell whether a copy is open MUST refuse too. The answer "Go back" to the question below MUST change nothing when another version is installed by then; when the app is open and stays open (30 seconds), the client says so and the question stays pending. A client MUST NOT keep a previous or last good version that is below the floor; the collection takes it out and leaves a note (`apps/<id>/withdrawn`, `floor=<n>`), and a rollback when there is no version to go back to because of it MUST say that the author withdrew it (`PANPAK-E4003`), not that a file is missing. With free space under 2 GiB or under 5 percent the collection (§6.8) drops the last good version first (never

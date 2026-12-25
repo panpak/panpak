@@ -185,8 +185,12 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     // A folder that cannot be listed whole is not an empty one: without the names nothing can be told dead.
     let (app_names, package_names) = match (names_in(&apps_dir), names_in(&packages)) {
         (Ok(a), Ok(p)) => (a, p),
-        (Err(e), _) | (_, Err(e)) => return Ok(nothing_collected(rep, e.to_string())),
+        (Err(e), _) | (_, Err(e)) => return Ok(nothing_collected(rep, panpak_core::err_text(&e))),
     };
+    if !package_names.is_empty() && matches!(apps_dir.try_exists(), Ok(false)) {
+        let why = "the folder apps is missing, and there are records of apps";
+        return Ok(nothing_collected(rep, why.into()));
+    }
     let ids: Vec<String> = app_names
         .iter()
         .filter_map(|n| n.to_str())
@@ -380,6 +384,10 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             } else if let Some((_, root)) = name.to_str().and_then(record::name_parts) {
                 // The record is gone (or is not a file): its files may be all that is left of the version.
                 linked_roots.insert(root.to_string());
+                rep.kept_whole.push((
+                    id.clone(),
+                    format!("the record that {link} names is missing"),
+                ));
             } else {
                 return Ok(nothing_collected(
                     rep,
@@ -442,6 +450,10 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 synced.insert(dir.to_path_buf());
             }
         } else if let Some(i) = named {
+            if recs[i].roots.is_none() {
+                let why = format!("the link {id}/{name} could not be taken out, and its record does not say which files it has");
+                return Ok(nothing_collected(rep, why));
+            }
             keep[i] = true;
         }
     }
@@ -770,7 +782,12 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
         }
     }
     for f in files {
-        let text = fs::read_to_string(f).unwrap_or_default();
+        let text = match fs::read(f) {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            // It may name any of them.
+            Err(_) => return,
+        };
         for (i, _) in text.match_indices("runtimes/") {
             named.insert(
                 text[i + 9..]

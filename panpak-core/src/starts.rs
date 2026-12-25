@@ -251,7 +251,8 @@ pub fn withdrawn_floor(appdir: &Path) -> Option<u64> {
 
 /// Is the previous version always kept? (`panpak keep-previous`.)
 pub fn keeps_previous(appdir: &Path) -> bool {
-    appdir.join(KEEP_PREVIOUS).exists()
+    // A choice of the person that cannot be looked at is taken as made.
+    !matches!(appdir.join(KEEP_PREVIOUS).try_exists(), Ok(false))
 }
 
 pub fn set_keep_previous(appdir: &Path, on: bool) -> Result<()> {

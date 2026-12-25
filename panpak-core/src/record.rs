@@ -123,9 +123,9 @@ pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
             ErrorCode::E2007,
             format!("the record of the installed version of {app_id} is missing: install the app again (its data stay)"),
         ),
-        Look::Newer(e) => coded(
+        Look::Newer(_) => coded(
             ErrorCode::E0002,
-            format!("{app_id} was made with a newer Panpak: update Panpak; nothing was changed ({e})"),
+            format!("{app_id} was made with a newer Panpak: update Panpak; nothing was changed"),
         ),
         Look::Damaged(e) => coded(
             ErrorCode::E2007,
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(possible_roots(&rec), Some(vec![named]));
         // The system does not give the file (root reads it all the same).
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&rec, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&rec, fs::Permissions::from_mode(0o000)).unwrap();
         if File::open(&rec).is_err() {
             assert!(matches!(look(&rec), Look::NotRead(_)));
         }

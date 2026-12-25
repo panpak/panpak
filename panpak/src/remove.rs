@@ -144,6 +144,7 @@ pub(crate) fn json_str(s: &str) -> String {
 /// What `list` says of a version that this panpak cannot read.
 pub const UNREAD_NEWER: &str = "made with a newer Panpak: update Panpak";
 pub const UNREAD_DAMAGED: &str = "its record is damaged: install the app again";
+pub const UNREAD_MISSING: &str = "its record is missing: install the app again";
 pub const UNREAD_NOW: &str = "its record could not be read now";
 
 /// What the manifest and footer of a package file say.
@@ -440,15 +441,13 @@ impl Ctx {
                 let is_current = current_pkg.as_deref() == Some(n.as_str());
                 if is_current {
                     // Only whether they are there, so that the list stays fast; `panpak doctor <app>` reads them.
-                    let root = info.as_ref().ok().map(|i| i.root.as_str());
-                    let root = root.or(panpak_core::record::name_parts(&n).map(|(_, r)| r));
-                    if root.is_some_and(|r| !self.has_files(r)) {
+                    if info.as_ref().is_ok_and(|i| !self.has_files(&i.root)) {
                         f.problems.push(files_missing(id, f.updates_host.is_some()));
                     }
                 }
                 match info {
                     Ok(i) => {
-                        if current_pkg.as_deref() == Some(n.as_str()) {
+                        if is_current {
                             f.name = Some(i.name.clone());
                             f.version = Some(i.version.clone());
                             f.perms = Some(i.perms.clone());

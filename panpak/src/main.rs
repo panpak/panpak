@@ -683,11 +683,10 @@ fn installed_release(
     with_history: bool,
 ) -> Result<panpak_core::release::Installed> {
     let rel = man.release.as_ref().context("the installed version has no [release]: it was made with a test version of panpak; remove the app and install it again")?;
-    let history = if with_history {
-        panpak_core::release::read_tree_history(
-            &store.join("trees").join(panpak_core::hex(root)),
-            rel,
-        )?
+    // Without the files (they are missing) the hash in the signed manifest stands for the history, so an install can put them back.
+    let tree = store.join("trees").join(panpak_core::hex(root));
+    let history = if with_history && tree.join(".complete").try_exists().unwrap_or(true) {
+        panpak_core::release::read_tree_history(&tree, rel)?
     } else {
         None
     };
@@ -696,6 +695,7 @@ fn installed_release(
         channel: rel.channel.clone(),
         signed: panpak_core::record::signed_hash_of(record)?,
         history,
+        history_hash: rel.history.clone(),
         floor: panpak_core::release::seen_floor(appdir).max(rel.floor),
     })
 }
@@ -844,7 +844,7 @@ fn cmd_update(
     ensure_code!(
         old_tree.join(".complete").exists(),
         ErrorCode::E2007,
-        "the files of the installed version are missing from the store: run `panpak repair {app_id}` first"
+        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {url}`"
     );
     check_host(
         &man,
@@ -1186,11 +1186,11 @@ fn apply_staged(
             Look::Readable(n) if n.is_record => *n,
             // Not readable by this panpak, or not now: it stays staged, for the panpak that reads it.
             Look::Newer(_) => return skip(
-                "the staged version was made with a newer Panpak: update Panpak; it stays ready",
+                "the staged version was made with a newer Panpak: update Panpak; it stays staged",
             ),
             Look::NotRead(e) => {
                 return skip(&format!(
-                    "the staged version could not be read now ({}); it stays ready",
+                    "the staged version could not be read now ({}); it stays staged",
                     panpak_core::err_text(&e)
                 ))
             }
@@ -1203,7 +1203,7 @@ fn apply_staged(
         };
     let new_root = panpak_core::hex(&new.footer.root);
     // The same record as the installed one (not only the same files: a new version can have the same root).
-    if fs::read(&staged).ok() == fs::read(&current_rec).ok() {
+    if fs::read(&staged)? == fs::read(&current_rec)? {
         panpak_core::pending::clear(&appdir)?;
         return skip("the staged version is the installed one");
     }
@@ -1211,7 +1211,7 @@ fn apply_staged(
         .join("trees")
         .join(&new_root)
         .join(".complete")
-        .exists()
+        .try_exists()?
     {
         panpak_core::pending::clear(&appdir)?;
         return skip("the files of the staged version are missing; it was taken away: run `panpak update` again");
@@ -1954,7 +1954,7 @@ fn cmd_repair(
             let (foot, total) = http_suffix(&agent, &url, panpak_core::FOOTER_LEN)?;
             let rft = panpak_core::parse_footer(total, &foot)?;
             panpak_core::check_layout(total, &rft)?;
-            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): run `panpak update {app_id}` instead, or give the package of the installed version with --from <package>");
+            ensure!(rft.root == rec.footer.root, "the update URL serves another version now (another root hash): install that one with `panpak install {url}`, or give the package of the installed version with --from <package>");
             ranges::fetch_chunks(
                 &staging,
                 &needed,
@@ -2145,7 +2145,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         }
         // The same for the key: the start refuses a version that the pinned key did not sign, so the refusal is said here, before a link moves. An app with no
         // trust record has no key to compare: it does not start with any version, and the start says why.
-        if panpak_core::trust::read(appdir).is_some()
+        if panpak_core::trust::read_known(appdir)?.is_some()
             && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor)
         {
             let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
@@ -4718,9 +4718,12 @@ fn ensure_own_runtime() -> Result<()> {
     let Ok(own_abi) = stub_abi(&own) else {
         return Ok(());
     };
-    let origin = |abi: u32| {
-        fs::read_to_string(store.join("runtimes").join(abi.to_string()).join("origin"))
-            .unwrap_or_default()
+    // An origin that cannot be read may be that of a release: that runtime is not replaced.
+    let origin = |abi: u32| match fs::read_to_string(
+        store.join("runtimes").join(abi.to_string()).join("origin"),
+    ) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        r => r.unwrap_or_else(|_| "release".into()),
     };
     let sha = |p: &Path| -> Option<String> {
         use sha2::Digest;
@@ -9248,14 +9251,26 @@ fn cmd_install(
     let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
     // What is installed must be known before a package takes its place. Made with a newer panpak, or not readable now: nothing is replaced. Damaged or missing: the package
     // repairs the app (below).
-    if let Ok(rec) =
-        panpak_core::durable::resolve_link(&store.join("apps").join(&man.app.id).join("current"))
-    {
-        let found = panpak_core::record::look(&rec);
-        if matches!(found, Look::Newer(_) | Look::NotRead(_)) {
-            return Err(panpak_core::record::cannot_read(found, &man.app.id));
-        }
-    }
+    let link = store.join("apps").join(&man.app.id).join("current");
+    let installed_record = match panpak_core::durable::resolve_link(&link) {
+        Ok(rec) => match panpak_core::record::look(&rec) {
+            Look::Readable(o) => Some((rec, *o)),
+            Look::Missing | Look::Damaged(_) => None,
+            other => return Err(panpak_core::record::cannot_read(other, &man.app.id)),
+        },
+        // No link, or one that no panpak of today writes (an absolute one, a file in its place): the install writes it.
+        Err(e) => match e.kind() {
+            std::io::ErrorKind::NotFound
+            | std::io::ErrorKind::InvalidInput
+            | std::io::ErrorKind::InvalidData => None,
+            _ => {
+                return Err(panpak_core::record::cannot_read(
+                    Look::NotRead(e.into()),
+                    &man.app.id,
+                ))
+            }
+        },
+    };
     warn_unknown_fields(&match (&mut file, &remote) {
         (Some(f), _) => panpak_core::unknown_manifest_keys(f, &ft),
         (None, r) => r
@@ -9344,8 +9359,9 @@ fn cmd_install(
         allow.force_host || panpak_core::trust::read(&appdir).is_some_and(|t| t.forced_host),
     )?;
     fs::create_dir_all(&appdir)?;
-    let revision_before =
-        installed_manifest(&appdir).map(|o| o.release.as_ref().map_or(0, |r| r.revision));
+    let revision_before = installed_record
+        .as_ref()
+        .map(|(_, o)| o.manifest.release.as_ref().map_or(0, |r| r.revision));
     // Whether the app was in protected mode before this command saw the floor of the package: the end of the mode is told only then.
     let mut was_protected = false;
     // The user folders the manifest asks for, found now in the real user-dirs.dirs.
@@ -9355,14 +9371,15 @@ fn cmd_install(
     let mut accepted = false;
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
-    if let Some(have) = panpak_core::trust::read_known(&appdir)?.filter(|s| s.pin().is_some()) {
+    if let Some(have) = panpak_core::trust::read_pinned(&appdir)? {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
         print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // Installing over an installed app is an update: it is told by the revision (an older package, a fork, a package below the floor or of
         // another channel is refused), and new permissions need a yes.
-        if let Some(old) = installed_manifest(&appdir) {
+        if let Some((current, opened)) = &installed_record {
+            let old = &opened.manifest;
             let rel = man
                 .release
                 .as_ref()
@@ -9375,16 +9392,8 @@ fn cmd_install(
             )? {
                 refresh_menu_entry(&man.app.id);
             }
-            let current = panpak_core::durable::resolve_link(&appdir.join("current"))
-                .context("missing current: reinstall")?;
-            let installed = installed_release(
-                &store,
-                &appdir,
-                &current,
-                &old,
-                &panpak_core::record::open_verified(&current)?.footer.root,
-                true,
-            )?;
+            let installed =
+                installed_release(&store, &appdir, current, old, &opened.footer.root, true)?;
             let manifest_bytes = match (&mut file, &remote) {
                 (Some(f), _) => panpak_core::read_at(f, ft.man_off, ft.man_len)?,
                 (None, r) => r.as_ref().map(|r| r.man_b.clone()).unwrap_or_default(),
@@ -9417,7 +9426,7 @@ fn cmd_install(
                     rel.revision
                 ));
             }
-            let added = panpak_core::permissions::added(&old, &man);
+            let added = panpak_core::permissions::added(old, &man);
             accept_new_permissions(&added, yes, accept_new, "package")?;
             accepted = !added.is_empty();
         } else if appdir.join("current").symlink_metadata().is_ok() {
@@ -9428,15 +9437,15 @@ fn cmd_install(
                 .as_ref()
                 .context("the package has no [release]")?;
             panpak_core::release::check_floor(&appdir, rel)?;
-            // The same files as the damaged version are never a downgrade.
-            let same_files =
-                panpak_core::durable::resolve_link(&appdir.join("current")).is_ok_and(|r| {
-                    r.file_name()
-                        .and_then(|n| n.to_str())
-                        .and_then(panpak_core::record::name_parts)
-                        .is_some_and(|(_, root)| root == panpak_core::hex(&ft.root))
-                });
-            if !same_files {
+            // The same version with the same files, by the name of the damaged record, is never a downgrade.
+            let same = panpak_core::record::record_name(
+                &man.app.id,
+                &man.app.version,
+                &panpak_core::hex(&ft.root),
+            );
+            let same = panpak_core::durable::resolve_link(&link)
+                .is_ok_and(|r| r.file_name().is_some_and(|n| *n == *same));
+            if !same {
                 panpak_core::release::check_seen(&appdir, rel, allow)?;
             }
             panpak_core::release::note_release(&appdir, rel.floor, rel.revision)?;
@@ -9662,9 +9671,15 @@ fn cmd_install(
     // Over an installed version this is an update: the package is staged and applied as one, so the version before stays in `previous`, and while a copy of the app runs the
     // installed version stays too: two versions of one app never run at once (PANPAK-FORMAT.md 6.6).
     if over {
-        let old = installed_manifest(&appdir).context("missing current: reinstall")?;
+        let (_, old) = installed_record
+            .as_ref()
+            .context("missing current: reinstall")?;
         // The state, the link, and the yes last: a stop between them leaves a version that asks.
-        panpak_core::pending::write_state(&appdir, accepted, is_security_update(&dest, &old))?;
+        panpak_core::pending::write_state(
+            &appdir,
+            accepted,
+            is_security_update(&dest, &old.manifest),
+        )?;
         panpak_core::failpoint!("install.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
         if accepted {
@@ -10103,7 +10118,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
             continue;
         };
-        let has_files = |root: &str| store.join("trees").join(root).join(".complete").exists();
+        let has_files = |root: &str| {
+            let complete = store.join("trees").join(root).join(".complete");
+            !matches!(complete.try_exists(), Ok(false))
+        };
         match panpak_core::record::look(&rec) {
             Look::Readable(o) => {
                 if !has_files(&panpak_core::hex(&o.footer.root)) {
@@ -10116,13 +10134,13 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 }
             }
             Look::Newer(_) => line(false, &format!("{id}: {}", remove::UNREAD_NEWER)),
-            Look::Damaged(_) | Look::Missing => {
-                line(false, &format!("{id}: {}", remove::UNREAD_DAMAGED))
-            }
+            Look::Damaged(_) => line(false, &format!("{id}: {}", remove::UNREAD_DAMAGED)),
+            Look::Missing => line(false, &format!("{id}: {}", remove::UNREAD_MISSING)),
             Look::NotRead(e) => line(
                 false,
                 &format!(
-                    "{id}: its record could not be read now ({})",
+                    "{id}: {} ({})",
+                    remove::UNREAD_NOW,
                     panpak_core::err_text(&e)
                 ),
             ),

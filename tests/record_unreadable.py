@@ -7,14 +7,17 @@ the collection takes nothing of such an app, also when it runs after the removal
 really removed is still collected; a staged version of a newer panpak stays staged; an older package never takes the place of a version that cannot be read; `list` and
 `doctor` say which case it is, and that the files are missing when they are.
 """
+import fcntl
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import isolation
 import sigfmt
 from gc_unreadable import ROOT, lab, run
 from incremental import BIN, PUBLIC
@@ -31,7 +34,7 @@ def check(ok, what, detail=''):
         LEFT.append(f'{what}: {str(detail).strip()[:600]}')
 
 
-def pack(work, env, app_id, version, revision, body='payload'):
+def pack(work, env, app_id, version, revision, body='payload', previous=None):
     tree = work / f'tree-{app_id}-{version}'
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "{body}"\n')
@@ -39,7 +42,7 @@ def pack(work, env, app_id, version, revision, body='payload'):
     (tree / 'data.bin').write_bytes((body.encode() + bytes(range(256))) * 700)
     (tree / 'panpak.toml').write_text(f'[app]\nid="{app_id}"\nname="T"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n[release]\nrevision={revision}\n')
     out = work / f'{app_id}-{version}.panpak'
-    run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', work / 'secret.key', '-o', out], env)
+    run([PANPAK, 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', work / 'secret.key', *(['--previous', previous] if previous else []), '-o', out], env)
     return out
 
 
@@ -87,6 +90,13 @@ def with_extras(store, root):
     (store / 'captured' / f'{root}.toml').write_text('x = 1\n')
     (store / 'pyc' / root).mkdir(parents=True, exist_ok=True)
     (store / 'pyc' / root / 'a.pyc').write_bytes(b'x')
+
+
+def held(store, app_id):
+    """The lock of an app, taken as a panpak command that works on it takes it."""
+    f = open(store / 'locks' / f'{app_id}.lock', 'a')
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
 
 
 def link(store, app_id, name, rec):
@@ -151,13 +161,35 @@ def main():
     check('kept whole: everything' in out, 'the collection says it', out)
 
     print('a folder that cannot be listed')
-    if os.geteuid() != 0:
+    for sub in ('packages', 'apps'):
+        if os.geteuid() == 0:
+            isolation.skip_part('record_unreadable: a folder that cannot be listed', 'root lists it')
+            break
         _, env, store = lab('u-list')
         before = things(store)
-        (store / 'packages').chmod(0)
-        out = run(gc, env, ok=False)
-        (store / 'packages').chmod(0o755)
-        check(things(store) == before, 'nothing of the store is taken', before - things(store))
+        (store / sub).chmod(0)
+        out = run(gc, env, ok=False).stdout
+        (store / sub).chmod(0o755)
+        check(things(store) == before, f'{sub}/: nothing of the store is taken', before - things(store))
+        check('kept whole: everything' in out and 'os error' in out, f'{sub}/: the collection says why', out)
+
+    print('other apps that cannot be told apart')
+    _, env, store = lab('u-strange')
+    newer(record(store, A))
+    (store / 'apps' / A).rename(store / 'apps' / 'not an app')
+    before = things(store)
+    run(gc, env)
+    check(things(store) == before, 'a folder of apps/ that is not an app: the files of its version stay', before - things(store))
+    work, env, store = lab('u-busy')
+    first = record(store, A)
+    install(env, pack(work, env, A, '2', 2, 'two'))
+    (store / 'apps' / A / 'previous').unlink()
+    newer(first)
+    before = things(store)
+    lock = held(store, A)
+    run(gc, env)
+    lock.close()
+    check(things(store) == before, 'an app that is busy: the files of its version stay', before - things(store))
 
     print('the removal of another app')
     work, env, store = lab('u-other')
@@ -185,6 +217,28 @@ def main():
     run([PANPAK, 'remove', '--yes', third], env)
     check(same and (store / 'trees' / root_of(rec) / '.complete').exists(), 'the removal of one leaves the files that the other, of a newer format, uses')
 
+    print('the removal of the app that cannot be read')
+    _, env, store = lab('u-itself')
+    rec = record(store, A)
+    newer(rec)
+    run([PANPAK, 'remove', '--yes', A], env)
+    left = [t for t in things(store) if root_of(rec) in t]
+    check(not left, 'its files go', left)
+
+    print('a rollback')
+    work, env, store = lab('u-back')
+    first = record(store, A)
+    install(env, pack(work, env, A, '2', 2, 'two'))
+    second = record(store, A)
+    link(store, A, 'last_good', first)
+    install(env, pack(work, env, A, '3', 3, 'three'))
+    third = record(store, A)
+    assert first.exists() and record(store, A, 'previous') == second
+    newer(first)
+    out = run([PANPAK, 'rollback', A], env, ok=False)
+    check(first.exists() and out.returncode != 0 and record(store, A) == third and 'newer Panpak' in out.stderr,
+          'the version to go back to is of a newer Panpak: no other one takes its place', out.stdout + out.stderr)
+
     print('a package over a version that cannot be read')
     work, env, store = lab('u-over')
     one, two = pack(work, env, A, '1.1', 2, 'older'), pack(work, env, A, '3', 3, 'three')
@@ -201,27 +255,49 @@ def main():
     check(out.returncode != 0 and 'PANPAK-E4001' in out.stderr and record(store, A) == rec, 'damaged: an older package needs --allow-downgrade', out.stdout + out.stderr)
     out = install(env, two, '--accept-new-permissions', ok=False)
     check(out.returncode == 0 and starts(env, A)[0], 'damaged: the same package repairs it', out.stdout + out.stderr)
+    truncated(record(store, A))
+    out = install(env, one, '--accept-new-permissions', '--allow-downgrade', ok=False)
+    check(out.returncode == 0 and '@1.1@' in record(store, A).name, 'damaged: --allow-downgrade puts the older one', out.stdout + out.stderr)
 
-    if os.geteuid() != 0:
-        _, env, store = lab('u-key')
-        rec, key = record(store, A), store / 'apps' / A / 'trust'
-        had = key.read_bytes()
+    print('the key of the app')
+    work, env, store = lab('u-key')
+    rec, key = record(store, A), store / 'apps' / A / 'trust'
+    two, had = pack(work, env, A, '2', 2, 'two'), key.read_bytes()
+    cases = {'empty': b'', 'no root': had.replace(b'root=', b'rOot='), 'no floor': had.replace(b'floor=', b'flo r='), 'not text': had + b'\xff\n', 'missing': None}
+    for what, now in cases.items():
+        if now is None:
+            key.unlink()
+        else:
+            key.write_bytes(now)
+        out = install(env, two, ok=False)
+        check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and record(store, A) == rec, f'{what}: it is not a first install', out.stdout + out.stderr)
+        key.write_bytes(had)
+    if os.geteuid() == 0:
+        isolation.skip_part('record_unreadable: a key file that cannot be read', 'root reads it')
+    else:
         key.chmod(0)
         out = install(env, two, ok=False)
         key.chmod(0o644)
-        check(out.returncode != 0 and record(store, A) == rec and key.read_bytes() == had, 'the key of the app cannot be read: it is not a first install', out.stdout + out.stderr)
+        check(out.returncode != 0 and record(store, A) == rec, 'not given by the system: it is not a first install', out.stdout + out.stderr)
 
-    print('missing files')
-    _, env, store = lab('u-files')
-    tree = store / 'trees' / root_of(record(store, A))
-    tree.chmod(0o755)   # a folder that cannot be written cannot be moved
-    tree.rename(store / 'moved')
-    listed, doctor = run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout
-    check('its files are missing' in listed, 'list does not say ok', listed)
-    check(f'KO   {A}: its files are missing' in doctor, 'doctor says it', doctor)
+    print('missing files, and the way out that is said')
+    for tag, over in (('same', 1), ('later', 2)):
+        work, env, store = lab(f'u-files-{tag}')
+        one = pack(work, env, A, '1.1', 2, 'one', previous=work / 'v1.panpak')   # a release with a history
+        install(env, one)
+        two = pack(work, env, A, '1.2', 3, 'two', previous=one)
+        tree = store / 'trees' / root_of(record(store, A))
+        tree.chmod(0o755)   # a folder that cannot be written cannot be moved
+        tree.rename(store / 'moved')
+        listed, doctor = run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout
+        check('its files are missing: install the app again' in listed, 'list does not say ok', listed)
+        check(f'KO   {A}: its files are missing' in doctor, 'doctor says it', doctor)
+        out = install(env, one if over == 1 else two, ok=False)
+        check(out.returncode == 0 and starts(env, A)[0], f'the {tag} version is installed again and starts', out.stdout + out.stderr)
 
     for d in sorted((ROOT / 'target' / 'tmp-tests').glob('panpak-gcu-u-*')):
         subprocess.run(['chmod', '-R', 'u+w', str(d)], check=False)
+        shutil.rmtree(d, ignore_errors=True)
     if LEFT:
         sys.exit('FAILED:\n' + '\n'.join(LEFT))
     print('what this panpak cannot read is kept, and said PASS')

@@ -395,16 +395,47 @@ pub fn read(appdir: &Path) -> Option<State> {
         .map(|t| State::parse(&t))
 }
 
-/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give is an error, never an app without a pin.
+/// The state of an app for a command that may change it: `None` only when there is no file. A file that the system does not give, or that is not whole (no text, no number after
+/// `floor` and `seen_revision`), is an error: never an app without a pin, or one whose floor is 0.
 pub fn read_known(appdir: &Path) -> Result<Option<State>> {
     let path = appdir.join(FILE);
-    match std::fs::read(&path) {
-        Ok(b) => Ok(Some(State::parse(&String::from_utf8_lossy(&b)))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(anyhow::anyhow!(
-            "the trust record of the app could not be read now; nothing was changed ({}: {e})",
-            path.display()
-        )),
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(anyhow::anyhow!(
+                "the trust record of the app could not be read now; nothing was changed ({}: {e})",
+                path.display()
+            ))
+        }
+    };
+    let number = |text: &str, key: &str| {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
+            .is_some_and(|v| v.trim().parse::<u64>().is_ok())
+    };
+    match String::from_utf8(bytes) {
+        Ok(t) if number(&t, "floor") && number(&t, "seen_revision") => Ok(Some(State::parse(&t))),
+        _ => Err(damaged(&path)),
+    }
+}
+
+fn damaged(path: &Path) -> anyhow::Error {
+    crate::coded(
+        crate::ErrorCode::E1004,
+        format!("the trust record of the app is damaged, so Panpak cannot tell whether a package is of the same author; nothing was changed. To install it as a new app, remove this one first with `panpak remove` (its data stay) ({})", path.display()),
+    )
+}
+
+/// The pin of an app that may be installed: `None` for a first install. An installed app (`current` is there) without a whole pin is an error, not a first install.
+pub fn read_pinned(appdir: &Path) -> Result<Option<State>> {
+    let state = read_known(appdir)?;
+    let pinned = state.as_ref().is_some_and(|s| s.pin().is_some());
+    let installed = std::fs::symlink_metadata(appdir.join("current"));
+    match installed {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(state.filter(|_| pinned)),
+        _ if pinned => Ok(state),
+        _ => Err(damaged(&appdir.join(FILE))),
     }
 }
 
