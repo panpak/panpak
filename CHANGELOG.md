@@ -9,15 +9,25 @@
 - `docs/PRINCIPLES.md`, point 7: a rule holds for every app made the same way, never for one app by name; if only an exception would make an app work, we say what its limit is. The CI looks for the names of known
   apps in the texts of the product code (`tests/no_app_names.py`).
 - Internal: every private folder of an app, its lock and its id for the portals are made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no longer from the id; the menu entry follows with the change that gives another owner a space of its own. Nothing changes for an app: the
+- **Two authors with one app id no longer share data** (PANPAK-FORMAT.md §6.11). A package signed by another key, started from its file or installed after the first app was removed, opened the data, the cache, the shared `/tmp` and
+  the permissions in the portals of the first one. Now it has a space of its own: a home and a cache with another name, its own lock, its own name on the desktop. The app that is installed keeps its folders and its names. A package
+  finds its data by its key, or by a valid succession from the key that they are of, also after the other app was installed and removed. It is told once when it starts without data where there are some.
+- **Who gets data that nobody owns is asked, and "no" is an answer**: `panpak install` then installs the app without them (before, it installed nothing). Between a converted app and the package of an author the question has two
+  choices and none is chosen beforehand. A package file asks before it starts. With nobody to ask the app starts without the data, and the question comes back.
+- **`panpak data <id>` lists every set of data of an id and whose it is**; `data path`, `data clear` and `data unlock` take `--space <name>`. `data clear` and `remove --purge-data` delete only data whose owner is certain, and else say why;
+  `data clear --unknown-owner` asks, also with `--yes`. New tests: `tests/second_owner.py`, and `tests/two_owners.py` in both directions.
+- **`panpak install` accepts a package whose key a valid succession continues** (PANPAK-FORMAT.md §3.2), over the installed version, and says so; it refused it before, while `panpak update` took it.
+- What was allowed on the desktop to an app does not pass to another owner of its id. New test `tests/second_owner_portal.py`, with the real permission store and document portal on a private bus.
+- Internal: every private folder and every name on the desktop of an app is made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no more from the id. Nothing changes for an app: the
   first owner of an id has the names it always had. It prepares a space for each owner of an id.
 - **A change of the author's key that was stopped half way is completed** by the next command on the app, or beside its next start. Stopped at one point (the computer went off, for example), it left the key
   that was replaced accepted beside the new one until a later update. New cases in `tests/failpoints.py`.
 - **Panpak remembers which app its data belongs to after the app is removed** (PANPAK-FORMAT.md §6.11). The key of an app went away with it, so a package of another author with the same id was given the
   data that had stayed. The key is now kept beside the data, in `userdata/.owners`. `panpak install` gives the data only to a package of the same key, or of one that continues it, or after a yes at the terminal or
   `--use-existing-data`; otherwise nothing is installed (`PANPAK-E2013`). Apps that are installed already get the file by themselves: no data are read, copied or moved. A damaged file never opens
-  the data to another app and never deletes anything; `doctor` says when it could not be written. Known limit: a package file started by itself still opens the data of its id.
-  While the file that says whose the data are cannot be read, such a package file starts without internet and says so. A file of a newer Panpak keeps every package out until Panpak is updated; `panpak data clear` puts
-  it aside, whole, after its question (not with `--yes`).
+  the data to another app and never deletes anything; `doctor` says when it could not be written.
+  While a file that says whose the data are is damaged, a package file that has no data of its own starts without internet and says so. One of a newer Panpak keeps out every package that has none of its own until Panpak is updated;
+  `panpak data clear --unknown-owner` puts it aside, whole, after its question.
 - **The warning of an author about unsafe versions stays after the app is removed**, also with `--purge-data`: such a version is not installed again. New command `panpak allow-unsafe-versions`, which says
   what it means, asks, and removes the warning as it is at that moment; a new warning, or a version that carries this one, brings it back.
 - **Protected mode is decided by the signed id and key of the app, not by how it is started**: the record of the store or the package file by its own path no longer run with the network. `panpak data

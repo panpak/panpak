@@ -512,7 +512,22 @@ pub const UNSAFE_NOTHING: &str = "There is no warning to remove for {id}.";
 pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
 // Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
 pub const DATA_ASK: &str = "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?";
-pub const DATA_REFUSED: &str = "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data";
+// Data of an id that may be of another app (PANPAK-FORMAT.md 6.11); approved by the maintainer on 2026-12-22.
+/// A package starts without data, and there are some of its id.
+pub const DATA_NONE_HERE: &str = "{app} starts without data. This computer has data of {id} that Panpak cannot attribute to this package. To see them: panpak data {id}";
+/// Data that two apps with one id used, one after the other.
+pub const DATA_SHARED: &str = "The data that you saw in {app} were also of another app with the same technical name. They are still here. To see them: panpak data {id}";
+/// The question before a package file starts where there are data that nothing says whose they are.
+pub const DATA_CHOICE: &str = "This computer already has data of {app} ({size}), and Panpak does not know who made them. Use them only if you trust this file: it will be able to read everything, saved logins included. If you start from scratch, the data stay where they are.";
+pub const DATA_CHOICE_KEY: &str = "Signature of the file: {key}";
+pub const DATA_CHOICE_USE: &str = "Use these data";
+pub const DATA_CHOICE_SCRATCH: &str = "Start from scratch";
+/// The question of `install` between a converted app and the package of an author.
+pub const DATA_OTHER_KIND: &str = "This computer already has data of {app}, used by a converted AppImage ({size}). {who} 1. Use these data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old ones are kept aside, they are not deleted. To see them: panpak data {id}. Type 1 or 2.";
+pub const DATA_WHO_DOMAIN: &str = "The new package is confirmed by {domain}.";
+pub const DATA_WHO_UNKNOWN: &str = "Panpak cannot confirm who made the new package.";
+/// The same for a conversion where the data are of the package of an author, or of another conversion.
+pub const DATA_TO_CONVERTED: &str = "This computer already has data of {app} ({size}). The data will go to a file that nobody confirms. 1. Use these data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old ones are kept aside, they are not deleted. To see them: panpak data {id}. Type 1 or 2.";
 /// `panpak remove --purge-data` of an app with a warning of its author: what stays.
 pub const REMOVE_WARNING_KEPT: &str = "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake";
 // `panpak doctor`: the file that says whose the data of an app are could not be written, or is damaged.
@@ -762,7 +777,16 @@ pub const ALL: &[&str] = &[
     UNSAFE_NOTHING,
     UNSAFE_REFUSED,
     DATA_ASK,
-    DATA_REFUSED,
+    DATA_NONE_HERE,
+    DATA_SHARED,
+    DATA_CHOICE,
+    DATA_CHOICE_KEY,
+    DATA_CHOICE_USE,
+    DATA_CHOICE_SCRATCH,
+    DATA_OTHER_KIND,
+    DATA_WHO_DOMAIN,
+    DATA_WHO_UNKNOWN,
+    DATA_TO_CONVERTED,
     REMOVE_WARNING_KEPT,
     DOCTOR_OWNER,
     OWNER_WHY_DAMAGED,

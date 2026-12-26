@@ -346,7 +346,8 @@ new entry after the next login." That is honest and costs nothing; hacking the S
 
 ## 4b. Hide, show and the entry the portals need
 
-The portals know an app by its entry `panpak.<id>.desktop`: the identity `panpak.<id>` is given only when the entry can be loaded. `NoDisplay=true` keeps it. **No entry,
+The portals know an app by its entry `panpak.<id>.desktop`: the identity `panpak.<id>` is given only when the entry can be loaded. For a second owner of an id both are `panpak_<16 digits>.<id>` (PANPAK-FORMAT.md 6.11), here and in the
+rest of this page. `NoDisplay=true` keeps it. **No entry,
 `Hidden=true` (what "Delete" of a menu editor writes, the same as "the app was deleted from the desktop") and a missing launcher take it away**; the router then closes
 the portals that need an identity (PANPAK-FORMAT.md, the identity).
 
@@ -424,7 +425,7 @@ app[-<launcher>]-<app id>[@<random>].service
 ```
 
 Components are separated by `-`; a `-` inside a component is written `\x2d` (systemd escape). `<app id>` for
-us is `panpak.<id>`.
+us is `panpak.<id>`, or `panpak_<16 digits>.<id>` for a second owner of the id.
 
 What matters is what the portal reads, because a wrong guess brings back the bug of step 7 (the portal
 sees the terminal's identity). So the parser has two parts, and the shortcut needs both to agree:

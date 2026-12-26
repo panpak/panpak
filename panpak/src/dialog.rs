@@ -595,6 +595,17 @@ pub fn ask_choice_in_short(
     first: &str,
     second: &str,
 ) -> Choice {
+    in_a_window(title, text, first, second)
+        .unwrap_or_else(|| choice_from_answer(ask_by_notification(short.0, short.1, first, second)))
+}
+
+/// `ask_choice`, and no answer where no window can be shown: for a question that something waits for.
+pub fn ask_choice_in_a_window(title: &str, text: &str, first: &str, second: &str) -> Choice {
+    in_a_window(title, text, first, second).unwrap_or(Choice::NotShown)
+}
+
+/// The question in a window; `None` with no window tool or no display.
+fn in_a_window(title: &str, text: &str, first: &str, second: &str) -> Option<Choice> {
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)
@@ -612,13 +623,13 @@ pub fn ask_choice_in_short(
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .output();
-            return match out {
+            return Some(match out {
                 Ok(o) => choice_from_output(&String::from_utf8_lossy(&o.stdout), first, second),
                 Err(_) => Choice::Nothing,
-            };
+            });
         }
     }
-    choice_from_answer(ask_by_notification(short.0, short.1, first, second))
+    None
 }
 
 /// The label that `zenity` prints for an extra button is the choice; anything else (no output) is none.

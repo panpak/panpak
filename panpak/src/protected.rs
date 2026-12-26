@@ -16,7 +16,6 @@
 use super::{installed_manifest, store_dir, Applied};
 use crate::dialog::{self, Answer};
 use anyhow::{bail, Result};
-use panpak_core::space::Space;
 use panpak_core::{
     coded,
     i18n::{fill, tr},
@@ -683,7 +682,7 @@ fn another_copy_runs(app_id: &str) -> bool {
     else {
         return true;
     };
-    Space::first(app_id)
+    crate::app_space(app_id)
         .and_then(|s| panpak_core::stalelocks::copies_alive(&runtime, &s))
         .unwrap_or(true)
 }

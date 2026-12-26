@@ -37,6 +37,11 @@ f="$HOME/.config/labels"
 mkdir -p "$HOME/.config"
 echo "LABEL finds: $(cat "$f" 2>/dev/null | tr '\\n' ' ')"
 echo LABEL >> "$f"
+if [ -e "$HOME/hold" ]; then
+  echo holding
+  while [ -e "$HOME/hold" ]; do /usr/bin/sleep 0.1; done
+  echo "still has: $(cat "$f" | tr '\\n' ' ')"
+fi
 /usr/bin/python3 -I -c 'import socket
 try:
     socket.create_connection(("127.0.0.1", PORT), timeout=3); print("network open")
@@ -114,10 +119,23 @@ class Lab:
         """Every file of the app: where it is on the disk, its times, its rights and its content."""
         out = {}
         for base in (self.data, self.tmp / 'cache/panpak' / ID):
-            for p in sorted([base, *base.rglob('*')]):
+            for p in sorted([base, *base.rglob('*')]) if base.exists() else []:
                 m = p.lstat()
                 out[str(p)] = (m.st_ino, m.st_dev, m.st_mode, m.st_size, m.st_mtime_ns, m.st_ctime_ns, p.read_bytes() if p.is_file() else b'')
         return out
+
+    def trust(self):
+        return dict(l.split('=', 1) for l in (self.app / 'trust').read_text().splitlines() if '=' in l)
+
+    def strangers(self):
+        """Take away the spaces that are not the first one of the id, which a case made."""
+        nothing_runs(self)
+        homes = self.store / 'userdata'
+        for d in [*homes.glob(ID + '@*'), *(homes / '.owners').glob(ID + '@*'), *(self.tmp / 'cache/panpak').glob(ID + '@*')]:
+            if d.is_dir():
+                shutil.rmtree(d)
+            elif not d.name.endswith('@unreadable') and '@newer-' not in d.name:
+                d.unlink()
 
     def fields(self):
         return dict(l.split('=', 1) for l in self.owner.read_text().splitlines() if '=' in l)
@@ -155,19 +173,20 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
         assert 'PANPAK-E2013' in p.stderr and 'Nothing was changed' in p.stderr and lab.data.exists(), p.stderr
         lab.owner.chmod(0o600)
         assert lab.owner.read_text() == newer
-    out = lab.cli('data', 'clear', '--yes', ID).stdout
-    assert 'Update Panpak first' in out and 'without --yes' in out and lab.owner.read_text() == newer and not lab.data.exists(), out
+    # Whose they are is not certain: nothing goes without the option, and then only after the answer of a person.
+    p = lab.cli('data', 'clear', '--yes', ID, ok=False)
+    assert 'PANPAK-E2013' in p.stderr and '--unknown-owner' in p.stderr and lab.owner.read_text() == newer and lab.data.exists(), p.stderr
     assert '`panpak data clear' in lab.install(b1, ok=False).stderr
     for n in (1, 2):
         lab.owner.write_text(newer)
-        status, out = lab.answer('n', 'data', 'clear', ID)
+        status, out = lab.answer('n', 'data', 'clear', '--unknown-owner', ID)
         assert status != 0 and lab.owner.read_text() == newer and 'Update Panpak first' in out, out
-        status, out = lab.answer('y', 'data', 'clear', ID)
+        status, out = lab.answer('y', 'data', 'clear', '--unknown-owner', ID)
         assert status == 0 and not lab.owner.exists() and lab.owner.with_name(f'{ID}@newer-{n}').read_text() == newer, out
     # A file that is in order, or damaged, or of an installed app is not in this case.
     for text in (good, good[:40]):
         lab.owner.write_text(text)
-        assert 'newer' not in lab.answer('n', 'data', 'clear', ID)[1]
+        assert 'newer' not in lab.answer('n', 'data', 'clear', '--unknown-owner', ID)[1]
     lab.owner.unlink()
     lab.install(b1)
     lab.owner.write_text(newer)
@@ -182,15 +201,24 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
     assert 'update Panpak before you install the app again' in lab.cli('remove', '--yes', ID).stdout
     for f in lab.owner.parent.glob('*'):
         f.unlink()
-    # Started by itself, a package file has no internet while the file cannot be read, and says so; the data are not touched.
+    # Started by itself, a package file does not open data whose file cannot be used. With a damaged one it starts without them and without internet, and says so; one of a newer panpak may
+    # say that they are its own: it stops.
     if lab.data.exists():
         shutil.rmtree(lab.data)
     shutil.copytree(kept, lab.data, symlinks=True)
-    for text, net in ((newer, False), (good[:40], False), ('', False), (good, True)):
+    lab.owner.write_text(newer)
+    before = lab.picture()
+    p = lab.run(a1, ok=False)
+    assert 'PANPAK-E2013' in p.stderr and 'finds' not in p.stdout, p.stderr
+    for text in (good[:40], ''):
         lab.owner.write_text(text)
         p = lab.run(a1)
-        assert ('network open' in p.stdout) == net and ('starts without internet' in p.stderr) != net, (text[:60], p.stdout, p.stderr)
-        assert lab.owner.read_text() == text
+        assert 'network closed' in p.stdout and 'finds: \n' in p.stdout and 'starts without internet' in p.stderr, (text, p.stdout, p.stderr)
+        assert lab.owner.read_text() == text and lab.picture() == before
+        lab.strangers()
+    lab.owner.write_text(good)
+    p = lab.run(a1)
+    assert 'network open' in p.stdout and 'starts without' not in p.stderr, p.stdout + p.stderr
     shutil.rmtree(lab.data)
     shutil.copytree(kept, lab.data, symlinks=True)
     print('  a file of a newer panpak: put aside by `data clear` after its question only; a package file starts without internet and says so PASS')
@@ -244,9 +272,17 @@ def damaged(lab, a1, pub):
             lab.owner.write_text(text)
         before = lab.picture()
         for pkg in (a1, b1):
-            p = lab.install(pkg, ok=False)
-            assert 'PANPAK-E2013' in p.stderr, (what, p.stderr)
-            assert not (lab.app / 'current').exists() and not (lab.tmp / '.local/bin' / ID).exists() and lab.picture() == before, what
+            if what == 'newer':
+                p = lab.install(pkg, ok=False)
+                assert 'PANPAK-E2013' in p.stderr, (what, p.stderr)
+                assert not (lab.app / 'current').exists() and not (lab.tmp / '.local/bin' / ID).exists() and lab.picture() == before, what
+                continue
+            # Nobody can be asked: the app has data of its own, and these stay as they are.
+            p = lab.install(pkg)
+            assert 'starts without data' in p.stdout and 'finds: \n' in lab.start().stdout and lab.picture() == before, (what, p.stdout)
+            lab.cli('remove', '--yes', ID)
+            assert lab.picture() == before, what
+            lab.strangers()
     # Of a newer panpak, and no data: nothing enters either. The file would stay, and name its owner over the data that the package writes.
     aside = lab.data.with_name('aside')
     lab.data.rename(aside)
@@ -259,11 +295,16 @@ def damaged(lab, a1, pub):
     file_of_a_newer_panpak(lab, a1, b1, good, newer)
     # Another author, and a file that is in order.
     lab.owner.write_text(good)
-    assert 'PANPAK-E2013' in lab.install(b1, ok=False).stderr and lab.owner.read_text() == good
+    lab.install(b1)
+    assert lab.owner.read_text() == good and 'finds: \n' in lab.start().stdout
+    lab.cli('remove', '--yes', ID)
+    lab.strangers()
     lab.owner.write_text(bad['cut'])
     lab.install(a1, '--use-existing-data')
     assert lab.fields()['key'] == pub
     lab.cli('remove', '--yes', ID)
+    # The file of A is lost: the data are of nobody, and a person gives them to B.
+    lab.owner.unlink()
     lab.install(b1, '--use-existing-data')
     assert lab.fields()['key'] != pub and 'B1 finds: A1' in lab.start().stdout
     # An older panpak removed A and installed B where the data of A were: the file is of A, the app is B. Nothing changes while B is there; once it is removed the
@@ -275,16 +316,23 @@ def damaged(lab, a1, pub):
     lab.cli('show', ID)
     assert lab.owner.read_text() == good and 'space=' not in t.read_text() and 'KO   Owner' not in lab.cli('doctor', ok=None).stdout
     lab.cli('remove', '--yes', ID)
+    before = lab.picture()
     for pkg in (a1, b1):
-        assert 'PANPAK-E2013' in lab.install(pkg, ok=False).stderr, 'data that two authors used were given to one of them'
+        lab.install(pkg)
+        assert 'finds: \n' in lab.start().stdout and lab.picture() == before, 'data that two authors used were given to one of them'
+        lab.cli('remove', '--yes', ID)
+        lab.strangers()
     # The cache alone is data too.
     cache = lab.tmp / 'cache/panpak' / ID
-    lab.cli('data', 'clear', '--yes', ID)
+    assert lab.answer('y', 'data', 'clear', '--unknown-owner', ID)[0] == 0
     (cache / 'x').mkdir(parents=True)
     (cache / 'x/file').write_text('of somebody')
-    assert 'PANPAK-E2013' in lab.install(a1, ok=False).stderr
+    lab.install(a1)
+    assert (cache / 'x/file').read_text() == 'of somebody' and lab.trust()['space'] != ID
+    lab.cli('remove', '--yes', ID)
+    lab.strangers()
     # From scratch: the data go, and then nothing is asked.
-    lab.cli('data', 'clear', '--yes', ID)
+    assert lab.answer('y', 'data', 'clear', '--unknown-owner', ID)[0] == 0
     assert not list(lab.owner.parent.iterdir()) and not lab.data.exists() and not lab.floors.exists(), 'something still names the app'
     lab.install(a1)
     assert 'finds: \n' in lab.start().stdout
@@ -404,14 +452,21 @@ def broken_states(lab, a1):
     lab.install(lab.pack('A7', 'a', 7, floor=7), '--accept-new-permissions')
     assert lab.fields()['floor'] == '7', lab.fields()
     assert not (lab.app / 'protected-net').exists(), 'the internet stays on for the next warning'
-    # Data that came between the stopped install and the next one are not opened without a word.
+    # Data that came between an install that an earlier panpak left half way, which names no data, and the next one are not opened without a word.
     (lab.app / 'current').unlink()
     lab.owner.unlink()
+    record = lab.app / 'trust'
+    record.write_text(''.join(l + '\n' for l in record.read_text().splitlines() if not l.startswith('space=')))
+    stopped = record.read_bytes()
     (lab.data / 'foreign').write_text('of another package')
     eight = lab.pack('A8', 'a', 8, floor=8)
-    assert 'PANPAK-E2013' in lab.install(eight, ok=False).stderr
-    assert not (lab.app / 'current').exists()
+    p = lab.install(eight)
+    assert 'starts without data' in p.stdout and lab.trust()['space'] != ID and (lab.data / 'foreign').exists(), p.stdout
+    (lab.app / 'current').unlink()
+    record.write_bytes(stopped)
+    lab.strangers()
     lab.install(eight, '--use-existing-data')
+    assert lab.trust()['space'] == ID
     assert lab.fields()['floor'] == '8', lab.fields()
     # The key record is lost or damaged: no package enters, whoever signed it, and nothing beside the data changes. The way out is the removal: the author is known from
     # the installed version, so a package of the same author finds the data, and one of another author is refused until the person gives them to it.
@@ -430,9 +485,9 @@ def broken_states(lab, a1):
         p = lab.cli('remove', '--yes', ID)
         assert 'To go on' not in p.stdout + p.stderr, p.stdout + p.stderr
         assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, 'the warning outlives a damaged record'
-        assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr
+        assert 'of another author' in lab.install(b8, '--use-existing-data', ok=False).stderr
         lab.install(eight)
-        assert lab.fields()['floor'] == '8', lab.fields()
+        assert lab.fields()['floor'] == '8' and lab.trust()['space'] == ID, lab.fields()
     # An app that was not migrated yet, with a damaged key record: the removal writes down who the author is, from the installed version.
     # The same when it is the installed version that is damaged, and the key record is whole.
     def no_file():
@@ -447,18 +502,29 @@ def broken_states(lab, a1):
             record.chmod(0o644)
             record.write_bytes(record.read_bytes()[:-9])
         lab.cli('remove', '--yes', ID)
-        assert 'PANPAK-E2013' in lab.install(b8, ok=False).stderr, what
+        assert 'of another author' in lab.install(b8, '--use-existing-data', ok=False).stderr, what
         assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, what
         lab.install(eight)
     # An older Panpak put this app where the data of another author were, and its key record is damaged: the data are of neither for sure.
     mine = lab.owner.read_bytes()
     lab.cli('remove', '--yes', ID)
+    lab.owner.unlink()
+    lab.install(b8, '--use-existing-data')
+    lab.owner.write_bytes(mine)
+    # Its key record is whole: the app uses data that were of another one before, so they are not deleted with it.
+    before = lab.data.stat().st_ino
+    p = lab.cli('remove', '--yes', '--purge-data', ID)
+    assert 'not certain' in p.stdout and 'another app with this id' in p.stdout and lab.data.stat().st_ino == before, p.stdout
+    if lab.owner.exists():
+        lab.owner.unlink()
     lab.install(b8, '--use-existing-data')
     lab.owner.write_bytes(mine)
     (lab.app / 'trust').write_bytes(b'')
     lab.cli('remove', '--yes', ID)
     for pkg in (eight, b8):
-        assert 'PANPAK-E2013' in lab.install(pkg, ok=False).stderr
+        assert 'starts without data' in lab.install(pkg).stdout and lab.trust()['space'] != ID
+        lab.cli('remove', '--yes', ID)
+        lab.strangers()
     lab.install(eight, '--use-existing-data')
     # A name of the space that is not of this app is never used as the name of a file.
     text = (lab.app / 'trust').read_text()
@@ -467,7 +533,7 @@ def broken_states(lab, a1):
     assert not (lab.owner.parent.parent / 'outside').exists() and not (lab.owner.parent / 'outside').exists()
     (lab.app / 'trust').write_text(text)
     lab.cli('remove', '--yes', ID)
-    lab.install(b8, '--use-existing-data')
+    lab.install(b8)
     assert 'B8 finds' in lab.start().stdout
     lab.cli('remove', '--yes', '--purge-data', ID)
     assert 'PANPAK-E4003' in lab.install(a1, ok=False).stderr, 'the warning outlives the data too'

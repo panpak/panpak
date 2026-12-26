@@ -304,6 +304,10 @@ def main():
                 p = run(update, env, ok=False)
                 assert 'PANPAK-E1006' in p.stderr and 'The update was not downloaded' in p.stderr, p.stderr
                 assert (appdir / 'current').readlink() == before
+                # The same package installed over the app is asked about in the same way: nothing is noted, and the app stays.
+                pin = (appdir / 'trust').read_text()
+                p = run([*install, '--yes', v2], env, ok=False)
+                assert 'PANPAK-E1006' in p.stderr and 'Nothing was installed' in p.stderr and (appdir / 'current').readlink() == before and (appdir / 'trust').read_text() == pin, p.stderr
                 # Not confirmed (the domain has no file): the succession is valid, the update is made, and the person is told what that means.
                 say('notfound')
                 p = run(update, env)

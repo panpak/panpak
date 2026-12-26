@@ -95,7 +95,7 @@ chunks, and a patch is used only for the update from the immediately previous re
 The first line is the passed verification: signature, root-hash and
 every chunk are checked *before* running anything. The app runs in a
 Landlock sandbox (read-only tree; private data
-folders under `~/.local/share/panpak/userdata/org.example.hello`, see `panpak data path`).
+folders under `~/.local/share/panpak/userdata/org.example.hello`, see `panpak data path`). An app with the same id by another author has data of its own: `panpak data <app-id>` lists them all.
 
 `panpak install-runtime <stub> --allow-unsigned` (a build of your own) and `panpak install-runtime <release.tar.gz> --release-key ...` (a signed
 release) stay for the other cases: a runtime verified as a release is not replaced by the one beside `panpak` when both have the same ABI (one installed by hand from a build of your own is, unless it was built after that `panpak`: the program that runs brings its own, or says why not). A release older than the installed one is refused, unless you add `--allow-downgrade`.

@@ -199,7 +199,16 @@ def main():
             shutil.copytree(tmp / 'data', copy / 'data', symlinks=True)
             there = {**env, 'HOME': str(copy), 'XDG_DATA_HOME': str(copy / 'data'), 'XDG_CACHE_HOME': str(copy / 'cache'), 'XDG_CONFIG_HOME': str(copy / 'config')}
             _, rec_d = new_key('d')
-            serving(pack('v5low', 'd', release='[release]\nrevision = 3\nfloor = 2\n', extra=['--recover-with', tmp / 'a.words', '--recovery', rec_d]))
+            low_pkg = pack('v5low', 'd', release='[release]\nrevision = 3\nfloor = 2\n', extra=['--recover-with', tmp / 'a.words', '--recovery', rec_d])
+            # The same package installed from its file, on another copy: the floor of the thief does not hold there either.
+            by_file = tmp / 'copy-install'
+            shutil.copytree(tmp / 'data', by_file / 'data', symlinks=True)
+            (by_file / '.local/bin').mkdir(parents=True)
+            e_file = {**env, 'HOME': str(by_file), 'XDG_DATA_HOME': str(by_file / 'data'), 'XDG_CACHE_HOME': str(by_file / 'cache'), 'XDG_CONFIG_HOME': str(by_file / 'config')}
+            p = run([BIN / 'panpak', 'install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', low_pkg], e_file)
+            now = (by_file / 'data/panpak/apps' / ID / 'trust').read_text()
+            assert 'floor=2\n' in now and f'recovery={rec_d}\n' in now and pub_t not in now, now + p.stderr
+            serving(low_pkg)
             pinned = copy / 'data/panpak/apps' / ID / 'trust'
             of_thief = pinned.read_text()
             run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], there)
