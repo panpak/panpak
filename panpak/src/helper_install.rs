@@ -36,7 +36,7 @@ const SH: &str = "/bin/sh";
 /// tarball and `target/<triple>/release` hold both, and the copy of `panpak` in the store gets it beside it).
 pub fn helper_source() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let p = me.with_file_name("panpak-sandbox-helper");
+    let p = me.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
     std::fs::symlink_metadata(&p)
         .is_ok_and(|m| m.file_type().is_file())
         .then_some(p)

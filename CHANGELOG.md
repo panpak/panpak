@@ -14,6 +14,11 @@
   clear` takes the locks of a removal, so it does not run under a copy of the app. New test `tests/data_owner.py`; `tests/failpoints.py` stops the writing of the file at each step.
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
+- **A copy of Panpak without its sandbox helper says what is wrong.** On Ubuntu, from a copy of Panpak without the file `panpak-sandbox-helper`, a browser did not start, and the reason given was the
+  protection of Panpak that "is not available here". Now a window says that this copy is incomplete and has to be installed again, and "Start without protection" starts the app once; `doctor` says it too. The same
+  Panpak installed again puts the missing file back (before, only an install of an app did), and `panpak release` stops, and makes nothing, when a program is missing: it left the sandbox helper out in silence.
+- **A build in a git worktree has the date of its own code.** The build scripts looked for the log of the commits under `.git/`, which is a file in a worktree, so a second build there kept the date of the first one, and
+  such a `panpak` could count as older than the one it had to replace.
 - **The key record of an installed app says its format, and the start reads it whole.** The file `trust` has a line `format=1` (a file without it is of format 1, so nothing has to be migrated). A higher number, or a key of a type that this Panpak does not know, means "update Panpak"
   (`PANPAK-E0002`): the app does not start until then, the file is not changed, and no command asks to remove the app. A start with a damaged record stops and says so: before, a damaged floor counted as no floor and the app started outside protected mode. The floor also holds
   when the runtime is given the path of a record instead of the installed app. `list` and `doctor` say when the record names another key than the one of the installed version. Builds from before this change do not know the line and would write over a file of a later format.

@@ -577,6 +577,17 @@ fn display_reachable() -> bool {
 /// buttons (no OK and no Cancel), and the label of the one that was pressed is its output, so a closed window, a tool that fails and a status of 1 for "no display" all give
 /// no output; without a window tool or a display the question is a notification with two buttons, and an ignored or expired notification is no answer.
 pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice {
+    ask_choice_in_short(title, text, (title, text), first, second)
+}
+
+/// `ask_choice` with other words, a title and a text, for the notification: it shows less than a window.
+pub fn ask_choice_in_short(
+    title: &str,
+    text: &str,
+    short: (&str, &str),
+    first: &str,
+    second: &str,
+) -> Choice {
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)
@@ -600,7 +611,7 @@ pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice 
             };
         }
     }
-    choice_from_answer(ask_by_notification(title, text, first, second))
+    choice_from_answer(ask_by_notification(short.0, short.1, first, second))
 }
 
 /// The label that `zenity` prints for an extra button is the choice; anything else (no output) is none.

@@ -305,6 +305,15 @@ msgstr "Senza, {name} può partire solo senza quella protezione: le sue pagine w
 msgid "Allow"
 msgstr "Dai il permesso"
 
+msgid "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}."
+msgstr "{name} non si avvia: questa copia di Panpak è incompleta, manca il file panpak-sandbox-helper. Reinstalla Panpak, poi riapri {name}."
+
+msgid "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone."
+msgstr "\"Avvia senza protezione\" vale solo per questo avvio: le pagine web di {name} hanno soltanto la protezione di Panpak."
+
+msgid "This copy of Panpak is incomplete. Install Panpak again."
+msgstr "Questa copia di Panpak è incompleta. Reinstalla Panpak."
+
 msgid "{name} cannot receive {place}: it is part of the system."
 msgstr "{name} non può ricevere {place}: è una parte del sistema."
 

@@ -7,6 +7,9 @@ msgstr ""
 msgid "  {name} {old} → {new}: panpak update {id}"
 msgstr ""
 
+msgid "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone."
+msgstr ""
+
 msgid "(format level {need}, this Panpak reads {have})"
 msgstr ""
 
@@ -631,6 +634,9 @@ msgstr ""
 msgid "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data"
 msgstr ""
 
+msgid "This copy of Panpak is incomplete. Install Panpak again."
+msgstr ""
+
 msgid "This holds for this computer, where all of Panpak's protections are active."
 msgstr ""
 
@@ -1187,6 +1193,9 @@ msgid "{name} does not start on this system: it needs Panpak's protection, which
 msgstr ""
 
 msgid "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor"
+msgstr ""
+
+msgid "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}."
 msgstr ""
 
 msgid "{name} doesn't start"

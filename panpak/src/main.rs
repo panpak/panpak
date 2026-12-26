@@ -5058,12 +5058,17 @@ fn cmd_install_runtime(
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
             // The next command asks the new copy what it is.
             let _ = fs::remove_file(store_copy_version_path(&store));
-            if let Ok(helper) = find_in(&top, "panpak-sandbox-helper") {
+            if let Ok(helper) = find_in(&top, panpak_core::SANDBOX_HELPER_FILE) {
                 install_file_atomically(
                     &helper,
-                    &dsk::stable_panpak(&store).with_file_name("panpak-sandbox-helper"),
+                    &dsk::stable_panpak(&store).with_file_name(panpak_core::SANDBOX_HELPER_FILE),
                     0o755,
                 )?;
+            } else {
+                eprintln!(
+                    "NOTE: the release has no {}: this copy of Panpak is incomplete",
+                    panpak_core::SANDBOX_HELPER_FILE
+                );
             }
         }
         Err(_) => eprintln!(
@@ -5187,7 +5192,10 @@ fn release_sha256(data: &[u8]) -> String {
     panpak_core::hex(&sha256_of(data))
 }
 
-/// Create a release: tarball panpak-<v>-<target>.tar.gz with panpak+panpak-stub,
+/// The programs of a release, those that `build.sh` builds: a release without one of them is not made.
+const RELEASE_PROGRAMS: [&str; 3] = ["panpak", "panpak-stub", panpak_core::SANDBOX_HELPER_FILE];
+
+/// Create a release: tarball panpak-<v>-<target>.tar.gz with the programs of `RELEASE_PROGRAMS`,
 /// .sha256 and .sig files (`panpak_core::releasesig`). Binaries must
 /// already exist compiled (target/<triple>/release/).
 fn cmd_release(
@@ -5226,6 +5234,20 @@ fn cmd_release(
         .join("release");
     let top = format!("panpak-{version}-{target}");
     let tar_path = out_dir.join(format!("{top}.tar.gz"));
+    // Every program first: with one missing nothing is written.
+    let programs = RELEASE_PROGRAMS
+        .iter()
+        .map(|name| {
+            let src = rel.join(name);
+            fs::read(&src).map(|data| (*name, data)).with_context(|| {
+                format!(
+                    "a release needs {} and {} cannot be read; nothing was made (build first: ./build.sh --no-install)",
+                    RELEASE_PROGRAMS.join(", "),
+                    src.display()
+                )
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     fs::create_dir_all(out_dir)?;
     // Fixed mtimes for reproducible tarballs (SOURCE_DATE_EPOCH or default).
     let mtime: u64 = std::env::var("SOURCE_DATE_EPOCH")
@@ -5236,14 +5258,7 @@ fn cmd_release(
         let f = File::create(&tar_path)?;
         let gz = GzEncoder::new(f, Compression::new(9));
         let mut ar = tar::Builder::new(gz);
-        for name in ["panpak", "panpak-stub"] {
-            let src = rel.join(name);
-            let data = fs::read(&src).with_context(|| {
-                format!(
-                    "read {} (build first: cargo build --release --target {target})",
-                    src.display()
-                )
-            })?;
+        for (name, data) in &programs {
             let mut hdr = tar::Header::new_gnu();
             hdr.set_size(data.len() as u64);
             hdr.set_mode(0o755);
@@ -5257,15 +5272,6 @@ fn cmd_release(
         hdr.set_mtime(mtime);
         hdr.set_cksum();
         ar.append_data(&mut hdr, format!("{top}/VERSION"), version.as_bytes())?;
-        // The sandbox helper of Ubuntu, when it was built (`build.sh` builds it): `install-runtime` puts it beside the stored panpak.
-        if let Ok(data) = fs::read(rel.join("panpak-sandbox-helper")) {
-            let mut hdr = tar::Header::new_gnu();
-            hdr.set_size(data.len() as u64);
-            hdr.set_mode(0o755);
-            hdr.set_mtime(mtime);
-            hdr.set_cksum();
-            ar.append_data(&mut hdr, format!("{top}/panpak-sandbox-helper"), &data[..])?;
-        }
         ar.into_inner()?.finish()?;
     }
     let tar_bytes = fs::read(&tar_path)?;
@@ -7401,9 +7407,8 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
 
 /// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Allow" (the first button) and "Start
 /// without protection". The status: 0 when the permission was given and the sandbox helper is now usable (the start goes on through it), 3 for "Start without
-/// protection", 4 when the app does not start (the window closed, nothing to ask with, the password not given, a step that failed), 5 when there is nothing
-/// to ask (no sandbox helper comes with this panpak and none is installed). The stub takes any status but 0, 3 and 4 as "not asked", as with a `panpak`
-/// that does not know this command.
+/// protection", 4 when the app does not start (the window closed, nothing to ask with, the password not given, a step that failed). The stub takes any other
+/// status as "not asked", as with a `panpak` that does not know this command. A panpak without its sandbox helper asks too, without "Allow".
 fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
@@ -7412,14 +7417,27 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
     let Some(man) = installed_manifest(&store.join("apps").join(app_id)) else {
         return Ok(4);
     };
-    // Where the sandbox helper is missing, "Allow" needs the one that comes with this panpak: without it there is nothing to ask.
-    let helper = helper_install::helper_source();
-    if helper.is_none() && panpak_core::helper_state() == panpak_core::HelperState::Missing {
-        eprintln!("panpak: the sandbox helper does not come with this panpak (panpak-sandbox-helper beside it)");
-        return Ok(5);
-    }
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let with = |id| fill(&tr(id), &[("name", name.clone())]);
+    // Where the sandbox helper is missing, "Allow" needs the one that comes with this panpak. Without it that button could not work and is not offered: the
+    // person is told that this copy is not whole, and can start the app once without the protection.
+    let helper = helper_install::helper_source();
+    if helper.is_none() && panpak_core::helper_state() == panpak_core::HelperState::Missing {
+        let what = with(m::INCOMPLETE_COPY_START);
+        eprintln!("panpak: {what}");
+        let choice = crate::dialog::ask_choice_in_short(
+            &name,
+            &format!("{what}\n\n{}", with(m::INCOMPLETE_COPY_WITHOUT)),
+            (&with(m::NOT_STARTED_TITLE), &tr(m::INCOMPLETE_COPY)),
+            &tr(m::REMOVE_CANCEL_LABEL),
+            &tr(m::OWN_SANDBOX_START_WITHOUT),
+        );
+        return Ok(if choice == crate::dialog::Choice::Second {
+            3
+        } else {
+            4
+        });
+    }
     let text = format!(
         "{}\n\n{}",
         with(m::OWN_SANDBOX_PERMISSION_TEXT),
@@ -7669,8 +7687,8 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
     }
     // The sandbox helper of Ubuntu that comes with this panpak goes beside the copy too, for the dialog of the system permission (PANPAK-FORMAT.md §9.10),
     // when the copy was written now or has none beside it.
-    let helper = me.with_file_name("panpak-sandbox-helper");
-    let helper_dest = dest.with_file_name("panpak-sandbox-helper");
+    let helper = me.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
+    let helper_dest = dest.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
     if fs::symlink_metadata(&helper).is_ok_and(|m| m.file_type().is_file())
         && (wrote || fs::symlink_metadata(&helper_dest).is_err())
         && fs::canonicalize(&me).ok() != fs::canonicalize(&dest).ok()
@@ -7678,6 +7696,12 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
         install_file_atomically(&helper, &helper_dest, 0o755)?;
     }
     Ok(wrote)
+}
+
+/// Whether the copy of panpak at `copy` is there without the sandbox helper that every release and build has beside it.
+fn copy_without_helper(copy: &Path) -> bool {
+    copy.is_file()
+        && fs::symlink_metadata(copy.with_file_name(panpak_core::SANDBOX_HELPER_FILE)).is_err()
 }
 
 /// The file beside the stored copy of panpak that says its version and the date of its code: `<version> <date>` (the date is empty when unknown).
@@ -7777,8 +7801,11 @@ fn store_copy_state(store: &Path) -> StoreCopy {
 /// (`panpak doctor` says it). A failure here is said and does not stop the command.
 fn refresh_store_copy() {
     let Ok(store) = store_dir() else { return };
-    if store_copy_state(&store) != StoreCopy::Older {
-        return;
+    match store_copy_state(&store) {
+        StoreCopy::Older => {}
+        // The same panpak installed again puts back the program that the copy lost.
+        StoreCopy::Same if copy_without_helper(&dsk::stable_panpak(&store)) => {}
+        _ => return,
     }
     // The runtime only when the copy was replaced: a file that says less than the copy is must not bring an older stub in.
     if let Err(e) =
@@ -8486,6 +8513,13 @@ fn own_sandbox_doctor_line(view: bool) {
                 &[("cause", tr(c).into_owned())]
             )
         ),
+    }
+    // The copy that the starts use, where "Allow" would find nothing to install.
+    if view
+        && helper == Some(HelperState::Missing)
+        && store_dir().is_ok_and(|s| copy_without_helper(&dsk::stable_panpak(&s)))
+    {
+        println!("     {}", tr(m::INCOMPLETE_COPY));
     }
     if let Some(access) = panpak_core::helper_access() {
         let accounts = helper_accounts_text(

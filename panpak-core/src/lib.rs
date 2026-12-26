@@ -109,7 +109,7 @@ pub use view::{
 };
 pub use view::{
     helper_access, helper_state, userns_restricted, view_command, HelperAccess, HelperState,
-    SANDBOX_HELPER,
+    SANDBOX_HELPER, SANDBOX_HELPER_FILE,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};

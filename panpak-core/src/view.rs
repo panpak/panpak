@@ -32,6 +32,9 @@ pub const SANDBOX_HELPER: &str = "/usr/libexec/panpak/sandbox-helper";
 /// The name of the sandbox helper in [`crate::hostprog::PANPAK_PROGRAMS_DIR`].
 const SANDBOX_HELPER_NAME: &str = "sandbox-helper";
 
+/// The name of the same program as a release and a build have it, beside `panpak`: from there the dialog of the system permission installs it.
+pub const SANDBOX_HELPER_FILE: &str = "panpak-sandbox-helper";
+
 /// The loaded profiles of AppArmor, one folder each (`<name>.<n>`, with the files `name` and `mode`), readable by every user.
 pub const APPARMOR_PROFILES: &str = "/sys/kernel/security/apparmor/policy/profiles";
 

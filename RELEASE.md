@@ -36,7 +36,8 @@ Sidecar files (same directory, same name + suffix):
   and a test puts each kind in the place of every other). A signature of the tarball without the label is refused. Whoever checks a release with another program makes the
   same message first (`tests/release_tarball.py` does it in Python).
 
-Creation (after `cargo build --release --target <triple>`):
+Creation (after `./build.sh --no-install`). The archive has every program that `build.sh` builds: `panpak`, `panpak-stub` and `panpak-sandbox-helper` (the sandbox helper of Ubuntu,
+PANPAK-FORMAT.md §9.10). When one is missing, `panpak release` names it and makes nothing:
 
 ```sh
 panpak release --version 1.4.0 --secret-file release.key \

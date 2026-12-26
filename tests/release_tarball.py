@@ -7,6 +7,7 @@
 - A `.sha256` that does not match (zeros, or the SHA-256 of other bytes) refuses the tarball, and nothing is installed.
 - The `.sig` is a signature with a label, for one archive, version and target: a signature of the bytes alone, the signature of a package with the same key, and a good one with another version, target
   or archive are refused, and nothing is installed, not even the pin. So is a release for another architecture, and an archive whose VERSION is not the signed one.
+- A release has every program that `build.sh` builds: with one missing, `panpak release` stops, names it and writes nothing.
 - An older release is refused with both versions, and nothing changes, unless `--allow-downgrade` is given; the same version and a newer one go in.
 """
 import hashlib
@@ -14,6 +15,7 @@ import io
 import tarfile
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -49,12 +51,24 @@ def main():
         rel.mkdir(parents=True)
         for b in ('panpak', 'panpak-stub'):
             shutil.copy2(BIN / b, rel / b)
+        (rel / 'panpak-sandbox-helper').write_text('#!/bin/sh\nexit 1\n')
         key = run([BIN / 'panpak', 'key', 'new', '-o', tmp / 'release.key'], env).stdout
         public = next(line.split()[1] for line in key.splitlines() if line.startswith('key:'))
         out = tmp / 'dist'
+        # The programs that build.sh builds, from its own command: all of them are in a release, and without one there is none.
+        built = re.findall(r'-p (panpak[a-z-]*)', next(l for l in (ROOT / 'build.sh').read_text().splitlines() if l.startswith('cargo build ')))
+        assert len(built) >= 3, built
+        for b in built:
+            (rel / b).rename(tmp / 'away')
+            p = run([BIN / 'panpak', 'release', '--version', '9.9.9', '--secret-file', tmp / 'release.key', '--target', TARGET, '--out-dir', out], env, cwd=work, ok=False)
+            assert f'release/{b} cannot be read; nothing was made' in p.stderr and not out.exists(), (b, p.stderr)
+            (tmp / 'away').rename(rel / b)
+        print('panpak release stops when a program of the build is missing PASS')
         run([BIN / 'panpak', 'release', '--version', '9.9.9', '--secret-file', tmp / 'release.key', '--target', TARGET, '--out-dir', out], env, cwd=work)
         tar = out / f'panpak-9.9.9-{TARGET}.tar.gz'
         sidecar = Path(str(tar) + '.sha256')
+        with tarfile.open(tar) as t:
+            assert sorted(Path(n).name for n in t.getnames()) == sorted([*built, 'VERSION']), t.getnames()
         line = sidecar.read_text()
         assert line == f'{hashlib.sha256(tar.read_bytes()).hexdigest()}  {tar.name}\n', line
         run(['sha256sum', '-c', sidecar.name], env, cwd=out)
@@ -157,6 +171,7 @@ def main():
         store = tmp / 'data/panpak'
         assert (store / 'runtimes/release-key').read_text().strip() == public, p.stdout
         assert (store / 'bin/panpak').read_bytes() == (BIN / 'panpak').read_bytes()
+        assert (store / 'bin/panpak-sandbox-helper').read_bytes() == (rel / 'panpak-sandbox-helper').read_bytes()
         print('install-runtime installs a release checked with SHA-256 and its signature PASS')
 
         def release(version):

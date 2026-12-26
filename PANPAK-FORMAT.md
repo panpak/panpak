@@ -3642,7 +3642,9 @@ script on its standard input, and root writes them into a
 folder of its own made with `mktemp -d`: root never opens a path of the user's account, so a link or a file that is not regular cannot be
 given to it. The account that gets the entry is the one that `pkexec` names in `PKEXEC_UID` (THREAT-MODEL.md, KL-42). The sandbox helper
 comes from the file `panpak-sandbox-helper` beside the `panpak` of the store, which a release and `panpak install` put there; the profiles
-are in `panpak`. Which dialog comes:
+are in `panpak`. Where the sandbox helper is not installed and that `panpak` does not have the file beside it, the copy is not whole: "Allow" could install nothing and MUST NOT be offered. The
+window then says that the copy is incomplete, which file is missing and to install Panpak again, with the buttons "Cancel" (the default) and "Start without protection", which does what it does below. A
+release MUST have the file: `panpak release` stops without it, and the same Panpak installed again puts it back beside the `panpak` of the store. Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
 |---|---|---|---|
