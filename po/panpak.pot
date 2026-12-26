@@ -283,9 +283,6 @@ msgstr ""
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
-msgid "It seems to have been written by a newer Panpak: update Panpak first."
-msgstr ""
-
 msgid "Its web pages have only Panpak's protection."
 msgstr ""
 
@@ -577,12 +574,6 @@ msgstr ""
 msgid "The data that is here now is not touched. It stays in: {paths}"
 msgstr ""
 
-msgid "The file cannot be read ({why})."
-msgstr ""
-
-msgid "The file is damaged."
-msgstr ""
-
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr ""
 
@@ -620,6 +611,12 @@ msgid "The new package is confirmed by {domain}."
 msgstr ""
 
 msgid "The new version asks for new permissions"
+msgstr ""
+
+msgid "The notes are damaged."
+msgstr ""
+
+msgid "The notes cannot be read ({why})."
 msgstr ""
 
 msgid "The problem is fixed and the internet works again."
@@ -677,6 +674,9 @@ msgid "These apps ask for new permissions. Check them one at a time with:"
 msgstr ""
 
 msgid "These apps need a newer Panpak: {names}. Update Panpak: {how}."
+msgstr ""
+
+msgid "They seem to have been written by a newer Panpak: update Panpak first."
 msgstr ""
 
 msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."

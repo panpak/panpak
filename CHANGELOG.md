@@ -8,7 +8,7 @@
 - An app that closes at once is told in simpler words, and a browser that Panpak closed when no window could be shown is told on the terminal.
 - `docs/PRINCIPLES.md`, point 7: a rule holds for every app made the same way, never for one app by name; if only an exception would make an app work, we say what its limit is. The CI looks for the names of known
   apps in the texts of the product code (`tests/no_app_names.py`).
-- Internal: every private folder of an app, its lock and its id for the portals are made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no longer from the id; the menu entry follows with the change that gives another owner a space of its own. Nothing changes for an app: the
+- Internal: every private folder of an app, its lock and its id for the portals are made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no longer from the id. Nothing changes for an app: the
 - **Two authors with one app id no longer share data** (PANPAK-FORMAT.md §6.11). A package signed by another key, started from its file or installed after the first app was removed, opened the data, the cache, the shared `/tmp` and
   the permissions in the portals of the first one. Now it has a space of its own: a home and a cache with another name, its own lock, its own name on the desktop. The app that is installed keeps its folders and its names. A package
   finds its data by its key, or by a valid succession from the key that they are of, also after the other app was installed and removed. It is told once when it starts without data where there are some.

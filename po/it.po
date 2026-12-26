@@ -1408,14 +1408,14 @@ msgstr "Panpak non può confermare chi ha fatto il nuovo pacchetto."
 msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
 msgstr "Su questo computer ci sono già dati di {app} ({id}, {size}). I dati passeranno a un file che nessuno conferma. 1. Usa questi dati: la nuova app potrà leggere tutto, compresi gli accessi salvati. 2. Parti da zero: quelli vecchi restano da parte, non vengono eliminati. Per vederli: panpak data {id}. Scrivi 1 o 2."
 
-msgid "It seems to have been written by a newer Panpak: update Panpak first."
-msgstr "Sembra scritto da un Panpak più nuovo: prima aggiorna Panpak."
+msgid "They seem to have been written by a newer Panpak: update Panpak first."
+msgstr "Sembrano scritte da un Panpak più nuovo: prima aggiorna Panpak."
 
-msgid "The file is damaged."
-msgstr "Il file è danneggiato."
+msgid "The notes are damaged."
+msgstr "Le note sono danneggiate."
 
-msgid "The file cannot be read ({why})."
-msgstr "Il file non si legge ({why})."
+msgid "The notes cannot be read ({why})."
+msgstr "Le note non si leggono ({why})."
 
 msgid "The data that is here now is not touched. It stays in: {paths}"
 msgstr "I dati che ci sono adesso non vengono toccati. Restano in: {paths}"

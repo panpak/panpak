@@ -525,9 +525,9 @@ pub const DATA_WHO_UNKNOWN: &str = "Panpak cannot confirm who made the new packa
 pub const DATA_TO_CONVERTED: &str = "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2.";
 // What Panpak wrote down about an app id (whose the data are, the warnings of the author) cannot be used: one rule for every reason (PANPAK-FORMAT.md 6.11).
 pub const NOTES_NEWER: &str =
-    "It seems to have been written by a newer Panpak: update Panpak first.";
-pub const NOTES_DAMAGED: &str = "The file is damaged.";
-pub const NOTES_UNREADABLE: &str = "The file cannot be read ({why}).";
+    "They seem to have been written by a newer Panpak: update Panpak first.";
+pub const NOTES_DAMAGED: &str = "The notes are damaged.";
+pub const NOTES_UNREADABLE: &str = "The notes cannot be read ({why}).";
 /// A package file that is started by itself.
 pub const NOTES_NO_START: &str = "{app} does not start.";
 /// The first sentence of every message about it; `{why}` is one of the three above.
