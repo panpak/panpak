@@ -309,6 +309,8 @@ impl Ctx {
         for d in [&self.apps, &self.userdata].into_iter().flatten() {
             for n in d.list().unwrap_or_default() {
                 if let Ok(s) = n.into_string() {
+                    // Data of another owner of the id (`<id>@<16 digits>`).
+                    let s = Space::parse(&s).map_or(s, |x| x.id().to_string());
                     // `<id>.in-use` beside the data folder is the mark "in use", not an app.
                     if panpak_core::validate_app_id(&s).is_ok() && !s.ends_with(".in-use") {
                         ids.insert(s);
@@ -496,7 +498,9 @@ impl Ctx {
             }
         }
         // The folders of its space, never folders named by the id: they may be of another owner.
-        let space = Space::first(id).ok();
+        let space = crate::store_dir()
+            .and_then(|s| crate::data_space(&s, id, None))
+            .ok();
         let used = |d: &Dir| {
             let name = OsStr::new(space.as_ref()?.name());
             d.lstat(name).ok().flatten().map(|_| {
@@ -520,7 +524,9 @@ impl Ctx {
             .and_then(|p| Dir::open_path(&p).ok())
         {
             f.has_desktop = matches!(
-                apps_dir.lstat(&os(&format!("panpak.{id}.desktop"))),
+                apps_dir.lstat(&os(&panpak_core::desktop::desktop_id(id)
+                    .map(|d| format!("{d}.desktop"))
+                    .unwrap_or_default())),
                 Ok(Some(_))
             );
         }
@@ -662,6 +668,27 @@ fn read_text(d: &Dir, name: &OsStr) -> Option<String> {
 }
 
 /// Remove the launcher and the desktop entries panpak wrote for the app. Returns what was removed and what stayed.
+fn entries_of(id: &str) -> Result<Vec<PathBuf>> {
+    let mut out = vec![desktop_path(id)?, legacy_desktop_path(id)?];
+    let dir = out[0]
+        .parent()
+        .context("no folder of entries")?
+        .to_path_buf();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let space = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".desktop"))
+            .and_then(|n| n.strip_prefix("panpak_"))
+            .and_then(|n| n.split_once('.'))
+            .and_then(|(tag, of)| Space::parse(&format!("{of}@{tag}")));
+        if space.is_some_and(|s| s.id() == id) && !out.contains(&e.path()) {
+            out.push(e.path());
+        }
+    }
+    Ok(out)
+}
+
 fn remove_integration(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String>) -> Result<()> {
     let launcher_path = dirs::home_dir()
         .context("no home dir")?
@@ -706,7 +733,14 @@ fn remove_integration(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
         }
     }
     let mut touched = false;
-    for path in [desktop_path(id)?, legacy_desktop_path(id)?] {
+    // One app of an id is installed at a time, so every entry with a name of the id is of this one, also when its key record does not say which name it had.
+    let entries = entries_of(id)?;
+    let names: Vec<String> = entries
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str().map(String::from))
+        .filter(|n| n.starts_with("panpak"))
+        .collect();
+    for path in entries {
         let Some(dir) = path.parent().and_then(|p| Dir::open_path(p).ok()) else {
             continue;
         };
@@ -732,17 +766,18 @@ fn remove_integration(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
             refresh_desktop_database(d);
         }
     }
-    forget_in_mimeapps(id, removed, kept);
+    for name in &names {
+        forget_in_mimeapps(name, removed, kept);
+    }
     Ok(())
 }
 
 /// The user may have chosen the entry as the default app of a type (the desktop writes that in `mimeapps.list`). With the
 /// entry gone that line would stay; it is taken out. Only the name of our entry is touched; a file that is not a plain
 /// file of a size that makes sense is left alone.
-fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String>) {
+fn forget_in_mimeapps(desktop_id: &str, removed: &mut Vec<String>, kept: &mut Vec<String>) {
     let Some(home) = dirs::home_dir() else { return };
     let config = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
-    let desktop_id = format!("panpak.{id}.desktop");
     for path in [
         config.join("mimeapps.list"),
         home.join(".local/share/applications/mimeapps.list"),
@@ -756,7 +791,7 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Some(new) = panpak_core::desktop::mimeapps_without(&text, &desktop_id) else {
+        let Some(new) = panpak_core::desktop::mimeapps_without(&text, desktop_id) else {
             continue;
         };
         use std::os::unix::fs::PermissionsExt;
@@ -1096,7 +1131,15 @@ fn leave_app_scope(id: &str) {
 /// The lock that the copies of an app hold while they run, taken exclusively: while it is ours no copy is running and none starts
 /// (a start waits for it). For `repair` and the like, which replace the files of the app. `what` says what it was for, in the message.
 pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
-    panpak_core::validate_app_id(id)?;
+    lock_no_copies_of(
+        &panpak_core::owners::space_of_app(&crate::store_dir()?, id)?,
+        what,
+    )
+}
+
+/// `lock_no_copies` for the copies that use the data of `space`, whether the app is installed or not.
+pub fn lock_no_copies_of(space: &Space, what: &str) -> Result<std::fs::File> {
+    let id = space.id();
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
         return Err(coded(ErrorCode::E2002, format!("XDG_RUNTIME_DIR is not set: cannot tell whether a copy of {id} is running, so {what} was not done")));
     };
@@ -1108,7 +1151,7 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_name = panpak_core::stalelocks::app_runtime_name(&Space::first(id)?);
+    let rt_name = panpak_core::stalelocks::app_runtime_name(space);
     let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
@@ -1120,7 +1163,7 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
     };
     match rt_app.lock_file(OsStr::new("lock")) {
         // A copy that a runtime before the short folder name started holds only the lock of that time.
-        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, &Space::first(id)?) {
+        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, space) {
             Ok(false) => Ok(f),
             Ok(true) => Err(running()),
             Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e:#}"))),
@@ -1177,7 +1220,33 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_name = panpak_core::stalelocks::app_runtime_name(&Space::first(id)?);
+    // The data that the app used, as its key record says, also after an install that was stopped. With none they are the only ones that are there; when there are more, the person has to say which
+    // ones are to be deleted. When it is not known, or the record cannot be read, no copy may run on any data of the id, and what is done below for a space is done for a name that nothing has.
+    let store_path = crate::store_dir()?;
+    let more = || {
+        coded(
+            ErrorCode::E2004,
+            format!("{id} is not installed, and there is data of it in more than one place: nothing was removed. To look at it: panpak data {id}. To delete some: panpak data clear --space <name> {id}"),
+        )
+    };
+    let known = crate::data_space(&store_path, id, None);
+    let several = known
+        .as_ref()
+        .is_err_and(|e| panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E5002);
+    if several && purge {
+        return Err(more());
+    }
+    let mut held = Vec::new();
+    let space = match &known {
+        Ok(s) => s.clone(),
+        Err(_) => {
+            for h in panpak_core::owners::spaces(&store_path, id)? {
+                held.push(lock_no_copies_of(&h.space, "the removal")?);
+            }
+            panpak_core::owners::random_name(id)?
+        }
+    };
+    let rt_name = panpak_core::stalelocks::app_runtime_name(&space);
     let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
@@ -1194,13 +1263,12 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
     };
     // A copy that a runtime before the short folder name started holds only the lock of that time (`old_copy_alive`).
-    let old =
-        panpak_core::stalelocks::old_copy_alive(&runtime, &Space::first(id)?).map_err(|e| {
-            coded(
-                ErrorCode::E2002,
-                format!("cannot take the lock of {id}: {e:#}"),
-            )
-        })?;
+    let old = panpak_core::stalelocks::old_copy_alive(&runtime, &space).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot take the lock of {id}: {e:#}"),
+        )
+    })?;
     let _lock = match lock {
         Some(f) if !old => f,
         _ => {
@@ -1220,9 +1288,19 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         None => None,
     };
     test_pause();
+    // An install may have ended while the lock was waited for: this command would work on the data of the app before.
+    ensure_code!(
+        match (&known, crate::data_space(&store_path, id, None)) {
+            (Ok(_), Ok(now)) => now == space,
+            (Err(_), Err(_)) => true,
+            _ => false,
+        },
+        ErrorCode::E2002,
+        "{id} was changed by another command: nothing was removed. Run the command again"
+    );
     let facts = ctx.facts(id);
     ensure_code!(
-        facts.found_anything(),
+        several || facts.found_anything(),
         ErrorCode::E2004,
         "{id} is not installed: nothing to remove (it was removed already, or never installed). `panpak list` shows the installed apps"
     );
@@ -1231,6 +1309,9 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         || facts.has_launcher
         || facts.has_desktop
         || facts.has_icon;
+    if !app_part && several {
+        return Err(more());
+    }
     if !app_part && !purge {
         let left: Vec<String> = [
             (&facts.data_bytes, "settings and data"),
@@ -1258,8 +1339,32 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         freed += facts.data_bytes.unwrap_or(0) + facts.cache_bytes.unwrap_or(0);
     }
 
-    let space = Space::first(id)?;
     let dirs = panpak_core::app_dirs(&space)?;
+    // Data that are not for sure of this app stay: the app goes, and the person is told how to look at them.
+    let unsure = match &known {
+        Err(e) => Some(format!("{e:#}")),
+        Ok(_) if purge => panpak_core::owners::not_certain(&store_path, &space),
+        Ok(_) => None,
+    };
+    let asked = purge;
+    let purge = purge && unsure.is_none();
+    if let (true, Some(why), false, true) =
+        (asked, &unsure, facts.in_apps, facts.packages.is_empty())
+    {
+        return Err(coded(
+            ErrorCode::E2013,
+            format!("nothing is installed as {id}, and its data was not deleted: {why}. To look at it: panpak data {id}. To delete it all the same: panpak data clear --unknown-owner {id}"),
+        ));
+    }
+    if let (true, Some(why)) = (asked, &unsure) {
+        println!("The data of {id} stays: it is not certain that it is of this app ({why}). To see it: panpak data {id}");
+        confirm(
+            "Remove the app and leave the data?",
+            yes,
+            ErrorCode::E1003,
+            "removal",
+        )?;
+    }
     if purge {
         println!("This deletes the settings, data and cache of {id}:");
         for (p, b) in [
@@ -1311,7 +1416,6 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
 
     // The key of the app and the warnings of its author, which go with the store folder: beside the data first. Trouble does not keep a person from removing an app.
-    let store_path = crate::store_dir()?;
     if facts.in_apps {
         let appdir = store_path.join("apps").join(id);
         // The data are of the key that the app has at the end of a change that was stopped half way, not of the one that was replaced.
@@ -1450,7 +1554,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
 
     if purge && problems.is_empty() {
-        if let Err(e) = panpak_core::owners::after_data_deleted(&store_path, id) {
+        if let Err(e) = panpak_core::owners::after_data_deleted(&store_path, &space) {
             problems.push(format!("{e:#}"));
         }
         if panpak_core::owners::any_kept_holds(&store_path, id) {
@@ -1511,10 +1615,19 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     for k in &kept {
         println!("kept: {k}");
     }
+    if several {
+        println!("kept: all the data of {id} (`panpak data {id}` lists it)");
+    }
     if !data_kept.is_empty() {
-        println!(
-            "kept (use `panpak remove --purge-data {id}` or `panpak data clear {id}` to delete):"
-        );
+        // With more than one space the id alone does not say which data they are.
+        if panpak_core::owners::spaces(&store_path, id).is_ok_and(|all| all.len() < 2) {
+            println!("kept (use `panpak remove --purge-data {id}` or `panpak data clear {id}` to delete):");
+        } else {
+            println!(
+                "kept (use `panpak data clear --space {} {id}` to delete):",
+                space.name()
+            );
+        }
         for d in &data_kept {
             println!("  {d}");
         }

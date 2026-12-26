@@ -54,7 +54,7 @@ use std::{
 fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...> [--allow-downgrade]
-  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
+  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data <app-id>   (every set of data of this id, and whose they are)\n  panpak data path [--space <name>] <app-id>\n  panpak data clear [--yes] [--unknown-owner] [--space <name>] <app-id>\n  panpak data unlock [--space <name>] <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
@@ -793,27 +793,14 @@ fn cmd_update(
     // What a reader must know; an update that needs a newer panpak is marked as such (`NeedsNewer`), for the background job.
     panpak_core::check_reader(&man)?;
     panpak_core::trust::check(&man)?;
-    // A new key (a succession) is asked of the domain of the author before any of the body is downloaded: a domain that says otherwise stops the update.
+    // A new key is asked of the domain of the author before any of the body is downloaded.
     if followed > 0 {
-        use panpak_core::i18n::{fill, tr};
-        let vals = |d: &str| vec![("domain", d.to_string()), ("app", app_id.to_string())];
-        match confirm_domain(&store, &man, &new_key) {
-            DomainResult::Confirmed { domain } => println!(
-                "{}",
-                fill(
-                    &tr(panpak_core::messages::DOMAIN_CONFIRMED_SUCCESSION),
-                    &vals(&domain)
-                )
-            ),
-            // The chain is valid, so the update is; what the domain did not do is said in the words for a succession (not the ones for a first install), with the reason.
-            DomainResult::NotConfirmed { why } => println!(
-                "{} ({why})",
-                tr(panpak_core::messages::DOMAIN_SUCCESSION_NOT_CONFIRMED)
-            ),
-            DomainResult::Contradicted { text } => {
-                refuse_contradiction(&text, panpak_core::messages::DOMAIN_CONTRA_REFUSED_UPDATE)?
-            }
-        }
+        ask_domain_of_a_new_key(
+            &store,
+            &man,
+            &new_key,
+            panpak_core::messages::DOMAIN_CONTRA_REFUSED_UPDATE,
+        )?;
     }
     // Old and new are told by the revision, never by the version text. The floor is kept even when the update goes no further.
     let rel = man
@@ -859,7 +846,7 @@ fn cmd_update(
     ensure_code!(
         old_tree.join(".complete").exists(),
         ErrorCode::E2007,
-        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {}`",
+        "the files of the installed version are missing from the store: install the app again (its data stays): `panpak install {}`",
         sh_quote(&url)
     );
     check_host(
@@ -1077,8 +1064,7 @@ fn cmd_update(
             drop(store_guard);
             gc::after(&store, &[]);
             // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-            if let Err(e) =
-                Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s))
+            if let Err(e) = app_space(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s))
             {
                 eprintln!(
                     "panpak: the cache of {app_id} was not emptied: {}",
@@ -2026,7 +2012,7 @@ fn cmd_repair(
     let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     panpak_core::starts::clear_pending(&store.join("apps").join(app_id));
     // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-    if let Err(e) = Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
+    if let Err(e) = app_space(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
             panpak_core::err_text(&e)
@@ -2296,7 +2282,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::starts::reset_failed(&appdir);
     drop(copies); // `after_change` looks at the same lock
                   // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-    if let Err(e) = Space::first(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
+    if let Err(e) = app_space(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
         eprintln!(
             "panpak: the cache of {app_id} was not emptied: {}",
             panpak_core::err_text(&e)
@@ -2572,7 +2558,7 @@ const ROLLBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Whether a copy of the app runs, as far as Panpak can see.
 fn app_is_open(app_id: &str) -> bool {
     std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|r| {
-        Space::first(app_id)
+        app_space(app_id)
             .and_then(|s| panpak_core::stalelocks::copies_alive(Path::new(&r), &s))
             .unwrap_or(false)
     })
@@ -7398,7 +7384,7 @@ fn loader_lines(
 /// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
     let raw = read_note(
-        &panpak_core::stalelocks::app_runtime_dir(runtime, &Space::first(id).ok()?)
+        &panpak_core::stalelocks::app_runtime_dir(runtime, &app_space(id).ok()?)
             .join("scope-split"),
     )?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
@@ -9296,34 +9282,273 @@ fn accept_new_permissions(
     )
 }
 
-fn data_refused(app_id: &str) -> anyhow::Error {
+/// The data that the package of an install opens, as it was decided with the person (PANPAK-FORMAT.md 6.11).
+enum DataChoice {
+    /// The space of its owner. `true`: a person was asked again, and the question does not come back.
+    Its(Space, bool),
+    /// The data that a person gave to it.
+    Given(Space),
+    /// A space of its own.
+    New {
+        /// There are data that nobody was asked about: the question comes back.
+        pending: bool,
+        /// A person chose to start from scratch: nobody has to be told that there are other data.
+        asked: bool,
+    },
+}
+
+/// Whose data the package of `man` opens, with the questions that it needs. `who` says who confirms the package. `use_data` is `--use-existing-data`; with no terminal, or with `yes`, nobody
+/// is asked, and the app starts without data.
+fn choose_data(
+    store: &Path,
+    man: &Manifest,
+    package: &str,
+    who: &str,
+    use_data: bool,
+    yes: bool,
+) -> Result<DataChoice> {
     use panpak_core::i18n::{fill, tr};
-    coded(
+    use panpak_core::messages as m;
+    use panpak_core::owners::{Doubt, Place};
+    let place = panpak_core::owners::place_for(store, man, package)?;
+    if let Some(trouble) = panpak_core::owners::trouble(store, &man.app.id)? {
+        // Data of its own, or data that the person gives to it by name: only a warning is at stake.
+        let given = matches!(&place, Place::None(others) if use_data && others.len() == 1);
+        let scratch = matches!(place, Place::None(_)) && !given;
+        ask_in_trouble(store, man, &trouble, scratch, yes)?;
+        if scratch {
+            return Ok(DataChoice::New {
+                pending: false,
+                asked: true,
+            });
+        }
+    }
+    let (its, others) = match place {
+        Place::Its(s, others) => (Some(s), others),
+        Place::None(others) => (None, others),
+        // All of its owner: a person may choose, else the one that every start takes.
+        Place::Several(all) => {
+            let ask = !yes && std::io::IsTerminal::is_terminal(&std::io::stdin());
+            // The answer is kept: the others come after this one from now on (`choice_made`).
+            let n = if ask {
+                println!(
+                    "There is more than one set of data of {}, all of the author of this package:",
+                    man.app.id
+                );
+                for (n, h) in all.iter().enumerate() {
+                    println!("  {}. {}", n + 1, space_line(h));
+                }
+                typed_choice(1, all.len())? - 1
+            } else {
+                0
+            };
+            println!("data in use: {}", space_line(&all[n]));
+            return Ok(DataChoice::Its(all[n].space.clone(), ask));
+        }
+    };
+    let id = &man.app.id;
+    let scratch = |asked: bool| match &its {
+        Some(s) => DataChoice::Its(s.clone(), asked),
+        None => DataChoice::New {
+            pending: !asked && !others.is_empty(),
+            asked,
+        },
+    };
+    if others.is_empty() {
+        if use_data && its.is_none() {
+            let there = panpak_core::owners::spaces(store, id)?;
+            let lines: Vec<String> = there.iter().filter(|h| h.data).map(space_line).collect();
+            ensure_code!(lines.is_empty(), ErrorCode::E2013, "the data of {id} on this computer is of another author, so --use-existing-data does not give it to this package. Nothing was installed. Without the option it starts without data.\n{}", lines.join("\n"));
+        }
+        return Ok(scratch(false));
+    }
+    let list = |out: &mut String| {
+        for (n, (h, _)) in others.iter().enumerate() {
+            out.push_str(&format!("  {}. {}\n", n + 1, space_line(h)));
+        }
+    };
+    if use_data {
+        if let [(h, _)] = others.as_slice() {
+            return Ok(DataChoice::Given(h.space.clone()));
+        }
+        let mut text = format!("there is data of {id} in more than one place, so --use-existing-data does not say which. Nothing was installed. Run the install at a terminal, without --yes, to choose:\n");
+        list(&mut text);
+        bail_code!(ErrorCode::E2013, "{}", text.trim_end());
+    }
+    if yes || !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        return Ok(scratch(false));
+    }
+    let app = remove::clean(&man.app.name);
+    let (h, why) = &others[0];
+    if others.len() > 1 {
+        let mut text = String::new();
+        list(&mut text);
+        println!(
+            "There is data of {id} that may be of {app}:\n{text}  0. {}",
+            tr(m::DATA_CHOICE_SCRATCH)
+        );
+        let n = typed_choice(0, others.len())?;
+        return Ok(match n {
+            0 => scratch(true),
+            n => DataChoice::Given(others[n - 1].0.space.clone()),
+        });
+    }
+    let size = remove::human(space_bytes(&h.space)?);
+    if *why == Doubt::OtherKind {
+        let text = if man.origin.is_some() {
+            m::DATA_TO_CONVERTED
+        } else {
+            m::DATA_OTHER_KIND
+        };
+        println!(
+            "{}",
+            fill(
+                &tr(text),
+                &[
+                    ("app", app),
+                    ("size", size),
+                    ("who", who.to_string()),
+                    ("id", id.clone())
+                ]
+            )
+        );
+        if let Some(key) = man.trust.as_ref().and_then(|t| t.root.first()) {
+            let key = panpak_core::fingerprint(&panpak_core::parse_pubkey(key)?);
+            println!("{}", fill(&tr(m::DATA_CHOICE_KEY), &[("key", key)]));
+        }
+        // Nothing is chosen beforehand: an empty answer asks again.
+        return Ok(match typed_choice(1, 2)? {
+            1 => DataChoice::Given(h.space.clone()),
+            _ => scratch(true),
+        });
+    }
+    let question = fill(&tr(m::DATA_ASK), &[("id", id.clone()), ("size", size)]);
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut ans = String::new();
+    std::io::stdin().read_line(&mut ans)?;
+    Ok(if tofu_confirmation(&ans) {
+        DataChoice::Given(h.space.clone())
+    } else {
+        scratch(true)
+    })
+}
+
+/// What Panpak wrote down about the id cannot be used (`owners::trouble`): the one question, for every reason. No by default; with nobody to ask the install stops. `scratch`: the package
+/// has no data of its own that Panpak knows of.
+fn ask_in_trouble(
+    store: &Path,
+    man: &Manifest,
+    trouble: &panpak_core::owners::Trouble,
+    scratch: bool,
+    yes: bool,
+) -> Result<()> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let app = remove::clean(&man.app.name);
+    let mut text = format!("{} {}", trouble.text(), tr(m::NOTES_ASK));
+    if scratch {
+        let mut more = vec![fill(&tr(m::NOTES_SCRATCH), &[("app", app.clone())])];
+        let paths: Vec<String> = panpak_core::owners::spaces(store, &man.app.id)?
+            .iter()
+            .filter(|h| h.data)
+            .map(|h| {
+                panpak_core::owners::userdata(store)
+                    .join(h.space.name())
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        if !paths.is_empty() {
+            more.push(fill(
+                &tr(m::NOTES_DATA_STAY),
+                &[("paths", paths.join(", "))],
+            ));
+        }
+        text = format!("{text}\n{}", more.join(" "));
+    }
+    ensure_code!(
+        !yes && std::io::IsTerminal::is_terminal(&std::io::stdin()),
         ErrorCode::E2013,
-        fill(
-            &tr(panpak_core::messages::DATA_REFUSED),
-            &[("id", app_id.to_string())],
+        "{text}\n{}",
+        tr(m::NOTES_NO_ANSWER)
+    );
+    println!("{text}");
+    confirm(
+        &fill(
+            &tr(m::NOTES_QUESTION),
+            &[("app", app), ("id", man.app.id.clone())],
         ),
+        false,
+        ErrorCode::E1003,
+        "install",
     )
 }
 
-/// There are data of the id, and nothing says that they are of the package that is being installed: only a person at a terminal gives them to it (`--yes` is no
-/// answer to this, `--use-existing-data` is). A no installs nothing and touches nothing.
-fn ask_for_data(app_id: &str, yes: bool) -> Result<()> {
-    use panpak_core::i18n::{fill, tr};
-    if yes {
-        return Err(data_refused(app_id));
+/// A number from `least` to `most` typed at the terminal. Three answers that are none stop the command, and nothing is changed.
+fn typed_choice(least: usize, most: usize) -> Result<usize> {
+    for _ in 0..3 {
+        print!("> ");
+        std::io::stdout().flush()?;
+        let mut ans = String::new();
+        if std::io::stdin().read_line(&mut ans)? == 0 {
+            break;
+        }
+        if let Some(n) = ans
+            .trim()
+            .parse()
+            .ok()
+            .filter(|n| (least..=most).contains(n))
+        {
+            return Ok(n);
+        }
     }
-    let bytes = panpak_core::app_dirs(&Space::first(app_id)?)?
+    bail_code!(ErrorCode::E1003, "no choice was made: nothing was changed")
+}
+
+fn space_bytes(space: &Space) -> Result<u64> {
+    Ok(panpak_core::app_dirs(space)?
         .roots()
         .iter()
         .map(|d| tree_bytes(d))
-        .sum();
-    let question = fill(
-        &tr(panpak_core::messages::DATA_ASK),
-        &[("id", app_id.to_string()), ("size", remove::human(bytes))],
-    );
-    confirm(&question, false, ErrorCode::E2013, "the data").map_err(|_| data_refused(app_id))
+        .sum())
+}
+
+/// One line about a space, for a person who chooses: its name, its size, whose it is.
+fn space_line(h: &panpak_core::owners::Held) -> String {
+    use panpak_core::owners::Found;
+    let size = remove::human(space_bytes(&h.space).unwrap_or(0));
+    let whose = match &h.found {
+        Found::Owner(o) => format!(
+            "of the {} signed by {}",
+            if o.converted {
+                "AppImage converted and"
+            } else {
+                "app"
+            },
+            panpak_core::parse_pubkey(&o.key)
+                .map(|k| panpak_core::fingerprint(&k))
+                .unwrap_or_else(|_| "an unknown key".into())
+        ),
+        Found::None => "nothing says whose it is".into(),
+        Found::Broken => "the file that names its owner is damaged".into(),
+        Found::Newer => "a newer Panpak wrote down whose it is".into(),
+        Found::Unreadable(_) => "the file that says whose it is cannot be read".into(),
+    };
+    format!("{} ({size}): {whose}", h.space.name())
+}
+
+/// Give the data of `space` to the package of `man`, after a person said so: no copy of an app uses them, and the permissions of the app before in the portals go first. When they
+/// cannot be taken away nothing is given.
+fn give_data(store: &Path, space: &Space, man: &Manifest, package: &str) -> Result<()> {
+    let _copies = remove::lock_no_copies_of(space, "giving its data to another app")?;
+    panpak_core::permstore::clear(&space.desktop_id()).map_err(|e| {
+        coded(
+            ErrorCode::E2013,
+            format!("Nothing was changed. The data was not given to this app, because Panpak could not take back the permissions that your desktop had given to the app before ({e:#})."),
+        )
+    })?;
+    panpak_core::owners::give(store, space, man, package)
 }
 
 fn tree_bytes(dir: &Path) -> u64 {
@@ -9352,19 +9577,26 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     let _app_lock = panpak_core::applock::lock(&store, app_id)?;
     let appdir = store.join("apps").join(app_id);
     let man = installed_manifest(&appdir);
-    let found = owners::read(&store, app_id);
     // The pin holds the floor also when the installed record cannot be read, and after a first install that was stopped: an install looks at it there. With no pin it
     // looks at the file beside the data.
     let pinned = known_key(&appdir, app_id)?.filter(|s| s.pin().is_some());
     let by_data = man.is_none() || pinned.is_none();
-    if let Some(e) = owners::not_known_now(app_id, &found).filter(|_| by_data) {
-        return Err(e);
+    let mut known = Vec::new();
+    // What is damaged goes with the answer; what another panpak, or another moment, can read is not set aside unseen.
+    if let Some(t) =
+        owners::trouble(&store, app_id)?.filter(|t| by_data && *t != owners::Trouble::Damaged)
+    {
+        bail_code!(ErrorCode::E2013, "{} {}", t.text(), tr(m::NOTES_NOTHING));
+    }
+    if by_data {
+        for h in owners::spaces(&store, app_id)? {
+            let line = space_line(&h);
+            if let owners::Found::Owner(o) = h.found {
+                known.push((*o, line));
+            }
+        }
     }
     owners::can_waive_kept(&store, app_id)?;
-    let mut owner = match found {
-        owners::Found::Owner(o) => Some(o),
-        _ => None,
-    };
     let of_app = pinned.as_ref().map(|s| {
         (
             owners::effective(s.floor, s.waived_floor),
@@ -9372,7 +9604,19 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         )
     });
     // There the two files may differ: the higher floor is the one that is told.
-    let of_data = owner.as_ref().filter(|_| by_data).map(|o| {
+    let holds: Vec<&(owners::Owner, String)> = known
+        .iter()
+        .filter(|(o, _)| owners::effective(o.floor, o.waived_floor) > 0)
+        .collect();
+    if holds.len() > 1 {
+        println!(
+            "More than one author left a warning for {app_id}; the answer is for all of them:"
+        );
+        for (_, line) in &holds {
+            println!("  {line}");
+        }
+    }
+    let of_data = known.iter().map(|(o, _)| {
         (
             owners::effective(o.floor, o.waived_floor),
             o.floor_version.clone(),
@@ -9417,7 +9661,7 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         // The word of the person is in the trust record: the file beside the data follows, now or at a later command.
         let _ = owners::sync(&store, app_id);
     }
-    if let Some(o) = owner.as_mut().filter(|_| by_data) {
+    for (o, _) in &mut known {
         o.waived_floor = o.floor;
         owners::write(&store, o)?;
     }
@@ -9434,58 +9678,220 @@ fn installed_manifest(appdir: &Path) -> Option<panpak_core::Manifest> {
         .map(|o| o.manifest)
 }
 
-/// `panpak data path|clear <app-id>`: the private folders of an app.
-fn cmd_data(action: &str, app_id: &str, yes: bool) -> Result<()> {
-    let dirs = panpak_core::app_dirs(&Space::first(app_id)?)?;
-    match action {
-        "path" => {
-            println!("data:  {}", dirs.root.display());
-            println!("cache: {}", dirs.cache.display());
-            Ok(())
+/// The space of an installed app, and the first one of the id when no app is installed.
+fn app_space(id: &str) -> Result<Space> {
+    panpak_core::owners::space_of_app(&store_dir()?, id)
+}
+
+/// What `panpak data` was told.
+#[derive(Default)]
+struct DataOptions<'a> {
+    yes: bool,
+    /// Delete data that nobody can say whose they are.
+    unknown_owner: bool,
+    /// The name of a space, from the list of `panpak data <app-id>`.
+    space: Option<&'a str>,
+}
+
+/// `panpak data <app-id>`: every set of data of an id, and whose they are.
+fn cmd_data_list(app_id: &str) -> Result<()> {
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let mut n = 0;
+    let all = panpak_core::owners::spaces(&store, app_id)?;
+    for (at, h) in all.iter().enumerate() {
+        if !h.data && matches!(h.found, panpak_core::owners::Found::None) {
+            continue;
         }
+        n += 1;
+        println!("{}", space_line(h));
+        if panpak_core::owners::installed(&store, app_id)
+            && panpak_core::owners::of_installed_app(&store, &h.space)
+        {
+            println!("  used by the installed app");
+        } else if panpak_core::owners::not_in_use(&all, at) {
+            println!("  not in use: the same author has other data here, which is used");
+        }
+        let dirs = panpak_core::app_dirs(&h.space)?;
+        println!("  data:  {}", dirs.root.display());
+        println!("  cache: {}", dirs.cache.display());
+    }
+    if n == 0 {
+        println!("there is no data of {app_id}");
+    }
+    Ok(())
+}
+
+/// The space that `panpak data path|clear|unlock` works on: the one that was named, else the one of the installed app, else the only one that is there.
+fn data_space(store: &Path, app_id: &str, named: Option<&str>) -> Result<Space> {
+    panpak_core::validate_app_id(app_id)?;
+    if let Some(n) = named {
+        return Space::parse(n).filter(|s| s.id() == app_id).ok_or_else(|| {
+            coded(
+                ErrorCode::E5002,
+                format!("{n:?} does not name data of {app_id}: the names are in the list of `panpak data {app_id}`"),
+            )
+        });
+    }
+    if panpak_core::owners::names_a_space(store, app_id) {
+        return panpak_core::owners::space_of_app(store, app_id);
+    }
+    let mut there: Vec<_> = panpak_core::owners::spaces(store, app_id)?
+        .into_iter()
+        .filter(|h| h.data || !matches!(h.found, panpak_core::owners::Found::None))
+        .collect();
+    match there.len() {
+        0 => Space::first(app_id),
+        1 => Ok(there.remove(0).space),
         _ => {
-            println!("This deletes the settings and data of {app_id}:");
-            for root in dirs.roots() {
-                println!("  {}", root.display());
-            }
-            let store = store_dir()?;
-            // A file of a newer panpak keeps every package out while no app is installed (PANPAK-FORMAT.md §6.11). It may be a good one: only a person who read
-            // this puts it aside, and `--yes` is not that.
-            let told = panpak_core::owners::newer_in_the_way(&store, app_id);
-            // With no app installed, one that cannot be read would stay and keep every package out all the same: said before anything is deleted.
-            let found = panpak_core::owners::read(&store, app_id);
-            if matches!(found, panpak_core::owners::Found::Unreadable(_))
-                && !panpak_core::owners::installed(&store, app_id)
-            {
-                if let Some(e) = panpak_core::owners::not_known_now(app_id, &found) {
-                    return Err(e);
-                }
-            }
-            if told.is_some() {
-                println!("The file that says whose this data is was written by a newer Panpak, or is damaged. Update Panpak first: the file may be right.");
-                println!(
-                    "{}",
-                    if yes {
-                        "The file stays: to put it aside, run this command without --yes."
-                    } else {
-                        "If you go on, the file is put aside, not deleted. What it says does not count any more: whose the data was, and the warnings of the author about versions that are only there."
-                    }
-                );
-            }
-            confirm("Delete them?", yes, ErrorCode::E1003, "deletion")?;
-            // The locks of a removal: no start makes the folders again while they go, and no copy of the app is using them.
-            let _app_lock = panpak_core::applock::lock(&store, app_id)?;
-            let _copies = remove::lock_no_copies(app_id, "the deletion of its data")?;
-            let removed = dirs.clear()?;
-            println!("deleted {} folder(s)", removed.len());
-            panpak_core::owners::after_data_deleted(&store, app_id)?;
-            if let Some(told) = told.filter(|_| !yes) {
-                let to = panpak_core::owners::put_newer_aside(&store, app_id, told)?;
-                println!("put aside: {}", to.display());
-            }
-            Ok(())
+            let lines: Vec<String> = there.iter().map(space_line).collect();
+            bail_code!(
+                ErrorCode::E5002,
+                "there is data of {app_id} in more than one place: say which with --space <name>\n{}",
+                lines.join("\n")
+            )
         }
     }
+}
+
+/// `panpak data path|clear <app-id>`: the private folders of an app.
+fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
+    let store = store_dir()?;
+    let space = data_space(&store, app_id, opt.space)?;
+    let dirs = panpak_core::app_dirs(&space)?;
+    if action == "path" {
+        println!("data:  {}", dirs.root.display());
+        println!("cache: {}", dirs.cache.display());
+        return Ok(());
+    }
+    // What the question is about: whose the data are, and whether the app that is there uses them.
+    let look = |store: &Path, space: &Space| {
+        (
+            format!("{:?}", panpak_core::owners::read(store, space.name())),
+            panpak_core::owners::of_installed_app(store, space),
+        )
+    };
+    let seen = look(&store, &space);
+    let unsure = panpak_core::owners::not_certain(&store, &space);
+    if let (Some(why), false) = (&unsure, opt.unknown_owner) {
+        bail_code!(ErrorCode::E2013, "the data of {app_id} was not deleted: {why}. To look at it: panpak data {app_id}. To delete it all the same: panpak data clear --unknown-owner{} {app_id}", opt.space.map(|s| format!(" --space {s}")).unwrap_or_default());
+    }
+    println!("This deletes the settings and data of {app_id}:");
+    for root in dirs.roots() {
+        println!("  {} ({})", root.display(), remove::human(tree_bytes(root)));
+    }
+    if let Some(why) = &unsure {
+        println!("It is not certain whose it is: {why}.");
+    }
+    // `--yes` answers for data whose owner is known, never for these.
+    confirm(
+        "Delete them?",
+        opt.yes && unsure.is_none(),
+        ErrorCode::E1003,
+        "deletion",
+    )?;
+    // The locks of a removal: no start makes the folders again while they go, and no copy of the app is using them.
+    let _app_lock = panpak_core::applock::lock(&store, app_id)?;
+    let _copies = remove::lock_no_copies_of(&space, "the deletion of its data")?;
+    // The question took time: the data may be of another app now.
+    ensure_code!(
+        seen == look(&store, &space),
+        ErrorCode::E2013,
+        "the owner of the data of {app_id} changed while you were asked: nothing was deleted. Run the command again"
+    );
+    let removed = dirs.clear()?;
+    println!("deleted {} folder(s)", removed.len());
+    panpak_core::owners::after_data_deleted(&store, &space)?;
+    use panpak_core::owners::Found;
+    let kept = matches!(
+        panpak_core::owners::read(&store, space.name()),
+        Found::Newer | Found::Unreadable(_)
+    );
+    // The file of the installed app stops nothing: the app says whose the data is.
+    if kept && !panpak_core::owners::of_installed_app(&store, &space) {
+        println!("the file that names the owner stays, because Panpak cannot use it: a package file of {app_id} does not start by itself, and an install asks first");
+    }
+    Ok(())
+}
+
+/// `panpak data-choice <package>` (started by the stub before the package file starts by itself, never by a person): the question about data that nothing says whose it is. The
+/// status: 0 when they were given to the package, 3 for "Start from scratch", 4 with no answer.
+fn cmd_data_choice(pkg: &Path) -> Result<i32> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let store = store_dir()?;
+    let mut f = File::open(pkg).with_context(|| format!("open {}", pkg.display()))?;
+    let ft = panpak_core::read_footer(&mut f)?;
+    let (man, _) = panpak_core::verify(&mut f, &ft)?;
+    let package = panpak_core::hex(&panpak_core::record::signed_hash_of(pkg)?);
+    let ask = panpak_core::owners::to_ask_at_a_start(&store, &man, &package)?;
+    // With more than one there is nothing that two buttons can ask: `panpak data` lists them, and `install` asks.
+    let [one] = ask.as_slice() else {
+        return Ok(4);
+    };
+    let key = man
+        .trust
+        .as_ref()
+        .and_then(|t| t.root.first())
+        .context("no key")?;
+    let app = remove::clean(&man.app.name);
+    let text = format!(
+        "{}\n\n{}",
+        fill(
+            &tr(m::DATA_CHOICE),
+            &[
+                ("app", app.clone()),
+                ("id", man.app.id.clone()),
+                ("size", remove::human(space_bytes(&one.space)?))
+            ]
+        ),
+        fill(
+            &tr(m::DATA_CHOICE_KEY),
+            &[(
+                "key",
+                panpak_core::fingerprint(&panpak_core::parse_pubkey(key)?)
+            )]
+        )
+    );
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let choice = if terminal {
+        eprintln!(
+            "{text}\n  1. {}\n  2. {}",
+            tr(m::DATA_CHOICE_USE),
+            tr(m::DATA_CHOICE_SCRATCH)
+        );
+        let mut ans = String::new();
+        eprint!("[2] ");
+        std::io::stdin().read_line(&mut ans)?;
+        if ans.trim() == "1" {
+            crate::dialog::Choice::Second
+        } else {
+            crate::dialog::Choice::First
+        }
+    } else {
+        // The first button is the default. Never a notification: it would hold the start until it is answered, or for minutes.
+        crate::dialog::ask_choice_in_a_window(
+            &app,
+            &text,
+            &tr(m::DATA_CHOICE_SCRATCH),
+            &tr(m::DATA_CHOICE_USE),
+        )
+    };
+    match choice {
+        crate::dialog::Choice::First => return Ok(3),
+        crate::dialog::Choice::Nothing | crate::dialog::Choice::NotShown => return Ok(4),
+        crate::dialog::Choice::Second => {}
+    }
+    let _app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    // The question took time: the same data, still of nobody.
+    let still = panpak_core::owners::to_ask_at_a_start(&store, &man, &package)?;
+    ensure!(
+        still.iter().any(|h| h.space == one.space),
+        "the data is of somebody now: nothing was changed"
+    );
+    give_data(&store, &one.space, &man, &package)?;
+    Ok(0)
 }
 
 /// What the command was told about the domain check: `--offline` (do not ask) and `--despite-domain-mismatch` (go on when the domain contradicts the key).
@@ -9575,6 +9981,33 @@ fn confirm_domain(store: &Path, man: &Manifest, key: &str) -> DomainResult {
             text: fill(&tr(m::DOMAIN_CONTRADICTED_REPLACED), &vals("")),
         },
     }
+}
+
+/// A new key (a succession) is asked of the domain of the author, before anything of the new version is noted: a domain that says otherwise stops the command, and `refused` says what did not
+/// happen.
+fn ask_domain_of_a_new_key(
+    store: &Path,
+    man: &Manifest,
+    new_key: &str,
+    refused: &'static str,
+) -> Result<()> {
+    use panpak_core::i18n::{fill, tr};
+    match confirm_domain(store, man, new_key) {
+        DomainResult::Confirmed { domain } => println!(
+            "{}",
+            fill(
+                &tr(panpak_core::messages::DOMAIN_CONFIRMED_SUCCESSION),
+                &[("domain", domain), ("app", man.app.id.clone())]
+            )
+        ),
+        // The chain is valid, so the update is; what the domain did not do is said in the words for a succession (not the ones for a first install), with the reason.
+        DomainResult::NotConfirmed { why } => println!(
+            "{} ({why})",
+            tr(panpak_core::messages::DOMAIN_SUCCESSION_NOT_CONFIRMED)
+        ),
+        DomainResult::Contradicted { text } => refuse_contradiction(&text, refused)?,
+    }
+    Ok(())
 }
 
 /// A contradiction stops the command (`PANPAK-E1006`) unless the person said `--despite-domain-mismatch`; `refused` says what did not happen.
@@ -9904,6 +10337,16 @@ fn cmd_install(
         &man,
         allow.force_host || pinned_before.as_ref().is_some_and(|t| t.forced_host),
     )?;
+    let pinned_space = pinned_before.as_ref().and_then(|t| t.space.clone());
+    // The signed hash names a converted app: one key signs everything that a person converts.
+    let package = match (pkg_path, &remote) {
+        (Some(p), _) => panpak_core::record::signed_hash_of(p)?,
+        (None, Some(r)) => {
+            panpak_core::release::signed_hash(r.ft.version, r.ft.flags, &r.ft.root, &r.man_b)
+        }
+        (None, None) => unreachable!("an origin is a file or an address"),
+    };
+    let package = panpak_core::hex(&package);
     fs::create_dir_all(&appdir)?;
     let revision_before = installed_record
         .as_ref()
@@ -9913,8 +10356,8 @@ fn cmd_install(
     // The user folders the manifest asks for, found now in the real user-dirs.dirs.
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(&man);
     let mut new_pin = false;
-    // Whether a person gave the data that are there to the package.
-    let mut agreed = first.use_data;
+    // The data that the package opens, when this install decides it.
+    let mut data: Option<DataChoice> = None;
     // The person accepted permissions that the installed version does not have.
     let mut accepted = false;
     let below_warning = || {
@@ -9940,8 +10383,23 @@ fn cmd_install(
     let mut switch_note: Option<String> = None;
     let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = pinned_before {
-        ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
-        ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
+        // A later key of the same author, over an installed version that can be read: an update like any other, which `apply_staged` checks again and which tells the person.
+        let (steps, recovered) = have
+            .pin()
+            .filter(|_| revision_before.is_some())
+            .and_then(|p| panpak_core::trust::follow_steps(&man.app.id, &p, new_trust).ok())
+            .unwrap_or((0, false));
+        let follows = steps > 0;
+        ensure_code!(follows || have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app, {}", panpak_core::trust::REMOVE_AND_TRUST_AGAIN);
+        ensure_code!(follows || have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
+        if follows {
+            ask_domain_of_a_new_key(
+                &store,
+                &man,
+                key,
+                panpak_core::messages::DOMAIN_CONTRA_REFUSED_INSTALL,
+            )?;
+        }
         print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // Installing over an installed app is an update: it is told by the revision (an older package, a fork, a package below the floor or of
@@ -9960,8 +10418,11 @@ fn cmd_install(
             )? {
                 refresh_menu_entry(&man.app.id);
             }
-            let installed =
+            let mut installed =
                 installed_release(&store, &appdir, current, old, &opened.footer.root, true)?;
+            if recovered {
+                installed.floor = rel.floor; // see `cmd_apply`
+            }
             let manifest_bytes = match (&mut file, &remote) {
                 (Some(f), _) => panpak_core::read_at(f, ft.man_off, ft.man_len)?,
                 (None, r) => r.as_ref().map(|r| r.man_b.clone()).unwrap_or_default(),
@@ -10006,13 +10467,16 @@ fn cmd_install(
             panpak_core::release::check_floor(&appdir, rel)
                 .map_err(|e| below(e, &below_warning))?;
             panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
-            if !agreed
-                && panpak_core::owners::data_for(&store, &man)?
-                    == panpak_core::owners::Data::Unproven
-            {
-                // Another package may have written data since that install was stopped.
-                ask_for_data(&man.app.id, yes)?;
-                agreed = true;
+            // It names its data already, unless it is of an earlier panpak: then another package may have written some since it was stopped.
+            if pinned_space.is_none() {
+                data = Some(choose_data(
+                    &store,
+                    &man,
+                    &package,
+                    &tr(panpak_core::messages::DATA_WHO_UNKNOWN),
+                    first.use_data,
+                    yes,
+                )?);
             }
         } else {
             // A repair: the record of the installed version is damaged or missing, so nobody knows what it could do. The floor holds as always, every permission is asked, and a
@@ -10053,7 +10517,6 @@ fn cmd_install(
         if rel.revision < panpak_core::owners::floor_without_app(&store, &man)? {
             return Err(below_warning());
         }
-        let data_state = panpak_core::owners::data_for(&store, &man)?;
         println!("app: {} {} ({})", man.app.id, man.app.name, man.app.version);
         // Who stands behind the key is asked of the domain before anything else is shown or done: the answer leads the prompt.
         let domain = confirm_domain(&store, &man, key);
@@ -10160,10 +10623,21 @@ fn cmd_install(
             );
         }
         // The last question, once the key is trusted: nobody gives data to an app that is not installed in the end.
-        if data_state == panpak_core::owners::Data::Unproven && !agreed {
-            ask_for_data(&man.app.id, yes)?;
-            agreed = true;
-        }
+        let who = match &domain {
+            DomainResult::Confirmed { domain } => fill(
+                &tr(panpak_core::messages::DATA_WHO_DOMAIN),
+                &[("domain", domain.clone())],
+            ),
+            _ => tr(panpak_core::messages::DATA_WHO_UNKNOWN).into_owned(),
+        };
+        data = Some(choose_data(
+            &store,
+            &man,
+            &package,
+            &who,
+            first.use_data,
+            yes,
+        )?);
         new_pin = true;
     }
     // The app is made ready now: the tree, the farm and the cache of the resolution (the first start has nothing left to make), with the
@@ -10220,30 +10694,65 @@ fn cmd_install(
     }
     mark("prepared");
     panpak_core::failpoint!("install.prepared");
-    // The questions and the download took time: a package file started by itself may have written data meanwhile.
-    if (new_pin || current.symlink_metadata().is_err())
-        && !agreed
-        && panpak_core::owners::data_for(&store, &man)? == panpak_core::owners::Data::Unproven
-    {
-        return Err(data_refused(&man.app.id));
+    // The space of the app, before its pin: a stop here leaves a file that names the package, and the next install finds it by its key. The questions and the download took time: a
+    // package file started by itself may have made the space meanwhile.
+    let mut told = false;
+    let space = match data {
+        None => None,
+        Some(DataChoice::Given(s)) => {
+            give_data(&store, &s, &man, &package)?;
+            Some(s)
+        }
+        Some(DataChoice::Its(s, asked)) => {
+            if asked {
+                panpak_core::owners::choice_made(&store, &s)?;
+            }
+            Some(s)
+        }
+        Some(DataChoice::New { pending, asked }) => Some(
+            match panpak_core::owners::place_for(&store, &man, &package)? {
+                panpak_core::owners::Place::Its(s, _) => s,
+                panpak_core::owners::Place::Several(mut all) => all.remove(0).space,
+                panpak_core::owners::Place::None(_) => {
+                    told = !asked
+                        && panpak_core::owners::spaces(&store, &man.app.id)?
+                            .iter()
+                            .any(|h| h.data);
+                    panpak_core::owners::new_space(&store, &man, &package, pending)?
+                }
+            },
+        ),
+    };
+    if told {
+        println!(
+            "{}",
+            fill(
+                &tr(panpak_core::messages::DATA_NONE_HERE),
+                &[
+                    ("app", remove::clean(&man.app.name)),
+                    ("id", man.app.id.clone())
+                ]
+            )
+        );
     }
+    panpak_core::failpoint!("install.owner_cleared");
     if new_pin {
         let rel = man
             .release
             .as_ref()
             .context("the package has no [release]")?;
-        // What was known of this owner before the app was removed. The file of another owner goes now, before the pin: a stop here leaves data that nobody claims,
-        // and the next install asks.
-        let known = match panpak_core::owners::read(&store, &man.app.id) {
+        // What was known of this owner before the app was removed.
+        let space = space
+            .as_ref()
+            .context("the data of the app was not chosen")?;
+        let known = match panpak_core::owners::read(&store, space.name()) {
             panpak_core::owners::Found::Owner(o) if o.is_owner(&man) => Some(o),
             _ => None,
         };
-        if known.is_none() {
-            panpak_core::owners::hand_over(&store, &man.app.id)?;
-        }
-        let kept = panpak_core::owners::kept_for(&store, &man)?;
-        panpak_core::failpoint!("install.owner_cleared");
+        // With kept warnings that cannot be used the person was asked.
+        let kept = panpak_core::owners::kept_for(&store, &man).unwrap_or_default();
         panpak_core::trust::modify(&appdir, |st| {
+            st.space = Some(space.name().to_string());
             st.roots = vec![key.trim().to_string()];
             st.recovery = Some(new_trust.recovery.clone());
             st.source = panpak_core::trust::SOURCE_AUTHOR.to_string();
@@ -10265,6 +10774,9 @@ fn cmd_install(
             // Over another version the note is written when that one is replaced (`apply_staged`).
             if !over {
                 st.switch_note = switch_note.clone();
+            }
+            if let Some(s) = &space {
+                st.space = Some(s.name().to_string());
             }
             // While the installed version stays (a copy of it runs), it keeps what it was allowed.
             st.forced_host = host_forced || (over && st.forced_host);
@@ -10369,6 +10881,8 @@ fn cmd_install(
     ensure_stable_panpak(&store)?;
     // The entry first, then the launcher: the portals know an app by its entry (`panpak.<id>.desktop`), and the launcher is the way to start it, so an
     // app that can be started always has the entry that names it (docs/DESKTOP-INTEGRATION.md, section 3).
+    // Its name is of the space, which was chosen above.
+    let desktop = desktop_path(&man.app.id)?;
     fs::create_dir_all(desktop.parent().unwrap())?;
     let schemes = manifest_schemes(&man);
     let mimes = manifest_mime_types(&man);
@@ -10432,7 +10946,7 @@ fn cmd_install(
         drop(store_lock);
         gc::after(&store, &[]);
         if let Err(e) =
-            Space::first(&man.app.id).and_then(|s| panpak_core::cachewipe::after_change(&s))
+            app_space(&man.app.id).and_then(|s| panpak_core::cachewipe::after_change(&s))
         {
             eprintln!(
                 "panpak: the cache of {} was not emptied: {}",
@@ -10900,8 +11414,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
             // Its last start had no sound: the sound server of Panpak did not start within a minute (PANPAK-FORMAT.md §9.2); the note goes when
             // the server answers.
-            let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &Space::first(&id)?)
-                .join(panpak_core::soundserver::LATE_NOTE);
+            let sound = panpak_core::stalelocks::app_runtime_dir(
+                &rt,
+                &app_space(&id).or_else(|_| Space::first(&id))?,
+            )
+            .join(panpak_core::soundserver::LATE_NOTE);
             if let Some(why) = read_note(&sound) {
                 let name = background::installed_name_version(&store.join("apps").join(&id))
                     .map(|(n, _)| n)
@@ -11175,9 +11692,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     }
                     host_report(&man, false, &facts, &mut line);
                 }
-                if let Ok(locks) =
-                    panpak_core::stalelocks::find_for_app(&Space::first(&man.app.id)?)
-                {
+                if let Ok(locks) = panpak_core::stalelocks::find_for_app(
+                    &app_space(&man.app.id).or_else(|_| Space::first(&man.app.id))?,
+                ) {
                     if !locks.is_empty() {
                         println!("NOTE {} stale lock file(s) of {} (left by a copy that was killed; the app may refuse to start): run `panpak data unlock {}`", locks.len(), man.app.id, man.app.id);
                     }
@@ -12608,32 +13125,48 @@ fn real_main() -> Result<()> {
             }
         }
         Some("data") => {
-            let mut yes = false;
+            let mut opt = DataOptions::default();
             let mut words: Vec<&str> = Vec::new();
-            for a in &args[2..] {
+            let mut rest = args[2..].iter();
+            while let Some(a) = rest.next() {
                 match a.as_str() {
-                    "--yes" => yes = true,
+                    "--yes" => opt.yes = true,
+                    "--unknown-owner" => opt.unknown_owner = true,
+                    "--space" => opt.space = Some(rest.next().ok_or_else(|| coded(ErrorCode::E5002, "--space <name>"))?),
                     x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
                     x => words.push(x),
                 }
             }
+            let clear = matches!(words.as_slice(), ["clear", _]);
+            ensure_code!(clear || !(opt.yes || opt.unknown_owner), ErrorCode::E5001, "--yes and --unknown-owner only go with `data clear`");
             match words.as_slice() {
-                [action @ ("path" | "clear"), id] => {
-                    ensure_code!(yes <= (*action == "clear"), ErrorCode::E5001, "--yes only goes with `data clear`");
-                    cmd_data(action, id, yes)
-                }
+                [action @ ("path" | "clear"), id] => cmd_data(action, id, &opt),
                 ["unlock", id] => {
-                    ensure_code!(!yes, ErrorCode::E5001, "--yes only goes with `data clear`");
-                    let gone = Space::first(id).and_then(|s| panpak_core::stalelocks::unlock_app(&s)).map_err(|e| panpak_core::coded(ErrorCode::E2000, format!("{e:#}")))?;
+                    let gone = data_space(&store_dir()?, id, opt.space).and_then(|s| panpak_core::stalelocks::unlock_app(&s)).map_err(|e| panpak_core::coded(panpak_core::code_of(&e, ErrorCode::E2000), format!("{e:#}")))?;
                     for g in &gone {
                         println!("removed {}", g.display());
                     }
                     println!("{} stale lock file(s) removed", gone.len());
                     Ok(())
                 }
-                [] | ["path" | "clear" | "unlock"] => bail_code!(ErrorCode::E5002, "data path <app-id> | data clear [--yes] <app-id> | data unlock <app-id>"),
+                [] | ["path" | "clear" | "unlock"] => bail_code!(ErrorCode::E5002, "data <app-id> | data path <app-id> | data clear [--yes] [--unknown-owner] <app-id> | data unlock <app-id>   (--space <name>: one of several)"),
+                [id] if opt.space.is_none() => cmd_data_list(id),
                 _ => bail_code!(ErrorCode::E5001, "unexpected argument\n{usage}", usage = usage()),
             }
+        }
+        // Started by the stub (never by a person): the question about data of nobody, before a package file starts by itself.
+        Some("data-choice") => {
+            let pkg = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "data-choice <package>"))?;
+            let status = cmd_data_choice(Path::new(pkg))?;
+            std::process::exit(status);
+        }
+        // Started by the stub, detached: a notification with these words.
+        Some("tell") => {
+            let (Some(title), Some(text)) = (args.get(2), args.get(3)) else {
+                bail_code!(ErrorCode::E5002, "tell <title> <text>")
+            };
+            dialog::notice(title, text, text, None, std::time::Duration::from_secs(1));
+            Ok(())
         }
         Some("update") => {
             let mut yes = false;

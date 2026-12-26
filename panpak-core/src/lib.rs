@@ -40,6 +40,7 @@ pub mod owners;
 pub mod patch;
 pub mod pending;
 pub mod permissions;
+pub mod permstore;
 pub mod pkgenv;
 pub mod printfilter;
 pub mod pulsefilter;

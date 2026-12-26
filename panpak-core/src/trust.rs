@@ -321,7 +321,7 @@ pub const FILE: &str = "trust";
 
 /// The format of the file, on its line `format=`; a file without the line is of format 1. It grows only when a reader of the format before would be wrong about
 /// the file: a line that may be ignored needs no new number, since unknown lines are kept.
-pub const FORMAT: u64 = 1;
+pub const FORMAT: u64 = 2;
 
 /// What the lines `format=` say: the highest number decides. A last line without its end was cut, and the number may have been longer: it counts only when it is
 /// already higher than `known`, the one of this panpak. The files beside the data (`owners`) have the same line.
@@ -432,7 +432,9 @@ impl State {
     }
 
     pub fn render(&self) -> String {
-        let mut out = format!("# Kept by panpak for this app. Do not edit.\nformat={FORMAT}\n");
+        // A space that is not the first one of the id is what format 2 says: a reader of format 1 would open the data of the first owner, so it must stop.
+        let format = 1 + u64::from(self.space.as_deref().is_some_and(|s| s.contains('@')));
+        let mut out = format!("# Kept by panpak for this app. Do not edit.\nformat={format}\n");
         for r in &self.roots {
             out.push_str(&format!("root={r}\n"));
         }
@@ -532,7 +534,12 @@ pub fn read_known(appdir: &Path) -> Result<Option<State>> {
             let keys = state.roots.iter().map(|r| crate::parse_pubkey(r).err());
             let recovery = state.recovery.iter().map(|c| parse_commitment(c).err());
             let wrong: Vec<anyhow::Error> = keys.chain(recovery).flatten().collect();
-            if wrong.is_empty() {
+            // Format 2 is written only for data that are not the first ones of the id, and always then: a file that says one and not the other lost a line, and which data are of the
+            // app is not known.
+            let other = state.space.as_deref().is_some_and(|s| s.contains('@'));
+            if other != (format_of(t.as_bytes(), 1) == FormatLine::Newer) {
+                Err(damaged(appdir))
+            } else if wrong.is_empty() {
                 Ok(Some(state))
             } else if wrong.iter().all(is_newer) {
                 Err(by_a_newer_panpak(appdir))
@@ -561,9 +568,9 @@ fn by_a_newer_panpak(appdir: &Path) -> anyhow::Error {
 
 /// What the removal of an app with a damaged record of its key means for the person: said wherever the removal is.
 pub const REMOVE_AND_TRUST_AGAIN: &str =
-    "then install it again only from a source that you trust: its data stay, and the app that you install next can read them";
+    "then install it again only from a source that you trust: its data stays on this computer, and Panpak asks before it gives it to an app that it cannot confirm";
 
-fn damaged(appdir: &Path) -> anyhow::Error {
+pub(crate) fn damaged(appdir: &Path) -> anyhow::Error {
     let id = appdir.file_name().unwrap_or_default().to_string_lossy();
     crate::coded(
         crate::ErrorCode::E1004,
@@ -1130,13 +1137,34 @@ mod tests {
         let now = std::fs::read_to_string(d.join(FILE)).unwrap();
         assert_eq!(now.matches("format=").count(), 1);
         assert_eq!(now.lines().nth(1), Some("format=1"));
+        // Data that are not the first ones of the id: the format of before must stop there, and this one reads it.
+        modify(&d, |s| {
+            s.space = Some("org.example.a@0123456789abcdef".into())
+        })
+        .unwrap();
+        let now = std::fs::read_to_string(d.join(FILE)).unwrap();
+        assert_eq!(now.lines().nth(1), Some("format=2"));
+        assert_eq!(format_of(now.as_bytes(), 1), FormatLine::Newer);
+        assert_eq!(read_to_start(&d).unwrap().floor, 5);
+        for lost in [
+            now.replace("space=", "spice="),
+            now.replace("format=2", "format=1"),
+            now.replace("space=org.example.a@0123456789abcdef", "space="),
+        ] {
+            put(&lost);
+            assert_eq!(
+                code(read_known(&d).unwrap_err()),
+                ErrorCode::E1004,
+                "{lost}"
+            );
+        }
         // A newer one, whole or cut, with lines that this panpak would take for its own.
         for newer in [
-            format!("format=2\n{body}"),
-            format!("{body}format=2\n"),
-            format!("format=1\nformat=3\n{body}"),
-            "format=2\nroot=".into(),
-            format!("{body}format=2"),
+            format!("format=3\n{body}"),
+            format!("{body}format=3\n"),
+            format!("format=1\nformat=4\n{body}"),
+            "format=3\nroot=".into(),
+            format!("{body}format=3"),
             "format=99999999999999999999999999\n".into(),
             format!("root={root}\nroot=ed448:aa\nrecovery={rec}\nfloor=4\nseen_revision=9\n"),
             format!("root={root}\nrecovery=sha3:aa\nfloor=4\nseen_revision=9\n"),

@@ -157,7 +157,16 @@ pub fn desktop_path(app_id: &str) -> Result<PathBuf> {
     Ok(dirs::data_dir()
         .context("no data dir")?
         .join("applications")
-        .join(format!("panpak.{app_id}.desktop")))
+        .join(format!("{}.desktop", desktop_id(app_id)?)))
+}
+
+/// The name of an installed app on the desktop: `panpak.<id>`, or the one of its space (PANPAK-FORMAT.md 6.11) when its data are not the first ones of the id. For an app that is not
+/// installed, and for one whose key record cannot be read, the first.
+pub fn desktop_id(app_id: &str) -> Result<String> {
+    let store = dirs::data_dir().context("no data dir")?.join("panpak");
+    Ok(crate::owners::space_of_app(&store, app_id)
+        .or_else(|_| crate::space::Space::first(app_id))?
+        .desktop_id())
 }
 
 /// The name this entry had before the prefix: `<id>.desktop`.
@@ -681,7 +690,7 @@ pub fn refresh_entry_with(
     twin: bool,
     force: bool,
 ) -> Result<Refresh> {
-    let path = entry_dir.join(format!("panpak.{app_id}.desktop"));
+    let path = entry_dir.join(format!("{}.desktop", desktop_id(app_id)?));
     let mut f = match fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)

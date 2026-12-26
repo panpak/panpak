@@ -759,7 +759,7 @@ leaves `previous` as it is. `--allow-downgrade` and `--switch-channel` are a cho
 record of the installed version is damaged or missing, the package takes its place at once, with no copy open: that is a repair, where the floor holds, every permission is asked as new, and a
 package of another version, or with other files, and with a revision below the latest one seen for the app is refused as a downgrade (`PANPAK-E4001`, allowed by `--allow-downgrade`). When that record was made with a newer Panpak
 (`PANPAK-E0002`), or the system does not give it, nobody knows here what is installed: every package MUST be refused and nothing changed. The same holds when `current` is there and `trust` is not whole (missing, no text, no end of line at the end, a root that is missing or is not a key, no recovery commitment or one that is not a commitment, no floor or seen revision or more than one, more than one `waived_floor` or one that is not a number), unless it is of a newer Panpak (`PANPAK-E0002`, §3.2):
-that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app and to install it again; a client that says so MUST say too that the data stay and that the app installed next can read them (after the question of §6.11, when it is not of the same owner). When the system does not give
+that is not a first install (`PANPAK-E1004`), and the way to a new pin is to remove the app and to install it again; a client that says so MUST say too that the data stays on the computer, and that it asks before it gives the data to an app that it cannot confirm (§6.11). When the system does not give
 `trust`, every package is refused too, but it may be whole: a client MUST NOT ask for a removal then, nor when the installed version was made with a newer Panpak (a client that is already the latest may say that the record is then damaged). When the files of the installed version are missing, `install` puts them back; the
 history of that version is then checked by the hash in its signed manifest, which must be the hash of the part of the new history that comes before it.
 
@@ -1302,7 +1302,7 @@ Reference-implementation layout (paths under
   apps/<id>/previous -> ...   # a record again, for rollback
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11), and reserved hold, confirmed (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11; with another one than the first, the format is 2), and reserved hold, confirmed (§3.2)
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)
@@ -1615,15 +1615,43 @@ The pin of an app (§3.2) goes with the app, and its data can stay. A client MUS
 
 ```
 ~/.local/share/panpak/userdata/
-  <id>/                      # the private home of an app
+  <space>/                   # the private home of an owner of an id
   .owners/<space>            # the owner of a set of private folders (a space); 0600, folder 0700
   .floors/<hash of the id>   # the warnings of the author of an app that was removed; 0600, folder 0700
 ```
 
-The space of the first owner of an id has the name `<id>`. The names `<id>@<16 lowercase hex digits>` are reserved for more owners of one id; the digits are drawn at random and MUST NOT be
-made from the key. The file has `key=value` lines: `format` (1), `space`, `id`, `kind` (`built` or `converted`), `key` and `recovery` (the pin), one `earlier` for each key before it, `floor`,
-`floor_version`, `waived_floor`, `seen_revision`, `package` (the signed hash, for a converted app), and last `check`, the BLAKE3 hash of everything above it. Lines that are not known are
-kept. The file `apps/<id>/trust` names the space of the installed app (`space`).
+*A space* is everything that an owner of an id has on this computer: the private home and the cache, the temporary files and the shared memory, the folder in the runtime folder with the lock of its copies, and its name on the
+desktop. The space of the first owner of an id has the name `<id>`, and the name on the desktop `panpak.<id>`: the names that an app always had. Another owner has `<id>@<16 lowercase hex digits>`, and on the desktop
+`panpak_<16 digits>.<id>`; the digits are drawn at random and MUST NOT be made from the key. No folder, lock or name of one space is ever opened, cleared or removed for another one. The folder `apps/<id>`, the launcher and the
+lock of the commands are one for each id: two owners of an id are never installed at once. The file has `key=value` lines: `format` (1), `space`, `id`, `kind` (`built` or `converted`), `key` and `recovery` (the pin), one `earlier` for each key before it, `floor`,
+`floor_version`, `waived_floor`, `seen_revision`, `package` (the signed hash, for a converted app), and last `check`, the BLAKE3 hash of everything above it. `born=replaced`, `choice=pending` and `left=1` are said below. Lines that are not known are
+kept. The file `apps/<id>/trust` names the space of the installed app (`space`), and that name decides, whatever the files of the owners say. With a space that is not the first one its `format` is 2: a client that knows
+only 1 stops there, instead of opening the data of the first owner. A `format` of 2 without such a space, and such a space with a `format` of 1, are a damaged record. When the key record of an installed app cannot be read, or is missing, the space is not known, and the first one MUST NOT take its place.
+
+*Which space a package opens.* The installed app: the one that its key record names. A package that is started from its file, or installed where no app is, in this order:
+
+1. the space of the installed app, when the package is of its owner (for a converted app: it is the same package, by its signed hash);
+2. the one whose file has the same key and the same recovery commitment, and the same `kind`; for a converted app also the same `package`, since one key signs everything that a person converts;
+3. the one of an owner that the package continues by a valid succession; never for converted apps, never one with `born=replaced`, and not while the file of another space of the id is damaged (it may be of a later key);
+4. none: a new one. `<id>` when nothing of the id is there, else a name with an `@`. It is made under the lock of the id, after the search was done again there. It has `born=replaced` when the owner of another space replaced
+   the key of this package: a later key of that author never gets it.
+
+When 1 to 3 find more than one (a copy, or a file that was started before the installed app came to the same key), all are of the owner of the package: `install` asks at a terminal which one; a start, and an install with nobody to ask, take
+one that a person chose before one with `choice=pending` (an answer puts it in the files of the others), one with data before one without, then the one that saw the latest version, so every start takes the same. A start by a later key of the owner writes that key in the file of the space: the key before does not open it any more. The person is told which one is used: by `install`, by a start of a package file (on the standard error), and by `panpak data <id>`.
+
+*What a person is asked.* Data of an owner that is known are nobody else's: a package of another author gets a new space, with no question. The space of the installed app is never offered to another package, whatever its file says. A client MUST ask when there are data that nothing says whose they are,
+and when the data are of a converted app and the package is not that one, or the other way round. `install` asks at the terminal: "no" installs with a new space; between a converted app and another package it is a choice
+between 1 and 2, with nothing chosen beforehand. A package that is started from its file asks, in a window or at the terminal, only for data that nothing says whose they are, and "from scratch" is the default. With no way to ask,
+and with `--yes`, the package gets a new space, whose file has `choice=pending`: the question comes back at the next occasion, until it has an answer. The person is told when a package starts without data where there
+are some. `--use-existing-data` gives the only data that a question would be about, and is refused when there are more, or when they are of another author.
+
+*Giving data to a package.* Only after a yes, with no copy of an app on them. The documents and the permissions that the portals keep for that name on the desktop MUST go first; when they cannot be taken away (they are on the disk, and there is no session bus) the data are not given.
+The same holds when the name `<id>` goes to a new owner with nothing in it: when they cannot be taken away, that owner gets a name with an `@`. The new owner is written before the spaces that it leaves, so a stop in between leaves data that are found. The
+warnings of the owner before are kept. The space that the package had, if any, gets `left=1`: it is listed, and not found by its key any more.
+
+*Deleting.* `panpak data <id>` lists the spaces, their size and whose they are. `data clear` and `remove --purge-data` delete the space of the installed app; with no app installed and more than one space, the person names it
+(`panpak data clear --space <name>`; `remove --purge-data` then removes nothing and says so). What was asked about is looked at again once the locks are held, and nothing is deleted when it changed. They MUST NOT delete data whose owner is not certain, and say why: no file, a damaged one, one that is of a newer client, an installed app whose key record cannot be read: its removal takes the app and its entries on the desktop, and nothing of any space. `data clear --unknown-owner` deletes them after a
+question that `--yes` does not answer.
 
 *The owner* is the pinned key, or a key that a valid succession (§3.2) makes from it. Only forward: a key that was replaced is not the owner any more. An `earlier` key is a key that was the owner
 on this computer, or one that signed a step of the chain of a package (`from`) with every step after it signed too. A key that a step only names (`to`) MUST NOT be taken: it signed nothing.
@@ -1639,16 +1667,18 @@ it could not do it more than once, when the file is damaged or of a newer client
 *A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
 nothing is deleted because of it. With the app installed the file is put aside (`<space>@unreadable`, never read again) and made again from the installed app. An older
 client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or that is of a newer client (a higher
-`format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside, and while no app with the id is installed no package is installed until the file can be read (`PANPAK-E2013`), also when there are no data.
-For a file of a newer client the message says first to update Panpak, since the file may be right. The other way out is `panpak data clear <id>`: it says what the file is and what is lost, asks (`--yes` is not an answer to that: the file
-then stays), and after the data are deleted it puts the file aside as `<id>@newer-<n>`, whole, under a name that no client writes over, reads or takes away: this file still names the app, and it is for the person to delete. A file that cannot be read is left where it is: with no app installed `data clear` then deletes nothing, and a removal with `--purge-data` says that the file stays.
+`format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over, not put aside and not deleted, also when the data beside it are.
 
-*Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
-says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an
-app that is not installed, started by itself where there are no data, is the owner of what it writes.
+*One rule for every file that cannot be used.* The file of an owner of an id, or the file of its floors, may be damaged, unreadable or of a newer client; the file of the space of the installed app does not count, since the app says whose its data are. Then:
+
+- a package file that is started by itself is not started (`PANPAK-E2013`), unless it is of the owner of the installed app. Nothing is changed. The message says why, says first to update Panpak when the file is of a newer client, and names the way out: `install`, and before it the removal of another app of the id that is installed;
+- `install` asks one question, the same for every reason: whether to go on (no by default). Before it the client MUST say why, MUST say first to update Panpak when the file is of a newer client, and that a warning of the author may be lost; when no space of the package is
+  found, also that the app starts from scratch and where the data that is there stays. That data is not touched, and neither is the file: a client that can read it later finds them. With nobody to ask, and with `--yes`, it stops. `--use-existing-data` still gives the only data
+  that a damaged file is about, after the same question;
+- a client MUST NOT refuse an install for such a file in any other way. A folder of these files that the person cannot write to is not such a file: nothing can be written down there, and the client names it.
 
 *The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
-(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet, and it says so. The same holds, with no app of its author installed, when the file that says whose the data are is damaged, cannot be read or is of a newer client: it may hold a warning. The floor holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
+(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app cannot be read, it is not started. A file that may hold a warning and cannot be used is never "no floor": it stops the start, and `install` asks (above). The floor of a package is the highest one that any space of the id has for its keys. The floor holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
 key (a hash of the id, and of the id with the key; who knows an id can check it). That file has a line `format` (1) and a last line `check` too; one with a higher `format` is not changed and not taken away. An author who never gave a floor leaves nothing.
 
 *Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor
@@ -1656,7 +1686,10 @@ holds again, and so does this one when a version that carries it is installed; a
 whose author lost the key to a thief who set a floor above every version. When a succession by the recovery key is applied, the floors before it do not hold, the one that the installed version carries
 included: the one of the new package counts. All of this holds also where the installed version cannot be read (damaged), and after a first install that was stopped before the version was in place.
 
-*Known limits.* Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file that is started by itself still opens the data of its id when they are of another key (§6.1). A file of the floors of a newer client, or one damaged so that it looks like it, keeps every package of the id out, and no command takes it away.
+*A lock that was waited for.* A start, a removal and a gift look again at which space it is after they have the lock of its copies, and stop with nothing changed when it is another one.
+
+*Known limits.* An installed app whose key record names no space (of an earlier client) starts on the data of `<id>` also when the file of the owner cannot be read: the next command of a client that can write it down does. An app that a client from
+before this rule installed where the data of another owner were keeps using them until it is removed. A second owner has another name on the desktop: a favourite, a default program and a permission given to the first one are not its own, and have to be given again. Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file carries the runtime that starts it: one that was made before this rule still opens the data of `<id>`, whoever owns them. Without the isolated view the name on the session bus is not checked, so two owners of an id that run at once can meet there.
 
 ## 7. ABI resolution (`[abi]`) [NORMATIVE]
 
@@ -3361,8 +3394,8 @@ error; an id with nothing at all is `PANPAK-E2004` ("not installed: nothing to r
 `removed <id> <version>: freed <size>`, where the size is the packages, the trees that no other app's package uses and, with
 `--purge-data`, the data and cache; the shared blobs are not counted. It then lists what went (launcher, entry, icons, store
 folder), what was kept and where the data is. Not done yet (step 8): the removal of unused entries of the resolution cache and of blobs and chunks that no tree
-uses (garbage collection of the store). `panpak remove` does not touch the permission store or the
-document portal of the desktop (see THREAT-MODEL.md, "Removal").
+uses (garbage collection of the store). `panpak remove` takes back the documents that the document portal of the desktop gave the app, and
+leaves its permissions in the permission store with the data (§6.11; THREAT-MODEL.md, "Removal").
 
 ### 9.7 The resident stub in two pieces [NORMATIVE for the policy and the frames; the mechanism is INFORMATIVE]
 
@@ -3588,7 +3621,7 @@ for its process title. It shows one line, and for some states a detail under it:
 | no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |
 
 For an installed app without `inner_sandbox` that a conversion of today would give it (§7.9, "The app's own sandbox"), `inspect` also says: "Converted with an earlier Panpak. Convert it again to have
-web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again." It looks at the installed files with the rule of `convert`, so it says the same of a
+web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again." It looks at the installed files with the rule of `convert`, so it says the same of a
 conversion whose file of permissions left `inner_sandbox` out. The category `WebBrowser` is not in the package: an Electron app that is a browser only by it, with no sign, has no such line.
 
 For this the pages are the renderers and the content processes of Firefox (`-contentproc`, with `tab` as the last argument). A page has the whole sandbox when it is in a PID

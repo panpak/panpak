@@ -622,7 +622,7 @@ fn incomplete_and_hand_cleaned_installs_are_finished_without_errors() {
     let o = e.remove(&[B]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(names(&e.store().join("packages")).is_empty());
-    // Only data left behind: removed with --purge-data, and listed as such.
+    // Only data left behind, and nothing says whose it is: listed as such, and not deleted by a command that asks nobody.
     e.fake_data("org.example.gamma");
     let t = text(&cli(&e.home, &["list"]));
     assert!(
@@ -630,8 +630,12 @@ fn incomplete_and_hand_cleaned_installs_are_finished_without_errors() {
         "{t}"
     );
     let o = e.remove(&["--purge-data", "--yes", "org.example.gamma"]);
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(!e.userdata("org.example.gamma").exists());
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E2013") && t.contains("--unknown-owner"),
+        "{t}"
+    );
+    assert!(e.userdata("org.example.gamma").exists());
     // Nothing at all under an id is an error with a code.
     let o = e.remove(&["org.example.unknown"]);
     assert!(

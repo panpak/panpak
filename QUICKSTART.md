@@ -95,7 +95,7 @@ chunks, and a patch is used only for the update from the immediately previous re
 The first line is the passed verification: signature, root-hash and
 every chunk are checked *before* running anything. The app runs in a
 Landlock sandbox (read-only tree; private data
-folders under `~/.local/share/panpak/userdata/org.example.hello`, see `panpak data path`).
+folders under `~/.local/share/panpak/userdata/org.example.hello`, see `panpak data path`). An app with the same id by another author has data of its own: `panpak data <app-id>` lists them all.
 
 `panpak install-runtime <stub> --allow-unsigned` (a build of your own) and `panpak install-runtime <release.tar.gz> --release-key ...` (a signed
 release) stay for the other cases: a runtime verified as a release is not replaced by the one beside `panpak` when both have the same ABI (one installed by hand from a build of your own is, unless it was built after that `panpak`: the program that runs brings its own, or says why not). A release older than the installed one is refused, unless you add `--allow-downgrade`.
@@ -122,7 +122,7 @@ panpak remove org.example.hello      # launcher, entry, packages and trees go; y
 panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes)
 ```
 
-The data that stay after a removal belong to the author who signed the app: installed again, the app finds them. A package signed with another key does not get them unless you say so, at the
+The data that stays after a removal belongs to the author who signed the app: installed again, the app finds them. A package signed with another key does not get them unless you say so, at the
 question of `panpak install` or with `--use-existing-data`. If the author warned about a serious problem in some versions, the warning stays too, also with `--purge-data`: those versions are not
 installed again. `panpak allow-unsafe-versions <app-id>` removes the warning, after saying what that means.
 

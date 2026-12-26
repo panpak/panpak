@@ -55,9 +55,6 @@ pub const DROP_WHY_MOVED: &str = "one of the files was moved while it was being 
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
 pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
 pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
-/// A package file started by itself, when what the author warned about is not known: a file about the app is damaged, unreadable or of a newer panpak.
-pub const NO_INTERNET_NOT_KNOWN: &str =
-    "{name} starts without internet: Panpak cannot read a file about it.";
 pub const PROTECTED_LINE_NET: &str =
     "{name} is in protected mode: you turned the internet back on.";
 // An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Not isolated) can
@@ -165,7 +162,7 @@ pub const OWN_SANDBOX_NO_PERMISSION: &str = "Web page protection: off on this co
 pub const OWN_SANDBOX_NO_PERMISSION_DETAIL: &str =
     "It needs a system permission: panpak doctor explains how to give it.";
 /// `inspect` of an installed app that a conversion of today would give `inner_sandbox`.
-pub const OWN_SANDBOX_CONVERTED_BEFORE: &str = "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again.";
+pub const OWN_SANDBOX_CONVERTED_BEFORE: &str = "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again.";
 /// Instead of `OWN_SANDBOX_NOT_ACTIVE`, when its window could not be shown.
 pub const OWN_SANDBOX_CLOSED_BY_PANPAK: &str =
     "Panpak closed {name}: it could not turn on web page protection.";
@@ -512,7 +509,47 @@ pub const UNSAFE_NOTHING: &str = "There is no warning to remove for {id}.";
 pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
 // Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
 pub const DATA_ASK: &str = "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?";
-pub const DATA_REFUSED: &str = "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data";
+// Data of an id that may be of another app (PANPAK-FORMAT.md 6.11); approved by the maintainer on 2026-12-22.
+/// A package starts without data, and there are some of its id.
+pub const DATA_NONE_HERE: &str = "{app} starts without data. This computer has data of {id} that Panpak cannot attribute to this package. To see it: panpak data {id}";
+/// The question before a package file starts where there are data that nothing says whose it is.
+pub const DATA_CHOICE: &str = "This computer already has data of {app} ({id}, {size}), and Panpak does not know who made it. Use it only if you trust this file, which will be able to read everything, saved logins included. If you start from scratch, the data stays where it is.";
+pub const DATA_CHOICE_KEY: &str = "Signature of the file: {key}";
+pub const DATA_CHOICE_USE: &str = "Use this data";
+pub const DATA_CHOICE_SCRATCH: &str = "Start from scratch";
+/// The question of `install` between a converted app and the package of an author.
+pub const DATA_OTHER_KIND: &str = "This computer already has data of {app} ({id}, {size}), used by a converted AppImage. {who} 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2.";
+pub const DATA_WHO_DOMAIN: &str = "The new package is confirmed by {domain}.";
+pub const DATA_WHO_UNKNOWN: &str = "Panpak cannot confirm who made the new package.";
+/// The same for a conversion where the data are of the package of an author, or of another conversion.
+pub const DATA_TO_CONVERTED: &str = "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2.";
+// What Panpak wrote down about an app id (whose the data are, the warnings of the author) cannot be used: one rule for every reason (PANPAK-FORMAT.md 6.11).
+pub const NOTES_NEWER: &str =
+    "They seem to have been written by a newer Panpak: update Panpak first.";
+pub const NOTES_DAMAGED: &str = "The notes are damaged.";
+pub const NOTES_UNREADABLE: &str = "The notes cannot be read ({why}).";
+/// A package file that is started by itself.
+pub const NOTES_NO_START: &str = "{app} does not start.";
+/// The first sentence of every message about it; `{why}` is one of the three above.
+pub const NOTES_CANNOT: &str = "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}";
+pub const NOTES_NOTHING: &str = "Nothing was changed.";
+pub const NOTES_INSTALL: &str =
+    "To start it, install this file with panpak install: it will ask you to confirm.";
+/// The same while another app of the id is installed.
+pub const NOTES_REMOVE_FIRST: &str = "To start it, the installed app has to be removed (its data stays) and this file installed. Do this only if you trust who made this file. The commands: panpak remove {id}, then panpak install with this file.";
+/// `panpak install`: the one question, for every reason.
+pub const NOTES_ASK: &str = "If you go on, and the author had reported a problem in a version, Panpak may no longer know it.";
+/// The same with nobody to ask.
+pub const NOTES_NO_ANSWER: &str =
+    "Nothing was installed. To answer, run the install at a terminal, without --yes.";
+pub const NOTES_SCRATCH: &str = "{app} starts from scratch.";
+pub const NOTES_DATA_STAY: &str = "The data that is here now is not touched. It stays in: {paths}";
+pub const NOTES_QUESTION: &str = "Install {app} ({id})?";
+/// The folder of what Panpak writes down is not of the person any more.
+pub const NOTES_FOLDER: &str = "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again.";
+/// A package file whose author has more than one set of data here.
+pub const DATA_IN_USE: &str =
+    "{app} uses the data in {path}. The same author has other data here: panpak data {id}";
 /// `panpak remove --purge-data` of an app with a warning of its author: what stays.
 pub const REMOVE_WARNING_KEPT: &str = "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake";
 // `panpak doctor`: the file that says whose the data of an app are could not be written, or is damaged.
@@ -555,7 +592,6 @@ pub const ALL: &[&str] = &[
     PROTECTED_TITLE,
     PROTECTED_BODY,
     PROTECTED_LINE,
-    NO_INTERNET_NOT_KNOWN,
     PROTECTED_LINE_NET,
     PROTECTED_REPORTED,
     PROTECTED_NOT_ISOLATED_NOTE,
@@ -762,7 +798,30 @@ pub const ALL: &[&str] = &[
     UNSAFE_NOTHING,
     UNSAFE_REFUSED,
     DATA_ASK,
-    DATA_REFUSED,
+    DATA_NONE_HERE,
+    DATA_CHOICE,
+    DATA_CHOICE_KEY,
+    DATA_CHOICE_USE,
+    DATA_CHOICE_SCRATCH,
+    DATA_OTHER_KIND,
+    DATA_WHO_DOMAIN,
+    DATA_WHO_UNKNOWN,
+    DATA_TO_CONVERTED,
+    NOTES_NEWER,
+    NOTES_DAMAGED,
+    NOTES_UNREADABLE,
+    NOTES_NO_START,
+    NOTES_CANNOT,
+    NOTES_NOTHING,
+    NOTES_NO_ANSWER,
+    NOTES_INSTALL,
+    NOTES_REMOVE_FIRST,
+    NOTES_ASK,
+    NOTES_SCRATCH,
+    NOTES_FOLDER,
+    NOTES_DATA_STAY,
+    NOTES_QUESTION,
+    DATA_IN_USE,
     REMOVE_WARNING_KEPT,
     DOCTOR_OWNER,
     OWNER_WHY_DAMAGED,

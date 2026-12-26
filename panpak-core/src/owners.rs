@@ -42,6 +42,12 @@ pub struct Owner {
     pub seen_revision: u64,
     /// The signed hash of the package, for a converted app.
     pub package: Option<String>,
+    /// The space was made for a key that its author had replaced already: no later key of the author gets it without a person.
+    pub born_replaced: bool,
+    /// The space was made beside data that a person was not asked about: the question comes back at the first occasion.
+    pub choice_pending: bool,
+    /// A person chose other data for the owner: this space is not found by its key any more, and is only listed.
+    pub left: bool,
     extra: Vec<String>,
 }
 
@@ -100,6 +106,15 @@ impl Owner {
         if let Some(p) = &self.package {
             line("package", p);
         }
+        for (set, k, v) in [
+            (self.born_replaced, "born", "replaced"),
+            (self.choice_pending, "choice", "pending"),
+            (self.left, "left", "1"),
+        ] {
+            if set {
+                line(k, v);
+            }
+        }
         for e in &self.extra {
             o.push_str(e);
             o.push('\n');
@@ -133,6 +148,9 @@ impl Owner {
                 "waived_floor" => o.waived_floor = num(v)?,
                 "seen_revision" => o.seen_revision = num(v)?,
                 "package" => o.package = Some(v.into()),
+                "born" if v == "replaced" => o.born_replaced = true,
+                "choice" if v == "pending" => o.choice_pending = true,
+                "left" if v == "1" => o.left = true,
                 _ => o.extra.push(l.into()),
             }
         }
@@ -281,6 +299,17 @@ fn own_dir(dir: &Path, make: bool) -> std::io::Result<bool> {
     }
 }
 
+/// The error for a folder of the owners that this account cannot use: it names the folder, since no other answer of a person can help.
+fn folder_not_ours(dir: &Path) -> anyhow::Error {
+    crate::coded(
+        crate::ErrorCode::E2013,
+        crate::i18n::fill(
+            &crate::i18n::tr(crate::messages::NOTES_FOLDER),
+            &[("path", dir.display().to_string())],
+        ),
+    )
+}
+
 /// The text of a small regular file, never through a link. `None`: no such file.
 fn small_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let f = match fs::OpenOptions::new()
@@ -325,6 +354,348 @@ pub fn read(store: &Path, space: &str) -> Found {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// The spaces of an id, and which one a package opens
+
+/// The space that a key record names; the first one of the id when it names none.
+pub fn space_named(st: &trust::State, id: &str) -> Result<Space> {
+    match &st.space {
+        None => Space::first(id),
+        Some(n) => Space::parse(n)
+            .filter(|s| s.id() == id)
+            .with_context(|| format!("the record of {id} names data of another app")),
+    }
+}
+
+/// The space of the installed app `id`, and the first one of the id when no app is installed. An error when the key record cannot be read, or is missing beside an installed app: never the
+/// first space in its place, whose data may be of another owner.
+pub fn space_of_app(store: &Path, id: &str) -> Result<Space> {
+    let appdir = store.join("apps").join(id);
+    match trust::read_known(&appdir)? {
+        Some(st) => space_named(&st, id),
+        None if installed(store, id) => Err(trust::damaged(&appdir)),
+        None => Space::first(id),
+    }
+}
+
+/// A space that is on the disk.
+#[derive(Debug)]
+pub struct Held {
+    pub space: Space,
+    pub found: Found,
+    /// Whether its home or its cache holds files.
+    pub data: bool,
+}
+
+impl Held {
+    pub fn owner(&self) -> Option<&Owner> {
+        match &self.found {
+            Found::Owner(o) => Some(o),
+            _ => None,
+        }
+    }
+}
+
+fn has_data(store: &Path, space: &Space) -> bool {
+    has_files(&userdata(store).join(space.name()))
+        || crate::app_dirs(space).is_ok_and(|d| has_files(&d.cache))
+}
+
+/// Every space of `id`, the first one always, by name: those that have a file of an owner, a home or a cache.
+pub fn spaces(store: &Path, id: &str) -> Result<Vec<Held>> {
+    let mut all = std::collections::BTreeSet::from([Space::first(id)?]);
+    let homes = userdata(store);
+    let cache = crate::app_dirs(&Space::first(id)?)?
+        .cache
+        .parent()
+        .map(Path::to_path_buf);
+    for dir in [Some(homes.join(OWNERS)), Some(homes), cache]
+        .into_iter()
+        .flatten()
+    {
+        let list = match fs::read_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && dir.ends_with(OWNERS) => {
+                return Err(folder_not_ours(&dir))
+            }
+            r => r.with_context(|| format!("list {}", dir.display()))?,
+        };
+        for e in list {
+            let name = e
+                .with_context(|| format!("list {}", dir.display()))?
+                .file_name();
+            all.extend(
+                name.to_str()
+                    .and_then(Space::parse)
+                    .filter(|s| s.id() == id),
+            );
+        }
+    }
+    Ok(all
+        .into_iter()
+        .map(|space| Held {
+            found: read(store, space.name()),
+            data: has_data(store, &space),
+            space,
+        })
+        .collect())
+}
+
+/// Why a person is asked about the data of a space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doubt {
+    /// Nothing says whose they are.
+    NoOwner,
+    /// The file that says it is damaged.
+    Damaged,
+    /// Of a converted app where the package is of an author, or of another conversion, or the other way round.
+    OtherKind,
+    /// Of an earlier key of the author of the package, while the file of another space is damaged.
+    Earlier,
+}
+
+/// The data that a package opens.
+#[derive(Debug)]
+pub enum Place {
+    /// The space of the owner of the package. With `Some`, it was made without a choice, and these are the data that a person was not asked about.
+    Its(Space, Vec<(Held, Doubt)>),
+    /// More than one of the same owner (a copy, or a file that was started before the installed app came to the same key), the one to use when nobody is asked first.
+    Several(Vec<Held>),
+    /// None of its own. The data that are there and may be meant for it, for a person to choose; empty when there are none, or only data of other owners.
+    None(Vec<(Held, Doubt)>),
+}
+
+/// Which space of its id the package of `man` opens when it is not of the installed app (PANPAK-FORMAT.md 6.11). `package` is its signed hash. An error when a file cannot be
+/// read or is of a newer panpak, and no space of its own was found: it may be there.
+pub fn place_for(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
+    let id = &man.app.id;
+    let t = trust::require(man)?;
+    let key = t.root.first().map_or("", |k| k.trim());
+    let converted = man.origin.is_some();
+    let all = spaces(store, id)?;
+    // The same key and the same commitment; for a converted app also the same package, since one key signs everything that a person converts.
+    let same = |o: &Owner| {
+        !o.left
+            && o.converted == converted
+            && o.key == key
+            && o.recovery == t.recovery
+            && (!converted || o.package.as_deref() == Some(package))
+    };
+    let continues =
+        |o: &Owner| !converted && !o.left && !o.converted && !o.born_replaced && o.is_owner(man);
+    let pick = |f: &dyn Fn(&Owner) -> bool| -> Vec<usize> {
+        (0..all.len())
+            .filter(|i| all[*i].owner().is_some_and(f))
+            .collect()
+    };
+    let mut mine = pick(&same);
+    let damaged = all
+        .iter()
+        .any(|h| matches!(h.found, Found::Broken) && !of_installed_app(store, &h.space));
+    // Of an earlier key only while no file is damaged: that one may be of a later key, which is nearer.
+    if mine.is_empty() && !damaged {
+        mine = pick(&continues);
+    }
+    let (its, rest): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .enumerate()
+        .partition(|(i, _)| mine.contains(i));
+    let mut its: Vec<Held> = its.into_iter().map(|(_, h)| h).collect();
+    if its.len() > 1 {
+        its.sort_by_key(order_of_use);
+        return Ok(Place::Several(its));
+    }
+    let its = its.pop();
+    let pending = |h: &Held| h.owner().is_some_and(|o| o.choice_pending);
+    let mut others = Vec::new();
+    if its.as_ref().is_none_or(pending) {
+        for (_, h) in rest {
+            let why = match &h.found {
+                _ if !h.data || of_installed_app(store, &h.space) => continue,
+                Found::None => Doubt::NoOwner,
+                Found::Broken => Doubt::Damaged,
+                Found::Owner(o) if o.converted || converted => Doubt::OtherKind,
+                Found::Owner(o) if continues(o) => Doubt::Earlier,
+                _ => continue,
+            };
+            others.push((h, why));
+        }
+    }
+    Ok(match its {
+        Some(h) => Place::Its(h.space, others),
+        None => Place::None(others),
+    })
+}
+
+/// Which of several spaces of one owner a start takes: the first in this order. The one that a person chose before the others, and before one that was made while nobody could be asked (a gift
+/// that was stopped half way leaves both); then with data before without, and the one that saw the latest version. The names decide the rest, so every start takes the same.
+fn order_of_use(h: &Held) -> (bool, bool, u64) {
+    let o = h.owner();
+    (
+        o.is_some_and(|o| o.choice_pending),
+        !h.data,
+        u64::MAX - o.map_or(0, |o| o.seen_revision),
+    )
+}
+
+/// Whether a package of the owner of `all[n]` opens other data than these: another set of the same owner comes before, or the owner was given other data.
+pub fn not_in_use(all: &[Held], n: usize) -> bool {
+    let Some(mine) = all[n].owner() else {
+        return false;
+    };
+    let same = |h: &&Held| {
+        h.owner().is_some_and(|o| {
+            !o.left
+                && (o.converted, &o.key, &o.recovery) == (mine.converted, &mine.key, &mine.recovery)
+                && (!o.converted || o.package == mine.package)
+        })
+    };
+    let first = all.iter().filter(same).min_by_key(|h| order_of_use(h));
+    mine.left || first.is_some_and(|h| h.space != all[n].space)
+}
+
+/// A name for a space that is not there: the id itself when nothing of it is, else `<id>@<16 digits>`, drawn at random.
+fn free_name(store: &Path, id: &str) -> Result<Space> {
+    let first = Space::first(id)?;
+    let app = store.join("apps").join(id).join(trust::FILE);
+    let free = |s: &Space| {
+        matches!(read(store, s.name()), Found::None)
+            && fs::symlink_metadata(userdata(store).join(s.name())).is_err()
+            && !has_data(store, s)
+    };
+    // The empty folders of a start of a package that wrote nothing are no data: they are taken as they are. What the person allowed to the app that had this name on the desktop goes first;
+    // when that cannot be done the name is not given again.
+    if matches!(read(store, id), Found::None)
+        && !has_data(store, &first)
+        && fs::symlink_metadata(app).is_err()
+        && crate::permstore::clear(&first.desktop_id()).is_ok()
+    {
+        return Ok(first);
+    }
+    for _ in 0..8 {
+        let s = random_name(id)?;
+        if free(&s) {
+            return Ok(s);
+        }
+    }
+    bail!("no free name for the data of {id}")
+}
+
+/// `<id>@<16 digits>`, drawn at random: the name of no space.
+pub fn random_name(id: &str) -> Result<Space> {
+    let mut b = [0u8; 8];
+    fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Space::named(&format!("{id}@{}", crate::hex(&b)))
+}
+
+/// Make the space of the package of `man`, which has none, and say in its file whose it is. `pending`: there are data that nobody was asked about. The caller holds the lock of
+/// the app and has looked with [`place_for`] under it.
+pub fn new_space(store: &Path, man: &Manifest, package: &str, pending: bool) -> Result<Space> {
+    let space = free_name(store, &man.app.id)?;
+    let t = trust::require(man)?;
+    let key = t.root.first().map_or("", |k| k.trim()).to_string();
+    let born_replaced = man.origin.is_none()
+        && spaces(store, &man.app.id)?.iter().any(|h| {
+            h.owner()
+                .is_some_and(|o| !o.converted && o.key != key && o.earlier.contains(&key))
+        });
+    let mut o = owner_of_package(space.name(), man, package)?;
+    (o.born_replaced, o.choice_pending) = (born_replaced, pending);
+    write(store, &o)?;
+    Ok(space)
+}
+
+/// The file of an owner that a package alone describes.
+fn owner_of_package(space: &str, man: &Manifest, package: &str) -> Result<Owner> {
+    let t = trust::require(man)?;
+    let mut st = trust::State::default();
+    st.roots = t.root.clone();
+    st.recovery = Some(t.recovery.clone());
+    if let Some(r) = &man.release {
+        (st.floor, st.seen_revision) = (r.floor, r.revision);
+        st.floor_version = (r.floor > 0 && r.floor == r.revision).then(|| man.app.version.clone());
+    }
+    Owner::of_installed(space, &st, man, package).context("the package has no key")
+}
+
+/// A person gave the data of `space` to the package of `man`: its file names the new owner from now on. The warnings of the owner before are kept. A space that the package had, and
+/// that the person did not choose, is not found by its key any more. The caller holds the lock of the app. Every step can be done again: the new owner is written before the
+/// spaces that it leaves.
+pub fn give(store: &Path, space: &Space, man: &Manifest, package: &str) -> Result<()> {
+    ensure!(
+        !of_installed_app(store, space),
+        "the installed app uses the data of {}",
+        space.name()
+    );
+    match read(store, space.name()) {
+        Found::Owner(o) => {
+            keep_floor(store, &o)?;
+        }
+        Found::Broken => put_aside(store, space.name())?,
+        Found::None => {}
+        Found::Newer | Found::Unreadable(_) => {
+            bail!(
+                "the file that says whose the data of {} is cannot be used",
+                space.name()
+            )
+        }
+    }
+    let mine = owner_of_package(space.name(), man, package)?;
+    write(store, &mine)?;
+    crate::failpoint!("owners.given");
+    for h in spaces(store, space.id())? {
+        if h.space == *space || of_installed_app(store, &h.space) {
+            continue;
+        }
+        if let Found::Owner(mut o) = h.found {
+            // One key signs every conversion of a person: only the space of this same package is its own.
+            let its = o.converted == mine.converted
+                && if mine.converted {
+                    o.key == mine.key && o.package == mine.package
+                } else {
+                    o.is_owner(man)
+                };
+            if !its || o.left {
+                continue;
+            }
+            if h.data {
+                o.left = true;
+                write(store, &o)?;
+            } else {
+                keep_floor(store, &o)?;
+                forget(store, h.space.name())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The file of `space` follows its author to the key of the package of `man`, which continues it (PANPAK-FORMAT.md section 3.2): the key before is not the owner any more.
+fn advance(store: &Path, space: &Space, man: &Manifest, package: &str) -> Result<()> {
+    let Found::Owner(old) = read(store, space.name()) else {
+        return Ok(());
+    };
+    let mut new = owner_of_package(space.name(), man, package)?;
+    let same = old.key == new.key && old.recovery == new.recovery;
+    if old.converted || new.converted || same || !old.is_owner(man) {
+        return Ok(());
+    }
+    for k in old.earlier.iter().chain([&old.key]) {
+        new.note_earlier(k);
+    }
+    if !old.recovered_by(man) {
+        new.seen_revision = new.seen_revision.max(old.seen_revision);
+        if old.floor > new.floor {
+            new.floor = old.floor;
+            new.floor_version = old.floor_version.clone();
+            new.waived_floor = old.waived_floor;
+        }
+    }
+    (new.born_replaced, new.choice_pending) = (old.born_replaced, old.choice_pending);
+    new.extra = old.extra.clone();
+    write(store, &new)
+}
+
 /// Write the file of `o.space`, whole and at once.
 pub fn write(store: &Path, o: &Owner) -> Result<()> {
     let dir = userdata(store).join(OWNERS);
@@ -341,7 +712,7 @@ pub fn forget(store: &Path, space: &str) -> Result<()> {
     match read(store, space) {
         Found::Newer => return Ok(()),
         Found::Unreadable(why) => {
-            bail!("the file that says whose the data of {space} were cannot be read, and it was left as it is ({why})")
+            bail!("the file that says whose the data of {space} was cannot be read, and it was left as it is ({why})")
         }
         _ => {}
     }
@@ -368,17 +739,21 @@ fn put_aside(store: &Path, space: &str) -> Result<()> {
         .with_context(|| format!("put the owner of {space} aside"))
 }
 
-/// Which file it is: a file that is written again is another one, since every write makes a new file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Which(u64, u64, i64, i64);
-
-/// The file of a newer panpak that keeps every package of `id` out: only while no app is installed.
-pub fn newer_in_the_way(store: &Path, id: &str) -> Option<Which> {
-    if installed(store, id) || !matches!(read(store, id), Found::Newer) {
-        return None;
+/// Whether the app of the id has its data in `space`: the installed one, and one whose install was stopped after it named them. What cannot be looked at counts as yes.
+pub fn of_installed_app(store: &Path, space: &Space) -> bool {
+    let id = space.id();
+    match trust::read_known(&store.join("apps").join(id)) {
+        Ok(None) => installed(store, id),
+        Ok(Some(st)) if st.space.is_none() && !installed(store, id) => false,
+        Ok(Some(st)) => space_named(&st, id).map_or(true, |s| s == *space),
+        Err(_) => true,
     }
-    let m = fs::symlink_metadata(userdata(store).join(OWNERS).join(id)).ok()?;
-    Some(Which(m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
+}
+
+/// Whether the folder of the app says which data it uses: it is installed, or its install was stopped after its key was pinned.
+pub fn names_a_space(store: &Path, id: &str) -> bool {
+    installed(store, id)
+        || fs::symlink_metadata(store.join("apps").join(id).join(trust::FILE)).is_ok()
 }
 
 /// Whether an app with the id is installed. What cannot be looked at counts as installed.
@@ -387,29 +762,6 @@ pub fn installed(store: &Path, id: &str) -> bool {
         fs::symlink_metadata(store.join("apps").join(id).join("current")),
         Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
     )
-}
-
-/// Put the file of a newer panpak aside, after a person said so for `told`, the file that `newer_in_the_way` found: nobody knows whose the data are then. It is kept as
-/// it is (it may be a good one), under a name that nothing writes over or takes away. Returns where it is.
-pub fn put_newer_aside(store: &Path, id: &str, told: Which) -> Result<PathBuf> {
-    ensure!(
-        newer_in_the_way(store, id) == Some(told),
-        "the file that says whose the data of {id} are changed meanwhile: it was left as it is"
-    );
-    let dir = userdata(store).join(OWNERS);
-    for n in 1.. {
-        let to = dir.join(format!("{id}@newer-{n}"));
-        // A link, then the removal of the old name: `rename` would write over a file that is there.
-        match fs::hard_link(dir.join(id), &to) {
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            r => {
-                r.and_then(|()| fs::remove_file(dir.join(id)))
-                    .with_context(|| format!("put the owner of {id} aside"))?;
-                return Ok(to);
-            }
-        }
-    }
-    unreachable!("a free number was found")
 }
 
 /// What `sync` came to.
@@ -465,6 +817,7 @@ pub fn sync(store: &Path, app_id: &str) -> Result<Synced> {
             new.note_earlier(k);
         }
         new.extra = old.extra.clone();
+        (new.born_replaced, new.choice_pending) = (old.born_replaced, old.choice_pending);
         // What the file knows and the app does not (a store that came back from a backup) stays, but not across the recovery key (`trust::follow_steps`).
         let recovered = old.recovered_by(man);
         if !recovered {
@@ -550,15 +903,36 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
         (Err(e), Some((man, _))) => (said_by(man), Some(e)),
         (Err(e), None) => return Err(e),
     };
+    // The data that the app used: what its key record names; without one, the only ones that are of its key, and none when that is not known.
+    let space = match &trouble {
+        None => Some(space_named(&st, app_id)?),
+        Some(_) => {
+            let all = spaces(store, app_id)?;
+            let key = st.pin().map(|p| p.root).unwrap_or_default();
+            let its: Vec<&Held> = all
+                .iter()
+                .filter(|h| h.owner().is_some_and(|o| o.key == key))
+                .collect();
+            match its.as_slice() {
+                [h] => Some(h.space.clone()),
+                // No data say that they are of its key: it may have used the first ones, where an earlier panpak put every app. They are then of nobody for sure.
+                [] if all.len() == 1 && matches!(all[0].found, Found::None | Found::Owner(_)) => {
+                    Some(Space::first(app_id)?)
+                }
+                _ => None,
+            }
+        }
+    };
+    let name = space.as_ref().map_or(app_id, |s| s.name());
     let mine = installed
         .as_ref()
-        .and_then(|(man, package)| Owner::of_installed(app_id, &st, man, package));
+        .and_then(|(man, package)| Owner::of_installed(name, &st, man, package));
     // The record of an app whose removal was stopped may be gone: its trust record is enough for the key and the floor.
     let mine = match (mine, st.pin()) {
         (Some(o), _) => o,
         (None, Some(pin)) => {
             let mut o = Owner {
-                space: app_id.into(),
+                space: name.into(),
                 id: app_id.into(),
                 key: pin.root,
                 recovery: pin.recovery,
@@ -580,25 +954,73 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
     // Whatever went wrong above: a file of a key that this app does not have (`sync` followed the chain, when there is one) must not stay. An older panpak put the app where
     // the data of another one were, and it has used them: from here on they are of neither for sure, and an install asks.
     let mut others = Ok(false);
-    match read(store, app_id) {
-        Found::Owner(o) if o.key != mine.key => {
-            others = keep_floor(store, &o);
-            put_aside(store, app_id)?;
+    if let Some(space) = &space {
+        match read(store, space.name()) {
+            Found::Owner(o) if o.key != mine.key => {
+                others = keep_floor(store, &o);
+                put_aside(store, space.name())?;
+            }
+            // `sync` writes it, but not for a version that cannot be read: the key and the floor are known all the same.
+            Found::None if !here || synced.is_err() => write(store, &mine)?,
+            _ => {}
         }
-        // `sync` writes it, but not for a version that cannot be read: the key and the floor are known all the same.
-        Found::None if !here || synced.is_err() => write(store, &mine)?,
-        _ => {}
     }
     synced.and(floor).and(others).map(|_| ())
 }
 
-/// After the data of `app_id` were deleted: with no app installed, nobody owns anything any more.
-pub fn after_data_deleted(store: &Path, app_id: &str) -> Result<()> {
-    if installed(store, app_id) {
+/// After the data of `space` were deleted: nobody owns anything there any more, but for the installed app.
+pub fn after_data_deleted(store: &Path, space: &Space) -> Result<()> {
+    if of_installed_app(store, space) {
         return Ok(());
     }
-    hand_over(store, app_id)?;
-    forget(store, app_id)
+    match read(store, space.name()) {
+        Found::Owner(o) => {
+            keep_floor(store, &o)?;
+        }
+        // Another panpak, or another moment, may read it: it stays. It keeps nobody out, since an install asks.
+        Found::Newer | Found::Unreadable(_) => return Ok(()),
+        Found::Broken | Found::None => {}
+    }
+    forget(store, space.name())
+}
+
+/// Why it is not certain whose the data of `space` are; `None` when it is: the installed app uses them and its pin is the owner of the file (or there is no whole file, and it is made again from the
+/// app), or no app is installed there and the file is whole. What is not certain is deleted only by a person who was told so.
+pub fn not_certain(store: &Path, space: &Space) -> Option<String> {
+    let id = space.id();
+    let found = read(store, space.name());
+    if names_a_space(store, id) {
+        let st = match trust::read_known(&store.join("apps").join(id)) {
+            Ok(Some(st)) => st,
+            Ok(None) => return Some("the app has no record of the author's key".into()),
+            Err(e) => return Some(format!("{e:#}")),
+        };
+        if space_named(&st, id).is_ok_and(|s| s == *space) {
+            return match found {
+                Found::Owner(o) if st.pin().is_none_or(|p| p.root != o.key) => {
+                    Some("another app with this id used it before".into())
+                }
+                // The app names these data: that is enough, whatever happened to the file. One that does not name them (of an earlier panpak) says nothing.
+                Found::Newer | Found::Unreadable(_) if st.space.is_none() => Some(
+                    "the file that says whose it is cannot be read, or is of a newer Panpak".into(),
+                ),
+                // An install of an earlier panpak that was stopped: the app never ran, so the data are not its own.
+                Found::None | Found::Broken
+                    if st.space.is_none() && !installed(store, id) && has_data(store, space) =>
+                {
+                    Some("nothing says whose it is".into())
+                }
+                _ => None,
+            };
+        }
+    }
+    match found {
+        Found::Owner(_) => None,
+        Found::None => has_data(store, space).then(|| "nothing says whose it is".to_string()),
+        Found::Broken => Some("the file that names its owner is damaged".into()),
+        Found::Newer => Some("a newer Panpak wrote down whose it is, or the file that says it is damaged: update Panpak first".into()),
+        Found::Unreadable(why) => Some(format!("the file that says whose it is cannot be read ({why})")),
+    }
 }
 
 /// What stands between an installed app and the file of the owner of its data, for `doctor`.
@@ -881,35 +1303,27 @@ pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
     }
 }
 
-/// The floor for the package of `man` when its app is not installed: of the owner of the data, when the package is signed by one of its keys or continues it, or
-/// kept at a removal for its key or for one of its past.
+/// The floor for the package of `man` when its app is not installed: of every owner of data of the id, when the package is signed by one of its keys or continues it, or kept at a
+/// removal for its key or for one of its past.
 pub fn floor_without_app(store: &Path, man: &Manifest) -> Result<u64> {
-    floor_from(store, man, read(store, &man.app.id))
+    floor_from(store, man, &spaces(store, &man.app.id)?)
 }
 
-fn floor_from(store: &Path, man: &Manifest, found: Found) -> Result<u64> {
+fn floor_from(store: &Path, man: &Manifest, all: &[Held]) -> Result<u64> {
     let key = man.trust.as_ref().and_then(|t| t.root.first());
     let key = key.map_or("", |k| k.trim());
-    let floor = match found {
-        Found::Owner(o) => match o.warnings_for(man) {
+    let floor = all
+        .iter()
+        .filter_map(Held::owner)
+        .map(|o| match o.warnings_for(man) {
             Some(o) => effective(o.floor, o.waived_floor),
             None => o.floor_for(key),
-        },
-        _ => 0,
-    };
-    let k = kept_for(store, man)?;
+        })
+        .max()
+        .unwrap_or(0);
+    // Kept warnings that cannot be used are a trouble of their own, which stops a start and makes an install ask (`trouble`).
+    let k = kept_for(store, man).unwrap_or_default();
     Ok(floor.max(effective(k.floor, k.waived)))
-}
-
-/// The floor for a package file started by itself. A file of the owner that is damaged, cannot be read or is of a newer panpak may hold a warning of the author: an
-/// error, never "no floor".
-pub fn floor_for_a_file(store: &Path, man: &Manifest) -> Result<u64> {
-    let found = read(store, &man.app.id);
-    ensure!(
-        matches!(found, Found::Owner(_) | Found::None),
-        "whose the data are is not known"
-    );
-    floor_from(store, man, found)
 }
 
 /// The highest warning that was kept at a removal for the key of the package of `man` or for one of its past.
@@ -925,79 +1339,239 @@ pub fn kept_for(store: &Path, man: &Manifest) -> Result<Kept> {
     Ok(out)
 }
 
-/// What a package finds when it enters where no app is installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Data {
-    /// No data of this id.
-    None,
-    /// The data are of the owner of the package.
-    Same,
-    /// There are data, and nothing says that they are of this package: a person decides.
-    Unproven,
+/// Why this panpak cannot use what was written down about an app id: whose its data are, or the warnings of its author.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// Of a newer panpak, or damaged so that it looks like it.
+    Newer,
+    Damaged,
+    /// The system did not give the file.
+    Unreadable(String),
 }
 
-/// Why nobody knows now whose the data of `id` are: the file cannot be read, or is of a newer panpak.
-pub fn not_known_now(id: &str, found: &Found) -> Option<anyhow::Error> {
-    let why = match found {
-        Found::Newer => format!("the data of {id} were last used by a newer Panpak, or the file that says so is damaged: update Panpak, then install the app again. If Panpak is up to date already: `panpak data clear {id}` asks, deletes the data and puts the file aside. Nothing was changed"),
-        Found::Unreadable(why) => format!("Panpak cannot read whose data {id} left on this computer ({why}). Nothing was changed"),
-        _ => return None,
-    };
-    Some(crate::coded(crate::ErrorCode::E2013, why))
-}
-
-/// Whose data a package of `man` would open. An error when that cannot be known now, also with no data there: the file would stay, and name the owner before over the data
-/// that this package writes.
-pub fn data_for(store: &Path, man: &Manifest) -> Result<Data> {
-    let id = &man.app.id;
-    // The home and the cache: both would be opened.
-    let space = Space::first(id)?;
-    let data = has_files(&userdata(store).join(space.name()))
-        || crate::app_dirs(&space).is_ok_and(|d| has_files(&d.cache));
-    let found = read(store, id);
-    if let Some(e) = not_known_now(id, &found) {
-        return Err(e);
+impl Trouble {
+    /// What cannot be used, why, and that an update helps when it does.
+    pub fn text(&self) -> String {
+        crate::i18n::fill(
+            &crate::i18n::tr(crate::messages::NOTES_CANNOT),
+            &[("why", self.why())],
+        )
     }
-    Ok(match found {
-        _ if !data => Data::None,
-        Found::Owner(o) if o.is_owner(man) => Data::Same,
-        _ => Data::Unproven,
+
+    fn why(&self) -> String {
+        use crate::{i18n, messages as m};
+        match self {
+            Trouble::Newer => i18n::tr(m::NOTES_NEWER).into_owned(),
+            Trouble::Damaged => i18n::tr(m::NOTES_DAMAGED).into_owned(),
+            Trouble::Unreadable(why) => {
+                i18n::fill(&i18n::tr(m::NOTES_UNREADABLE), &[("why", why.clone())])
+            }
+        }
+    }
+}
+
+/// The trouble with the files beside the data of `id`, if there is any: one rule for all of them (PANPAK-FORMAT.md section 6.11). The file about the data of the installed app does not count:
+/// the app says whose they are. The one of a newer panpak is named first: an update helps there, and loses nothing.
+/// A folder that is not of the person any more (after a `sudo`) is no trouble with a file: nothing can be written down there, whatever a person answers, so it is an error that names it.
+pub fn trouble(store: &Path, id: &str) -> Result<Option<Trouble>> {
+    let dir = userdata(store).join(OWNERS);
+    if own_dir(&dir, false).map_err(|_| folder_not_ours(&dir))? {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: access(2) with a NUL-terminated path.
+        if unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) } != 0 {
+            return Err(folder_not_ours(&dir));
+        }
+    }
+    let mut all: Vec<Trouble> = spaces(store, id)?
+        .into_iter()
+        .filter(|h| !matches!(h.found, Found::None | Found::Owner(_)))
+        .filter(|h| !of_installed_app(store, &h.space))
+        .filter_map(|h| match h.found {
+            Found::Newer => Some(Trouble::Newer),
+            Found::Broken => Some(Trouble::Damaged),
+            Found::Unreadable(why) => Some(Trouble::Unreadable(why.to_string())),
+            _ => None,
+        })
+        .collect();
+    if let Err(e) = floors(store, id) {
+        all.push(match crate::code_of(&e, crate::ErrorCode::E2000) {
+            crate::ErrorCode::E0002 => Trouble::Newer,
+            crate::ErrorCode::E4003 => Trouble::Damaged,
+            _ => Trouble::Unreadable(format!("{e:#}")),
+        });
+    }
+    all.sort_by_key(|t| *t != Trouble::Newer);
+    Ok(all.into_iter().next())
+}
+
+/// What a package file that is started by itself opens.
+#[derive(Debug)]
+pub struct Opened {
+    pub space: Space,
+    /// There are data of the id that are not of this space: the person is told, once, when the space is made.
+    pub others: bool,
+    /// The same author has more than one set of data here, and this start took one: the person is told which.
+    pub several: bool,
+}
+
+/// The space of the app that is there, when the package of `man` is of its owner: the same key, or one that continues it; for a converted app the same package. An install that was
+/// stopped, and an installed version that cannot be read, do not say which conversion it is: then the files of the owners decide.
+fn of_the_installed(store: &Path, man: &Manifest, package: &str) -> Result<Option<Space>> {
+    let appdir = store.join("apps").join(&man.app.id);
+    let (Some(st), Some(t)) = (trust::read_pinned(&appdir)?, &man.trust) else {
+        return Ok(None);
+    };
+    let current = crate::durable::resolve_link(&appdir.join("current")).ok();
+    let have = current.as_deref().and_then(|c| {
+        crate::record::open_verified(c)
+            .ok()
+            .map(|o| (c, o.manifest))
+    });
+    let its = match (&have, man.origin.is_some()) {
+        (Some((c, have)), true) => {
+            have.origin.is_some()
+                && trust::pins(&st, t)
+                && crate::hex(&crate::record::signed_hash_of(c)?) == package
+        }
+        (None, true) => false,
+        (have, false) => {
+            have.as_ref().is_none_or(|(_, h)| h.origin.is_none())
+                && (trust::pins(&st, t)
+                    || st
+                        .pin()
+                        .is_some_and(|p| trust::follow(&man.app.id, &p, t).is_ok()))
+        }
+    };
+    its.then(|| space_named(&st, &man.app.id)).transpose()
+}
+
+/// `place_for` for a package file that is started by itself, and before it the app that is there. What was written down about the id and cannot be used stops the start: nobody is asked there,
+/// and `install` asks.
+fn look(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
+    use crate::{i18n, messages as m};
+    if let Some(space) = of_the_installed(store, man, package)? {
+        return Ok(Place::Its(space, Vec::new()));
+    }
+    if let Some(trouble) = trouble(store, &man.app.id)? {
+        let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+        // Another app of the id is installed, or its install was stopped: an install over it is refused, so it has to go first.
+        let how = if names_a_space(store, &man.app.id) {
+            m::NOTES_REMOVE_FIRST
+        } else {
+            m::NOTES_INSTALL
+        };
+        let vals = [("app", name), ("id", man.app.id.clone())];
+        let say = |t: &'static str| i18n::fill(&i18n::tr(t), &vals);
+        let text = [
+            say(m::NOTES_NO_START),
+            trouble.text(),
+            say(m::NOTES_NOTHING),
+            say(how),
+        ];
+        return Err(crate::coded(crate::ErrorCode::E2013, text.join(" ")));
+    }
+    place_for(store, man, package)
+}
+
+/// The data that a person has to be asked about before the package file of `man` starts by itself: those that nothing says whose it is. Data of an owner that is known are
+/// not offered to a start.
+pub fn to_ask_at_a_start(store: &Path, man: &Manifest, package: &str) -> Result<Vec<Held>> {
+    let (Place::Its(_, others) | Place::None(others)) = look(store, man, package)? else {
+        return Ok(Vec::new());
+    };
+    Ok(others
+        .into_iter()
+        .filter(|(_, why)| *why == Doubt::NoOwner)
+        .map(|(h, _)| h)
+        .collect())
+}
+
+/// How long a start waits for a command that works on the same app.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The space of a package file that is started by itself, made when it has none. `chosen`: a person was asked, and wants to start from scratch.
+pub fn for_a_file(store: &Path, man: &Manifest, package: &str, chosen: bool) -> Result<Opened> {
+    let id = &man.app.id;
+    let old = |(space, several)| Opened {
+        space,
+        others: false,
+        several,
+    };
+    let key = trust::require(man)?.root.first().map_or("", |k| k.trim());
+    // Whether the file of its owner has nothing to learn: the answer of a person, or a later key.
+    let settled = |space: &Space| match read(store, space.name()) {
+        Found::Owner(o) => {
+            !(chosen && o.choice_pending)
+                && (o.converted || o.key == key || o.earlier.iter().any(|k| k == key))
+        }
+        _ => true,
+    };
+    let known = |place| match place {
+        Place::Its(space, _) => Some((space, false)),
+        Place::Several(mut all) => Some((all.remove(0).space, true)),
+        Place::None(_) => None,
+    };
+    if let Some(its) = known(look(store, man, package)?) {
+        if settled(&its.0) || of_installed_app(store, &its.0) {
+            return Ok(old(its));
+        }
+    }
+    // Under the lock of the app, and looked at again there: two starts at once would make two spaces, and an install may be giving the data to its package.
+    let _lock = crate::applock::lock_for(store, id, START_WAIT)?;
+    let others = match look(store, man, package)? {
+        Place::None(others) => others,
+        place => {
+            let its = known(place).context("no space")?;
+            if !of_installed_app(store, &its.0) {
+                advance(store, &its.0, man, package)?;
+                if chosen {
+                    choice_made(store, &its.0)?;
+                }
+            }
+            return Ok(old(its));
+        }
+    };
+    let data = spaces(store, id)?.iter().any(|h| h.data);
+    Ok(Opened {
+        space: new_space(store, man, package, !others.is_empty() && !chosen)?,
+        others: data,
+        several: false,
     })
 }
 
-/// The package of `man` becomes the owner of the data (there were none, or the person gave them to it): the file of the owner before goes, its floor is kept.
-pub fn hand_over(store: &Path, id: &str) -> Result<()> {
-    if let Found::Owner(o) = read(store, id) {
-        keep_floor(store, &o)?;
-        forget(store, id)?;
+/// Whether the package of `man` still opens `space`: looked at again once the lock of the copies is held, since a removal or a gift may have ended while it was waited for.
+pub fn still_its(store: &Path, man: &Manifest, package: &str, space: &Space) -> bool {
+    match look(store, man, package) {
+        Ok(Place::Its(s, _)) => s == *space,
+        Ok(Place::Several(all)) => all.iter().any(|h| h.space == *space),
+        _ => false,
     }
-    Ok(())
 }
 
-/// The first start of a package file of an app that is not installed: with no data and no file of an owner, the package is the owner of what it will write.
-pub fn first_use(store: &Path, man: &Manifest, package: &str) -> Result<()> {
-    let id = &man.app.id;
-    // Under the lock of the app, so that an install that is giving the data to its package is not crossed. It is not waited for: with no file an install asks.
-    let Ok(_lock) = crate::applock::lock_for(store, id, std::time::Duration::ZERO) else {
+/// A person answered: the question does not come back for this space, and it comes before the other ones of the same owner (`place_for`), which stay as they are.
+pub fn choice_made(store: &Path, space: &Space) -> Result<()> {
+    let Found::Owner(mut mine) = read(store, space.name()) else {
         return Ok(());
     };
-    if store.join("apps").join(id).join(trust::FILE).exists()
-        || !matches!(read(store, id), Found::None)
-        || data_for(store, man)? != Data::None
-    {
-        return Ok(());
+    if mine.choice_pending {
+        mine.choice_pending = false;
+        write(store, &mine)?;
     }
-    let t = trust::require(man)?;
-    let mut st = trust::State::default();
-    st.roots = t.root.clone();
-    st.recovery = Some(t.recovery.clone());
-    if let Some(r) = &man.release {
-        (st.floor, st.seen_revision) = (r.floor, r.revision);
+    for h in spaces(store, space.id())? {
+        if let Found::Owner(mut o) = h.found {
+            let same = h.space != *space
+                && !of_installed_app(store, &h.space)
+                && (o.converted, &o.key, &o.recovery)
+                    == (mine.converted, &mine.key, &mine.recovery)
+                && (!o.converted || o.package == mine.package);
+            if same && !o.left && !o.choice_pending {
+                o.choice_pending = true;
+                write(store, &o)?;
+            }
+        }
     }
-    match Owner::of_installed(id, &st, man, package) {
-        Some(o) => write(store, &o),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1126,43 +1700,52 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_cannot_be_read_is_never_deleted_and_only_the_one_that_was_shown_is_put_aside() {
+    fn a_file_that_cannot_be_used_is_never_deleted_and_is_one_trouble() {
         let s = store("kept-whole");
+        let first = Space::first(ID).unwrap();
         let newer = owner(1).render().replace("format=1", "format=2");
         write(&s, &owner(1)).unwrap();
+        assert_eq!(trouble(&s, ID).unwrap(), None);
         // A link in the place of the file, and one in the place of the folder: neither is followed, and nothing is deleted.
         let real = s.join("elsewhere");
         fs::write(&real, &newer).unwrap();
         fs::remove_file(file(&s)).unwrap();
         std::os::unix::fs::symlink(&real, file(&s)).unwrap();
-        assert!(after_data_deleted(&s, ID).is_err());
+        after_data_deleted(&s, &first).unwrap();
         assert!(fs::symlink_metadata(file(&s)).is_ok() && real.exists());
+        assert!(matches!(
+            trouble(&s, ID).unwrap(),
+            Some(Trouble::Unreadable(_))
+        ));
         let dir = userdata(&s).join(OWNERS);
         let away = s.join("away");
         fs::remove_file(file(&s)).unwrap();
         fs::rename(&dir, &away).unwrap();
         fs::write(away.join(ID), &newer).unwrap();
         std::os::unix::fs::symlink(&away, &dir).unwrap();
-        assert!(after_data_deleted(&s, ID).is_err() && away.join(ID).exists());
-        assert_eq!(newer_in_the_way(&s, ID), None);
+        let _ = after_data_deleted(&s, &first);
+        assert!(away.join(ID).exists());
         fs::remove_file(&dir).unwrap();
         fs::rename(&away, &dir).unwrap();
-        // The same bytes written again are another file: the person was not told about it.
-        let told = newer_in_the_way(&s, ID).unwrap();
-        crate::durable::write_file(&file(&s), newer.as_bytes(), 0o600).unwrap();
-        assert!(put_newer_aside(&s, ID, told).is_err() && file(&s).exists());
-        after_data_deleted(&s, ID).unwrap();
+        after_data_deleted(&s, &first).unwrap();
         assert_eq!(fs::read_to_string(file(&s)).unwrap(), newer);
-        // With an app installed, or with a folder of the app that says nothing, the file is not in the way of anything.
+        assert_eq!(trouble(&s, ID).unwrap(), Some(Trouble::Newer));
+        // With an app installed on these data the file is no trouble: the app says whose they are.
         let app = s.join("apps").join(ID);
         fs::create_dir_all(&app).unwrap();
         std::os::unix::fs::symlink("../../packages/gone.rec", app.join("current")).unwrap();
-        assert_eq!(newer_in_the_way(&s, ID), None);
+        assert_eq!(trouble(&s, ID).unwrap(), None);
         fs::remove_file(app.join("current")).unwrap();
-        let told = newer_in_the_way(&s, ID).unwrap();
-        let to = put_newer_aside(&s, ID, told).unwrap();
-        assert_eq!(fs::read_to_string(to).unwrap(), newer);
-        assert!(matches!(read(&s, ID), Found::None));
+        // The kept warnings follow the same rule, and an update is named first.
+        fs::write(file(&s), "").unwrap();
+        assert_eq!(trouble(&s, ID).unwrap(), Some(Trouble::Damaged));
+        let floors = floors_file(&s, ID);
+        fs::create_dir_all(floors.parent().unwrap()).unwrap();
+        fs::write(&floors, "format=2\n").unwrap();
+        assert_eq!(trouble(&s, ID).unwrap(), Some(Trouble::Newer));
+        fs::remove_file(file(&s)).unwrap();
+        fs::write(&floors, "format=1\ncheck=blake3:00\n").unwrap();
+        assert_eq!(trouble(&s, ID).unwrap(), Some(Trouble::Damaged));
         fs::remove_dir_all(&s).unwrap();
     }
 
@@ -1242,6 +1825,137 @@ mod tests {
         assert!(any_kept_holds(&s, ID));
         waive_kept(&s, ID).unwrap();
         assert_eq!(floor(&s, 1), 0);
+        fs::remove_dir_all(&s).unwrap();
+    }
+
+    /// A manifest signed by key `k`, built, or converted (the package named `package` of `converted`).
+    fn man_of(k: u8, converted: bool, floor: u64) -> Manifest {
+        let mut m: Manifest = toml::from_str(&format!(
+            "[app]\nid=\"{ID}\"\nname=\"T\"\nversion=\"1\"\nentry=\"x\"\n[release]\nrevision=9\nfloor={floor}\n{}",
+            if converted {
+                "[origin]\nconverted_from=\"a\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n"
+            } else {
+                ""
+            }
+        ))
+        .unwrap();
+        m.trust = Some(trust::Trust {
+            root: vec![key(k)],
+            threshold: 1,
+            recovery: owner(k).recovery,
+            domain: None,
+            chain: Vec::new(),
+        });
+        m
+    }
+
+    #[test]
+    fn a_package_opens_its_own_space_and_the_rest_is_for_a_person() {
+        // The caches of the test are in the folder of the user: their names are of no app that is there.
+        let s = store("place");
+        let home = |n: &str| {
+            let d = userdata(&s).join(n);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("f"), "x").unwrap();
+        };
+        let place = |k: u8, converted: bool, package: &str| match place_for(
+            &s,
+            &man_of(k, converted, 0),
+            package,
+        )
+        .unwrap()
+        {
+            Place::Its(sp, o) => (
+                Some(sp.name().to_string()),
+                o.iter()
+                    .map(|(h, d)| (h.space.name().to_string(), *d))
+                    .collect::<Vec<_>>(),
+            ),
+            Place::Several(all) => (
+                Some(format!("{} from {}", all.len(), all[0].space.name())),
+                vec![],
+            ),
+            Place::None(o) => (
+                None,
+                o.iter()
+                    .map(|(h, d)| (h.space.name().to_string(), *d))
+                    .collect(),
+            ),
+        };
+        assert_eq!(place(1, false, "p"), (None, vec![]), "nothing is there");
+        // Data of nobody.
+        home(ID);
+        assert_eq!(
+            place(1, false, "p"),
+            (None, vec![(ID.into(), Doubt::NoOwner)])
+        );
+        // The first space is taken: another name, and the question is remembered.
+        let two = new_space(&s, &man_of(2, false, 0), "p", true).unwrap();
+        assert!(two.tag().is_some());
+        home(two.name());
+        assert_eq!(
+            place(2, false, "p"),
+            (Some(two.name().into()), vec![(ID.into(), Doubt::NoOwner)])
+        );
+        choice_made(&s, &two).unwrap();
+        assert_eq!(place(2, false, "p"), (Some(two.name().into()), vec![]));
+        // Data of a known author are nobody else's, and nothing to ask about.
+        write(&s, &owner(1)).unwrap();
+        assert_eq!(place(1, false, "p"), (Some(ID.into()), vec![]));
+        assert_eq!(place(3, false, "p"), (None, vec![]));
+        // A converted app: its own package only; between the two kinds a person chooses.
+        assert_eq!(
+            place(1, true, "p"),
+            (
+                None,
+                vec![
+                    (ID.into(), Doubt::OtherKind),
+                    (two.name().into(), Doubt::OtherKind)
+                ]
+            )
+        );
+        let conv = new_space(&s, &man_of(4, true, 0), "package-1", false).unwrap();
+        home(conv.name());
+        assert_eq!(place(4, true, "package-1").0, Some(conv.name().into()));
+        assert_eq!(
+            place(4, true, "package-2").0,
+            None,
+            "another conversion of the same person"
+        );
+        assert_eq!(
+            place(3, false, "p"),
+            (None, vec![(conv.name().into(), Doubt::OtherKind)])
+        );
+        // A person gives the data of the conversion to the author of key 3: its key finds them, the conversion does not any more.
+        give(&s, &conv, &man_of(3, false, 0), "p").unwrap();
+        assert_eq!(place(3, false, "p").0, Some(conv.name().into()));
+        assert_eq!(place(4, true, "package-1").0, None);
+        // Who had a space and chose another one is not between two of them.
+        give(&s, &two, &man_of(3, false, 0), "p").unwrap();
+        assert_eq!(place(3, false, "p"), (Some(two.name().into()), vec![]));
+        // A copy of a space with its file: which one is not known.
+        let copy = format!("{ID}@00112233445566ff");
+        let mut o = owner(1);
+        o.space = copy.clone();
+        write(&s, &o).unwrap();
+        home(&copy);
+        assert_eq!(place(1, false, "p"), (Some(format!("2 from {ID}")), vec![]));
+        forget(&s, &copy).unwrap();
+        // A file that cannot be used takes nobody's own space away; whether an install asks is for `trouble`.
+        let f = userdata(&s).join(OWNERS).join(&copy);
+        fs::write(&f, "format=2\n").unwrap();
+        assert_eq!(place(1, false, "p").0, Some(ID.into()));
+        assert!(place(7, false, "p").0.is_none());
+        assert_eq!(trouble(&s, ID).unwrap(), Some(Trouble::Newer));
+        fs::write(&f, "damaged").unwrap();
+        assert_eq!(
+            place(7, false, "p")
+                .1
+                .iter()
+                .filter(|(n, d)| *n == copy && *d == Doubt::Damaged)
+                .count(),
+            1
+        );
         fs::remove_dir_all(&s).unwrap();
     }
 

@@ -413,7 +413,7 @@ msgstr "Protezione delle pagine web: non attiva su questo computer"
 msgid "It needs a system permission: panpak doctor explains how to give it."
 msgstr "Serve un permesso di sistema: panpak doctor spiega come darlo."
 
-msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again."
+msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again."
 msgstr "Convertita con un Panpak precedente. Convertila di nuovo per avere la protezione delle pagine web, se l'app la usa. I dati restano; i permessi scelti da te vanno dati di nuovo."
 
 msgid "Panpak closed {name}: it could not turn on web page protection."
@@ -504,9 +504,6 @@ msgstr "L'autore di {name} ha segnalato un problema grave in questa versione. Fi
 
 msgid "{name} is in protected mode: no internet."
 msgstr "{name} è in modalità protetta: senza internet."
-
-msgid "{name} starts without internet: Panpak cannot read a file about it."
-msgstr "{name} parte senza internet: Panpak non riesce a leggere un file che la riguarda."
 
 msgid "{name} is in protected mode: you turned the internet back on."
 msgstr "{name} è in modalità protetta: hai riattivato internet."
@@ -1274,9 +1271,6 @@ msgstr "L'autore di {name} ha segnalato un problema grave in questa versione, qu
 msgid "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?"
 msgstr "Su questo computer ci sono già dati di {id} ({size}). Panpak non può confermare che siano di questa app. Vuoi darglieli?"
 
-msgid "This computer already has data for {id}, and Panpak cannot confirm that it belongs to this app. Nothing was installed, and the data was not touched. To start from scratch, delete it: panpak data clear {id}. To let this app use it: --use-existing-data"
-msgstr "Su questo computer ci sono già dati di {id}, e Panpak non può confermare che siano di questa app. Non è stato installato niente e i dati non sono stati toccati. Per partire da zero, eliminali: panpak data clear {id}. Per darli a questa app: --use-existing-data"
-
 msgid "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}"
 msgstr "{name}: Panpak non è riuscito a scrivere di chi sono i suoi dati ({why}). L'app funziona e i dati non sono toccati. Cosa fare: {how}"
 
@@ -1386,3 +1380,75 @@ msgstr "La versione installata è danneggiata e non si può leggere. Questo pacc
 
 msgid "If you do not accept, nothing is installed."
 msgstr "Se non accetti, non viene installato niente."
+
+msgid "{app} starts without data. This computer has data of {id} that Panpak cannot attribute to this package. To see it: panpak data {id}"
+msgstr "{app} parte senza dati. Su questo computer ci sono dati di {id} che Panpak non può attribuire a questo pacchetto. Per vederli: panpak data {id}"
+
+msgid "This computer already has data of {app} ({id}, {size}), and Panpak does not know who made it. Use it only if you trust this file, which will be able to read everything, saved logins included. If you start from scratch, the data stays where it is."
+msgstr "Su questo computer ci sono già dati di {app} ({id}, {size}), e Panpak non sa chi li ha creati. Usali solo se ti fidi di questo file: potrà leggere tutto, compresi gli accessi salvati. Se parti da zero, i dati restano dove sono."
+
+msgid "Signature of the file: {key}"
+msgstr "Firma del file: {key}"
+
+msgid "Use this data"
+msgstr "Usa questi dati"
+
+msgid "Start from scratch"
+msgstr "Parti da zero"
+
+msgid "This computer already has data of {app} ({id}, {size}), used by a converted AppImage. {who} 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
+msgstr "Su questo computer ci sono già dati di {app} ({id}, {size}), usati da un AppImage convertito. {who} 1. Usa questi dati: la nuova app potrà leggere tutto, compresi gli accessi salvati. 2. Parti da zero: quelli vecchi restano da parte, non vengono eliminati. Per vederli: panpak data {id}. Scrivi 1 o 2."
+
+msgid "The new package is confirmed by {domain}."
+msgstr "Il nuovo pacchetto è confermato da {domain}."
+
+msgid "Panpak cannot confirm who made the new package."
+msgstr "Panpak non può confermare chi ha fatto il nuovo pacchetto."
+
+msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
+msgstr "Su questo computer ci sono già dati di {app} ({id}, {size}). I dati passeranno a un file che nessuno conferma. 1. Usa questi dati: la nuova app potrà leggere tutto, compresi gli accessi salvati. 2. Parti da zero: quelli vecchi restano da parte, non vengono eliminati. Per vederli: panpak data {id}. Scrivi 1 o 2."
+
+msgid "They seem to have been written by a newer Panpak: update Panpak first."
+msgstr "Sembrano scritte da un Panpak più nuovo: prima aggiorna Panpak."
+
+msgid "The notes are damaged."
+msgstr "Le note sono danneggiate."
+
+msgid "The notes cannot be read ({why})."
+msgstr "Le note non si leggono ({why})."
+
+msgid "The data that is here now is not touched. It stays in: {paths}"
+msgstr "I dati che ci sono adesso non vengono toccati. Restano in: {paths}"
+
+msgid "{app} uses the data in {path}. The same author has other data here: panpak data {id}"
+msgstr "{app} usa i dati in {path}. Lo stesso autore ne ha altri qui: panpak data {id}"
+
+msgid "To start it, install this file with panpak install: it will ask you to confirm."
+msgstr "Per avviarla, installa questo file con panpak install: ti chiederà conferma."
+
+msgid "To start it, the installed app has to be removed (its data stays) and this file installed. Do this only if you trust who made this file. The commands: panpak remove {id}, then panpak install with this file."
+msgstr "Per avviarla bisogna rimuovere l'app installata (i suoi dati restano) e installare questo file. Fallo solo se ti fidi di chi ha fatto questo file. I comandi: panpak remove {id}, poi panpak install con questo file."
+
+msgid "{app} starts from scratch."
+msgstr "{app} parte da zero."
+
+msgid "Install {app} ({id})?"
+msgstr "Installare {app} ({id})?"
+
+msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
+msgstr "Panpak non può usare la sua cartella {path}: non è tua, o i suoi permessi sono cambiati. Non è cambiato niente. Rendila di nuovo tua, poi riprova."
+
+msgid "{app} does not start."
+msgstr "{app} non si avvia."
+
+msgid "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}"
+msgstr "Panpak non riesce a leggere le sue note su questa app: di chi sono i dati e gli avvisi dell'autore. {why}"
+
+msgid "Nothing was changed."
+msgstr "Non è cambiato niente."
+
+msgid "If you go on, and the author had reported a problem in a version, Panpak may no longer know it."
+msgstr "Se vai avanti e l'autore aveva segnalato un problema in una versione, Panpak potrebbe non ricordarlo."
+
+msgid "Nothing was installed. To answer, run the install at a terminal, without --yes."
+msgstr "Non è stato installato niente. Per rispondere, lancia l'installazione da un terminale, senza --yes."

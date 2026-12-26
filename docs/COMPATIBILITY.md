@@ -32,7 +32,7 @@ Flatpak" phase. Inkscape's site was unreachable, so it was not added.
 | FreeCAD 1.1.4 | Qt 6 | converts and installs (round 2); does not start | | `libQt63DAnimation.so.6` and other Qt 6 libraries missing on the host, not in the image;  `abi.needs` holds a name the install validation rejects (fixed in round 2: a `DT_NEEDED` with a path, `/home/runner/work/FreeCAD/.../libsqlite3.so`, in the plugin `libqsqlite.so`) |
 | GIMP 3.2.6 | GTK 3 | works (with `--entry usr/bin/gimp-3.2`) | 4.26 s / 0.64 s | convert now passes (`libLLVM`); 39 `allow_missing`; 278 MB / 824 MB |
 | balenaEtcher 2.1.3 (prerelease) | Electron | opens (2026-12-24; aborted before) | | keeps its own sandbox now, without which it aborts (`The SUID sandbox helper binary was found, but is not configured correctly`): on Ubuntu 24.04 it needs the sandbox helper; writing a disk not tried |
-| VSCodium 1.143 | Electron | converts, does not start (2026-12-24) | | its start script needs user namespaces, which the sandbox refuses, and opens a terminal or a dialog that says so instead of the app; the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file |
+| VSCodium 1.143 | Electron | opens (2026-12-25; stopped by its start script before) | | in use on 2026-12-26, see "VSCodium in use" below; the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file |
 | LMMS 1.2.2 | Qt 5 | fails | | image does not carry Qt 5 or `libFLAC.so.8`; host has none |
 | OpenShot 4.0.1 | Qt/PyQt | fails | | image expects host libs not present (Qt5Designer, ImageMagick 6, OpenEXR 2.3) |
 | Shotcut 26.9.27 | Qt 6 | fails | | many Qt 6 libs and `libCuteLogger.so` reported missing (libraries in `AppRun` paths) |
@@ -46,7 +46,7 @@ Flatpak" phase. Inkscape's site was unreachable, so it was not added.
 
 Not done: usage tests beyond start (no GUI input), AppImage updater notes (only MuseScore bundles
 `appimageupdatetool`), no Wayland compositor. Electron apps print `Failed to connect to the bus` when
-the session bus is not allowed and run anyway; only Etcher stops, on the Chromium sandbox.
+the session bus is not allowed and run anyway; only Etcher stopped, on the Chromium sandbox (it opens since 2026-12-24, see its row).
 Start cost of the new view, 30 alternating runs of `nvim --version` through the launcher: 33 ms median
 with the new view and 36 ms with the old one (both with `ldconfig` in `PATH`), so the narrower root costs
 nothing measurable. With `/sbin` missing from `PATH` the old build took 135 ms (inventory scan on every
@@ -162,7 +162,8 @@ Totals:
 - **Corrected on 2026-12-24.** VSCodium was counted as alive with a window on both systems (19 and 18 of the hard apps). The script counted
   windows and nobody had looked at them: that window was a message of its start script ("unprivileged user-namespaces are disabled!"), in a
   terminal on Silverblue and in a dialog of zenity on Bluefin. Seen in a picture on Silverblue, with the build of this table and with main
-  of 2026-12-24 (9162605d); on Bluefin read from the log of 2026-12-20. It never worked, so this is not a regression.
+  of 2026-12-24 (9162605d); on Bluefin read from the log of 2026-12-20. It had never worked, so this was not a regression. It opens since
+  2026-12-25, and so does LibreOffice at its first start (below): the rows of this table are of the build of 2026-12-19.
 - The native columns of the 19 popular apps were measured again with this script. They differ from the table of #231 above in one cell:
   LibreOffice native on Bluefin is "no" here (see below), "yes" there, measured another way. With these numbers the measure of #231
   still has no app below the native one.
@@ -172,7 +173,8 @@ Totals:
 - 34 show their own window, first-run pages included. Krita and bauh were still loading after 30 s and were there after 90 s.
 - Flameshot runs without a window: it lives in the tray, which GNOME does not have. appimagetool is a command of the terminal.
 - LibreOffice ends with status 81 at its first start, which asks to be started again; the second start opens its Start Center.
-- KeePassXC is refused at the install (`libcrypto.so.3` is missing there). VSCodium shows the error above.
+- KeePassXC is refused at the install (`libcrypto.so.3` is missing there). VSCodium showed the error above.
+- LibreOffice and VSCodium both open since the change of 2026-12-25 (next table).
 
 The pictures say that an app opens, not that every function of it works; they are kept by the maintainer.
 
@@ -196,6 +198,11 @@ picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
   medians of three series: 102 to 109 s the original, 114 to 126 s in Panpak); from the second start 3 to 4 seconds.
 - appimagetool made an AppImage from a folder in Documents, and it runs. Flameshot takes no picture in Panpak: the `Screenshot` portal is closed for
   every app (PANPAK-FORMAT.md §9); its icon did not show on Ubuntu, where the original shows it. The original does both.
+
+**VSCodium in use (2026-12-26, f5d0c391, Silverblue 45, one session, every step looked at).** Works: opening a folder of Documents and one outside the shared folders (through the file window of the desktop), editing and saving, an extension
+of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: anything that the app or its terminal has written cannot be run (`Permission denied`), so not a program just built, a script with `./`,
+nor the `pip` of a virtual environment; an extension that carries a program of its own (Ruff) installs and then does nothing, without a word. Converted with `exec_written = true` in `--permissions`, the program and Ruff work. `podman` and `sudo` do not work in the sandbox. After
+a new start, the terminal that was open in a folder outside the shared ones is not restored; a new one opens. Not tried: a debugger, a git server, SSH, accounts.
 
 **Web pages with the sandbox of the app (2026-12-24, f2ed4383, Silverblue 45 and Ubuntu 24.04 with the sandbox helper, three starts each).** `convert` now leaves their own sandbox to the apps that use it
 (PANPAK-FORMAT.md §7.9). Data: `docs/bench-data/web-engines-2026-12-24/`.
@@ -467,8 +474,8 @@ Before: main 498fe65, built the same way, except for the first Kdenlive 26.08.3 
   variables of the `AppRun` (`MLT_REPOSITORY`, `FREI0R_PATH`, `LADSPA_PATH`, ...); MLT finds its modules from the place of the program.
 - **The 25 AppImages of the app harness**, once each with `LANG=it_IT.UTF-8` under `strace`, before and after: Italian translation files opened from the
   tree. Kdenlive 24.12.3 goes from 3 to 23 (the 3 are Qt's own `usr/translations/*_it.qm`; the 20 new ones are in `usr/share/locale/it/LC_MESSAGES`, among them `kdenlive.mo`, `ki18n6.mo`, `kxmlgui6.mo` and the `*_qt.qm` of KDE Frameworks). For the other 24
-  apps the count is the same before and after (no file lost). The same apps start before and after: in every run Nextcloud, Cura and Etcher show no
-  window, OrcaSlicer does not install and VSCodium does not convert; Joplin showed no window in the four timing runs below and a window in both language
+  apps the count is the same before and after (no file lost). The same apps start before and after: in every run Nextcloud, Cura and Etcher showed no
+  window, OrcaSlicer did not install and VSCodium did not convert (these are of that day: Etcher, Cura and VSCodium open now, see above); Joplin showed no window in the four timing runs below and a window in both language
   runs. None of these failures is new.
 - **Starts** (the harness, `--full`, headless Sway, 19 apps that start): two rounds of the 25 apps, "before" first in each pair. Next starts, 10 per app
   and side: mean 0.5975 s before, 0.6059 s after (n = 190 per side); first starts, sum of the 19 apps: 15.09 and 15.88 s before, 13.79 and 14.44 s

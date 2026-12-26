@@ -4,7 +4,7 @@
 
 The points are read from the sources, so a point that is added is run without a change here. For each point and each command in which it can be hit
 (`install`, `install` over an older version, `update`, `gc`, `update --stage`, the start that applies a staged update, an update that replaces the key, the first
-command after an app was installed by a panpak from before the file of the owner, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
+command after an app was installed by a panpak from before the file of the owner, an install to which a person gives data that were there, `rollback`, `repair`), the command is stopped there (`abort`, as a kill: no destructor runs), and then:
 
 - the app is not installed, or `current` names a record whose tree is complete and whose app starts, and `previous` too if it exists
   (for `repair`: the tree is whole or the start says PANPAK-E2007 and `panpak repair`);
@@ -52,7 +52,7 @@ def commands_for(name):
         return ROTATED
     return {'install': ['install', 'install_over'], 'update': ['update'], 'rollback': ['rollback'], 'repair': ['repair'],
             'gc': ['gc'], 'stage': ['update', 'stage'], 'apply': ['update', 'apply_start', 'install_over', *ROTATED],
-            'owners': ['install', 'rotate', 'adopt'],
+            'owners': ['install', 'rotate', 'adopt', 'give'],
             'prepare': ['install', 'update', 'stage', 'repair'], 'durable': ['install', 'update', 'stage']}[kind]
 
 
@@ -359,6 +359,25 @@ def main():
                         before = look()
                         run([BIN / 'panpak', 'show', ID], e)
                         assert look() == before and f'space={ID}' in trust.read_text() and 'check=' in owner.read_text(), f'{name}: the next command did not finish'
+                    elif cmd == 'give':
+                        # Data of nobody, and an install with nobody to ask: the package has a space of its own, with data. Then a person gives it the data that were there.
+                        homes = store / 'userdata'
+                        (homes / ID / '.config').mkdir(parents=True)
+                        (homes / ID / '.config/settings').write_text('mine')
+                        lab.install_v1(e)
+                        run([BIN / 'panpak', 'remove', '--yes', ID], e)
+                        [own] = [homes / f.name for f in (homes / '.owners').iterdir()]
+                        (own / '.config').mkdir(parents=True)
+                        (own / '.config/settings').write_text('of its own')
+                        args = [BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--use-existing-data', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak']
+                        p = run(args, dict(e, **fp), ok=False)
+                        fired = f'failpoint {name}' in p.stderr
+                        look = lambda: ((homes / ID / '.config/settings').read_text(), (own / '.config/settings').read_text())
+                        assert look() == ('mine', 'of its own'), f'{name}: a stop in the middle lost data'
+                        if fired:
+                            run(args, e)
+                        assert whole(store, e, {'version 1'}) == 'version 1' and look() == ('mine', 'of its own')
+                        assert f'space={ID}\n' in (store / 'apps' / ID / 'trust').read_text(), f'{name}: the app does not have the data that the person gave it'
                     else:  # repair
                         (serve / 'remote.panpak').write_bytes(v1)
                         lab.install_v1(e)

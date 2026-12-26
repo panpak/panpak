@@ -121,7 +121,7 @@ pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
         Look::Readable(_) => anyhow::anyhow!("the record of {app_id} is readable"),
         Look::Missing => coded(
             ErrorCode::E2007,
-            format!("the record of the installed version of {app_id} is missing: install the app again (its data stay)"),
+            format!("the record of the installed version of {app_id} is missing: install the app again (its data stays)"),
         ),
         Look::Newer(_) => coded(
             ErrorCode::E0002,
@@ -129,7 +129,7 @@ pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
         ),
         Look::Damaged(e) => coded(
             ErrorCode::E2007,
-            format!("the record of the installed version of {app_id} is damaged: install the app again (its data stay) ({e})"),
+            format!("the record of the installed version of {app_id} is damaged: install the app again (its data stays) ({e})"),
         ),
         Look::NotRead(e) => coded(
             ErrorCode::E2000,

@@ -407,18 +407,18 @@ def main():
             out = install(env, pkg, ok=False)
             said = f'panpak remove {A}' in out.stderr or what == 'whole'
             check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
-            check('the app that you install next can read them' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
+            check('asks before it gives it to an app that it cannot confirm' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
             check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
         if what != 'whole':
             ok, said = starts(env, A)
-            check(not ok and 'PANPAK-E1004' in said and 'the app that you install next can read them' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
+            check(not ok and 'PANPAK-E1004' in said and 'asks before it gives it to an app that it cannot confirm' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
         key.write_bytes(had)
     print('a key file of a newer Panpak, or with a key of a type that this one does not know')
     line = had.index(b'format=1\n')
     of_the_future = {
-        'a higher format': had.replace(b'format=1\n', b'format=2\n'),
+        'a higher format': had.replace(b'format=1\n', b'format=3\n'),
         'a higher format, with lines of its own': b'format=7\n[keys]\nroot = "ed448:AbC"\n',
-        'a higher format, cut': had[:line] + b'format=2\nroo',
+        'a higher format, cut': had[:line] + b'format=3\nroo',
         'a key of another type': had[:root - len(b'ed25519:')] + b'ml-dsa-65:' + had[root:],
         'a commitment of another type': had.replace(b'recovery=blake3:', b'recovery=sha3-256:'),
     }
@@ -456,7 +456,7 @@ def main():
     key.write_bytes(had.replace(b'floor=0', b'floor=9'))
     (key.parent / 'protected').write_text('9\n')
     check('"floor":9' in run([*protected, A], env).stdout.replace(' ', ''), 'whole: the app is in the mode', run([*protected, A], env).stdout)
-    for what, now in (('a newer format', had.replace(b'format=1\n', b'format=2\n')), ('damaged', had.replace(b'floor=0', b'floor=x'))):
+    for what, now in (('a newer format', had.replace(b'format=1\n', b'format=3\n')), ('damaged', had.replace(b'floor=0', b'floor=x'))):
         key.write_bytes(now)
         one, every, internet = run([*protected, A], env, ok=False), run(protected, env), run([PANPAK, 'allow-internet', '--yes', A], env, ok=False)
         plain = run([PANPAK, 'protected', A], env, ok=False)
@@ -480,7 +480,7 @@ def main():
         key.chmod(0o644)
     key.unlink()
     said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout, starts(env, A)[1], run([PANPAK, 'update', A], env, ok=False).stderr]
-    check(all('panpak remove' in s and 'the app that you install next can read them' in s for s in said), 'missing: list, doctor, the start and update say the same way out, and what it means for the data', said)
+    check(all('panpak remove' in s and 'asks before it gives it to an app that it cannot confirm' in s for s in said), 'missing: list, doctor, the start and update say the same way out, and what it means for the data', said)
     key.write_bytes(had.replace(b'floor=', b'floor=x'))
     whole = newer(rec)
     said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout, run([PANPAK, 'update', A], env, ok=False).stderr, install(env, mine, ok=False).stderr,
@@ -501,7 +501,7 @@ def main():
     check(out.returncode != 0 and 'newer Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback of it says only the newer Panpak too', out.stdout + out.stderr)
     record(store, A).write_bytes(whole)
     here = record(store, A)
-    key.write_bytes(had.replace(b'format=1\n', b'format=2\n'))
+    key.write_bytes(had.replace(b'format=1\n', b'format=3\n'))
     out = run([PANPAK, 'rollback', A], env, ok=False)
     check(out.returncode != 0 and record(store, A) == here and 'update Panpak' in out.stderr and 'panpak remove' not in out.stderr, 'a rollback with a key file of a newer Panpak: nothing changes', out.stdout + out.stderr)
     key.write_bytes(had)
@@ -520,7 +520,7 @@ def main():
         isolation.skip_part('record_unreadable: the floor of a start by the path of the record', 'no network interface to take away, or no view')
     else:
         check(before[0] == before[1] and after == ['1', '1'], 'protected mode holds for both: no network', [before, after])
-        # The package file by itself does not need the record to start, but a record that cannot be read is not one without a floor.
+        # The package file by itself is not started while the record cannot be read: it is not one without a floor.
         whole = trust.read_text().replace('floor=2', 'floor=0')
         owner = store / 'userdata' / '.owners' / net
         run([PANPAK, 'sync-owner', net], env, ok=False)
@@ -528,10 +528,11 @@ def main():
         alone = lambda: run([file], env, ok=False).stdout.strip()
         trust.write_text(whole)
         check(alone() == before[0], 'the package file by itself: the network is there', alone())
-        for what, text in [('of a newer Panpak', whole.replace('format=1', 'format=2')), ('damaged', whole.replace('floor=0', 'floor=x')),
+        for what, text in [('of a newer Panpak', whole.replace('format=1', 'format=3')), ('damaged', whole.replace('floor=0', 'floor=x')),
                            ('with two floors set aside', whole + 'waived_floor=0\nwaived_floor=9\n')]:
             trust.write_text(text)
-            check(alone() == '1', f'the package file by itself, the record {what}: no network', alone())
+            out = run([file], env, ok=False)
+            check(out.returncode != 0 and out.stdout == '' and 'PANPAK-E' in out.stderr, f'the package file by itself, the record {what}: it does not start, and says why', out.stdout + out.stderr)
             run([PANPAK, 'gc'], env, ok=False)
             run([PANPAK, 'sync-owner', net], env, ok=False)
             check(trust.read_text() == text and owner.read_bytes() == kept, f'the record {what}: neither it nor what is kept beside the data changes')
