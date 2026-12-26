@@ -853,10 +853,12 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
             named.insert(s[i + 9..].split('/').next().unwrap_or_default().to_string());
         }
     }
-    // The best runtime is the one the next install names, whatever links say.
-    if let Ok((abi, _)) = best_runtime(store) {
-        named.insert(abi.to_string());
-    }
+    // The best runtime is the one the next install names, whatever links say. One with a higher number did not answer, and may be of a newer panpak: it is not known
+    // to be useless, and with none that answers no runtime is.
+    let Ok((best, _)) = best_runtime(store) else {
+        return;
+    };
+    named.insert(best.to_string());
     let mut files: Vec<PathBuf> = Vec::new();
     if let Some(home) = dirs::home_dir() {
         for id in ids {
@@ -894,6 +896,7 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
             || named.contains(&name)
             || name.is_empty()
             || !name.bytes().all(|b| b.is_ascii_digit())
+            || name.parse::<u32>().map_or(true, |n| n > best)
         {
             continue;
         }

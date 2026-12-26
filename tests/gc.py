@@ -185,13 +185,28 @@ def main():
             cache = store / 'abi-cache' / 'gone.toml'
             cache.write_text(f'stamp = "{store}/farms/{"ef" * 32}"\n')
             keep_cache = [p for p in (store / 'abi-cache').iterdir() if p.name != 'gone.toml']
-            fake_rt = store / 'runtimes' / '77'
-            fake_rt.mkdir()
-            (fake_rt / 'panpak-stub').write_text('x')
+            # Two runtimes that do not answer and that nobody names: the one with a lower number than the best goes, the one with a higher number may be of a newer panpak.
+            fake_rt, higher = store / 'runtimes' / '0', store / 'runtimes' / '77'
+            for r in (fake_rt, higher):
+                r.mkdir()
+                (r / 'panpak-stub').write_text('x')
             run([panpak, 'gc'], env)
             assert not old.exists() and fresh.exists(), 'the abandoned download folder goes, the one in use stays'
             assert not cache.exists() and all(p.exists() for p in keep_cache), 'the cache entry of a farm that is gone goes; the others stay'
             assert not fake_rt.exists(), 'a runtime that nobody names goes'
+            assert higher.exists(), 'a runtime with a higher number than the best one that answers stays'
+            # With none that answers, none goes.
+            real = next(r for r in (store / 'runtimes').iterdir() if r.name not in ('77',) and (r / 'panpak-stub').is_file())
+            fake_rt.mkdir()
+            (fake_rt / 'panpak-stub').write_text('x')
+            (real / 'panpak-stub').chmod(0o644)
+            run([panpak, 'gc'], env)
+            assert fake_rt.exists() and higher.exists() and real.exists(), 'no runtime answers, and one was taken away'
+            (real / 'panpak-stub').chmod(0o755)
+            run([panpak, 'gc'], env)
+            assert not fake_rt.exists() and real.exists()
+            (higher / 'panpak-stub').unlink()
+            higher.rmdir()
             best = names(store / 'runtimes')
             assert best and run([stub, 'run', appdir / 'current'], env).stdout.strip() == 'version 3', f'the runtime that is named stays: {best}'
             print('download folders, a cache entry of a farm that is gone and an unnamed runtime go; the named runtime stays PASS')

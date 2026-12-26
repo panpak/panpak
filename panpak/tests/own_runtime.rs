@@ -62,10 +62,15 @@ fn text(o: &Output) -> String {
 }
 
 fn stub_script(path: &Path, abi: u32, note: &str) {
+    stub_script_of(path, abi, note, "");
+}
+
+/// A stand-in runtime that says `version` for `--build-version` (nothing, as an old one, when it is empty).
+fn stub_script_of(path: &Path, abi: u32, note: &str, version: &str) {
     let _write = GATE.write().unwrap();
     fs::write(
         path,
-        format!("#!/bin/sh\n# {note}\n[ \"$1\" = --abi-version ] && echo {abi}\nexit 0\n"),
+        format!("#!/bin/sh\n# {note}\n[ \"$1\" = --abi-version ] && echo {abi}\n[ \"$1\" = --build-version ] && echo {version}\nexit 0\n"),
     )
     .unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -220,4 +225,46 @@ fn a_runtime_installed_by_hand_follows_the_program_but_a_release_is_kept() {
     let t = l.install(&pkg);
     assert!(!t.contains("panpak: runtime"), "{t}");
     assert!(l.stored_note(1).contains("# beside the program"));
+}
+
+#[test]
+fn an_older_program_does_not_take_a_newer_runtime_away() {
+    let l = Lab::new("older");
+    let pkg = l.package();
+    let own = l.bin.join("panpak-stub");
+    let put = |note: &str, version: &str| {
+        let f = l.home.join("installed-stub");
+        stub_script_of(&f, 1, note, version);
+        let o = l.cli(&["install-runtime", f.to_str().unwrap(), "--allow-unsigned"]);
+        assert!(o.status.success(), "{}", text(&o));
+    };
+    // What the installed runtime says, what the one beside the program says, and whether the installed one stays.
+    for (have, mine, stays) in [
+        ("0.1.0 2000", "0.1.0 1000", true),
+        ("0.2.0 1000", "0.1.0 2000", true),
+        ("0.1.0 2000", "0.1.0", true),
+        ("0.1.0 2000", "", true),
+        ("0.1.0 1000", "0.1.0 2000", false),
+        ("0.1.0 2000", "0.2.0 1000", false),
+        // The same code, built again with a change that was not committed.
+        ("0.1.0 2000", "0.1.0 2000", false),
+        ("", "0.1.0 1000", false),
+        ("", "", false),
+    ] {
+        put("installed", have);
+        stub_script_of(&own, 1, "beside the program", mine);
+        let t = l.install(&pkg);
+        let case = format!("installed {have:?}, beside the program {mine:?}: {t}");
+        assert_eq!(l.stored_note(1).contains("# installed"), stays, "{case}");
+        assert_eq!(
+            t.contains("is of a newer build than this program: it stays"),
+            stays,
+            "{case}"
+        );
+        assert_eq!(
+            t.contains("panpak: runtime 1 updated from"),
+            !stays,
+            "{case}"
+        );
+    }
 }

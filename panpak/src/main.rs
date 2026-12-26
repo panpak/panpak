@@ -4769,8 +4769,9 @@ fn best_runtime(store: &Path) -> Result<(u32, PathBuf)> {
 
 /// The runtime that comes with this program: the file `panpak-stub` in the folder of the running `panpak` (the release tarball holds both, and so does
 /// `target/<triple>/release`). It is installed when there is none, and replaced when the installed one has an older ABI, or the same ABI and other bytes (a program
-/// rebuilt). One line says it. The trust is the one of the program that is running: both files came together. A runtime that was verified as a signed
-/// release (`install-runtime <release.tar.gz> --release-key`) is never replaced by one of the same ABI.
+/// rebuilt), unless the installed one says that it was built after it: an older program run once must not take the newer runtime away. One line says it. The trust is the one of
+/// the program that is running: both files came together. A runtime that was verified as a signed release (`install-runtime <release.tar.gz> --release-key`) is never replaced by one of
+/// the same ABI.
 fn ensure_own_runtime() -> Result<()> {
     // For the tests, which run with stand-in runtimes beside a real one.
     if std::env::var_os("PANPAK_OWN_RUNTIME").is_some_and(|v| v == "off") {
@@ -4806,6 +4807,10 @@ fn ensure_own_runtime() -> Result<()> {
         Ok((abi, p))
             if abi == own_abi && origin(abi).trim() != "release" && sha(&p) != sha(&own) =>
         {
+            if stub_is_newer(&p, &own) {
+                eprintln!("panpak: the installed runtime {abi} is of a newer build than this program: it stays");
+                return Ok(());
+            }
             "updated"
         }
         _ => return Ok(()),
@@ -4846,6 +4851,22 @@ fn stub_build_version(stub: &Path) -> Option<String> {
         .then(|| String::from_utf8(out.stdout).ok())
         .flatten()
         .map(|t| t.trim().to_string())
+}
+
+/// Whether the runtime `have` is of a later build than `own`, by the rule of the copy of panpak ([`replaces`]). One that does not say its version is older than any; when it is `own`
+/// that does not say it, nobody knows, and `have` counts as newer.
+fn stub_is_newer(have: &Path, own: &Path) -> bool {
+    let said = |p: &Path| {
+        let text = stub_build_version(p)?;
+        let mut parts = text.split_whitespace();
+        let version = parts.next()?.to_string();
+        Some((version, parts.next().and_then(|d| d.parse::<u64>().ok())))
+    };
+    match (said(have), said(own)) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some((v, d)), Some((own_v, own_d))) => replaces(&v, d, &own_v, own_d),
+    }
 }
 
 /// The runtime that `build` embeds without `--stub`: the file `panpak-stub` next to the running program. When the program is the copy of panpak in the store,
