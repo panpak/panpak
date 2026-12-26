@@ -1412,7 +1412,7 @@ msgid "It seems to be of a newer Panpak: update Panpak first."
 msgstr "Sembra scritto da un Panpak più nuovo: prima aggiorna Panpak."
 
 msgid "The file is damaged."
-msgstr "Il file è rovinato."
+msgstr "Il file è danneggiato."
 
 msgid "The file cannot be read ({why})."
 msgstr "Il file non si legge ({why})."

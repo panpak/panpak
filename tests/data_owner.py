@@ -66,8 +66,12 @@ class Lab:
         # Nobody takes the connections: each start of an app with the network leaves one in this queue, and with the queue full the next one looks closed.
         self.listener.listen(256)
         self.port = self.listener.getsockname()[1]
-        for k in 'ab':
-            self.run(BIN / 'panpak', 'key', 'new', '-o', tmp / f'{k}.key')
+        for k in 'abc':
+            out = self.run(BIN / 'panpak', 'key', 'new', '-o', tmp / f'{k}.key').stdout
+            words = [w for line in out.split('RECOVERY PHRASE')[1].splitlines() if line.startswith('    ') for w in line.split()]
+            assert len(words) == 24, len(words)
+            (tmp / f'{k}.words').write_text(' '.join(words))
+            (tmp / f'{k}.words').chmod(0o600)
         self.n = 0
 
     def run(self, *args, ok=True):
@@ -241,10 +245,11 @@ def cannot_be_used(lab, a1, b1, good):
     lab.strangers()
     # The folder is not of the person any more: no answer can help, and the message names it.
     if os.geteuid() != 0:
-        lab.owner.parent.chmod(0o500)
-        for p in (lab.run(a1, ok=False), lab.install(b1, ok=False)):
-            assert 'PANPAK-E2013' in p.stderr and str(lab.owner.parent) in p.stderr, p.stderr
-        lab.owner.parent.chmod(0o700)
+        for mode in (0o500, 0):
+            lab.owner.parent.chmod(mode)
+            for p in (lab.run(a1, ok=False), lab.install(b1, ok=False)):
+                assert 'PANPAK-E2013' in p.stderr and str(lab.owner.parent) in p.stderr and 'Make it yours again' in p.stderr, (oct(mode), p.stderr)
+            lab.owner.parent.chmod(0o700)
     # The data are deleted, and the file of a newer panpak stays: it is not lost, and it keeps nobody out.
     lab.owner.write_text(newer)
     p = lab.cli('data', 'clear', '--yes', ID, ok=False)
@@ -370,6 +375,15 @@ def floors(lab, a1):
                      'the package with the installed runtime': [BIN / 'panpak-stub', 'run', a1], 'the package by itself': [a1]}.items():
         p = lab.run(*cmd)
         assert 'network closed' in p.stdout and 'protected mode' in p.stderr, (how, p.stdout, p.stderr)
+    # The file that names the owner is damaged, so only the pin of the installed app knows the floor. It holds for a later key of the author, and not after a step of the recovery key: the floor
+    # may be of a thief.
+    good = lab.owner.read_text()
+    for step, holds in ((['--rotate-from-file', lab.tmp / 'a.key', '--recovery', lab.fields()['recovery']], True), (['--recover-with', lab.tmp / 'a.words'], False)):
+        later = lab.pack('A3', 'c', 3, extra=['--previous', a1, *step])
+        lab.owner.write_text(good[:40])
+        p = lab.run(later)
+        assert ('network closed' in p.stdout) is holds and ('protected mode' in p.stderr) is holds, (step[0], p.stdout, p.stderr)
+        lab.owner.write_text(good)
     # Removed, with the data and without them: the version of the warning does not come back.
     for args in ([], ['--purge-data']):
         p = lab.cli('remove', '--yes', *args, ID)

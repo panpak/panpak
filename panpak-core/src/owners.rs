@@ -299,6 +299,17 @@ fn own_dir(dir: &Path, make: bool) -> std::io::Result<bool> {
     }
 }
 
+/// The error for a folder of the owners that this account cannot use: it names the folder, since no other answer of a person can help.
+fn folder_not_ours(dir: &Path) -> anyhow::Error {
+    crate::coded(
+        crate::ErrorCode::E2013,
+        crate::i18n::fill(
+            &crate::i18n::tr(crate::messages::NOTES_FOLDER),
+            &[("path", dir.display().to_string())],
+        ),
+    )
+}
+
 /// The text of a small regular file, never through a link. `None`: no such file.
 fn small_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let f = match fs::OpenOptions::new()
@@ -404,6 +415,9 @@ pub fn spaces(store: &Path, id: &str) -> Result<Vec<Held>> {
     {
         let list = match fs::read_dir(&dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && dir.ends_with(OWNERS) => {
+                return Err(folder_not_ours(&dir))
+            }
             r => r.with_context(|| format!("list {}", dir.display()))?,
         };
         for e in list {
@@ -1359,18 +1373,12 @@ impl Trouble {
 /// A folder that is not of the person any more (after a `sudo`) is no trouble with a file: nothing can be written down there, whatever a person answers, so it is an error that names it.
 pub fn trouble(store: &Path, id: &str) -> Result<Option<Trouble>> {
     let dir = userdata(store).join(OWNERS);
-    if fs::symlink_metadata(&dir).is_ok() {
+    if own_dir(&dir, false).map_err(|_| folder_not_ours(&dir))? {
         use std::os::unix::ffi::OsStrExt;
         let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
         // SAFETY: access(2) with a NUL-terminated path.
         if unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) } != 0 {
-            return Err(crate::coded(
-                crate::ErrorCode::E2013,
-                crate::i18n::fill(
-                    &crate::i18n::tr(crate::messages::NOTES_FOLDER),
-                    &[("path", dir.display().to_string())],
-                ),
-            ));
+            return Err(folder_not_ours(&dir));
         }
     }
     let mut all: Vec<Trouble> = spaces(store, id)?
@@ -1445,8 +1453,8 @@ fn look(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
     }
     if let Some(trouble) = trouble(store, &man.app.id)? {
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-        // Another app of the id is installed: an install over it is refused, so it has to go first.
-        let how = if installed(store, &man.app.id) {
+        // Another app of the id is installed, or its install was stopped: an install over it is refused, so it has to go first.
+        let how = if names_a_space(store, &man.app.id) {
             m::NOTES_REMOVE_FIRST
         } else {
             m::NOTES_INSTALL

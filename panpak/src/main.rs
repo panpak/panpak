@@ -9805,7 +9805,12 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     println!("deleted {} folder(s)", removed.len());
     panpak_core::owners::after_data_deleted(&store, &space)?;
     use panpak_core::owners::Found;
-    if let Found::Newer | Found::Unreadable(_) = panpak_core::owners::read(&store, space.name()) {
+    let kept = matches!(
+        panpak_core::owners::read(&store, space.name()),
+        Found::Newer | Found::Unreadable(_)
+    );
+    // The file of the installed app stops nothing: the app says whose the data is.
+    if kept && !panpak_core::owners::of_installed_app(&store, &space) {
         println!("the file that names the owner stays, because Panpak cannot use it: a package file of {app_id} does not start by itself, and an install asks first");
     }
     Ok(())

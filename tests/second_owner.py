@@ -607,7 +607,6 @@ def main():
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
         lab = Two(tmp, isolation.runtime_dir('second-rt-'))
-        lab.cli('key', 'new', '-o', tmp / 'c.key')
         a1, b1 = lab.pack('A1', 'a', 1), lab.pack('B1', 'b', 1)
         b2 = lab.pack('B2', 'b', 2, extra=['--previous', b1])
         own_data(lab, a1, b1)

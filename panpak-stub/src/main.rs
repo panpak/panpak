@@ -3417,19 +3417,23 @@ fn protected_start(
     let Some(rev) = man.release.as_ref().map(|r| r.revision) else {
         return Ok(None);
     };
-    let floor = match installed {
-        Some(s) => Some(s.floor_in_force()),
-        None => panpak_core::trust::read_pinned(&appdir)?
-            .filter(|s| {
-                // Of the pinned key, or of one that continues it.
-                man.trust.as_ref().is_some_and(|t| {
-                    panpak_core::trust::pins(s, t)
-                        || s.pin()
-                            .is_some_and(|p| panpak_core::trust::follow(&man.app.id, &p, t).is_ok())
-                })
-            })
-            .map(|s| s.floor_in_force()),
+    let pinned = match installed {
+        Some(_) => None,
+        None => panpak_core::trust::read_pinned(&appdir)?,
     };
+    let trust = man.trust.as_ref();
+    // The start of the installed app, or of a package of its key, was told of protected mode before.
+    let told = installed.is_some()
+        || matches!((&pinned, trust), (Some(s), Some(t)) if panpak_core::trust::pins(s, t));
+    let floor = installed
+        .or(pinned.as_ref().filter(|s| {
+            // Of the pinned key, or of one that continues it. Not after a step of the recovery key: the floor may be of a thief.
+            told || s.pin().zip(trust).is_some_and(|(p, t)| {
+                panpak_core::trust::follow_steps(&man.app.id, &p, t)
+                    .is_ok_and(|(_, recovered)| !recovered)
+            })
+        }))
+        .map(|s| s.floor_in_force());
     let mode = if let Some(floor) = floor {
         if panpak_core::release::below(rev, floor).is_none() {
             return Ok(None);
@@ -3443,6 +3447,9 @@ fn protected_start(
         if rev >= panpak_core::owners::floor_without_app(store, man)? {
             return Ok(None);
         }
+        Protected::NoInternet
+    };
+    if !told && mode == Protected::NoInternet {
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
         eprintln!(
             "panpak: {}",
@@ -3451,8 +3458,7 @@ fn protected_start(
                 &[("name", name)]
             )
         );
-        Protected::NoInternet
-    };
+    }
     if let Some(p) = man.permissions.as_mut() {
         panpak_core::release::protect(p, mode == Protected::InternetBackOn);
     }
