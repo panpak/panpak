@@ -389,7 +389,18 @@ def fast_path(lab, sess):
         (f'app-panpak.{app_dirs.ID}-{n}.scope', ['--scope'], True),
         (f'app-gnome-panpak.{app_dirs.ID}@{n}.service', ['--wait', '--collect'], False),
     ]
-    for unit, how, reused in shapes:
+    def portal():
+        return sess.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.GetNameOwner', 'org.freedesktop.portal.Desktop')
+
+    # The portal of the system can end by itself in the middle (seen with the one of Ubuntu 24.04, tests/UNSTABLE.md): the bus starts another one and the call of the app is lost.
+    # Then, and only then, the same start is done once more, in a unit with another name.
+    shapes = [(unit.replace(str(n), f'{n}{again}'), how, reused, not again) for unit, how, reused in shapes for again in ('', '1')]
+    done = set()
+    for unit, how, reused, first in shapes:
+        kind = unit.split(str(n))[0]
+        if kind in done:
+            continue
+        before = portal()
         report_file.unlink(missing_ok=True)
         sess.log.write_text('')
         # systemd-run talks to the real user manager; the launcher gets the lab's environment.
@@ -403,6 +414,10 @@ def fast_path(lab, sess):
         else:
             need(own.fullmatch(cg), f'{unit}: the runtime should have made its own scope, the app is in {cg}')
         log = sess.log.read_text()
+        if first and f'Inhibit app_id=panpak.{app_dirs.ID}' not in log and portal() != before:
+            print(f'  {unit}: the portal of the system ended in the middle and another one was started: once more')
+            continue
+        done.add(kind)
         need(f'Inhibit app_id=panpak.{app_dirs.ID}' in log, f'{unit}: the portal does not know the app: {log!r}')
         print('  desktop unit', 'reused:' if reused else 'not reused, own scope made:', 'the app is in', cg, 'and the portal knows panpak.' + app_dirs.ID)
 
