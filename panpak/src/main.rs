@@ -4780,11 +4780,10 @@ fn ensure_own_runtime() -> Result<()> {
     let Ok(exe) = std::env::current_exe().and_then(|p| p.canonicalize()) else {
         return Ok(());
     };
-    let own = exe.with_file_name("panpak-stub");
     let store = store_dir()?;
-    if !own.is_file() || own.starts_with(&store) {
+    let Some(own) = stub_beside(&exe, &store) else {
         return Ok(());
-    }
+    };
     let Ok(own_abi) = stub_abi(&own) else {
         return Ok(());
     };
@@ -4801,14 +4800,21 @@ fn ensure_own_runtime() -> Result<()> {
             .ok()
             .map(|b| panpak_core::hex(&sha2::Sha256::digest(b)))
     };
+    // The comparison and the change under one lock, so that two installs at once cannot end with the older one.
+    let runtimes = store.join("runtimes");
+    fs::create_dir_all(&runtimes)?;
+    let _lock = lock_folder(&runtimes)?;
     let what = match best_runtime(&store) {
         Err(_) => "installed",
         Ok((abi, _)) if abi < own_abi => "updated",
         Ok((abi, p))
             if abi == own_abi && origin(abi).trim() != "release" && sha(&p) != sha(&own) =>
         {
-            if stub_is_newer(&p, &own) {
-                eprintln!("panpak: the installed runtime {abi} is of a newer build than this program: it stays");
+            if let Some(why) = stays_before(&p, &own) {
+                eprintln!(
+                    "panpak: the installed runtime {abi} stays: {why}. To use the one of this program instead: panpak install-runtime {} --allow-unsigned",
+                    own.display()
+                );
                 return Ok(());
             }
             "updated"
@@ -4853,19 +4859,29 @@ fn stub_build_version(stub: &Path) -> Option<String> {
         .map(|t| t.trim().to_string())
 }
 
-/// Whether the runtime `have` is of a later build than `own`, by the rule of the copy of panpak ([`replaces`]). One that does not say its version is older than any; when it is `own`
-/// that does not say it, nobody knows, and `have` counts as newer.
-fn stub_is_newer(have: &Path, own: &Path) -> bool {
+/// The runtime that comes with the program `exe`: none for the copy of panpak in the store, whose file beside it is the link to the installed one.
+fn stub_beside(exe: &Path, store: &Path) -> Option<PathBuf> {
+    let own = exe.with_file_name("panpak-stub");
+    (own.is_file() && !own.starts_with(store)).then_some(own)
+}
+
+/// Why the runtime `have` stays where `own` would take its place: it is of a later build, by the rule of the copy of panpak ([`replaces`]), or nobody can tell. One that does not
+/// say its version is older than any. What a runtime says of itself is no proof that it has a correction: the line of the caller names the way to replace it all the same.
+fn stays_before(have: &Path, own: &Path) -> Option<&'static str> {
     let said = |p: &Path| {
         let text = stub_build_version(p)?;
         let mut parts = text.split_whitespace();
-        let version = parts.next()?.to_string();
+        let version = parts.next().filter(|v| valid_copy_version(v))?.to_string();
         Some((version, parts.next().and_then(|d| d.parse::<u64>().ok())))
     };
-    match (said(have), said(own)) {
-        (None, _) => false,
-        (Some(_), None) => true,
-        (Some((v, d)), Some((own_v, own_d))) => replaces(&v, d, &own_v, own_d),
+    let (v, d) = said(have)?;
+    let not_known = "the one of this program does not say when it was built";
+    match said(own) {
+        None => Some(not_known),
+        Some((own_v, None)) if d.is_some() && cmp_versions(&v, &own_v).is_eq() => Some(not_known),
+        Some((own_v, own_d)) => {
+            replaces(&v, d, &own_v, own_d).then_some("it is of a newer build than this program")
+        }
     }
 }
 
@@ -10809,10 +10825,32 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     }
     // Installed runtime.
     match best_runtime(&store) {
-        Ok((abi, p)) => line(
-            true,
-            &format!("installed runtime: ABI {abi} ({})", p.display()),
-        ),
+        Ok((abi, p)) => {
+            line(
+                true,
+                &format!("installed runtime: ABI {abi} ({})", p.display()),
+            );
+            // The rules of `ensure_own_runtime` may leave it there: said, since a correction may be only in the other one.
+            let own = std::env::current_exe()
+                .and_then(|e| e.canonicalize())
+                .ok()
+                .and_then(|e| stub_beside(&e, &store))
+                .filter(|o| {
+                    stub_abi(o).is_ok_and(|a| a == abi) && fs::read(o).ok() != fs::read(&p).ok()
+                });
+            if let Some(own) = own {
+                let said = |f: &Path| {
+                    stub_build_version(f)
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or_else(|| "it does not say its version".into())
+                };
+                println!(
+                    "NOTE the installed runtime is of another build than this program ({}; this program: {})",
+                    remove::clean(&said(&p)),
+                    remove::clean(&said(&own))
+                );
+            }
+        }
         // No runtime on a fresh machine is not a fault: the first `panpak install` installs the one that comes with this program.
         Err(_) => {
             println!("NOTE no runtime is installed yet: the first `panpak install` installs it")

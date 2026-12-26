@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The runtime that comes with `panpak` (the file `panpak-stub` in the same folder): `install` puts it in the store when there is none, replaces it when it is
-// older, and never replaces one that was installed by hand with the same ABI.
+// The runtime that comes with `panpak` (the file `panpak-stub` in the same folder): `install` puts it in the store when there is none, and replaces one that is older or of the
+// same build, also one that was installed by hand. One of a release with the same ABI stays, and so does one of a later build.
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use std::{
@@ -257,10 +257,43 @@ fn an_older_program_does_not_take_a_newer_runtime_away() {
         let case = format!("installed {have:?}, beside the program {mine:?}: {t}");
         assert_eq!(l.stored_note(1).contains("# installed"), stays, "{case}");
         assert_eq!(
-            t.contains("is of a newer build than this program: it stays"),
+            t.contains("panpak: the installed runtime 1 stays: "),
             stays,
             "{case}"
         );
+        let known = mine.contains(' ');
+        assert_eq!(
+            t.contains("it is of a newer build"),
+            stays && known,
+            "{case}"
+        );
+        assert_eq!(
+            t.contains("does not say when it was built"),
+            stays && !known,
+            "{case}"
+        );
+        // The way out that the line names works.
+        if stays {
+            assert!(
+                t.contains(&format!(
+                    "panpak install-runtime {} --allow-unsigned",
+                    own.display()
+                )),
+                "{case}"
+            );
+            let d = text(&l.cli(&["doctor"]));
+            assert!(
+                d.contains("NOTE the installed runtime is of another build than this program"),
+                "{d}"
+            );
+            let o = l.cli(&["install-runtime", own.to_str().unwrap(), "--allow-unsigned"]);
+            assert!(
+                o.status.success() && l.stored_note(1).contains("# beside the program"),
+                "{case}"
+            );
+            let d = text(&l.cli(&["doctor"]));
+            assert!(!d.contains("of another build than this program"), "{d}");
+        }
         assert_eq!(
             t.contains("panpak: runtime 1 updated from"),
             !stays,

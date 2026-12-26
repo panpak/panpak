@@ -10,7 +10,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 ## To run apps
 
 - The runtime (`panpak-stub`) comes with `panpak`: the release tarball and `target/<triple>/release` hold both files. `panpak install` puts the one
-  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none or the installed one has an older ABI, and says so in one line;
+  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none, or the installed one has an older ABI or is of an earlier build (never in the place of one of a release or of a later build), and says so in one line;
   `panpak build` puts it in the package and installs nothing. Nothing is
   installed as root.
 

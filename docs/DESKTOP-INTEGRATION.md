@@ -167,7 +167,7 @@ Three fixed paths in the per-user store, written by `install-runtime`:
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
   its version); it is written when it changes. The sandbox helper that comes with a `panpak` goes beside the copy with it, and the same build puts back one that the copy lost (PANPAK-FORMAT.md §9.10). The commands that change the installation read it
   (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
-  as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
+  as above and then installs its own runtime, unless the installed one is of a release or of a later build; an older one touches nothing and `panpak doctor` says so. Every other command does not:
   those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
   that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime
   (`build` without `--stub` embeds the `panpak-stub` next to the running `panpak` and installs nothing; run from the copy in the store (or with a
