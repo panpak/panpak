@@ -342,10 +342,18 @@ pub fn write(store: &Path, o: &Owner) -> Result<()> {
     crate::durable::write_file(&dir.join(&o.space), o.render().as_bytes(), 0o600)
 }
 
-/// Take the file of `space` away (its data were deleted), and the damaged one that was put aside: it names the app too. A file of a newer panpak stays.
+/// Take the file of `space` away (its data were deleted), and the damaged one that was put aside: it names the app too. A file of a newer panpak stays, and so does
+/// one that cannot be read, which may be one: that is an error.
 pub fn forget(store: &Path, space: &str) -> Result<()> {
-    if id_of_space(space).is_none() || matches!(read(store, space), Found::Newer) {
+    if id_of_space(space).is_none() {
         return Ok(());
+    }
+    match read(store, space) {
+        Found::Newer => return Ok(()),
+        Found::Unreadable(why) => {
+            bail!("the file that says whose the data of {space} were cannot be read, and it was left as it is ({why})")
+        }
+        _ => {}
     }
     let dir = userdata(store).join(OWNERS);
     for p in [dir.join(space), aside(&dir, space)] {
@@ -370,12 +378,33 @@ fn put_aside(store: &Path, space: &str) -> Result<()> {
         .with_context(|| format!("put the owner of {space} aside"))
 }
 
-/// Put the file of a newer panpak aside, after a person said so and with no app installed: nobody knows whose the data are then. It is kept as it is (it may be a good
-/// one), under a name that nothing writes over or takes away. Returns where it is.
-pub fn put_newer_aside(store: &Path, id: &str) -> Result<PathBuf> {
+/// Which file it is: a file that is written again is another one, since every write makes a new file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Which(u64, u64, i64, i64);
+
+/// The file of a newer panpak that keeps every package of `id` out: only while no app is installed.
+pub fn newer_in_the_way(store: &Path, id: &str) -> Option<Which> {
+    if installed(store, id) || !matches!(read(store, id), Found::Newer) {
+        return None;
+    }
+    let m = fs::symlink_metadata(userdata(store).join(OWNERS).join(id)).ok()?;
+    Some(Which(m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
+}
+
+/// Whether an app with the id is installed. What cannot be looked at counts as installed.
+fn installed(store: &Path, id: &str) -> bool {
+    !matches!(
+        fs::symlink_metadata(store.join("apps").join(id).join("current")),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+    )
+}
+
+/// Put the file of a newer panpak aside, after a person said so for `told`, the file that `newer_in_the_way` found: nobody knows whose the data are then. It is kept as
+/// it is (it may be a good one), under a name that nothing writes over or takes away. Returns where it is.
+pub fn put_newer_aside(store: &Path, id: &str, told: Which) -> Result<PathBuf> {
     ensure!(
-        matches!(read(store, id), Found::Newer),
-        "the file that says whose the data of {id} are changed meanwhile: nothing was put aside"
+        newer_in_the_way(store, id) == Some(told),
+        "the file that says whose the data of {id} are changed meanwhile: it was left as it is"
     );
     let dir = userdata(store).join(OWNERS);
     for n in 1.. {
@@ -428,7 +457,12 @@ pub fn sync(store: &Path, app_id: &str) -> Result<Synced> {
             put_aside(store, &space)?;
             None
         }
-        Found::Newer => bail!("the file of the owner was written by a newer panpak"),
+        Found::Newer => {
+            return Err(crate::coded(
+                crate::ErrorCode::E0002,
+                "the file of the owner was written by a newer panpak",
+            ))
+        }
         Found::Unreadable(why) => bail!("the file of the owner cannot be read: {why}"),
     };
     if let Some(old) = &have {
@@ -570,7 +604,7 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
 
 /// After the data of `app_id` were deleted: with no app installed, nobody owns anything any more.
 pub fn after_data_deleted(store: &Path, app_id: &str) -> Result<()> {
-    if store.join("apps").join(app_id).join("current").exists() {
+    if installed(store, app_id) {
         return Ok(());
     }
     hand_over(store, app_id)?;
@@ -587,6 +621,8 @@ pub enum State {
     /// The data are of another owner (an older panpak installed the app where they were).
     OfAnother,
     Damaged,
+    /// Written by a newer panpak: this one neither uses nor changes it.
+    Newer,
     /// The file or the folder cannot be read or written, or the disk is full.
     Blocked(String),
 }
@@ -601,7 +637,7 @@ pub fn state(store: &Path, app_id: &str) -> State {
     match read(store, space) {
         Found::Broken => State::Damaged,
         Found::Unreadable(why) => State::Blocked(why),
-        Found::Newer => State::Good,
+        Found::Newer => State::Newer,
         Found::Owner(_) if !needs_sync(store, app_id) => State::Good,
         Found::Owner(o)
             if st.space.is_none()
@@ -858,9 +894,13 @@ pub fn waive_kept(store: &Path, id: &str) -> Result<()> {
 /// The floor for the package of `man` when its app is not installed: of the owner of the data, when the package is signed by one of its keys or continues it, or
 /// kept at a removal for its key or for one of its past.
 pub fn floor_without_app(store: &Path, man: &Manifest) -> Result<u64> {
+    floor_from(store, man, read(store, &man.app.id))
+}
+
+fn floor_from(store: &Path, man: &Manifest, found: Found) -> Result<u64> {
     let key = man.trust.as_ref().and_then(|t| t.root.first());
     let key = key.map_or("", |k| k.trim());
-    let floor = match read(store, &man.app.id) {
+    let floor = match found {
         Found::Owner(o) => match o.warnings_for(man) {
             Some(o) => effective(o.floor, o.waived_floor),
             None => o.floor_for(key),
@@ -874,11 +914,12 @@ pub fn floor_without_app(store: &Path, man: &Manifest) -> Result<u64> {
 /// The floor for a package file started by itself. A file of the owner that is damaged, cannot be read or is of a newer panpak may hold a warning of the author: an
 /// error, never "no floor".
 pub fn floor_for_a_file(store: &Path, man: &Manifest) -> Result<u64> {
+    let found = read(store, &man.app.id);
     ensure!(
-        matches!(read(store, &man.app.id), Found::Owner(_) | Found::None),
+        matches!(found, Found::Owner(_) | Found::None),
         "whose the data are is not known"
     );
-    floor_without_app(store, man)
+    floor_from(store, man, found)
 }
 
 /// The highest warning that was kept at a removal for the key of the package of `man` or for one of its past.
@@ -1090,6 +1131,47 @@ mod tests {
         fs::remove_dir(userdata(&s).join(OWNERS)).unwrap();
         std::os::unix::fs::symlink(&s, userdata(&s).join(OWNERS)).unwrap();
         assert!(matches!(read(&s, ID), Found::Unreadable(_)));
+        fs::remove_dir_all(&s).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_deleted_and_only_the_one_that_was_shown_is_put_aside() {
+        let s = store("kept-whole");
+        let newer = owner(1).render().replace("format=1", "format=2");
+        write(&s, &owner(1)).unwrap();
+        // A link in the place of the file, and one in the place of the folder: neither is followed, and nothing is deleted.
+        let real = s.join("elsewhere");
+        fs::write(&real, &newer).unwrap();
+        fs::remove_file(file(&s)).unwrap();
+        std::os::unix::fs::symlink(&real, file(&s)).unwrap();
+        assert!(after_data_deleted(&s, ID).is_err());
+        assert!(fs::symlink_metadata(file(&s)).is_ok() && real.exists());
+        let dir = userdata(&s).join(OWNERS);
+        let away = s.join("away");
+        fs::remove_file(file(&s)).unwrap();
+        fs::rename(&dir, &away).unwrap();
+        fs::write(away.join(ID), &newer).unwrap();
+        std::os::unix::fs::symlink(&away, &dir).unwrap();
+        assert!(after_data_deleted(&s, ID).is_err() && away.join(ID).exists());
+        assert_eq!(newer_in_the_way(&s, ID), None);
+        fs::remove_file(&dir).unwrap();
+        fs::rename(&away, &dir).unwrap();
+        // The same bytes written again are another file: the person was not told about it.
+        let told = newer_in_the_way(&s, ID).unwrap();
+        crate::durable::write_file(&file(&s), newer.as_bytes(), 0o600).unwrap();
+        assert!(put_newer_aside(&s, ID, told).is_err() && file(&s).exists());
+        after_data_deleted(&s, ID).unwrap();
+        assert_eq!(fs::read_to_string(file(&s)).unwrap(), newer);
+        // With an app installed, or with a folder of the app that says nothing, the file is not in the way of anything.
+        let app = s.join("apps").join(ID);
+        fs::create_dir_all(&app).unwrap();
+        std::os::unix::fs::symlink("../../packages/gone.rec", app.join("current")).unwrap();
+        assert_eq!(newer_in_the_way(&s, ID), None);
+        fs::remove_file(app.join("current")).unwrap();
+        let told = newer_in_the_way(&s, ID).unwrap();
+        let to = put_newer_aside(&s, ID, told).unwrap();
+        assert_eq!(fs::read_to_string(to).unwrap(), newer);
+        assert!(matches!(read(&s, ID), Found::None));
         fs::remove_dir_all(&s).unwrap();
     }
 

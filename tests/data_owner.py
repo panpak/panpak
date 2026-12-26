@@ -147,6 +147,14 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
     """`data clear` is the way out, for a person who was told to update first: the file is put aside as it is, and never over another one."""
     kept = lab.tmp / 'kept-data'
     shutil.copytree(lab.data, kept, symlinks=True)
+    # One that cannot be read may be of a newer panpak too: it is never deleted, and the command says so.
+    if os.geteuid() != 0:
+        lab.owner.chmod(0)
+        p = lab.cli('data', 'clear', '--yes', ID, ok=False)
+        assert 'left as it is' in p.stderr and not lab.data.exists(), p.stderr
+        lab.owner.chmod(0o600)
+        assert lab.owner.read_text() == newer
+        shutil.copytree(kept, lab.data, symlinks=True)
     out = lab.cli('data', 'clear', '--yes', ID).stdout
     assert 'Update Panpak first' in out and 'without --yes' in out and lab.owner.read_text() == newer and not lab.data.exists(), out
     assert '`panpak data clear' in lab.install(b1, ok=False).stderr
@@ -165,7 +173,7 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
     lab.owner.write_text(newer)
     status, out = lab.answer('y', 'data', 'clear', ID)
     assert status == 0 and 'newer' not in out and lab.owner.read_text() == newer, out
-    lab.cli('remove', '--yes', ID)
+    assert 'update Panpak before you install the app again' in lab.cli('remove', '--yes', ID).stdout
     for f in lab.owner.parent.glob('*'):
         f.unlink()
     # Started by itself, a package file has no internet while the file cannot be read, and says so; the data are not touched.
@@ -200,6 +208,7 @@ def damaged(lab, a1, pub):
     lab.owner.write_text(good.replace('format=1', 'format=2'))
     lab.cli('hide', ID)
     assert 'format=2' in lab.owner.read_text()
+    assert 'update Panpak before you remove the app' in lab.cli('doctor', ok=None).stdout
     lab.owner.unlink()
     lab.owner.symlink_to(lab.tmp / 'a.key')
     lab.cli('show', ID)

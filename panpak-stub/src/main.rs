@@ -3320,10 +3320,21 @@ fn ask_protected(id: &str, apps: &Path, app_args: &[String]) {
     let _ = cmd.status();
 }
 
+/// How an app is held in protected mode at this start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Protected {
+    /// Below the floor of its author, and the person turned the internet back on.
+    InternetBackOn,
+    /// Below the floor of its author.
+    NoInternet,
+    /// A file that may hold a warning of the author cannot be read: no internet, and nothing is said of a warning.
+    NotKnown,
+}
+
 /// Protected mode: the installed version is below a floor that its author set (and that this machine saw in an update). It is not blocked: its manifest is
 /// read in memory with no network (not a port) and no program that the app wrote, unless the person turned the internet back on (then the network the app
 /// asked for stays, the programs do not), and it may not open addresses (they are a way out for data) unless the person turned the internet back on.
-/// Nothing signed is touched. Returns `Some(internet_back_on)` when the app is in the mode. One small file is read at every start; the rest happens only here.
+/// Nothing signed is touched. Returns the mode of the app, if it is in one. One small file is read at every start; the rest happens only here.
 /// The app is the one of the signed id, not of the path that was given: a record named by its own path, or a package file of the installed app, is held to the
 /// same floor as a start from the menu. `installed` is the record of the key that the start of an installed app has read; a package file run by itself looks at it here.
 /// Where the package is not of the installed app, the floor is the one kept for its key beside the data (`owners`): nobody can be asked there, so the internet stays
@@ -3332,7 +3343,7 @@ fn protected_start(
     man: &mut panpak_core::Manifest,
     store: &Path,
     installed: Option<&panpak_core::trust::State>,
-) -> Option<bool> {
+) -> Option<Protected> {
     let appdir = store.join("apps").join(&man.app.id);
     let rev = man.release.as_ref().map(|r| r.revision)?;
     let floor = match installed {
@@ -3346,27 +3357,34 @@ fn protected_start(
             .map(|s| s.floor_in_force())
         }),
     };
-    let back_on = if let Ok(Some(floor)) = floor {
+    let mode = if let Ok(Some(floor)) = floor {
         panpak_core::release::below(rev, floor)?;
-        panpak_core::release::internet_is_back_on(&appdir)
+        if panpak_core::release::internet_is_back_on(&appdir) {
+            Protected::InternetBackOn
+        } else {
+            Protected::NoInternet
+        }
     } else {
         let kept = floor.and_then(|_| panpak_core::owners::floor_for_a_file(store, man));
-        let line = match kept {
+        let (mode, line) = match kept {
             Ok(f) if rev >= f => return None,
-            Ok(_) => panpak_core::messages::PROTECTED_LINE,
-            Err(_) => panpak_core::messages::NO_INTERNET_NOT_KNOWN,
+            Ok(_) => (Protected::NoInternet, panpak_core::messages::PROTECTED_LINE),
+            Err(_) => (
+                Protected::NotKnown,
+                panpak_core::messages::NO_INTERNET_NOT_KNOWN,
+            ),
         };
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
         eprintln!(
             "panpak: {}",
             panpak_core::i18n::fill(&panpak_core::i18n::tr(line), &[("name", name)])
         );
-        false
+        mode
     };
     if let Some(p) = man.permissions.as_mut() {
-        panpak_core::release::protect(p, back_on);
+        panpak_core::release::protect(p, mode == Protected::InternetBackOn);
     }
-    Some(back_on)
+    Some(mode)
 }
 
 /// What the state file of an installed app says at a start. Nothing here reaches the network or waits: files that the job found damaged are named (the app
@@ -3802,12 +3820,24 @@ fn real_main() -> Result<()> {
             messages as m,
         };
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-        let notice = (protected == Some(false)).then(|| opener::Notice {
-            title: fill(&tr(m::PROTECTED_TITLE), &[("name", name.clone())]),
-            text: fill(&tr(m::LINKS_BLOCKED), &[("name", name)]),
+        let said = match protected {
+            Some(Protected::NoInternet) => Some((
+                fill(&tr(m::PROTECTED_TITLE), &[("name", name.clone())]),
+                fill(&tr(m::LINKS_BLOCKED), &[("name", name)]),
+            )),
+            Some(Protected::NotKnown) => Some((
+                name.clone(),
+                fill(&tr(m::NO_INTERNET_NOT_KNOWN), &[("name", name)]),
+            )),
+            Some(Protected::InternetBackOn) | None => None,
+        };
+        let no_addresses = said.is_some();
+        let notice = said.map(|(title, text)| opener::Notice {
+            title,
+            text,
             graphical: panpak_core::release::is_graphical(&man),
         });
-        opener::forbid_addresses(protected == Some(false), notice);
+        opener::forbid_addresses(no_addresses, notice);
     }
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
@@ -4313,7 +4343,12 @@ fn real_main() -> Result<()> {
     }
     // Without the view there is no network namespace to take the network away with, and Landlock only covers TCP: an app in protected mode (internet not
     // turned back on) gets no IP socket at all, so no datagram, no name lookup and no connection leaves it (its loopback goes too).
-    exec_filtered(&mut cmd, &man, protected != Some(false), None)
+    exec_filtered(
+        &mut cmd,
+        &man,
+        matches!(protected, None | Some(Protected::InternetBackOn)),
+        None,
+    )
 }
 
 /// Is the entry a script (not an ELF program)? From the signed index when the entry is a file of it (no system call); a link is followed on the disk.
@@ -6981,11 +7016,17 @@ mod tests {
         );
         panpak_core::release::note_floor(&appdir, 2).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root, None), Some(false));
+        assert_eq!(
+            protected_start(&mut m, &root, None),
+            Some(Protected::NoInternet)
+        );
         assert_eq!(net(&m), (Some(false), None, Some(false)));
         panpak_core::release::set_internet_back_on(&appdir, true).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root, None), Some(true));
+        assert_eq!(
+            protected_start(&mut m, &root, None),
+            Some(Protected::InternetBackOn)
+        );
         assert_eq!(net(&m), (Some(true), Some(vec![443]), Some(false)));
         // The floor is that of the author who signed the installed app: a package of another key is not judged by it.
         pinned(theirs);
@@ -6995,12 +7036,18 @@ mod tests {
         // A record that cannot be read is not one without a floor: the internet stays off.
         fs::write(appdir.join(panpak_core::trust::FILE), "format=2\n").unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root, None), Some(false));
+        assert_eq!(
+            protected_start(&mut m, &root, None),
+            Some(Protected::NotKnown)
+        );
         assert_eq!(net(&m), (Some(false), None, Some(false)));
         // The start of an installed app gives the record that it has read; a floor that was set aside does not hold.
         let mut state = panpak_core::trust::State::parse("floor=2\n");
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root, Some(&state)), Some(true));
+        assert_eq!(
+            protected_start(&mut m, &root, Some(&state)),
+            Some(Protected::InternetBackOn)
+        );
         state.waived_floor = 2;
         let mut m = manifest();
         assert_eq!(protected_start(&mut m, &root, Some(&state)), None);
@@ -7014,13 +7061,20 @@ mod tests {
         for text in ["", "format=1\ncheck=blake3:00\n", "format=2\n"] {
             fs::write(&owner, text).unwrap();
             let mut m = manifest();
-            assert_eq!(protected_start(&mut m, &root, None), Some(false), "{text}");
+            assert_eq!(
+                protected_start(&mut m, &root, None),
+                Some(Protected::NotKnown),
+                "{text}"
+            );
             assert_eq!(net(&m), (Some(false), None, Some(false)));
         }
         fs::remove_file(&owner).unwrap();
         std::os::unix::fs::symlink("/nowhere", &owner).unwrap();
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root, None), Some(false));
+        assert_eq!(
+            protected_start(&mut m, &root, None),
+            Some(Protected::NotKnown)
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

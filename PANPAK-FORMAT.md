@@ -1634,21 +1634,21 @@ installed version that cannot be read, and the key record is whole, they come fr
 *When it is written.* After every change of the pin or of the floor, before the folder of the app goes away in a removal, and once for an app that was installed before this file existed: by the
 next command that changes the installation, or beside the next start of the app, which it never delays. No file of the app is read, copied, moved or changed for it, and no path of the app
 changes. A stop at any point leaves an app that starts and work that the next command does again. A client says so in `doctor`, with what to do, when
-it could not do it more than once, when the file is damaged, and when it cannot be written now; a start stops trying after 5 failures, a command does not.
+it could not do it more than once, when the file is damaged or of a newer client, and when it cannot be written now; a start stops trying after 5 failures, a command does not.
 
 *A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
 nothing is deleted because of it. With the app installed the file is put aside (`<space>@unreadable`, never read again) and made again from the installed app. An older
 client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or that is of a newer client (a higher
 `format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside, and while no app with the id is installed no package is installed until the file can be read (`PANPAK-E2013`), also when there are no data.
 For a file of a newer client the message says first to update Panpak, since the file may be right. The other way out is `panpak data clear <id>`: it says what the file is and what is lost, asks (`--yes` is not an answer to that: the file
-then stays), and after the data are deleted it puts the file aside as `<id>@newer-<n>`, whole, under a name that no client writes over, reads or takes away.
+then stays), and after the data are deleted it puts the file aside as `<id>@newer-<n>`, whole, under a name that no client writes over, reads or takes away: this file still names the app, and it is for the person to delete. A file that cannot be read is left where it is, also when the data are deleted.
 
 *Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
 says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an
 app that is not installed, started by itself where there are no data, is the owner of what it writes.
 
 *The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
-(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet, and it says so. The same holds, with no app of its author installed, when the file that says whose the data are is damaged, cannot be read or is of a newer client: it may hold a warning. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
+(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet, and it says so. The same holds, with no app of its author installed, when the file that says whose the data are is damaged, cannot be read or is of a newer client: it may hold a warning. The floor holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
 key (a hash of the id, and of the id with the key; who knows an id can check it). That file has a line `format` (1) and a last line `check` too; one with a higher `format` is not changed and not taken away. An author who never gave a floor leaves nothing.
 
 *Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor
@@ -1656,7 +1656,7 @@ holds again, and so does this one when a version that carries it is installed; a
 whose author lost the key to a thief who set a floor above every version. When a succession by the recovery key is applied, the floors before it do not hold, the one that the installed version carries
 included: the one of the new package counts. All of this holds also where the installed version cannot be read (damaged), and after a first install that was stopped before the version was in place.
 
-*Known limits.* Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file that is started by itself still opens the data of its id when they are of another key (§6.1).
+*Known limits.* Packages converted by one person are signed with the same key: for this rule they have one owner, whatever AppImage they come from. An older client that installs an app where the data of another one are, and removes it again, leaves no trace of it: the data are still said to be of the first owner. A package file that is started by itself still opens the data of its id when they are of another key (§6.1). A file of the floors of a newer client, or one damaged so that it looks like it, keeps every package of the id out, and no command takes it away.
 
 ## 7. ABI resolution (`[abi]`) [NORMATIVE]
 

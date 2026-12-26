@@ -55,8 +55,9 @@ The guest runs `install`, `update`, `rollback`, `update --stage`, `apply`, `remo
   `tests/failpoints.py` do exercise it).
 - The file that says whose the data of an app are (PANPAK-FORMAT.md section 6.11), written once for an app that was installed before it existed. *Tested, in isolated homes and with small
   packages made by the tests:* the process stopped at both named points of that writing (`tests/failpoints.py`), and a file that is cut, empty, edited, missing or cannot be written
-  (`tests/data_owner.py`). No file of the app changed, its place on the disk and its times included, the app started, and the next command finished the work. *Not tested:* a stop at a random
-  moment, a loss of power during it (test 2 was not run again on this code), a virtual machine, the profile of a real browser.
+  (`tests/data_owner.py`). No file of the app changed, its place on the disk and its times included, the app started, and the next command finished the work. *Tested by hand on a virtual machine*
+  (Ubuntu 24.04, 2026-12-26, from f1834af5 to a1b040b2), with Brave and one bookmark: the bookmark is there after the upgrade, and after a forced power off as soon as the browser opened on the upgraded
+  Panpak; the file is there both times. *Not tested:* a stop at a random moment, and a loss of power during the writing itself (test 2 was not run again on this code).
 - Not tested: a real machine with a real power cut, other file systems (the VM test was run on the file system of the guest as it was), other disks.
 
 ## Run them again

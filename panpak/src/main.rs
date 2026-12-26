@@ -9142,33 +9142,28 @@ fn cmd_data(action: &str, app_id: &str, yes: bool) -> Result<()> {
             let store = store_dir()?;
             // A file of a newer panpak keeps every package out while no app is installed (PANPAK-FORMAT.md §6.11). It may be a good one: only a person who read
             // this puts it aside, and `--yes` is not that.
-            let current = store.join("apps").join(app_id).join("current");
-            let newer = || {
-                fs::symlink_metadata(&current).is_err()
-                    && matches!(
-                        panpak_core::owners::read(&store, app_id),
-                        panpak_core::owners::Found::Newer
-                    )
-            };
-            let told = newer();
-            if told {
+            let told = panpak_core::owners::newer_in_the_way(&store, app_id);
+            if told.is_some() {
                 println!("The file that says whose this data is was written by a newer Panpak, or is damaged. Update Panpak first: the file may be right.");
-                println!("If you go on, the file is put aside, not deleted. What it says does not count any more: whose the data was, and the warnings of the author about versions.");
+                println!(
+                    "{}",
+                    if yes {
+                        "The file stays: to put it aside, run this command without --yes."
+                    } else {
+                        "If you go on, the file is put aside, not deleted. What it says does not count any more: whose the data was, and the warnings of the author about versions that are only there."
+                    }
+                );
             }
             confirm("Delete them?", yes, ErrorCode::E1003, "deletion")?;
             // The locks of a removal: no start makes the folders again while they go, and no copy of the app is using them.
             let _app_lock = panpak_core::applock::lock(&store, app_id)?;
             let _copies = remove::lock_no_copies(app_id, "the deletion of its data")?;
             let removed = dirs.clear()?;
-            panpak_core::owners::after_data_deleted(&store, app_id)?;
             println!("deleted {} folder(s)", removed.len());
-            if told && newer() {
-                if yes {
-                    println!("the file of the newer Panpak stays: to put it aside, run this command without --yes");
-                } else {
-                    let to = panpak_core::owners::put_newer_aside(&store, app_id)?;
-                    println!("put aside: {}", to.display());
-                }
+            panpak_core::owners::after_data_deleted(&store, app_id)?;
+            if let Some(told) = told.filter(|_| !yes) {
+                let to = panpak_core::owners::put_newer_aside(&store, app_id, told)?;
+                println!("put aside: {}", to.display());
             }
             Ok(())
         }
@@ -10741,6 +10736,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 if details {
                     println!("NOTE {id}: this data belonged to another app with the same id; an older Panpak installed this one in its place");
                 }
+                continue;
+            }
+            State::Newer => {
+                println!("NOTE {id}: a newer Panpak wrote down which app this data belongs to: update Panpak before you remove the app or install it again");
                 continue;
             }
             State::Waiting(_) => (
