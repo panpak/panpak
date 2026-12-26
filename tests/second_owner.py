@@ -151,12 +151,14 @@ def keys(lab, a1):
     # The one that a person chooses at the terminal is the one of every later start.
     for word in ('2', '2', '1'):
         status, out = lab.answer(word, 'install', '--trust-first-key', '--offline', '--runtime', str(BIN / 'panpak-stub'), str(a2))
-        assert status == 0 and 'more than one set' in out, out
+        assert status == 0 and 'more than one set' in out and 'data in use: ' in out, out
         chosen = lab.trust()['space']
         lab.cli('remove', '--yes', ID)
         had = {s: lab.labels(s) for s in lab.spaces()}
         lab.run(a2)
         assert {s: lab.labels(s) for s in lab.spaces()} == {**had, chosen: [*had[chosen], 'A2']}, (word, chosen, had)
+    said = lab.run(a2).stderr
+    assert 'uses the data in' in said and 'not in use' in lab.cli('data', ID).stdout, said
     found = [lab.run(a2).stdout for _ in range(3)]
     assert len(lab.spaces()) == 2 and [o.count('A2') for o in found] == sorted({o.count('A2') for o in found}), (lab.spaces(), found)
     lab.scratch()
@@ -293,15 +295,15 @@ def trouble(lab, a1, b1):
         lab.owner.write_text({'damaged': good[:50], 'newer': good.replace('format=1', 'format=2')}.get(what, good))
         if what == 'no rights':
             lab.owner.chmod(0)
-        # B has its own: it goes on. A cannot be told from a stranger now, and nothing of anybody is opened.
-        assert 'B1 finds: B1' in lab.run(b1).stdout, what
+        # Nothing starts by itself, B neither: what cannot be read may hold a warning. Installed, B has its own data and is not asked; A cannot be told from a stranger now.
         before = {k: v for k, v in lab.whole().items() if '.owners' not in k}
-        p = lab.run(a1, ok=None)
-        if what == 'damaged':
-            assert p.returncode == 0 and 'A1 finds: \n' in p.stdout and 'network closed' in p.stdout and 'starts without internet' in p.stderr, p.stdout + p.stderr
-        else:
-            assert p.returncode != 0 and 'PANPAK-E2013' in p.stderr, (what, p.stdout, p.stderr)
-            assert 'PANPAK-E2013' in lab.install(a1, ok=False).stderr
+        for pkg in (a1, b1):
+            p = lab.run(pkg, ok=False)
+            assert 'PANPAK-E2013' in p.stderr and 'finds' not in p.stdout, (what, p.stdout, p.stderr)
+        assert 'PANPAK-E2013' in lab.install(a1, ok=False).stderr
+        lab.install(b1)
+        assert 'B1 finds: B1' in lab.start().stdout, what
+        lab.cli('remove', '--yes', ID)
         assert {k: v for k, v in lab.whole().items() if '.owners' not in k} == before, what
         lab.owner.chmod(0o600)
     # The key record of an app in a space of its own is damaged, or gone: the data of the first owner are not opened in its place, nor deleted.
@@ -370,7 +372,7 @@ def deletions(lab, a1, b1):
         else:
             lab.owner.write_text(good[:50] if what == 'damaged' else good.replace('format=1', 'format=2'))
         p = lab.cli('remove', '--yes', '--purge-data', ID, ok=False)
-        assert 'PANPAK-E2013' in p.stderr and 'its data were not deleted' in p.stderr and lab.labels(ID) == ['A1'], (what, p.stdout, p.stderr)
+        assert 'PANPAK-E2013' in p.stderr and 'its data was not deleted' in p.stderr and lab.labels(ID) == ['A1'], (what, p.stdout, p.stderr)
         p = lab.cli('data', 'clear', '--yes', ID, ok=False)
         assert 'PANPAK-E2013' in p.stderr and '--unknown-owner' in p.stderr and lab.labels(ID) == ['A1'], (what, p.stderr)
         p = lab.cli('data', 'clear', '--yes', '--unknown-owner', ID, ok=False)
@@ -378,7 +380,7 @@ def deletions(lab, a1, b1):
         assert lab.answer('n', 'data', 'clear', '--unknown-owner', ID)[0] != 0 and lab.labels(ID) == ['A1']
         status, out = lab.answer('y', 'data', 'clear', '--unknown-owner', ID)
         assert status == 0 and not lab.data.exists(), out
-        assert (lab.store / 'userdata/.owners' / f'{ID}@newer-1').exists() == (what == 'newer')
+        assert lab.owner.exists() == (what == 'newer'), 'a file that another panpak can read stays'
     # A damaged file of the installed app is made again from it: its data are certain.
     lab.scratch()
     lab.install(a1)
@@ -474,7 +476,7 @@ def desktop(lab, a1, b1):
     (lab.data / '.config').mkdir(parents=True)
     (lab.data / '.config/labels').write_text('X\n')
     p = lab.install(b1, '--use-existing-data', ok=False)
-    assert 'PANPAK-E2013' in p.stderr and 'could not be taken away' in p.stderr and lab.labels(ID) == ['X'] and lab.spaces() == [], p.stderr
+    assert 'PANPAK-E2013' in p.stderr and 'could not take back the permissions' in p.stderr and lab.labels(ID) == ['X'] and lab.spaces() == [], p.stderr
     # A longer name is not this one.
     (db / 'devices').write_bytes(b'\x01camera\0panpak.' + ID.encode() + b'2\0')
     lab.scratch()
@@ -536,7 +538,7 @@ def stopped(lab, a1, b1):
     before = lab.whole()
     lab.app.mkdir(parents=True)
     p = lab.cli('remove', '--yes', ID)
-    assert not lab.app.exists() and f'`panpak data {ID}` lists them' in p.stdout and '@' not in p.stdout and lab.whole() == before, p.stdout
+    assert not lab.app.exists() and f'`panpak data {ID}` lists it' in p.stdout and '@' not in p.stdout and lab.whole() == before, p.stdout
     # Of nobody that is installed, with nothing of an app left: it says so, and touches nothing.
     lab.scratch()
     lab.run(a1)

@@ -1226,7 +1226,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let more = || {
         coded(
             ErrorCode::E2004,
-            format!("{id} is not installed, and there are data of it in more than one place: nothing was removed. To look at them: panpak data {id}. To delete some: panpak data clear --space <name> {id}"),
+            format!("{id} is not installed, and there is data of it in more than one place: nothing was removed. To look at it: panpak data {id}. To delete some: panpak data clear --space <name> {id}"),
         )
     };
     let known = crate::data_space(&store_path, id, None);
@@ -1353,11 +1353,11 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     {
         return Err(coded(
             ErrorCode::E2013,
-            format!("nothing is installed as {id}, and its data were not deleted: {why}. To look at them: panpak data {id}. To delete them all the same: panpak data clear --unknown-owner {id}"),
+            format!("nothing is installed as {id}, and its data was not deleted: {why}. To look at it: panpak data {id}. To delete it all the same: panpak data clear --unknown-owner {id}"),
         ));
     }
     if let (true, Some(why)) = (asked, &unsure) {
-        println!("The data of {id} stay: it is not certain that they are of this app ({why}). To see them: panpak data {id}");
+        println!("The data of {id} stays: it is not certain that it is of this app ({why}). To see it: panpak data {id}");
         confirm(
             "Remove the app and leave the data?",
             yes,
@@ -1616,7 +1616,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         println!("kept: {k}");
     }
     if several {
-        println!("kept: all the data of {id} (`panpak data {id}` lists them)");
+        println!("kept: all the data of {id} (`panpak data {id}` lists it)");
     }
     if !data_kept.is_empty() {
         // With more than one space the id alone does not say which data they are.

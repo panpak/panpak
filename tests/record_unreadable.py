@@ -407,11 +407,11 @@ def main():
             out = install(env, pkg, ok=False)
             said = f'panpak remove {A}' in out.stderr or what == 'whole'
             check(out.returncode != 0 and 'PANPAK-E1004' in out.stderr and said and record(store, A) == rec, f'{what}: a package of {who} is refused', out.stdout + out.stderr)
-            check('the app that you install next can read them' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
+            check('asks before it gives it to an app that it cannot confirm' in out.stderr, f'{what}: what a removal means for the data is said', out.stderr)
             check((key.read_bytes() if key.exists() else None) == now, f'{what}: the file is as it was')
         if what != 'whole':
             ok, said = starts(env, A)
-            check(not ok and 'PANPAK-E1004' in said and 'the app that you install next can read them' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
+            check(not ok and 'PANPAK-E1004' in said and 'asks before it gives it to an app that it cannot confirm' in said and 'unauthorized' not in said, f'{what}: the start says what it is, not that the package is of somebody else', said)
         key.write_bytes(had)
     print('a key file of a newer Panpak, or with a key of a type that this one does not know')
     line = had.index(b'format=1\n')
@@ -480,7 +480,7 @@ def main():
         key.chmod(0o644)
     key.unlink()
     said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout, starts(env, A)[1], run([PANPAK, 'update', A], env, ok=False).stderr]
-    check(all('panpak remove' in s and 'the app that you install next can read them' in s for s in said), 'missing: list, doctor, the start and update say the same way out, and what it means for the data', said)
+    check(all('panpak remove' in s and 'asks before it gives it to an app that it cannot confirm' in s for s in said), 'missing: list, doctor, the start and update say the same way out, and what it means for the data', said)
     key.write_bytes(had.replace(b'floor=', b'floor=x'))
     whole = newer(rec)
     said = [run([PANPAK, 'list'], env).stdout, run([PANPAK, 'doctor'], env, ok=False).stdout, run([PANPAK, 'update', A], env, ok=False).stderr, install(env, mine, ok=False).stderr,
@@ -520,7 +520,7 @@ def main():
         isolation.skip_part('record_unreadable: the floor of a start by the path of the record', 'no network interface to take away, or no view')
     else:
         check(before[0] == before[1] and after == ['1', '1'], 'protected mode holds for both: no network', [before, after])
-        # The package file by itself does not need the record to start: the file beside the data says that they are of its key. A record that cannot be read is not one without a floor.
+        # The package file by itself is not started while the record cannot be read: it is not one without a floor.
         whole = trust.read_text().replace('floor=2', 'floor=0')
         owner = store / 'userdata' / '.owners' / net
         run([PANPAK, 'sync-owner', net], env, ok=False)
@@ -531,7 +531,8 @@ def main():
         for what, text in [('of a newer Panpak', whole.replace('format=1', 'format=3')), ('damaged', whole.replace('floor=0', 'floor=x')),
                            ('with two floors set aside', whole + 'waived_floor=0\nwaived_floor=9\n')]:
             trust.write_text(text)
-            check(alone() == '1', f'the package file by itself, the record {what}: no network', alone())
+            out = run([file], env, ok=False)
+            check(out.returncode != 0 and out.stdout == '' and 'PANPAK-E' in out.stderr, f'the package file by itself, the record {what}: it does not start, and says why', out.stdout + out.stderr)
             run([PANPAK, 'gc'], env, ok=False)
             run([PANPAK, 'sync-owner', net], env, ok=False)
             check(trust.read_text() == text and owner.read_bytes() == kept, f'the record {what}: neither it nor what is kept beside the data changes')

@@ -121,7 +121,7 @@ msgstr ""
 msgid "Connect to the network on the ports {subject}"
 msgstr ""
 
-msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again."
+msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again."
 msgstr ""
 
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
@@ -211,6 +211,9 @@ msgstr ""
 msgid "Install xdg-desktop-portal and the portal of your desktop, then start a new session."
 msgstr ""
 
+msgid "Install {app} and start from scratch?"
+msgstr ""
+
 msgid "It asks for nothing beyond its own private folders."
 msgstr ""
 
@@ -275,6 +278,9 @@ msgid "It needs a system permission: panpak doctor explains how to give it."
 msgstr ""
 
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
+msgstr ""
+
+msgid "It seems to be of a newer Panpak: update Panpak first."
 msgstr ""
 
 msgid "Its web pages have only Panpak's protection."
@@ -371,6 +377,9 @@ msgid "Panpak cannot find your user name"
 msgstr ""
 
 msgid "Panpak cannot open one of the files"
+msgstr ""
+
+msgid "Panpak cannot use what it wrote down about {id} on this computer. {why} If you go on, {app} starts from scratch, and a warning of the author about a version may be lost."
 msgstr ""
 
 msgid "Panpak closed {name}: it could not turn on web page protection."
@@ -553,7 +562,13 @@ msgstr ""
 msgid "The checks are off"
 msgstr ""
 
-msgid "The data that you saw in {app} were also of another app with the same technical name. They are still here. To see them: panpak data {id}"
+msgid "The data that is here now is not touched. It stays in: {paths}"
+msgstr ""
+
+msgid "The file cannot be read ({why})."
+msgstr ""
+
+msgid "The file is damaged."
 msgstr ""
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
@@ -664,13 +679,13 @@ msgstr ""
 msgid "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?"
 msgstr ""
 
-msgid "This computer already has data of {app} ({size}), and Panpak does not know who made them. Use them only if you trust this file: it will be able to read everything, saved logins included. If you start from scratch, the data stay where they are."
+msgid "This computer already has data of {app} ({id}, {size}), and Panpak does not know who made it. Use it only if you trust this file, which will be able to read everything, saved logins included. If you start from scratch, the data stays where it is."
 msgstr ""
 
-msgid "This computer already has data of {app} ({size}). The data will go to a file that nobody confirms. 1. Use these data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old ones are kept aside, they are not deleted. To see them: panpak data {id}. Type 1 or 2."
+msgid "This computer already has data of {app} ({id}, {size}), used by a converted AppImage. {who} 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
 msgstr ""
 
-msgid "This computer already has data of {app}, used by a converted AppImage ({size}). {who} 1. Use these data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old ones are kept aside, they are not deleted. To see them: panpak data {id}. Type 1 or 2."
+msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
 msgstr ""
 
 msgid "This copy of Panpak is incomplete. Install Panpak again."
@@ -778,7 +793,7 @@ msgstr ""
 msgid "Use the sound and video system of your session directly"
 msgstr ""
 
-msgid "Use these data"
+msgid "Use this data"
 msgstr ""
 
 msgid "Use your SSH keys to connect to servers, without reading them"
@@ -1141,13 +1156,19 @@ msgstr ""
 msgid "{app} cannot run on this system:"
 msgstr ""
 
+msgid "{app} does not start: Panpak cannot use what it wrote down about {id} on this computer. {why} Nothing was changed. To start it, install this file with panpak install: it asks you first."
+msgstr ""
+
 msgid "{app} is installed, but it cannot start on this computer yet: it needs a permission from the system. You can give it whenever you want: panpak doctor tells you how."
 msgstr ""
 
 msgid "{app} starts without a connection to your session bus, so what goes through it will not work (portals, notifications): {line}"
 msgstr ""
 
-msgid "{app} starts without data. This computer has data of {id} that Panpak cannot attribute to this package. To see them: panpak data {id}"
+msgid "{app} starts without data. This computer has data of {id} that Panpak cannot attribute to this package. To see it: panpak data {id}"
+msgstr ""
+
+msgid "{app} uses the data in {path}. The same author has other data here: panpak data {id}"
 msgstr ""
 
 msgid "{app}: its temporary folder /tmp is full (it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to."
@@ -1307,9 +1328,6 @@ msgid "{name} started without its web page protection, for this start only."
 msgstr ""
 
 msgid "{name} starts only with Panpak's protection, and that cannot be changed."
-msgstr ""
-
-msgid "{name} starts without internet: Panpak cannot read a file about it."
 msgstr ""
 
 msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."

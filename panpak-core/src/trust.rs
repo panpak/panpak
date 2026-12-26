@@ -568,7 +568,7 @@ fn by_a_newer_panpak(appdir: &Path) -> anyhow::Error {
 
 /// What the removal of an app with a damaged record of its key means for the person: said wherever the removal is.
 pub const REMOVE_AND_TRUST_AGAIN: &str =
-    "then install it again only from a source that you trust: its data stay, and the app that you install next can read them";
+    "then install it again only from a source that you trust: its data stays on this computer, and Panpak asks before it gives it to an app that it cannot confirm";
 
 pub(crate) fn damaged(appdir: &Path) -> anyhow::Error {
     let id = appdir.file_name().unwrap_or_default().to_string_lossy();

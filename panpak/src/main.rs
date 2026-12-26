@@ -846,7 +846,7 @@ fn cmd_update(
     ensure_code!(
         old_tree.join(".complete").exists(),
         ErrorCode::E2007,
-        "the files of the installed version are missing from the store: install the app again (its data stay): `panpak install {}`",
+        "the files of the installed version are missing from the store: install the app again (its data stays): `panpak install {}`",
         sh_quote(&url)
     );
     check_host(
@@ -9329,10 +9329,16 @@ fn choose_data(
             } else {
                 0
             };
+            println!("data in use: {}", space_line(&all[n]));
             return Ok(DataChoice::Its(all[n].space.clone(), ask));
         }
     };
     let id = &man.app.id;
+    if its.is_none() && !(use_data && others.len() == 1) {
+        if let Some(trouble) = panpak_core::owners::trouble(store, id)? {
+            return ask_from_scratch(store, man, &trouble, yes);
+        }
+    }
     let scratch = |asked: bool| match &its {
         Some(s) => DataChoice::Its(s.clone(), asked),
         None => DataChoice::New {
@@ -9344,7 +9350,7 @@ fn choose_data(
         if use_data && its.is_none() {
             let there = panpak_core::owners::spaces(store, id)?;
             let lines: Vec<String> = there.iter().filter(|h| h.data).map(space_line).collect();
-            ensure_code!(lines.is_empty(), ErrorCode::E2013, "the data of {id} on this computer are of another author, so --use-existing-data does not give them to this package. Nothing was installed. Without the option it starts without data.\n{}", lines.join("\n"));
+            ensure_code!(lines.is_empty(), ErrorCode::E2013, "the data of {id} on this computer is of another author, so --use-existing-data does not give it to this package. Nothing was installed. Without the option it starts without data.\n{}", lines.join("\n"));
         }
         return Ok(scratch(false));
     }
@@ -9357,7 +9363,7 @@ fn choose_data(
         if let [(h, _)] = others.as_slice() {
             return Ok(DataChoice::Given(h.space.clone()));
         }
-        let mut text = format!("there are data of {id} in more than one place, so --use-existing-data does not say which. Nothing was installed. Run the install at a terminal, without --yes, to choose:\n");
+        let mut text = format!("there is data of {id} in more than one place, so --use-existing-data does not say which. Nothing was installed. Run the install at a terminal, without --yes, to choose:\n");
         list(&mut text);
         bail_code!(ErrorCode::E2013, "{}", text.trim_end());
     }
@@ -9370,7 +9376,7 @@ fn choose_data(
         let mut text = String::new();
         list(&mut text);
         println!(
-            "There are data of {id} that may be of {app}:\n{text}  0. {}",
+            "There is data of {id} that may be of {app}:\n{text}  0. {}",
             tr(m::DATA_CHOICE_SCRATCH)
         );
         let n = typed_choice(0, others.len())?;
@@ -9420,6 +9426,59 @@ fn choose_data(
     })
 }
 
+/// What Panpak wrote down about the id cannot be used (`owners::trouble`): the one question, for every reason. No by default; with nobody to ask the install stops.
+fn ask_from_scratch(
+    store: &Path,
+    man: &Manifest,
+    trouble: &panpak_core::owners::Trouble,
+    yes: bool,
+) -> Result<DataChoice> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let app = remove::clean(&man.app.name);
+    let mut text = fill(
+        &tr(m::NOTES_ASK),
+        &[
+            ("id", man.app.id.clone()),
+            ("why", trouble.why()),
+            ("app", app.clone()),
+        ],
+    );
+    let paths: Vec<String> = panpak_core::owners::spaces(store, &man.app.id)?
+        .iter()
+        .filter(|h| h.data)
+        .map(|h| {
+            panpak_core::owners::userdata(store)
+                .join(h.space.name())
+                .display()
+                .to_string()
+        })
+        .collect();
+    if !paths.is_empty() {
+        text.push('\n');
+        text.push_str(&fill(
+            &tr(m::NOTES_DATA_STAY),
+            &[("paths", paths.join(", "))],
+        ));
+    }
+    ensure_code!(
+        !yes && std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        ErrorCode::E2013,
+        "{text}\nNothing was installed: run the install at a terminal, without --yes, to answer"
+    );
+    println!("{text}");
+    confirm(
+        &fill(&tr(m::NOTES_QUESTION), &[("app", app)]),
+        false,
+        ErrorCode::E1003,
+        "install",
+    )?;
+    Ok(DataChoice::New {
+        pending: false,
+        asked: true,
+    })
+}
+
 /// A number from `least` to `most` typed at the terminal. Three answers that are none stop the command, and nothing is changed.
 fn typed_choice(least: usize, most: usize) -> Result<usize> {
     for _ in 0..3 {
@@ -9465,10 +9524,10 @@ fn space_line(h: &panpak_core::owners::Held) -> String {
                 .map(|k| panpak_core::fingerprint(&k))
                 .unwrap_or_else(|_| "an unknown key".into())
         ),
-        Found::None => "nothing says whose they are".into(),
-        Found::Broken => "the file that says whose they are is damaged".into(),
-        Found::Newer => "a newer Panpak wrote down whose they are".into(),
-        Found::Unreadable(_) => "the file that says whose they are cannot be read".into(),
+        Found::None => "nothing says whose it is".into(),
+        Found::Broken => "the file that says whose it is is damaged".into(),
+        Found::Newer => "a newer Panpak wrote down whose it is".into(),
+        Found::Unreadable(_) => "the file that says whose it is cannot be read".into(),
     };
     format!("{} ({size}): {whose}", h.space.name())
 }
@@ -9480,7 +9539,7 @@ fn give_data(store: &Path, space: &Space, man: &Manifest, package: &str) -> Resu
     panpak_core::permstore::clear(&space.desktop_id()).map_err(|e| {
         coded(
             ErrorCode::E2013,
-            format!("the data were not given to the app: what you had allowed in your desktop to the app before could not be taken away ({e:#}). Nothing was changed"),
+            format!("Nothing was changed. The data was not given to this app, because Panpak could not take back the permissions that your desktop had given to the app before ({e:#})."),
         )
     })?;
     panpak_core::owners::give(store, space, man, package)
@@ -9517,11 +9576,14 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     let pinned = known_key(&appdir, app_id)?.filter(|s| s.pin().is_some());
     let by_data = man.is_none() || pinned.is_none();
     let mut known = Vec::new();
+    // What is damaged goes with the answer; what another panpak, or another moment, can read is not set aside unseen.
+    if let Some(t) =
+        owners::trouble(&store, app_id)?.filter(|t| by_data && *t != owners::Trouble::Damaged)
+    {
+        bail_code!(ErrorCode::E2013, "Panpak cannot use what it wrote down about {app_id} on this computer. {} Nothing was changed", t.why());
+    }
     if by_data {
         for h in owners::spaces(&store, app_id)? {
-            if let Some(e) = owners::not_known_now(&h.space, &h.found) {
-                return Err(e);
-            }
             let line = space_line(&h);
             if let owners::Found::Owner(o) = h.found {
                 known.push((*o, line));
@@ -9640,13 +9702,15 @@ fn cmd_data_list(app_id: &str) -> Result<()> {
             && panpak_core::owners::of_installed_app(&store, &h.space)
         {
             println!("  used by the installed app");
+        } else if h.owner().is_some_and(|o| o.choice_pending || o.left) {
+            println!("  not in use: another set was chosen, or nobody was asked about it yet");
         }
         let dirs = panpak_core::app_dirs(&h.space)?;
         println!("  data:  {}", dirs.root.display());
         println!("  cache: {}", dirs.cache.display());
     }
     if n == 0 {
-        println!("there are no data of {app_id}");
+        println!("there is no data of {app_id}");
     }
     Ok(())
 }
@@ -9676,7 +9740,7 @@ fn data_space(store: &Path, app_id: &str, named: Option<&str>) -> Result<Space> 
             let lines: Vec<String> = there.iter().map(space_line).collect();
             bail_code!(
                 ErrorCode::E5002,
-                "there are data of {app_id} in more than one place: say which with --space <name>\n{}",
+                "there is data of {app_id} in more than one place: say which with --space <name>\n{}",
                 lines.join("\n")
             )
         }
@@ -9702,27 +9766,15 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     };
     let seen = look(&store, &space);
     let unsure = panpak_core::owners::not_certain(&store, &space);
-    // One that cannot be read would stay, and keep every package out all the same: nothing is deleted then, whatever was said.
-    let found = panpak_core::owners::read(&store, space.name());
-    if matches!(found, panpak_core::owners::Found::Unreadable(_)) && unsure.is_some() {
-        if let Some(e) = panpak_core::owners::not_known_now(&space, &found) {
-            return Err(e);
-        }
-    }
     if let (Some(why), false) = (&unsure, opt.unknown_owner) {
-        bail_code!(ErrorCode::E2013, "the data of {app_id} were not deleted: {why}. To look at them: panpak data {app_id}. To delete them all the same: panpak data clear --unknown-owner{} {app_id}", opt.space.map(|s| format!(" --space {s}")).unwrap_or_default());
+        bail_code!(ErrorCode::E2013, "the data of {app_id} was not deleted: {why}. To look at it: panpak data {app_id}. To delete it all the same: panpak data clear --unknown-owner{} {app_id}", opt.space.map(|s| format!(" --space {s}")).unwrap_or_default());
     }
     println!("This deletes the settings and data of {app_id}:");
     for root in dirs.roots() {
         println!("  {} ({})", root.display(), remove::human(tree_bytes(root)));
     }
-    // A file of a newer panpak keeps the packages out that find no data of their own (PANPAK-FORMAT.md §6.11). It may be a good one: only a person who read this puts it aside.
-    let told = panpak_core::owners::newer_in_the_way(&store, &space);
-    if told.is_some() {
-        println!("The file that says whose this data is was written by a newer Panpak, or is damaged. Update Panpak first: the file may be right.");
-        println!("If you go on, the file is put aside, not deleted. What it says does not count any more: whose the data was, and the warnings of the author about versions that are only there.");
-    } else if let Some(why) = &unsure {
-        println!("It is not certain whose they are: {why}.");
+    if let Some(why) = &unsure {
+        println!("It is not certain whose it is: {why}.");
     }
     // `--yes` answers for data whose owner is known, never for these.
     confirm(
@@ -9738,19 +9790,15 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     ensure_code!(
         seen == look(&store, &space),
         ErrorCode::E2013,
-        "whose the data of {app_id} are changed while you were asked: nothing was deleted. Run the command again"
+        "whose the data of {app_id} is changed while you were asked: nothing was deleted. Run the command again"
     );
     let removed = dirs.clear()?;
     println!("deleted {} folder(s)", removed.len());
     panpak_core::owners::after_data_deleted(&store, &space)?;
-    if let Some(told) = told {
-        let to = panpak_core::owners::put_newer_aside(&store, &space, told)?;
-        println!("put aside: {}", to.display());
-    }
     Ok(())
 }
 
-/// `panpak data-choice <package>` (started by the stub before the package file starts by itself, never by a person): the question about data that nothing says whose they are. The
+/// `panpak data-choice <package>` (started by the stub before the package file starts by itself, never by a person): the question about data that nothing says whose it is. The
 /// status: 0 when they were given to the package, 3 for "Start from scratch", 4 with no answer.
 fn cmd_data_choice(pkg: &Path) -> Result<i32> {
     use panpak_core::i18n::{fill, tr};
@@ -9777,6 +9825,7 @@ fn cmd_data_choice(pkg: &Path) -> Result<i32> {
             &tr(m::DATA_CHOICE),
             &[
                 ("app", app.clone()),
+                ("id", man.app.id.clone()),
                 ("size", remove::human(space_bytes(&one.space)?))
             ]
         ),
@@ -9823,7 +9872,7 @@ fn cmd_data_choice(pkg: &Path) -> Result<i32> {
     let still = panpak_core::owners::to_ask_at_a_start(&store, &man, &package)?;
     ensure!(
         still.iter().any(|h| h.space == one.space),
-        "the data are of somebody now: nothing was changed"
+        "the data is of somebody now: nothing was changed"
     );
     give_data(&store, &one.space, &man, &package)?;
     Ok(0)
@@ -10452,8 +10501,6 @@ fn cmd_install(
         if rel.revision < panpak_core::owners::floor_without_app(&store, &man)? {
             return Err(below_warning());
         }
-        // Said before any question: a file about the data that cannot be read, or is of a newer panpak.
-        panpak_core::owners::place_for(&store, &man, &package)?;
         println!("app: {} {} ({})", man.app.id, man.app.name, man.app.version);
         // Who stands behind the key is asked of the domain before anything else is shown or done: the answer leads the prompt.
         let domain = confirm_domain(&store, &man, key);
@@ -10681,12 +10728,13 @@ fn cmd_install(
         // What was known of this owner before the app was removed.
         let space = space
             .as_ref()
-            .context("the data of the app were not chosen")?;
+            .context("the data of the app was not chosen")?;
         let known = match panpak_core::owners::read(&store, space.name()) {
             panpak_core::owners::Found::Owner(o) if o.is_owner(&man) => Some(o),
             _ => None,
         };
-        let kept = panpak_core::owners::kept_for(&store, &man)?;
+        // With kept warnings that cannot be used the person was asked.
+        let kept = panpak_core::owners::kept_for(&store, &man).unwrap_or_default();
         panpak_core::trust::modify(&appdir, |st| {
             st.space = Some(space.name().to_string());
             st.roots = vec![key.trim().to_string()];

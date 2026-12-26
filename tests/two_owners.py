@@ -82,6 +82,9 @@ class Two(Lab):
         out = {}
         for space in others:
             for top in [*self.folders(space).values(), *self.files(space)]:
+                if top.parent.name == '.owners' and '@' in top.name and not top.exists():
+                    out[str(top)] = None   # the made-up space has none, and gets none
+                    continue
                 assert top.exists(), f'{top} is gone'
                 for p in [top, *(top.rglob('*') if top.is_dir() else [])]:
                     m = p.lstat()
@@ -128,7 +131,8 @@ def deletions(lab, key, others):
     me = lab.mine()
     assert me not in others and (me == ID) == (key == 'a'), me
     for space in others:
-        lab.plant(space, owner=space != ID)
+        # No file of the owner for a made-up space of this id: one that is not whole would stop every install (PANPAK-FORMAT.md 6.11). The second half has a real one.
+        lab.plant(space, owner=space.split('@')[0] != ID)
     before = lab.look(others)
     mine = lab.folders(me)
     mark = lab.files(me)[0]

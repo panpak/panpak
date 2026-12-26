@@ -26,8 +26,8 @@
   data that had stayed. The key is now kept beside the data, in `userdata/.owners`. `panpak install` gives the data only to a package of the same key, or of one that continues it, or after a yes at the terminal or
   `--use-existing-data`; otherwise nothing is installed (`PANPAK-E2013`). Apps that are installed already get the file by themselves: no data are read, copied or moved. A damaged file never opens
   the data to another app and never deletes anything; `doctor` says when it could not be written.
-  While a file that says whose the data are is damaged, a package file that has no data of its own starts without internet and says so. One of a newer Panpak keeps out every package that has none of its own until Panpak is updated;
-  `panpak data clear --unknown-owner` puts it aside, whole, after its question.
+  When what Panpak wrote down about an app id is damaged, cannot be read or is of a newer Panpak, a package file does not start by itself, and `panpak install` asks whether to start from scratch: one question for every reason, and
+  nothing that is there is touched.
 - **The warning of an author about unsafe versions stays after the app is removed**, also with `--purge-data`: such a version is not installed again. New command `panpak allow-unsafe-versions`, which says
   what it means, asks, and removes the warning as it is at that moment; a new warning, or a version that carries this one, brings it back.
 - **Protected mode is decided by the signed id and key of the app, not by how it is started**: the record of the store or the package file by its own path no longer run with the network. `panpak data
