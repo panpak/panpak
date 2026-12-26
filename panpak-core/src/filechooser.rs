@@ -14,13 +14,17 @@ pub const MAX_FILES: usize = 64;
 /// The largest call of the app that is passed to the actor (a frame carries it). LibreOffice with a filter for every format makes one of 18 KB; a long
 /// folder and a long current filter fit beside it.
 pub const MAX_CALL: usize = 32 * 1024;
+/// What the router hands to the actor in the place of a larger call: the log is the actor's, and so are the limit on the dialogs of a minute and the word to the person.
+pub const TOO_LARGE: &[u8] = b"the call of the app is too large";
 const MAX_TEXT: usize = 512;
 /// A path, with the NUL that ends it.
 const MAX_PATH: usize = 4096;
 /// The name of a file, without the NUL.
 const MAX_NAME: usize = 255;
-/// The entries of one list: the filters, the types of one filter, the choices. Krita has 95 types in one filter, LibreOffice 218 filters.
+/// The entries of one list: the filters, the types of one filter, the answers of one choice. Krita has 95 types in one filter, LibreOffice 218 filters.
 const MAX_LIST: usize = 1024;
+/// The choices: each is a control in the dialog of the desktop.
+const MAX_CHOICES: usize = 64;
 
 /// How the call is read, by the router and by the actor: a path over its limit is left out of the call, it does not make the call unreadable.
 pub fn limits() -> Limits {
@@ -182,7 +186,11 @@ pub fn parse_call_with(
     doc_prefix: &str,
     start: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Call> {
-    ensure!(raw.len() <= MAX_CALL, "the call is too large");
+    ensure!(
+        raw.len() <= MAX_CALL && raw != TOO_LARGE,
+        "the app sent more than {} KiB for one dialog",
+        MAX_CALL / 1024
+    );
     let m: Message = parse_message(raw, 0, &limits()).context("the call is not a D-Bus message")?;
     ensure!(
         m.kind == CALL && m.interface.as_deref() == Some(IFACE),
@@ -233,9 +241,14 @@ pub fn parse_call_with(
         if !methods.contains(&method) {
             continue;
         }
-        let why = match inner.signature() {
-            s if s == *sig => too_large(inner),
-            _ => Some(format!("not of the type {sig}")),
+        let why = match &**inner {
+            v if v.signature() != *sig => Some(format!("not of the type {sig}")),
+            // The names to save have their check below: a call with a bad one is refused.
+            _ if key == "files" => None,
+            Value::Array(_, c) if key == "choices" && c.len() > MAX_CHOICES => {
+                Some(format!("a list of more than {MAX_CHOICES}"))
+            }
+            v => too_large(v),
         };
         if let Some(why) = why {
             call.left_out.push(format!("{key} left out: {why}"));
@@ -296,6 +309,10 @@ pub fn parse_call_with(
             _ => {}
         }
         call.opts.push((key.clone(), (**inner).clone()));
+    }
+    // The current filter alone would show one kind of file, with no way to another.
+    if call.left_out.iter().any(|l| l.starts_with("filters ")) {
+        call.opts.retain(|(k, _)| k != "current_filter");
     }
     Ok(call)
 }
@@ -413,14 +430,13 @@ pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
     Value::Array("{sv}".into(), entries)
 }
 
-/// The answer with the addresses alone.
-pub fn only_files(dict: &Value) -> Value {
-    let is_uris = |e: &&Value| matches!(e, Value::Entry(k, _) if **k == Value::str("uris"));
+/// The answer without the filter that was in use.
+pub fn without_filter(dict: &Value) -> Value {
+    let keep = |e: &&Value| !matches!(e, Value::Entry(k, _) if **k == Value::str("current_filter"));
     match dict {
-        Value::Array(sig, entries) => Value::Array(
-            sig.clone(),
-            entries.iter().filter(is_uris).cloned().collect(),
-        ),
+        Value::Array(sig, entries) => {
+            Value::Array(sig.clone(), entries.iter().filter(keep).cloned().collect())
+        }
         other => other.clone(),
     }
 }
@@ -691,8 +707,8 @@ mod tests {
             assert!(is || c.left_out[0].starts_with(&format!("{key} left out: ")));
             is
         };
-        // A path: 63 to 65 bytes were the old limit, 4096 is the one of the system.
-        for n in [63, 64, 65, 300, MAX_PATH - 1, MAX_PATH, MAX_PATH + 1] {
+        // A path: 64 bytes was the old limit, 4096 is the one of the system.
+        for n in [63, 64, 65, 300, 4095, 4096, 4097] {
             for (method, key) in [
                 ("OpenFile", "current_folder"),
                 ("SaveFile", "current_folder"),
@@ -700,7 +716,7 @@ mod tests {
             ] {
                 assert_eq!(
                     kept(method, key, bytes(&long_path(n))),
-                    n <= MAX_PATH,
+                    n <= 4096,
                     "{key} {n}"
                 );
             }
@@ -713,8 +729,8 @@ mod tests {
             )
         };
         let filter = |name: &str, n| Value::Struct(vec![Value::str(name), types(n)]);
-        for n in [63, 64, 65, 95, 218, MAX_LIST - 1, MAX_LIST, MAX_LIST + 1] {
-            let is = n <= MAX_LIST;
+        for n in [63, 64, 65, 95, 218, 1023, 1024, 1025] {
+            let is = n <= 1024;
             assert_eq!(kept("OpenFile", "current_filter", filter("\u{e8}", n)), is);
             let one = Value::Array("(sa(us))".into(), vec![filter("\u{e8}", n)]);
             assert_eq!(kept("OpenFile", "filters", one), is, "{n} types");
@@ -722,24 +738,56 @@ mod tests {
             assert_eq!(kept("SaveFile", "filters", many), is, "{n} filters");
             let s = || Value::str("");
             let choice = Value::Struct(vec![s(), s(), Value::Array("(ss)".into(), vec![]), s()]);
-            let choices = Value::Array("(ssa(ss)s)".into(), vec![choice; n]);
-            // 32 bytes for the shortest choice: the call is too large before the list is.
-            if n < MAX_LIST - 1 {
-                assert!(kept("OpenFile", "choices", choices), "{n} choices");
-            } else {
-                assert!(
-                    parse_call(&raw("OpenFile", "", vec![entry("choices", choices)]), DOC).is_err()
-                );
-            }
+            let choices = Value::Array("(ssa(ss)s)".into(), vec![choice; n.min(218)]);
+            assert_eq!(kept("OpenFile", "choices", choices), n <= 64, "{n} choices");
         }
         // A text, and a value of another type.
-        for (n, is) in [(MAX_TEXT / 2, true), (MAX_TEXT / 2 + 1, false)] {
+        for (n, is) in [(255, true), (256, true), (257, false)] {
             assert_eq!(
                 kept("SaveFile", "current_name", Value::str(&"\u{e8}".repeat(n))),
                 is
             );
         }
         assert!(!kept("OpenFile", "filters", Value::Bool(true)));
+    }
+
+    #[test]
+    fn a_call_has_32_kib_and_filters_go_with_the_current_one() {
+        // An option that nobody knows fills the call to the byte.
+        let filled = |n: usize| {
+            let pad = |k: usize| {
+                raw(
+                    "OpenFile",
+                    "",
+                    vec![entry("pad", Value::str(&"x".repeat(k)))],
+                )
+            };
+            let raw = pad(n - pad(0).len());
+            assert_eq!(raw.len(), n);
+            raw
+        };
+        for n in [24 * 1024 + 1, 32 * 1024 - 1, 32 * 1024] {
+            assert!(parse_call(&filled(n), DOC).is_ok(), "{n}");
+        }
+        for raw in [&filled(32 * 1024 + 1)[..], TOO_LARGE] {
+            let e = parse_call(raw, DOC).unwrap_err().to_string();
+            assert_eq!(e, "the app sent more than 32 KiB for one dialog");
+        }
+        let types = |n| {
+            Value::Array(
+                "(us)".into(),
+                vec![Value::Struct(vec![Value::U32(0), Value::str("*")]); n],
+            )
+        };
+        let filter = |n| Value::Struct(vec![Value::str("All"), types(n)]);
+        for (n, left) in [(1024, 2), (1025, 0)] {
+            let opts = vec![
+                entry("current_filter", filter(1)),
+                entry("filters", Value::Array("(sa(us))".into(), vec![filter(n)])),
+            ];
+            let c = parse_call(&raw("OpenFile", "", opts), DOC).unwrap();
+            assert_eq!(c.opts.len(), left, "{:?}", c.left_out);
+        }
     }
 
     #[test]
@@ -757,9 +805,10 @@ mod tests {
             (63, true),
             (64, true),
             (65, true),
-            (MAX_NAME - 1, true),
-            (MAX_NAME, true),
-            (MAX_NAME + 1, false),
+            (254, true),
+            (255, true),
+            (256, false),
+            (5000, false),
         ] {
             let with_nul = [name(n), vec![0]].concat();
             let c = call(vec![bytes(&with_nul)]);
@@ -769,11 +818,7 @@ mod tests {
                 assert_eq!(c.opts.len(), 1, "the portal gets the names");
             }
         }
-        for (n, ok) in [
-            (MAX_FILES - 1, true),
-            (MAX_FILES, true),
-            (MAX_FILES + 1, false),
-        ] {
+        for (n, ok) in [(63, true), (64, true), (65, false), (1025, false)] {
             assert_eq!(call(vec![bytes(b"a\0"); n]).is_ok(), ok, "{n} files");
         }
     }
@@ -938,10 +983,16 @@ mod tests {
         // A dictionary with a key that is not on the list is refused.
         let evil = Value::Array("{sv}".into(), vec![entry("writable", Value::Bool(true))]);
         assert!(check_result_dict(&evil).is_none());
-        // The addresses alone, for an answer that does not fit a frame.
-        let short = only_files(&d);
-        assert_eq!(check_result_dict(&short).as_ref(), Some(&short));
-        assert_ne!(short, d);
+        // Without the filter, for an answer that does not fit a frame: the addresses and the choices stay.
+        let filter = Value::Struct(vec![Value::str("All"), Value::Array("(us)".into(), vec![])]);
+        let choices = Value::Array("(ss)".into(), vec![]);
+        let with = [
+            ("choices".into(), choices),
+            ("current_filter".into(), filter),
+        ];
+        let full = result_dict(&["file:///run/user/1000/doc/a/x".to_string()], &with);
+        assert_eq!(check_result_dict(&full).as_ref(), Some(&full));
+        assert_eq!(without_filter(&full), d);
         // The payload of a request.
         let p = request_payload(77, b"call");
         assert_eq!(parse_request_payload(&p), Some((77, &b"call"[..])));

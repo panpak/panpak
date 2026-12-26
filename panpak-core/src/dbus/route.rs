@@ -1848,11 +1848,7 @@ impl<F> Router<F> {
         }
         let full = parse_message(&msg.raw, msg.fds.len(), &crate::filechooser::limits());
         let token = match &full {
-            Ok(f)
-                if f.signature == "ssa{sv}"
-                    && msg.fds.is_empty()
-                    && msg.raw.len() <= crate::filechooser::MAX_CALL =>
-            {
+            Ok(f) if f.signature == "ssa{sv}" && msg.fds.is_empty() => {
                 let mut tok = None;
                 if let Value::Array(_, items) = &f.body[2] {
                     for it in items {
@@ -1870,23 +1866,22 @@ impl<F> Router<F> {
                 tok
             }
             _ => {
-                let max = crate::filechooser::MAX_CALL;
-                let why = if msg.raw.len() > max {
-                    format!(
-                        "the call of the file dialog is larger than {} KiB",
-                        max / 1024
-                    )
-                } else {
-                    "the file chooser takes (parent_window, title, options)".into()
-                };
-                outs.push(Out::Log(format!("file dialog refused: {why}")));
-                if let Some(raw) =
-                    self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", &why)
-                {
+                if let Some(raw) = self.error_msg(
+                    c,
+                    m,
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    "the file chooser takes (parent_window, title, options)",
+                ) {
                     outs.push(app(c, raw));
                 }
                 return;
             }
+        };
+        // A call that is too large is a dialog that ends at once, as one that was closed: an error in the place of the handle has crashed apps.
+        let call = if msg.raw.len() > crate::filechooser::MAX_CALL {
+            crate::filechooser::TOO_LARGE.to_vec()
+        } else {
+            msg.raw.clone()
         };
         let unique = self.unique(c);
         let token_s = token
@@ -1923,7 +1918,7 @@ impl<F> Router<F> {
             // A second dialog while one is open waits for the first to end (the app sees one request that takes a while, as with the real portal). One may wait; a third is
             // ended at once, as a dialog that was cancelled (see `choose_done`).
             if let Some(cl) = self.clients.get_mut(&c).filter(|x| x.queued.is_none()) {
-                cl.queued = Some((handle, msg.raw.clone()));
+                cl.queued = Some((handle, call));
                 outs.push(Out::Log(
                     "a second file dialog while one is open: it waits".into(),
                 ));
@@ -1951,7 +1946,7 @@ impl<F> Router<F> {
         outs.push(Out::Choose {
             client: c,
             token: t,
-            call: msg.raw.clone(),
+            call,
         });
     }
 
@@ -3869,6 +3864,36 @@ mod tests {
         };
         let parsed = crate::filechooser::parse_call(&sent, "/run/user/1000/doc/").unwrap();
         assert_eq!(parsed.parent, "wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~");
+    }
+
+    /// The largest call goes to the actor as it is; one byte more, and the actor gets the word for it, with the handle given to the app as for any dialog.
+    #[test]
+    fn a_call_that_is_too_large_is_told_to_the_actor() {
+        use crate::filechooser::{MAX_CALL, TOO_LARGE};
+        for (n, large) in [
+            (MAX_CALL - 1, false),
+            (MAX_CALL, false),
+            (MAX_CALL + 1, true),
+        ] {
+            let mut r = R::new(config());
+            let c = connect(&mut r, 5);
+            let filled = |k: usize| {
+                let pad = Value::Entry(
+                    Box::new(Value::str("pad")),
+                    Box::new(Value::variant(Value::str(&"x".repeat(k)))),
+                );
+                let opts = Value::Array("{sv}".into(), vec![pad]);
+                let body = vec![Value::str(""), Value::str("Open"), opts];
+                let iface = crate::filechooser::IFACE;
+                call(40, PORTAL, PORTAL_PATH, iface, "OpenFile", "ssa{sv}", body)
+            };
+            let raw = filled(n - filled(0).len());
+            assert_eq!(raw.len(), n);
+            let outs = r.from_app(c, msg(raw.clone()));
+            assert!(matches!(apps(&outs, c)[0].body[0], Value::Path(_)));
+            let (_, got) = choose_of(outs).unwrap();
+            assert!(got == if large { TOO_LARGE.to_vec() } else { raw }, "{n}");
+        }
     }
 
     fn choose_of(outs: Vec<Out<()>>) -> Option<(u64, Vec<u8>)> {

@@ -291,23 +291,23 @@ pub fn answer_ended(writer: &Writer, payload: &[u8], why: &str) {
 }
 
 fn write_answer(writer: &Writer, token: u32, code: u32, dict: Option<&Value>) {
-    // The files that were chosen come before the filter that was in use, when both do not fit.
-    let files = dict.map(filechooser::only_files);
-    let mut fits = [dict, files.as_ref()]
-        .into_iter()
-        .map(|d| frames::encode_chooser_response(&filechooser::response_text(token, code, d)));
-    let Some(frame) = fits.find_map(Result::ok) else {
-        // Too large to carry: the app is told that the dialog ended.
-        if let Ok(f) = frames::encode_chooser_response(&filechooser::response_text(token, 2, None))
-        {
-            if let Ok(mut w) = writer.lock() {
-                let _ = w.write_all(&f);
-            }
-        }
-        return;
+    let frame = |code, dict: Option<&Value>| {
+        frames::encode_chooser_response(&filechooser::response_text(token, code, dict)).ok()
     };
-    if let Ok(mut w) = writer.lock() {
-        let _ = w.write_all(&frame);
+    let mut out = frame(code, dict);
+    if out.is_none() {
+        // The files that were chosen come before the filter that was in use. The choices of the person stay: without them the app would take its own.
+        out = frame(code, dict.map(filechooser::without_filter).as_ref());
+        let what = match out {
+            Some(_) => "the filter in use is left out",
+            None => "the app is told that the dialog ended",
+        };
+        eprintln!("panpak: file dialog: the answer is too long: {what}");
+    }
+    if let Some(f) = out.or_else(|| frame(2, None)) {
+        if let Ok(mut w) = writer.lock() {
+            let _ = w.write_all(&f);
+        }
     }
 }
 
@@ -537,6 +537,38 @@ mod tests {
             ["multiple", "accept_label"],
             "unknown keys, a host folder and a key for another method are dropped"
         );
+    }
+
+    /// The files and the choices of the person before the filter that was in use; a success never lacks a choice that was made.
+    #[test]
+    fn an_answer_that_is_too_long_goes_without_the_filter_or_ends() {
+        let types = vec![Value::Struct(vec![Value::U32(0), Value::str("*.kra")]); 100];
+        let filter = Value::Struct(vec![Value::str("All"), Value::Array("(us)".into(), types)]);
+        let choice = Value::Struct(vec![Value::str("encoding"), Value::str("utf-8")]);
+        let choices = Value::Array("(ss)".into(), vec![choice]);
+        let answer = move |len: usize, filter_too: bool| {
+            let uris: Vec<_> = (0..64)
+                .map(|i| format!("file:///run/user/1000/doc/{i:02}/{}", "n".repeat(len)))
+                .collect();
+            let mut more = vec![("choices".to_string(), choices.clone())];
+            if filter_too {
+                more.push(("current_filter".into(), filter.clone()));
+            }
+            filechooser::result_dict(&uris, &more)
+        };
+        let raw = call_bytes("OpenFile", vec![]);
+        // Everything fits; the filter does not; the files do not.
+        for (len, code, filter_too) in [(200, 0, true), (410, 0, false), (800, 2, false)] {
+            let (full, less) = (answer(len, true), answer(len, false));
+            let actor = Actor::with_runner(ctx(), move |_, _| Outcome::Done(full.clone()));
+            let got = ask(&actor, 7, &raw);
+            let want = match (code, filter_too) {
+                (0, true) => Some(answer(len, true)),
+                (0, false) => Some(less),
+                _ => None,
+            };
+            assert!(got == (7, code, want), "{len}: code {}", got.1);
+        }
     }
 
     #[test]

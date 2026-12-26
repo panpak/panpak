@@ -101,11 +101,13 @@ file is chosen. The user does, in a window of the desktop. The chain:
    reads the requests of the router: a mount that does not answer holds that dialog, and no other dialog of the copy starts until it ends; it never
    holds the opening of addresses.
    *Limits, by kind of value:* a path 4096 bytes with its NUL; the name of a file to save (`files`) 255 bytes, and at most 64 of them; a text 512 bytes; a
-   list (the filters, the types of one filter, the choices) 1024 entries; the whole call 32 KiB. Measured on 2026-12-26 with the original programs: Krita 95
+   list (the filters, the types of one filter, the answers of one choice) 1024 entries, the choices 64; the whole call 32 KiB. Measured on 2026-12-26 on the bus of a GNOME desktop with the Flatpaks of Flathub (Krita with the dialog of the desktop turned on, as on KDE): Krita 95
    types in one filter, Okular 74, Gwenview 61 filters, the largest call 4.4 KB; LibreOffice, counted in its registry, 218 filters, 184 types in one, a call of
-   18 KB. An option over its limit, or of another type, is left out, the dialog opens without it, and a line in the log says which and why
+   18 KB. An option over its limit, or of another type, is left out (`current_filter` goes with `filters`), the dialog opens without it, and a line in the log says which and why
    (`panpak: file dialog: filters left out: a list of more than 1024`). A call that is too large, a name in `files` that is not a file name, and more than 64 names
-   are refused, with a line. An answer that does not fit its frame goes without the filter that was in use.
+   are refused, with a line in the log and a notification; the app is told that the dialog was cancelled. For a call that is too large the router sends the actor a
+   word in its place, so that the log and the limit on the dialogs of a minute are the same as for any other. An answer that does not fit its frame goes without the filter
+   that was in use, and when that is not enough the app is told "cancelled": never a success without a choice that the person made. A line says which.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
 4. Each chosen path is opened by the actor (section 4) and shared; the actor builds the list of document paths itself.
