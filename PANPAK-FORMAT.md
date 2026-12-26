@@ -2636,7 +2636,7 @@ here, so that they can go together with `convert`:
 - **An interpreter in a folder that the app writes.** A program whose interpreter is an absolute path in `/tmp`, `/var/tmp`, `/dev/shm` or a
   home (`/home`, `/var/home`, `/root`), made of plain names, gets the entry `loader` of the farm as above, written in place and padded with
   NUL bytes, and `convert` names the old path. Its start script writes a loader there at each start (appimage-builder: bauh 0.10.7's
-  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view does not start a program that the app wrote. An
+  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view does not start directly a program that the app wrote. An
   interpreter of the system (`/lib64/ld-linux-x86-64.so.2` and the others) stays as it is.
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
