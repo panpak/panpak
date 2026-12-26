@@ -462,6 +462,10 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Running {
     On,
+    /// Some pages have the whole sandbox of the app, or all have a part of it (a filter and no namespace: Firefox without its namespaces).
+    Partly,
+    /// Pages without a sandbox, and no switch of the app that says so: also where Panpak started the app without it, because the system does not let it come on.
+    NotOn,
     OffByApp,
     /// Started with "Start without protection": the stub put `mark` in the environment of the app.
     OffByYou,
@@ -469,14 +473,68 @@ pub enum Running {
     Unknown,
 }
 
+/// The mark that the stub puts in the environment of the view when it starts an app without its own sandbox: the person chose so, or the system does not let it come on.
+pub const MARK: &str = "PANPAK_OWN_SANDBOX";
+pub const MARK_BY_YOU: &str = "off-by-you";
+pub const MARK_NOT_HERE: &str = "not-here";
+/// The same as `MARK_NOT_HERE`, when only the inner stub finds it: the name of the process that stays above the app (at most 15 characters). An app below it cannot change it.
+pub const NAME_NOT_HERE: &str = "panpak-not-here";
+
+/// What the pages of a running app have, for `inspect`. `main` is the first process of the view, which has what every process of the app has. A page is a process of the
+/// profile, or a content process of Firefox (`-contentproc`, with its kind `tab` as the last argument).
+fn pages_of(profile: &Profile, main: i32, procs: &[Proc]) -> Running {
+    let Some(m) = procs.iter().find(|p| p.pid == main) else {
+        return Running::Unknown;
+    };
+    let has = |p: &Proc, a: &str| p.args.iter().any(|x| x == a);
+    let page = |p: &&Proc| {
+        has(p, profile.pages.page)
+            || has(p, "-contentproc") && p.args.last().is_some_and(|a| a == "tab")
+    };
+    let below = || procs.iter().filter(|p| p.pid != main);
+    let (deeper, filtered) = (
+        |p: &Proc| p.depth > m.depth,
+        |p: &Proc| p.filters > m.filters,
+    );
+    let pages: Vec<&Proc> = below().filter(page).collect();
+    let whole = pages.iter().filter(|p| deeper(p) && filtered(p)).count();
+    if whole > 0 && whole == pages.len() {
+        return Running::On;
+    }
+    if pages.iter().any(|p| deeper(p) || filtered(p)) {
+        return Running::Partly;
+    }
+    // The switch: in the main process unless its arguments may hold the person's, or in a process that the engine started.
+    let off = |p: &Proc| p.args.iter().any(|x| is_switch(x, profile.pages.off));
+    let engine = |p: &Proc| p.args.iter().any(|a| a.starts_with("--type="));
+    if !m.rewritten && off(m) || below().any(|p| engine(p) && off(p)) {
+        Running::OffByApp
+    } else if pages.is_empty() {
+        Running::Unknown
+    } else {
+        Running::NotOn
+    }
+}
+
+/// What the stub itself says of a copy that it started without the sandbox of the app: by the environment of the view, or by the name of the process above the app.
+fn marked(vars: &[&[u8]], stat: &str) -> Option<Running> {
+    let has = |v: &str| vars.contains(&format!("{MARK}={v}").as_bytes());
+    if has(MARK_BY_YOU) {
+        Some(Running::OffByYou)
+    } else if has(MARK_NOT_HERE) || stat.contains(&format!("({NAME_NOT_HERE})")) {
+        Some(Running::NotOn)
+    } else {
+        None
+    }
+}
+
 /// The states of the running copies of the app `id` with the profile `profile`: one per copy. Each main process is found by the place of `main_of`
 /// (process 2 of its view, child of the init, with a filter more than it) and by the environment that the stub gives the view (`PANPAK_APP_ID`, and
 /// `mark` after "Start without protection"), read in the init: bwrap keeps the area of its environment as it was given, while Chromium rewrites
 /// the area of its own for its process title (measured on 2026-12-14). Its view is read below the init. This is for `inspect` only.
 /// Empty when no copy is open (or none can be read). Nothing is saved: the state is read each time.
-pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> {
+pub fn running(profile: &Profile, id: &str) -> Vec<Running> {
     let want = format!("PANPAK_APP_ID={id}");
-    let marked = format!("{}={}", mark.0, mark.1);
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return Vec::new();
     };
@@ -499,10 +557,10 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
         else {
             continue;
         };
-        let Some(ppid) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|s| ppid_of(&s))
-        else {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            continue;
+        };
+        let Some(ppid) = ppid_of(&stat) else {
             continue;
         };
         // The same rule as `main_of`: process 2 of a view, child of its init, with a filter more than it.
@@ -520,16 +578,12 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
         if !vars.contains(&want.as_bytes()) {
             continue;
         }
-        if vars.contains(&marked.as_bytes()) {
-            out.push(Running::OffByYou);
+        if let Some(r) = marked(&vars, &stat) {
+            out.push(r);
             continue;
         }
         let main: i32 = pid.parse().unwrap_or(0);
-        out.push(match read_tree(ppid).map(|t| judge(profile, main, &t)) {
-            Ok(Verdict::On) => Running::On,
-            Ok(Verdict::OffByApp) => Running::OffByApp,
-            _ => Running::Unknown,
-        });
+        out.push(read_tree(ppid).map_or(Running::Unknown, |t| pages_of(profile, main, &t)));
     }
     out
 }
@@ -537,6 +591,18 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_stub_says_of_a_copy_comes_before_its_pages() {
+        let env = |v: &str| format!("{MARK}={v}").into_bytes();
+        let (you, here) = (env(MARK_BY_YOU), env(MARK_NOT_HERE));
+        let id: &[u8] = b"PANPAK_APP_ID=org.example.a";
+        assert_eq!(marked(&[id, &you], "2 (app) S 1"), Some(Running::OffByYou));
+        assert_eq!(marked(&[id, &here], "2 (app) S 1"), Some(Running::NotOn));
+        let named = format!("2 ({NAME_NOT_HERE}) S 1");
+        assert_eq!(marked(&[id], &named), Some(Running::NotOn));
+        assert_eq!(marked(&[id], "2 (app) S 1"), None);
+    }
 
     const ALL_NAMESPACES: u32 = libc::CLONE_NEWNS as u32
         | libc::CLONE_NEWCGROUP as u32
@@ -934,7 +1000,6 @@ mod tests {
     fn the_running_copies_are_found_by_their_place_in_the_view() {
         use std::os::unix::process::CommandExt;
         let id = format!("org.panpak.test-running-{}", std::process::id());
-        let mark = ("PANPAK_OWN_SANDBOX", "off-by-you");
         // A filtered process with the environment of the app, outside a view: not a copy (it is not process 2 of a view).
         let prog = crate::seccomp::build_for(false, true, None).unwrap();
         let mut outside = std::process::Command::new("sleep");
@@ -946,7 +1011,7 @@ mod tests {
             });
         }
         let mut outside = outside.spawn().unwrap();
-        let alone = running(&CHROMIUM, &id, mark);
+        let alone = running(&CHROMIUM, &id);
         let on = start_in_view(&id, false, false);
         let off = start_in_view(&id, true, false);
         // The id only in the environment of the app (as when the init does not have it): not a copy. Chromium rewrites the area of its own
@@ -957,7 +1022,7 @@ mod tests {
             // The view takes a moment to start the app.
             // Up to 10 s: a loaded machine takes a while to start the test binary in the view.
             for _ in 0..500 {
-                found = running(&CHROMIUM, &id, mark);
+                found = running(&CHROMIUM, &id);
                 if found.len() == 2 {
                     break;
                 }
@@ -965,7 +1030,7 @@ mod tests {
             }
             // The copy with the id only in the app may start after the other two: read again once it has had the time to.
             std::thread::sleep(std::time::Duration::from_millis(500));
-            found = running(&CHROMIUM, &id, mark);
+            found = running(&CHROMIUM, &id);
         }
         let _ = outside.kill();
         let _ = outside.wait();
@@ -981,7 +1046,45 @@ mod tests {
         found.sort_by_key(|r| *r as u8);
         // No page process: the state is not on, and has no line; the copy started without protection has its mark.
         assert_eq!(found, [Running::OffByYou, Running::Unknown]);
-        assert_eq!(running(&CHROMIUM, "org.panpak.no-such-app", mark), []);
+        assert_eq!(running(&CHROMIUM, "org.panpak.no-such-app"), []);
+    }
+
+    #[test]
+    fn the_pages_of_a_running_app_have_all_of_their_sandbox_a_part_or_none() {
+        let p = |pid, depth, filters, args: &str| Proc {
+            pid,
+            ppid: 1,
+            depth,
+            ns_pid: pid,
+            filters,
+            args: args.split(' ').map(String::from).collect(),
+            rewritten: false,
+        };
+        let main = |args: &str| p(2, 2, 1, args);
+        let whole = || p(5, 4, 2, "app --type=renderer");
+        let bare = || p(6, 2, 1, "app --type=renderer");
+        let told = || p(7, 2, 1, "app --type=zygote --no-sandbox");
+        let tab = |filters| p(8, 2, filters, "zen -contentproc {1} tab");
+        for (procs, want) in [
+            (vec![main("app"), whole()], Running::On),
+            (vec![main("app"), whole(), bare()], Running::Partly),
+            (vec![main("app"), whole(), bare(), told()], Running::Partly),
+            (vec![main("app"), bare()], Running::NotOn),
+            (vec![main("app"), bare(), told()], Running::OffByApp),
+            (vec![main("app --no-sandbox"), bare()], Running::OffByApp),
+            (vec![main("app"), told()], Running::OffByApp),
+            (vec![main("app")], Running::Unknown),
+            // Firefox without its namespaces: a filter of its own in each page.
+            (vec![main("zen"), tab(2), tab(2)], Running::Partly),
+            (vec![main("zen"), tab(1)], Running::NotOn),
+            (
+                vec![main("zen"), p(9, 2, 1, "zen -contentproc {1} rdd")],
+                Running::Unknown,
+            ),
+        ] {
+            assert_eq!(pages_of(&CHROMIUM, 2, &procs), want, "{procs:?}");
+        }
+        assert_eq!(pages_of(&CHROMIUM, 3, &[main("app")]), Running::Unknown);
     }
 
     #[test]

@@ -2467,10 +2467,15 @@ fn cmd_start_failed(app_id: &str, cause: StartCause) -> Result<()> {
         .chars()
         .filter(|c| !c.is_control())
         .collect();
-    let title = fill(&tr(m::NOT_STARTED_TITLE), &[("name", name)]);
+    let title = fill(&tr(m::NOT_STARTED_TITLE), &[("name", name.clone())]);
+    let mut with_button = String::new();
     // The button opens the log of the start that failed; a start that Panpak stopped before the app ran has no log of its own (an old one would mislead), so no button.
     let blocked = matches!(cause, StartCause::Blocked(_));
     let text = match cause {
+        StartCause::Reason(panpak_core::starts::Reason::Exit(_)) => {
+            with_button = tr(m::NOT_STARTED_WHERE).into_owned();
+            fill(&tr(m::NOT_STARTED_CLOSED), &[("name", name)])
+        }
         StartCause::Reason(r) => panpak_core::starts::reason_text(r),
         // The error text of Panpak (the first line), without the paths of the person's folders and without control characters, at most 200 characters.
         StartCause::Blocked(t) => blocked_text(&t, &hidden_folders()),
@@ -2482,6 +2487,7 @@ fn cmd_start_failed(app_id: &str, cause: StartCause) -> Result<()> {
     if crate::dialog::notice(
         &title,
         &text,
+        &with_button,
         held.is_some().then_some(button.as_ref()),
         NOT_STARTED_WAIT,
     ) {
@@ -5816,7 +5822,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let exec_names_apprun = dexec
         .as_deref()
         .is_some_and(|e| Path::new(e).file_name().is_some_and(|n| n == "AppRun"));
-    let starts_apprun = entry_ov.is_none();
+    // `--entry AppRun` says the same start by hand.
+    let starts_apprun = entry_ov.is_none_or(|e| e == "AppRun");
     if starts_apprun && !exec_names_apprun {
         dexec_args.clear();
     }
@@ -5882,6 +5889,19 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         if let Some(why) = indispensable_dropped_link(&tree, &dropped_links, &entry)? {
             anyhow::bail!("{why}");
         }
+    }
+    if let Some((link, script)) = dexec
+        .as_deref()
+        .filter(|_| entry_ov.is_none())
+        .and_then(|command| link_past_start_script(&tree_fs, command))
+    {
+        use std::os::unix::ffi::OsStrExt;
+        tw.replace_link(&link, &script)?;
+        println!(
+            "convert: NOTE: {} led to {}.bin, past the start script beside it, which starts the app again when it asks for it: now it leads to the script (if the app does not open, convert it again with --entry AppRun, which leaves the link as it is)",
+            printable(link.as_os_str().as_bytes()),
+            printable(script.as_os_str().as_bytes())
+        );
     }
     for (path, file) in appends {
         append_to_tree_file(&mut tw, &tree, path, file)?;
@@ -6460,6 +6480,45 @@ fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
     } else {
         format!("start: {runs}, not the AppImage's AppRun (set with --entry, or picked from the desktop file by an older convert)")
     }
+}
+
+/// The command of `Exec=`, when it is a link of `usr/bin` to a program `<dir>/<name>.bin` and `<dir>/<name>`, beside it, is an executable regular file that
+/// starts with `#!`: the link, and its text without `.bin`. The authors of such an app start it with the script. LibreOffice's runs `oosplash`, which starts
+/// `soffice.bin` again when it ends with status 81 or 79; the binary by itself ends, with no window, at the first start with a new profile (PANPAK-FORMAT.md §7.9).
+fn link_past_start_script(
+    tree: &panpak_core::treefs::Tree,
+    command: &str,
+) -> Option<(PathBuf, PathBuf)> {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    if command.is_empty() || command.contains('/') {
+        return None;
+    }
+    // A folder that is a link itself (`usr -> .`) is left as it is: nothing is written through a link.
+    let bin = Path::new("usr/bin");
+    let link = bin.join(command);
+    if tree.real_path(bin).ok()? != bin || !tree.symlink_metadata(&link).ok()?.is_symlink() {
+        return None;
+    }
+    let text = tree
+        .read_link(&link)
+        .ok()?
+        .to_str()?
+        .strip_suffix(".bin")?
+        .to_string();
+    let program = tree.real_path(&link).ok()?;
+    let script = PathBuf::from(program.to_str()?.strip_suffix(".bin")?);
+    let there = tree.real_path(&bin.join(&text)).ok()?;
+    let md = tree.symlink_metadata(&script).ok()?;
+    if there != script || !md.is_file() || md.permissions().mode() & 0o111 == 0 {
+        return None;
+    }
+    let mut head = [0u8; 2];
+    tree.open_regular(&script)
+        .ok()?
+        .read_exact(&mut head)
+        .ok()?;
+    (head == *b"#!").then(|| (link, PathBuf::from(text)))
 }
 
 /// `bin/.panpak-run` for the AppRun, and for an entry given with `--entry` that is not an ELF program: `APPDIR` is the root of the tree, and nothing
@@ -7515,26 +7574,31 @@ fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
 }
 
 /// The window of an app whose own sandbox did not come on (PANPAK-FORMAT.md §9.10): "Cancel" and "Start without protection". True only when the second button
-/// was pressed: a closed window, an ignored or expired notification and a tool that fails are "Cancel", the default.
-fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
+/// was pressed: a closed window, an ignored or expired notification and a tool that fails are "Cancel", the default. The status for the stub: 0 for "Start without
+/// protection", 1 for "Cancel", 2 when nothing could be shown.
+fn cmd_own_sandbox_ask(app_id: &str) -> Result<i32> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
     panpak_core::validate_app_id(app_id)?;
     let store = store_dir()?;
     let Some(man) = installed_manifest(&store.join("apps").join(app_id)) else {
-        return Ok(false);
+        return Ok(2);
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let text = fill(&tr(m::OWN_SANDBOX_NOT_ACTIVE), &[("name", name.clone())]);
-    Ok(matches!(
-        crate::dialog::ask_choice(
+    use crate::dialog::Choice;
+    Ok(
+        match crate::dialog::ask_choice(
             &name,
             &text,
             &tr(m::REMOVE_CANCEL_LABEL),
-            &tr(m::OWN_SANDBOX_START_WITHOUT)
-        ),
-        crate::dialog::Choice::Second
-    ))
+            &tr(m::OWN_SANDBOX_START_WITHOUT),
+        ) {
+            Choice::Second => 0,
+            Choice::First | Choice::Nothing => 1,
+            Choice::NotShown => 2,
+        },
+    )
 }
 
 /// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Allow" (the first button) and "Start
@@ -7583,7 +7647,7 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
     );
     match choice {
         crate::dialog::Choice::Second => return Ok(3),
-        crate::dialog::Choice::Nothing => return Ok(4),
+        crate::dialog::Choice::Nothing | crate::dialog::Choice::NotShown => return Ok(4),
         crate::dialog::Choice::First => {}
     }
     if let Err(e) = helper_install::run(helper) {
@@ -7642,7 +7706,7 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     ) {
         crate::dialog::Choice::First => true,
         crate::dialog::Choice::Second => false,
-        crate::dialog::Choice::Nothing => return Ok(()),
+        crate::dialog::Choice::Nothing | crate::dialog::Choice::NotShown => return Ok(()),
     };
     let done = dsk::set_menu_hidden(&appdir, hide).and_then(|_| restore_menu_entry(app_id));
     // The body of a notification can be read as markup by the desktop and the name is chosen by the author: the characters of markup are written as entities.
@@ -8830,21 +8894,37 @@ fn own_sandbox_probe_in_view() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// The mark that the stub puts in the environment of an app started with "Start without protection" (`OWN_SANDBOX_MARK` of the stub).
-const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
-
 /// The lines of `inspect` for the states of the running copies: one line (and its detail) for each state found, in a fixed order; with no copy open, the
-/// line that says so.
-fn own_sandbox_lines(states: &[panpak_core::inner_sandbox::Running]) -> Vec<String> {
+/// line that says so. `no_permission`: the app has the permission `inner_sandbox` and this system does not let it use it.
+fn own_sandbox_lines(
+    states: &[panpak_core::inner_sandbox::Running],
+    no_permission: bool,
+) -> Vec<String> {
     use panpak_core::i18n::tr;
     use panpak_core::inner_sandbox::Running;
     use panpak_core::messages as m;
+    if no_permission && states.iter().all(|s| *s == Running::NotOn) {
+        return vec![
+            tr(m::OWN_SANDBOX_NO_PERMISSION).into_owned(),
+            format!("  {}", tr(m::OWN_SANDBOX_NO_PERMISSION_DETAIL)),
+        ];
+    }
     if states.is_empty() {
         return vec![tr(m::OWN_SANDBOX_CLOSED).into_owned()];
     }
     let mut out = Vec::new();
     for (state, line, detail) in [
         (Running::On, m::OWN_SANDBOX_ON, None),
+        (
+            Running::Partly,
+            m::OWN_SANDBOX_PARTLY,
+            Some(m::OWN_SANDBOX_PARTLY_DETAIL),
+        ),
+        (
+            Running::NotOn,
+            m::OWN_SANDBOX_NOT_ON,
+            Some(m::OWN_SANDBOX_NOT_ON_DETAIL),
+        ),
         (
             Running::OffByApp,
             m::OWN_SANDBOX_OFF_BY_APP,
@@ -9037,14 +9117,31 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             )
         );
     }
-    // An app with its own sandbox: the state of the running copies (PANPAK-FORMAT.md §9.10), read now and never saved.
-    if let Some(profile) = panpak_core::inner_sandbox::of(&man) {
-        for line in own_sandbox_lines(&panpak_core::inner_sandbox::running(
-            profile,
-            &man.app.id,
-            OWN_SANDBOX_MARK,
-        )) {
+    // An app that shows web pages: the state of the running copies (PANPAK-FORMAT.md §9.10), read now and never saved. An app without the permission has a line only
+    // when one of its processes shows pages.
+    let own = panpak_core::inner_sandbox::of(&man);
+    let states = panpak_core::inner_sandbox::running(
+        own.unwrap_or(&panpak_core::inner_sandbox::CHROMIUM),
+        &man.app.id,
+    );
+    if own.is_some() || !states.is_empty() {
+        let no_permission = own.is_some()
+            && panpak_core::userns_restricted()
+            && panpak_core::helper_state() != panpak_core::HelperState::Usable;
+        for line in own_sandbox_lines(&states, no_permission) {
             println!("{line}");
+        }
+    }
+    if !is_file {
+        let tree = store_dir()?
+            .join("trees")
+            .join(panpak_core::hex(&opened.footer.root));
+        let (chunks, entries) = panpak_core::parse_index(&opened.raw_index)?;
+        if webengine::would_have_it_now(&man, (&chunks, &entries), &tree) {
+            println!(
+                "{}",
+                panpak_core::i18n::tr(panpak_core::messages::OWN_SANDBOX_CONVERTED_BEFORE)
+            );
         }
     }
     if let Some(d) = man.trust.as_ref().and_then(|t| t.domain.as_deref()) {
@@ -12713,8 +12810,8 @@ fn real_main() -> Result<()> {
         }
         // Run by the stub (never by a person) when the sandbox of an app with `inner_sandbox` did not come on: the window of PANPAK-FORMAT.md §9.10.
         Some("own-sandbox-ask") => {
-            let start_without = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;
-            std::process::exit(if start_without { 0 } else { 1 })
+            let answer = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;
+            std::process::exit(answer)
         }
         // Run by the stub (never by a person) before the start of an app with `inner_sandbox` where the sandbox helper is not usable: the variant of the
         // dialog of the system permission (PANPAK-FORMAT.md §9.10). The status is the answer for the stub (`OwnSandboxAnswer`).
@@ -13037,11 +13134,39 @@ mod tests {
     #[test]
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;
-        let lines = |s: &[Running]| own_sandbox_lines(s);
+        let lines = |s: &[Running]| own_sandbox_lines(s, false);
         let en = |m: &'static str| panpak_core::i18n::tr(m).into_owned();
         use panpak_core::messages as m;
         assert_eq!(lines(&[]), [en(m::OWN_SANDBOX_CLOSED)], "no copy open");
+        // Without the permission of the system it cannot be on, open or closed; what a running copy says otherwise comes first.
+        for s in [&[][..], &[Running::NotOn]] {
+            assert_eq!(
+                own_sandbox_lines(s, true),
+                [
+                    en(m::OWN_SANDBOX_NO_PERMISSION),
+                    format!("  {}", en(m::OWN_SANDBOX_NO_PERMISSION_DETAIL))
+                ]
+            );
+        }
+        assert_eq!(
+            own_sandbox_lines(&[Running::On], true),
+            lines(&[Running::On])
+        );
         assert_eq!(lines(&[Running::On]), [en(m::OWN_SANDBOX_ON)]);
+        for (s, line, detail) in [
+            (
+                Running::Partly,
+                m::OWN_SANDBOX_PARTLY,
+                m::OWN_SANDBOX_PARTLY_DETAIL,
+            ),
+            (
+                Running::NotOn,
+                m::OWN_SANDBOX_NOT_ON,
+                m::OWN_SANDBOX_NOT_ON_DETAIL,
+            ),
+        ] {
+            assert_eq!(lines(&[s]), [en(line), format!("  {}", en(detail))]);
+        }
         assert_eq!(
             lines(&[Running::On, Running::On]),
             [en(m::OWN_SANDBOX_ON)],
@@ -13308,6 +13433,65 @@ mod tests {
             converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_command_that_leads_past_its_start_script_leads_to_the_script() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("panpak-pastscript-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("usr/bin")).unwrap();
+        std::fs::create_dir_all(dir.join("opt/p")).unwrap();
+        let put = |name: &str, data: &[u8], mode: u32| {
+            let f = dir.join("opt/p").join(name);
+            std::fs::write(&f, data).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        for (name, data, mode) in [
+            ("office", &b"#!/bin/sh\n"[..], 0o755),
+            ("elf", b"\x7fELF", 0o755),
+            ("notexec", b"#!/bin/sh\n", 0o644),
+        ] {
+            put(name, data, mode);
+        }
+        symlink("office", dir.join("opt/p/linked")).unwrap();
+        for name in ["office", "elf", "notexec", "linked", "alone"] {
+            put(&format!("{name}.bin"), b"\x7fELF", 0o755);
+            symlink(
+                format!("../../opt/p/{name}.bin"),
+                dir.join("usr/bin").join(name),
+            )
+            .unwrap();
+        }
+        std::fs::write(dir.join("usr/bin/file"), b"#!/bin/sh\n").unwrap();
+        let tree = panpak_core::treefs::Tree::open(&dir).unwrap();
+        let (link, script) = super::link_past_start_script(&tree, "office").unwrap();
+        assert_eq!(link, Path::new("usr/bin/office"));
+        assert_eq!(script, Path::new("../../opt/p/office"));
+        for other in [
+            "elf",
+            "notexec",
+            "linked",
+            "alone",
+            "file",
+            "none",
+            "",
+            "../bin/office",
+        ] {
+            assert!(
+                super::link_past_start_script(&tree, other).is_none(),
+                "{other}"
+            );
+        }
+        // The link beside the program would lead to itself, and a folder that is a link is left alone.
+        std::fs::write(dir.join("usr/bin/self.bin"), b"\x7fELF").unwrap();
+        symlink("self.bin", dir.join("usr/bin/self")).unwrap();
+        assert!(super::link_past_start_script(&tree, "self").is_none());
+        std::fs::rename(dir.join("usr/bin"), dir.join("usr/programs")).unwrap();
+        symlink("programs", dir.join("usr/bin")).unwrap();
+        assert!(tree.real_path(Path::new("usr/bin/office")).is_ok());
+        assert!(super::link_past_start_script(&tree, "office").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

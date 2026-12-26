@@ -1,0 +1,53 @@
+{"series": "files on disk", "side": "main", "round": 1, "start": 1, "first": true, "main_window_s": 141.12}
+{"series": "files on disk", "side": "this change", "round": 1, "start": 1, "first": true, "main_window_s": 136.53}
+{"series": "files on disk", "side": "main", "round": 1, "start": 2, "first": false, "main_window_s": 5.48}
+{"series": "files on disk", "side": "this change", "round": 1, "start": 2, "first": false, "main_window_s": 5.22}
+{"series": "files on disk", "side": "main", "round": 1, "start": 3, "first": false, "main_window_s": 3.41}
+{"series": "files on disk", "side": "this change", "round": 1, "start": 3, "first": false, "main_window_s": 3.42}
+{"series": "files on disk", "side": "main", "round": 1, "start": 4, "first": false, "main_window_s": 3.25}
+{"series": "files on disk", "side": "this change", "round": 2, "start": 1, "first": true, "main_window_s": 113.9}
+{"series": "files on disk", "side": "original", "round": 2, "start": 1, "first": true, "main_window_s": 104.65}
+{"series": "files on disk", "side": "main", "round": 2, "start": 1, "first": true, "main_window_s": 141.87}
+{"series": "files on disk", "side": "this change", "round": 2, "start": 2, "first": false, "main_window_s": 5.49}
+{"series": "files on disk", "side": "original", "round": 2, "start": 2, "first": false, "main_window_s": 5.28}
+{"series": "files on disk", "side": "main", "round": 2, "start": 2, "first": false, "main_window_s": 3.52}
+{"series": "files on disk", "side": "this change", "round": 2, "start": 3, "first": false, "main_window_s": 3.42}
+{"series": "files on disk", "side": "original", "round": 2, "start": 3, "first": false, "main_window_s": 4.62}
+{"series": "files on disk", "side": "main", "round": 2, "start": 3, "first": false, "main_window_s": 3.37}
+{"series": "files on disk", "side": "this change", "round": 2, "start": 4, "first": false, "main_window_s": 3.58}
+{"series": "files on disk", "side": "original", "round": 2, "start": 4, "first": false, "main_window_s": 4.32}
+{"series": "files on disk", "side": "main", "round": 2, "start": 4, "first": false, "main_window_s": 3.35}
+{"series": "files on disk", "side": "this change", "round": 2, "start": 5, "first": false, "main_window_s": 3.39}
+{"series": "files on disk", "side": "original", "round": 2, "start": 5, "first": false, "main_window_s": 4.26}
+{"series": "files on disk", "side": "main", "round": 2, "start": 5, "first": false, "main_window_s": 3.34}
+{"series": "files on disk", "side": "original", "round": 3, "start": 1, "first": true, "main_window_s": 100.24}
+{"series": "files on disk", "side": "main", "round": 3, "start": 1, "first": true, "main_window_s": 120.5}
+{"series": "files on disk", "side": "this change", "round": 3, "start": 1, "first": true, "main_window_s": 106.54}
+{"series": "files on disk", "side": "original", "round": 3, "start": 2, "first": false, "main_window_s": 5.9}
+{"series": "files on disk", "side": "main", "round": 3, "start": 2, "first": false, "main_window_s": 5.73}
+{"series": "files on disk", "side": "this change", "round": 3, "start": 2, "first": false, "main_window_s": 3.43}
+{"series": "files on disk", "side": "original", "round": 3, "start": 3, "first": false, "main_window_s": 4.27}
+{"series": "files on disk", "side": "main", "round": 3, "start": 3, "first": false, "main_window_s": 3.46}
+{"series": "files on disk", "side": "this change", "round": 3, "start": 3, "first": false, "main_window_s": 3.43}
+{"series": "files on disk", "side": "original", "round": 3, "start": 4, "first": false, "main_window_s": 4.44}
+{"series": "files on disk", "side": "main", "round": 3, "start": 4, "first": false, "main_window_s": 3.43}
+{"series": "files on disk", "side": "this change", "round": 3, "start": 4, "first": false, "main_window_s": 3.47}
+{"series": "files on disk", "side": "original", "round": 3, "start": 5, "first": false, "main_window_s": 4.35}
+{"series": "files on disk", "side": "main", "round": 3, "start": 5, "first": false, "main_window_s": 3.49}
+{"series": "files on disk", "side": "this change", "round": 3, "start": 5, "first": false, "main_window_s": 3.44}
+{"series": "files on disk, second series", "side": "this change", "round": 1, "start": 1, "first": true, "main_window_s": 169.29}
+{"series": "files on disk, second series", "side": "original", "round": 1, "start": 1, "first": true, "main_window_s": 139.47}
+{"series": "files on disk, second series", "side": "original", "round": 2, "start": 1, "first": true, "main_window_s": 114.64}
+{"series": "files on disk, second series", "side": "this change", "round": 2, "start": 1, "first": true, "main_window_s": 126.49}
+{"series": "files on disk, second series", "side": "this change", "round": 3, "start": 1, "first": true, "main_window_s": 124.61}
+{"series": "files on disk, second series", "side": "original", "round": 3, "start": 1, "first": true, "main_window_s": 103.48}
+{"series": "files on disk, second series", "side": "this change", "round": 4, "start": 1, "first": true, "main_window_s": 117.27}
+{"series": "files on disk, second series", "side": "original", "round": 4, "start": 1, "first": true, "main_window_s": 100.78}
+{"series": "files in memory", "side": "this change", "round": 1, "start": 1, "first": true, "main_window_s": 180.25}
+{"series": "files in memory", "side": "original", "round": 1, "start": 1, "first": true, "main_window_s": 135.71}
+{"series": "files in memory", "side": "original", "round": 2, "start": 1, "first": true, "main_window_s": 96.73}
+{"series": "files in memory", "side": "this change", "round": 2, "start": 1, "first": true, "main_window_s": 112.58}
+{"series": "files in memory", "side": "this change", "round": 3, "start": 1, "first": true, "main_window_s": 117.92}
+{"series": "files in memory", "side": "original", "round": 3, "start": 1, "first": true, "main_window_s": 107.04}
+{"series": "files in memory", "side": "original", "round": 4, "start": 1, "first": true, "main_window_s": 103.64}
+{"series": "files in memory", "side": "this change", "round": 4, "start": 1, "first": true, "main_window_s": 111.47}

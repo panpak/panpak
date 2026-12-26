@@ -384,16 +384,40 @@ msgid "Web page protection: on"
 msgstr "Protezione delle pagine web: attiva"
 
 msgid "Web page protection: off, turned off by the app"
-msgstr "Protezione delle pagine web: disattivata dall'app"
+msgstr "Protezione delle pagine web: spenta dall'app"
 
 msgid "The app turned its own sandbox off: its web pages have only Panpak's protection."
-msgstr "L'app ha disattivato la propria sandbox: le sue pagine web hanno solo la protezione di Panpak."
+msgstr "L'app ha spento la sua sandbox: le sue pagine web hanno solo la protezione di Panpak."
 
 msgid "Web page protection: off, turned off by you"
-msgstr "Protezione delle pagine web: disattivata da te"
+msgstr "Protezione delle pagine web: spenta da te"
 
 msgid "You started it without its own sandbox. The question comes back at the next start."
 msgstr "L'hai avviata senza la sua sandbox. La domanda torna al prossimo avvio."
+
+msgid "Web page protection: only in part"
+msgstr "Protezione delle pagine web: solo in parte"
+
+msgid "Some pages of the app have only a part of it, or do not have it."
+msgstr "Alcune pagine dell'app ne hanno solo una parte, o non ce l'hanno."
+
+msgid "Web page protection: not on"
+msgstr "Protezione delle pagine web: non attiva"
+
+msgid "Its web pages have only Panpak's protection."
+msgstr "Le sue pagine web hanno solo la protezione di Panpak."
+
+msgid "Web page protection: off on this computer"
+msgstr "Protezione delle pagine web: non attiva su questo computer"
+
+msgid "It needs a system permission: panpak doctor explains how to give it."
+msgstr "Serve un permesso di sistema: panpak doctor spiega come darlo."
+
+msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again."
+msgstr "Convertita con un Panpak precedente. Convertila di nuovo per avere la protezione delle pagine web, se l'app la usa. I dati restano; i permessi scelti da te vanno dati di nuovo."
+
+msgid "Panpak closed {name}: it could not turn on web page protection."
+msgstr "Panpak ha chiuso {name}: non è riuscito ad attivare la protezione delle pagine web."
 
 msgid "Web page protection: cannot be checked while the app is closed. Open the app and run this command again."
 msgstr "Protezione delle pagine web: non verificabile mentre l'app è chiusa. Apri l'app ed esegui di nuovo questo comando."
@@ -843,6 +867,12 @@ msgstr "Riprova"
 
 msgid "{name} didn't start"
 msgstr "{name} non è partita"
+
+msgid "{name} closed right after starting. It may not work with Panpak."
+msgstr "{name} si è chiusa subito dopo l'avvio. Potrebbe non funzionare con Panpak."
+
+msgid "The reason is in “Show details”."
+msgstr "Il motivo è in «Mostra dettagli»."
 
 msgid "The app closed right after starting (error code {code})."
 msgstr "L'app si è chiusa subito dopo l'avvio (codice di errore {code})."

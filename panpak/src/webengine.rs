@@ -214,6 +214,51 @@ fn is_true(rest: &[u8], last: bool) -> bool {
     v.starts_with(b"!0") && ends_word(v, 2, last) || v.starts_with(b"true") && ends_word(v, 4, last)
 }
 
+/// Whether a conversion of today would give `inner_sandbox` to an installed app that does not have it: it was converted by an earlier Panpak (or its permissions were
+/// chosen by hand). The category of the desktop file is not in the package: a browser is known by the addresses that it opens. What cannot be read is a "no".
+pub fn would_have_it_now(
+    man: &panpak_core::Manifest,
+    (chunks, entries): (&[panpak_core::Chunk], &[panpak_core::Entry]),
+    tree: &Path,
+) -> bool {
+    if man.origin.is_none() || panpak_core::inner_sandbox::of(man).is_some() {
+        return false;
+    }
+    let nodes: Vec<Node> = entries
+        .iter()
+        .map(|e| {
+            let kind = match &e.kind {
+                panpak_core::Kind::File { chunks: ids } => Kind::File {
+                    len: ids
+                        .iter()
+                        .filter_map(|&i| chunks.get(i as usize))
+                        .map(|c| u64::from(c.raw))
+                        .sum(),
+                },
+                panpak_core::Kind::Dir => Kind::Dir,
+                panpak_core::Kind::Link(to) => Kind::Symlink(to.into()),
+            };
+            Node::listed(e.path.clone(), kind)
+        })
+        .collect();
+    let web_links = man
+        .desktop
+        .as_ref()
+        .and_then(|d| d.schemes.as_ref())
+        .is_some_and(|s| s.iter().any(|s| s == "http" || s == "https"));
+    let says = Says {
+        browser: false,
+        web_links,
+    };
+    match find(&nodes, says) {
+        Some(App::Browser | App::Undeclared | App::Qt) => true,
+        Some(App::Electron) => panpak_core::treefs::Tree::open(tree)
+            .and_then(|t| Ok(signs(&nodes, |p| t.open_regular(p))?))
+            .is_ok_and(|s| s == Signs::Some),
+        Some(App::Embedded) | None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,7 +266,7 @@ mod tests {
     fn nodes(files: &[&str]) -> Vec<Node> {
         files
             .iter()
-            .map(|p| Node::for_test(p, Kind::File { len: 1 }))
+            .map(|p| Node::listed(p, Kind::File { len: 1 }))
             .collect()
     }
 
@@ -277,14 +322,76 @@ mod tests {
             None
         );
         for kind in [Kind::Symlink("x".into()), Kind::Dir] {
-            let n = vec![Node::for_test("usr/bin/chrome-sandbox", kind)];
+            let n = vec![Node::listed("usr/bin/chrome-sandbox", kind)];
             assert_eq!(find(&n, browser), None);
         }
         assert_eq!(find(&nodes(&["usr/bin/chrome-sandbox2"]), browser), None);
     }
 
+    #[test]
+    fn an_app_converted_before_is_one_that_a_conversion_of_today_would_treat_otherwise() {
+        let tree = std::env::temp_dir().join(format!("webengine-{}", std::process::id()));
+        let entry = |p: &str, kind| panpak_core::Entry {
+            path: p.into(),
+            mode: 0o644,
+            kind,
+            info: Default::default(),
+        };
+        let file = |p: &str| entry(p, panpak_core::Kind::File { chunks: vec![0] });
+        let dir = |p: &str| entry(p, panpak_core::Kind::Dir);
+        let man = |perms: &str, origin: bool| -> panpak_core::Manifest {
+            let o = "[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n";
+            toml::from_str(&format!(
+                "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n[permissions]\n{perms}{}",
+                if origin { o } else { "" }
+            ))
+            .unwrap()
+        };
+        let now = |m: &panpak_core::Manifest, len: usize, e: &[panpak_core::Entry]| {
+            let chunk = panpak_core::Chunk {
+                hash: [0; 32],
+                off: 0,
+                comp: 0,
+                raw: len as u32,
+            };
+            would_have_it_now(m, (&[chunk], e), &tree)
+        };
+        let (sign, plain) = ("new WebContentsView()", "nothing to be seen.");
+        // Electron with its code in one file, and in a folder, which has an entry of its own.
+        for (path, helper) in [("app.asar", true), ("app/main.js", false)] {
+            let at = tree.join("resources").join(path);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            let mut app = vec![file(&format!("resources/{path}"))];
+            if helper {
+                app.push(file("chrome-sandbox"));
+            } else {
+                app.push(dir("resources/app"));
+                app.extend(["icudtl.dat", "snapshot_blob.bin", "x_100_percent.pak"].map(file));
+            }
+            for (code, want) in [(sign, true), (plain, false)] {
+                std::fs::write(&at, code).unwrap();
+                assert_eq!(now(&man("", true), code.len(), &app), want, "{path} {code}");
+            }
+            std::fs::write(&at, sign).unwrap();
+            assert!(!now(&man("", false), sign.len(), &app), "a built package");
+            let has = "inner_sandbox = \"chromium\"\n";
+            assert!(!now(&man(has, true), sign.len(), &app));
+            // A tree that is not as the index says: no answer from outside it, from a file that is not there, or beyond the length that was signed.
+            assert!(!now(&man("", true), 5, &app));
+            std::fs::remove_file(&at).unwrap();
+            assert!(!now(&man("", true), sign.len(), &app));
+            let out = tree.with_extension("out");
+            std::fs::write(&out, sign).unwrap();
+            std::os::unix::fs::symlink(&out, &at).unwrap();
+            assert!(!now(&man("", true), sign.len(), &app));
+            std::fs::remove_file(&out).unwrap();
+        }
+        assert!(now(&man("", true), 1, &[file("chrome-sandbox")]));
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+
     fn look(code: &[u8]) -> Signs {
-        let n = vec![Node::for_test(
+        let n = vec![Node::listed(
             "resources/app.asar",
             Kind::File {
                 len: code.len() as u64,
@@ -348,7 +455,7 @@ mod tests {
                 }
             }
         }
-        let n = vec![Node::for_test(
+        let n = vec![Node::listed(
             "resources/app.asar",
             Kind::File { len: MAX_CODE + 1 },
         )];
@@ -358,7 +465,7 @@ mod tests {
         assert_eq!(r.unwrap(), Signs::TooLarge);
         // The limit is for all the files together.
         let half = |p| {
-            Node::for_test(
+            Node::listed(
                 p,
                 Kind::File {
                     len: MAX_CODE / 2 + 1,

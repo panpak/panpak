@@ -401,6 +401,20 @@ impl TreeWriter {
         self.write_from(rel, &mut &data[..], mode).map(drop)
     }
 
+    /// Give the link `rel`, which is there, another text.
+    pub fn replace_link(&mut self, rel: &Path, target: &Path) -> Result<()> {
+        let (parent, name) = Self::split(rel)?;
+        let d = self.dir(&parent)?;
+        ensure!(
+            d.lstat(name)?.is_some_and(|st| st.kind == Kind::Link),
+            "{} is not a link",
+            rel.display()
+        );
+        d.unlink(name)?;
+        d.symlink(name, target.as_os_str())
+            .map_err(|e| io_context(e, format!("make the link {}", rel.display())))
+    }
+
     /// Make the link `rel` with the text `target`. Anything already there is an error.
     pub fn symlink(&mut self, rel: &Path, target: &Path) -> Result<()> {
         let (parent, name) = Self::split(rel)?;

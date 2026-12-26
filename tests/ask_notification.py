@@ -459,7 +459,7 @@ def main():
             # desktop does not keep it in its list, so the question that comes with the second failure is not next to a second notification).
             wait_for(lambda: len(notices()) > notices_before, 'the first failed start is told')
             nt = notices()[notices_before]
-            assert nt['title'] == "Ask App didn't start" and nt['body'] == 'The app closed right after starting (error code 3).', nt
+            assert nt['title'] == "Ask App didn't start" and nt['body'] == 'Ask App closed right after starting. It may not work with Panpak. The reason is in “Show details”.', nt
             assert nt['actions'] == ['details', 'Show details'] and nt['hints'] == {'transient': True} and nt['expire'] == -1 and nt['app'] == 'Panpak', nt
             # The second failure is the question and no second notice (two notifications side by side are what `transient` and this rule avoid).
             assert len(notices()) == notices_before + 1, f'a notice at the second failure: {notices()[notices_before:]}'
@@ -518,7 +518,7 @@ def main():
             assert len(notifies()) == n, 'the service without "actions" was asked (a question)'
             # The notice of the first failure goes to it all the same, as a plain notice: no button (it would never be heard), still `transient`, still the reason.
             plain = [r for r in records(slog) if 'notify' in r and r['title'] == "Ask App didn't start" and r['actions'] == []]
-            assert plain and plain[-1]['hints'] == {'transient': True} and plain[-1]['body'] == 'The app closed right after starting (error code 3).', plain
+            assert plain and plain[-1]['hints'] == {'transient': True} and plain[-1]['body'] == 'Ask App closed right after starting. It may not work with Panpak.', plain
             settled_askers()
             put_click(click, 'yes')
             wait_for(lambda: os.readlink(appdir / 'current') == good and not (appdir / 'pending-question').exists(), 'the portal button goes back')

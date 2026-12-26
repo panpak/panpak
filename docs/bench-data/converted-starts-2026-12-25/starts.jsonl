@@ -1,0 +1,78 @@
+{"system": "silverblue-45", "commit": "b33d0712", "app": "appimagetool", "installed": true, "alive": "no", "own_window": false, "note": "no window by design", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "appimageupdate", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "audacity", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "azahar", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "bauh", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "bitwarden", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "cryptomator", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "cura", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "flameshot", "installed": true, "alive": "yes", "own_window": false, "note": "no window by design", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "freecad", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "gimp", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "heroic", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "hotspot", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "hydrogen", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "inkscape", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "joplin", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "kdenlive", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "keepassxc", "installed": false, "alive": "", "own_window": false, "note": "not installed: libcrypto.so.3 is missing", "picture": "none"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "krita", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "libreoffice", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "logseq", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "musescore", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "nextcloud", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "obsidian", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "opal", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "prismlauncher", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "rawtherapee", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "rpcs3", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "screencloud", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "shotcut", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "superproductivity", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "thorium", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "tldraw", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "vision", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "vscodium", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "whatsie", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "xournalpp", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "zen", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "silverblue-45", "commit": "b33d0712", "app": "zettlr", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "appimagetool", "installed": true, "alive": "no", "own_window": false, "note": "no window by design", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "appimageupdate", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "audacity", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "azahar", "installed": false, "alive": "", "own_window": false, "note": "not installed: libjack.so.0 is missing", "picture": "none"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "bauh", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "bitwarden", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "cryptomator", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "cura", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "flameshot", "installed": true, "alive": "yes", "own_window": false, "note": "no window by design", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "freecad", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "gimp", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "heroic", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "none"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "hotspot", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "hydrogen", "installed": false, "alive": "", "own_window": false, "note": "not installed: libjack.so.0 is missing", "picture": "none"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "inkscape", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "joplin", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "kdenlive", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "keepassxc", "installed": true, "alive": "no", "own_window": false, "note": "ends: its systemd-run cannot be run in the view", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "krita", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "libreoffice", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "logseq", "installed": true, "alive": "yes", "own_window": false, "note": "runs, asks for no window (as the original)", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "musescore", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "nextcloud", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "obsidian", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "opal", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "prismlauncher", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "rawtherapee", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "rpcs3", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "screencloud", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "shotcut", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "superproductivity", "installed": true, "alive": "yes", "own_window": false, "note": "runs, asks for no window (as the original)", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "thorium", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "tldraw", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "vision", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "vscodium", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "whatsie", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "xournalpp", "installed": true, "alive": "yes", "own_window": false, "note": "its own crash window: libjack.so.0 is missing", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "zen", "installed": true, "alive": "yes", "own_window": true, "note": "", "picture": "looked at"}
+{"system": "ubuntu-24.04", "commit": "fda7bc28", "app": "zettlr", "installed": true, "alive": "yes", "own_window": false, "note": "runs, asks for no window at the first start (as the original)", "picture": "looked at"}

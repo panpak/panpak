@@ -9,6 +9,7 @@ pub mod bgstate;
 pub mod cachewipe;
 pub mod chooserhost;
 pub mod config;
+pub mod converted_start;
 pub mod dbus;
 pub mod desktop;
 pub mod docshare;

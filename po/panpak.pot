@@ -121,6 +121,9 @@ msgstr ""
 msgid "Connect to the network on the ports {subject}"
 msgstr ""
 
+msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again."
+msgstr ""
+
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
 msgstr ""
 
@@ -268,7 +271,13 @@ msgstr ""
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr ""
 
+msgid "It needs a system permission: panpak doctor explains how to give it."
+msgstr ""
+
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
+msgstr ""
+
+msgid "Its web pages have only Panpak's protection."
 msgstr ""
 
 msgid "Landlock ABI {version}"
@@ -359,6 +368,9 @@ msgid "Panpak cannot find your user name"
 msgstr ""
 
 msgid "Panpak cannot open one of the files"
+msgstr ""
+
+msgid "Panpak closed {name}: it could not turn on web page protection."
 msgstr ""
 
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
@@ -478,6 +490,9 @@ msgstr ""
 msgid "Some of Panpak's protections are not active."
 msgstr ""
 
+msgid "Some pages of the app have only a part of it, or do not have it."
+msgstr ""
+
 msgid "Start it from a graphical session, or give a display to the one that you are in."
 msgstr ""
 
@@ -569,6 +584,9 @@ msgid "The problem is fixed and the internet works again."
 msgstr ""
 
 msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
+msgstr ""
+
+msgid "The reason is in “Show details”."
 msgstr ""
 
 msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
@@ -772,6 +790,12 @@ msgstr ""
 msgid "Web page protection: cannot be checked while the app is closed. Open the app and run this command again."
 msgstr ""
 
+msgid "Web page protection: not on"
+msgstr ""
+
+msgid "Web page protection: off on this computer"
+msgstr ""
+
 msgid "Web page protection: off, turned off by the app"
 msgstr ""
 
@@ -779,6 +803,9 @@ msgid "Web page protection: off, turned off by you"
 msgstr ""
 
 msgid "Web page protection: on"
+msgstr ""
+
+msgid "Web page protection: only in part"
 msgstr ""
 
 msgid "What it can do:"
@@ -1172,6 +1199,9 @@ msgid "{name} cannot receive {place}: programs keep their settings and data ther
 msgstr ""
 
 msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
+msgstr ""
+
+msgid "{name} closed right after starting. It may not work with Panpak."
 msgstr ""
 
 msgid "{name} could not be put right: {reason}"

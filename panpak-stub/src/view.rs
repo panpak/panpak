@@ -44,6 +44,9 @@ pub struct Job {
     /// A converted app that starts also where its own sandbox cannot come on (`inner_sandbox::goes_on`): what the inner stub puts back when its test child fails.
     #[serde(default)]
     pub own_else: Option<OwnElse>,
+    /// A converted app whose command may leave it in the background: the inner stub stays above it (`stay_above`).
+    #[serde(default)]
+    pub stay: bool,
     pub open: Option<JobOpen>,
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -1560,6 +1563,11 @@ pub fn run_bwrap<K>(
         &kept,
     );
     drop(keep);
+    // What was made for this view does not go on to the start that the person may ask for after it ("Start without protection").
+    for fd in std::iter::once(plan.fd).chain(plan.systemd_run) {
+        // SAFETY: fcntl with integers on descriptors of this process.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
     if let (Some(why), Some(o)) = (closed, own) {
         (o.not_on)(&why);
     }
@@ -3772,6 +3780,7 @@ mod tests {
             exec: vec![],
             sound_dir: None,
             own_else: None,
+            stay: false,
             open: Some(JobOpen {
                 path: "/f".into(),
                 write: true,

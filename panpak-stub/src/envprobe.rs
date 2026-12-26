@@ -222,6 +222,10 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         systemd_run: None,
     };
     plan.check()?;
+    // At the first start the home is empty: without its links the script would not find the cache at `~/.cache`, and would make one of its own there.
+    if p.home.is_some() {
+        crate::homelinks::make_all(&plan, p.host_dirs);
+    }
     // The paths of the job are those of the view, as at a start of the app (`ViewPlan::place`): never a name of the private home.
     let mut rw: Vec<PathBuf> = p.home.iter().cloned().collect();
     rw.extend(p.runtime_dir.map(Path::to_path_buf));
@@ -249,6 +253,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         sound_dir: None,
         exec: Vec::new(),
         own_else: None,
+        stay: false,
         open: None,
         program: plan.place(p.entry),
         args: p.launch_args.to_vec(),

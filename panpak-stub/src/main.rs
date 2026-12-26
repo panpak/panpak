@@ -3940,8 +3940,10 @@ fn real_main() -> Result<()> {
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
     let started_without = own_sandbox_off.is_some();
+    let had_own = panpak_core::inner_sandbox::of(&man).is_some();
     let own_sandbox_off = own_sandbox_off
         .or_else(|| own_sandbox_left_out(&mut man, in_view, own_sandbox_needs_permission));
+    let not_here = had_own && panpak_core::inner_sandbox::of(&man).is_none();
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -3956,6 +3958,10 @@ fn real_main() -> Result<()> {
     // Private folders (0700), created before the sandbox closes the rest of the disk.
     let host_dirs = panpak_core::app_dirs(&man.app.id)?;
     host_dirs.create()?;
+    let namespace_check = panpak_core::converted_start::has_namespace_check(&man, &entries);
+    if namespace_check {
+        turn_off_namespace_check(&host_dirs.cache);
+    }
     // With the view the private home is mounted at the real home and the app sees its folders there; the environment of
     // the user is mounted into it. Without the view (or without a home folder to mount at) the old rules apply: the
     // environment is read from the real folders, found through the search paths and a generated `fonts.conf`.
@@ -4199,11 +4205,11 @@ fn real_main() -> Result<()> {
         .env("PANPAK_APP_ID", &man.app.id)
         .env_remove("PANPAK_SOCKET_PROBE")
         .env_remove(WITHOUT_OWN_SANDBOX);
-    if started_without {
-        cmd.env(OWN_SANDBOX_MARK.0, OWN_SANDBOX_MARK.1);
-    } else {
-        cmd.env_remove(OWN_SANDBOX_MARK.0);
-    }
+    match (started_without, not_here) {
+        (true, _) => cmd.env(OWN_SANDBOX_MARK, MARK_BY_YOU),
+        (_, true) => cmd.env(OWN_SANDBOX_MARK, MARK_NOT_HERE),
+        _ => cmd.env_remove(OWN_SANDBOX_MARK),
+    };
     match &ld_env {
         Some(v) => cmd.env("LD_LIBRARY_PATH", v),
         None => cmd.env_remove("LD_LIBRARY_PATH"),
@@ -4322,6 +4328,7 @@ fn real_main() -> Result<()> {
             exit_job: exit_job(&pkg),
             watch: installed_panpak(&pkg),
             store_paths,
+            namespace_check,
             person_args: app_args.len(),
             qt_off,
             // One link of the farm read (and, only when it is the package's Enchant, the folders of the list): PANPAK-FORMAT.md §7.7.
@@ -4695,15 +4702,15 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
 const WITHOUT_OWN_SANDBOX: &str = "PANPAK_WITHOUT_OWN_SANDBOX";
 /// Whether this start came with `WITHOUT_OWN_SANDBOX`, read by `main` before anything else.
 static ASKED_WITHOUT_OWN_SANDBOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-/// The mark in the environment of an app started without its own sandbox by the person, for `inspect`.
-const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
+/// The mark in the environment of an app started without its own sandbox, for `inspect`.
+use panpak_core::inner_sandbox::{MARK as OWN_SANDBOX_MARK, MARK_BY_YOU, MARK_NOT_HERE};
 
 /// The variables of the app that go to `bwrap` too: the id of the app and the mark of a start without protection. `inspect` reads them in the
 /// init of the view, since an app may rewrite the area of its own environment (Chromium does, for its process title).
 fn view_env(app_env: &[(String, String)]) -> Vec<(String, String)> {
     app_env
         .iter()
-        .filter(|(k, _)| k == "PANPAK_APP_ID" || k == OWN_SANDBOX_MARK.0)
+        .filter(|(k, _)| k == "PANPAK_APP_ID" || k == OWN_SANDBOX_MARK)
         .cloned()
         .collect()
 }
@@ -4717,30 +4724,37 @@ fn own_sandbox_not_on(
 ) -> Box<dyn FnOnce(&str)> {
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     Box::new(move |why: &str| {
-        use panpak_core::{
-            i18n::{fill, tr},
-            messages as m,
-        };
+        use panpak_core::i18n::{fill, tr};
         if panpak_core::debug_enabled() {
             eprintln!("panpak: debug: own sandbox not on: {why}");
         }
-        // The terminal says it too: without a window (no display, no tool) the start ends with this line.
-        eprintln!(
-            "panpak: {}",
-            fill(&tr(m::OWN_SANDBOX_NOT_ACTIVE), &[("name", name)])
-        );
-        let again = watch.as_ref().is_some_and(|(panpak, id)| {
+        let answer = watch.as_ref().and_then(|(panpak, id)| {
             Command::new(panpak)
                 .args(["own-sandbox-ask", id])
                 .stdin(std::process::Stdio::null())
                 .status()
-                .is_ok_and(|s| s.code() == Some(0))
+                .ok()?
+                .code()
         });
-        if !again {
-            std::process::exit(1);
+        if answer == Some(0) {
+            start_again_without_own_sandbox()
         }
-        start_again_without_own_sandbox()
+        eprintln!(
+            "panpak: {}",
+            fill(&tr(own_sandbox_closed(answer)), &[("name", name)])
+        );
+        std::process::exit(1)
     })
+}
+
+/// What the terminal says of a browser that stays closed, by the status of `own-sandbox-ask`: the text of the window when the person saw it (1), else that Panpak
+/// closed the app (2, or no `panpak` to ask with).
+fn own_sandbox_closed(answer: Option<i32>) -> &'static str {
+    if answer == Some(1) {
+        panpak_core::messages::OWN_SANDBOX_NOT_ACTIVE
+    } else {
+        panpak_core::messages::OWN_SANDBOX_CLOSED_BY_PANPAK
+    }
 }
 
 /// This stub again with the same arguments and `WITHOUT_OWN_SANDBOX`, for that start only ("Start without protection").
@@ -4911,7 +4925,7 @@ fn own_sandbox_without_view_refused(man: &panpak_core::Manifest, in_view: bool) 
 }
 
 /// The last step before the app: the seccomp filter, then the exec. Nothing may come between the two, and every
-/// path that starts an app goes through here, so the filter (and `no_new_privs`) is in place for the app and
+/// path that starts an app goes through here (for a converted app with a process above it, `stay_above` has the filter already and starts the app itself), so the filter (and `no_new_privs`) is in place for the app and
 /// for everything it runs. `profile` (the shapes of the app's own sandbox) is given only by the inner stub, in the view. Does not return on success.
 fn exec_filtered(
     cmd: &mut Command,
@@ -4919,16 +4933,25 @@ fn exec_filtered(
     inet: bool,
     profile: Option<&'static panpak_core::inner_sandbox::Profile>,
 ) -> Result<()> {
-    panpak_core::seccomp::install_for(
-        man.permissions
-            .as_ref()
-            .is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty())),
-        inet,
-        profile,
-    )?;
+    panpak_core::seccomp::install_for(has_devices(man), inet, profile)?;
     stage("seccomp installed, executing the app");
     let err = cmd.exec(); // Replaces the process.
     bail!("exec failed: {err}")
+}
+
+fn has_devices(man: &panpak_core::Manifest) -> bool {
+    man.permissions
+        .as_ref()
+        .is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty()))
+}
+
+/// See `converted_start::turn_off_namespace_check`. A failure is said and the app starts all the same.
+fn turn_off_namespace_check(cache: &Path) {
+    if let Err(e) = panpak_core::converted_start::turn_off_namespace_check(cache) {
+        eprintln!(
+            "panpak: the check for user namespaces of the start script was not turned off: {e}"
+        );
+    }
 }
 
 /// What `enter_view` needs from `real_main`.
@@ -4945,6 +4968,8 @@ struct ViewStart<'a> {
     exit_job: Option<(PathBuf, String)>,
     /// The `panpak` of the store and the id of an installed app: its starts are counted.
     watch: Option<(PathBuf, String)>,
+    /// The start scripts have the check of `converted_start::has_namespace_check`.
+    namespace_check: bool,
     /// How many arguments at the end of the command are the person's.
     person_args: usize,
     /// The variable of the start script that turns the sandbox of Qt off, taken away for this start.
@@ -5323,6 +5348,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                     panpak_core::err_text(&e)
                 );
             }
+            if ctx.namespace_check {
+                turn_off_namespace_check(&dirs.cache);
+            }
         }
     }
     // The private folders searched for stale locks when the last copy ends.
@@ -5386,27 +5414,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
     // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
     if let Some((_, dirs)) = private.as_ref() {
-        for l in plan.home_links() {
-            let base = if l.in_cache { &dirs.cache } else { &dirs.root };
-            match homelinks::make(base, &l) {
-                Ok(homelinks::Made::Done) => {}
-                Ok(homelinks::Made::Moved(to)) => eprintln!(
-                    "panpak: {} was in the place of a mount of the view: moved to {}",
-                    base.join(&l.rel).display(),
-                    to.to_string_lossy()
-                ),
-                Ok(homelinks::Made::Skipped(why)) => eprintln!(
-                    "panpak: ~/{}{} is not linked to the view: {why}",
-                    if l.in_cache { ".cache/" } else { "" },
-                    l.rel.display()
-                ),
-                Err(e) => eprintln!(
-                    "panpak: WARNING: ~/{}{}: link to the view not made: {e}",
-                    if l.in_cache { ".cache/" } else { "" },
-                    l.rel.display()
-                ),
-            }
-        }
+        homelinks::make_all(&plan, dirs);
     }
     // A path inside the private folders of the app that is not a mount is left out of the rules: the roots already cover it, and its names are
     // the app's to change.
@@ -5508,6 +5516,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             ctx.person_args,
             ctx.qt_off.as_ref(),
         ),
+        // A browser is verified by its main process, which is then the first one of the view, and stays in the foreground.
+        stay: ctx.man.origin.is_some() && verified_profile(ctx.man).is_none(),
         args: parts.args,
         env_set: parts.env_set,
         env_remove: parts.env_remove,
@@ -5952,7 +5962,13 @@ fn run_inner(fd: i32) -> Result<()> {
         stage("inner: bus layer ready");
     }
     // Before Landlock, whose rules depend on the profile.
+    let had_own = panpak_core::inner_sandbox::of(&job.manifest).is_some();
     let tested = job.go_on_without_own_sandbox(panpak_core::inner_sandbox::test_child);
+    if had_own && panpak_core::inner_sandbox::of(&job.manifest).is_none() {
+        let name = std::ffi::CString::new(panpak_core::inner_sandbox::NAME_NOT_HERE)?;
+        // SAFETY: a NUL-terminated name. `stay_above` keeps it, and the program of the app has a name of its own.
+        unsafe { libc::prctl(libc::PR_SET_NAME, name.as_ptr()) };
+    }
     let access = Access {
         rw: job.rw.clone(),
         ro: job.ro.clone(),
@@ -6004,7 +6020,71 @@ fn run_inner(fd: i32) -> Result<()> {
         }
         stage("inner: a user namespace can be made in the view");
     }
+    if job.stay {
+        return stay_above(&mut job.to_command(), &job.manifest, profile);
+    }
     exec_filtered(&mut job.to_command(), &job.manifest, true, profile)
+}
+
+extern "C" fn left_to_the_app(_: libc::c_int) {}
+
+/// Start a converted app and stay above it, as the first process of the view, which ends the view when it goes. Some start commands leave the app in the background and
+/// end at once, with success (VSCodium): the view then lives as long as a process of the app does. Any other end of the command ends the view, as without this process.
+/// The filter comes first and holds for this process too: one without it, in the view, is one that the app could use.
+fn stay_above(
+    cmd: &mut Command,
+    man: &panpak_core::Manifest,
+    profile: Option<&'static panpak_core::inner_sandbox::Profile>,
+) -> Result<()> {
+    // SAFETY: prctl with integers. This process has the environment of the session, with the variables that are taken away from the app: not dumpable, so the app cannot
+    // read it in /proc. The exec of the app makes the app's own process as any other. The processes that the command leaves become children of this one.
+    let closed = unsafe {
+        libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+    };
+    ensure!(
+        closed,
+        "PR_SET_DUMPABLE: {}",
+        std::io::Error::last_os_error()
+    );
+    panpak_core::seccomp::install_for(has_devices(man), true, profile)?;
+    // A signal that the app sends to its whole group (`kill 0`) is for the app. A handler, not "ignore", which the app would inherit; a signal that is ignored already
+    // stays so.
+    for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: the handler does nothing.
+        unsafe {
+            if libc::signal(sig, left_to_the_app as extern "C" fn(libc::c_int) as usize)
+                == libc::SIG_IGN
+            {
+                libc::signal(sig, libc::SIG_IGN);
+            }
+        }
+    }
+    stage("seccomp installed, starting the app");
+    let began = std::time::Instant::now();
+    let child = cmd.spawn().context("start the app")?.id() as i32;
+    loop {
+        let mut st = 0;
+        // SAFETY: waitpid writes the status it is given.
+        let pid = unsafe { libc::waitpid(-1, &mut st, 0) };
+        if pid == child {
+            let code = if libc::WIFEXITED(st) {
+                libc::WEXITSTATUS(st)
+            } else {
+                128 + libc::WTERMSIG(st)
+            };
+            if code != 0
+                || began.elapsed().as_secs_f64() >= panpak_core::converted_start::HANDOVER_SECS
+            {
+                std::process::exit(code);
+            }
+        } else if pid < 0
+            && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
+            // No process is left.
+            std::process::exit(0);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -10673,6 +10753,15 @@ mod tests {
         );
         assert_eq!(longest_socket(&rt, None, None), None);
         assert_eq!(longest_socket(&rt, None, Some("")), None);
+    }
+
+    #[test]
+    fn a_browser_closed_with_no_window_is_told_on_the_terminal() {
+        use panpak_core::messages as m;
+        assert_eq!(own_sandbox_closed(Some(1)), m::OWN_SANDBOX_NOT_ACTIVE);
+        for none in [Some(2), Some(101), None] {
+            assert_eq!(own_sandbox_closed(none), m::OWN_SANDBOX_CLOSED_BY_PANPAK);
+        }
     }
 
     #[test]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **More converted apps start.** An app whose command leaves it in the background and ends stays open (VSCodium); a converted LibreOffice opens its window at the first start
+  (its AppImage goes past the program that starts it again when it asks for it; `convert` makes the link lead there); the check for user namespaces of the AppImages made with the Anylinux tools, which stopped the start with a question about the system, is turned off with its own switch.
+- **`panpak inspect` says more of the protection of web pages**: also "only in part" and "not on", and also for an open app that does not have the permission `inner_sandbox`.
+- An app that closes at once is told in simpler words, and a browser that Panpak closed when no window could be shown is told on the terminal.
 - `docs/PRINCIPLES.md`, point 7: a rule holds for every app made the same way, never for one app by name; if only an exception would make an app work, we say what its limit is. The CI looks for the names of known
   apps in the texts of the product code (`tests/no_app_names.py`).
 - **A change of the author's key that was stopped half way is completed** by the next command on the app, or beside its next start. Stopped at one point (the computer went off, for example), it left the key

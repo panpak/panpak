@@ -34,11 +34,10 @@ pub struct Node {
 }
 
 impl Node {
-    /// A node that no reader made, for the tests of what `convert` reads from the list.
-    #[cfg(test)]
-    pub fn for_test(path: &str, kind: Kind) -> Node {
+    /// A node that no reader made: a file of an installed tree, or a test.
+    pub fn listed(path: impl Into<PathBuf>, kind: Kind) -> Node {
         Node {
-            path: PathBuf::from(path),
+            path: path.into(),
             kind,
             mode: 0o755,
             id: 0,

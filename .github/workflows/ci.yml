@@ -511,8 +511,10 @@ jobs:
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/convert_dwarfs.py
       - name: the environment of a start script is recorded once and used at the next starts
-        timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/env_record.py
+        timeout-minutes: 5
+        run: |
+          python3 tests/with_timeout.py 120 tests/env_record.py
+          python3 tests/with_timeout.py 120 tests/converted_start.py
       - name: a program that the entry does not run may lack a library of the system, as with the AppImage
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/secondary_programs.py

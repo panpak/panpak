@@ -187,10 +187,11 @@ pub(crate) fn notice_args(
 }
 
 /// Show that notice through the notification service of the desktop and wait up to `wait` for the button. `true` when the button was pressed (and only by the service
-/// itself, for our number). With no service nothing is shown (`false`): the log stays on disk. The button is offered only when the service lists `actions` and the answer can be heard.
+/// itself, for our number). `with_button` is added to the body when the button is there. With no service nothing is shown (`false`): the log stays on disk. The button is offered only when the service lists `actions` and the answer can be heard.
 pub(crate) fn notice(
     title: &str,
     body: &str,
+    with_button: &str,
     button: Option<&str>,
     wait: std::time::Duration,
 ) -> bool {
@@ -214,12 +215,16 @@ pub(crate) fn notice(
     let button = button.filter(|_| {
         caps.is_some_and(|c| shows_buttons(&c.body)) && subscribe(&mut conn, &["ActionInvoked"])
     });
+    let body = match button {
+        Some(_) if !with_button.is_empty() => format!("{body} {with_button}"),
+        _ => body.to_string(),
+    };
     let id = match conn.call(
         &owner,
         "/org/freedesktop/Notifications",
         FDO,
         "Notify",
-        notice_args(title, body, button),
+        notice_args(title, &body, button),
         vec![],
     ) {
         Ok(r) => match r.body.as_slice() {
@@ -537,8 +542,10 @@ pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
 pub enum Choice {
     First,
     Second,
-    /// No button was pressed: the window was closed, the notification was ignored, dismissed or expired, the tool failed, or there was nothing to ask with.
+    /// No button was pressed: the window was closed, the notification was ignored, dismissed or expired, or the tool failed.
     Nothing,
+    /// The question could not be shown: no window tool or no display, and no notification with buttons.
+    NotShown,
 }
 
 /// Whether a window tool can open a window: `WAYLAND_DISPLAY` names a socket that is there (in an absolute `XDG_RUNTIME_DIR`, or a full path), or `DISPLAY` is a local
@@ -632,7 +639,8 @@ fn choice_from_answer(a: Answer) -> Choice {
     match a {
         Answer::Yes => Choice::First,
         Answer::No => Choice::Second,
-        Answer::Unanswered | Answer::NoTool => Choice::Nothing,
+        Answer::Unanswered => Choice::Nothing,
+        Answer::NoTool => Choice::NotShown,
     }
 }
 
@@ -683,7 +691,7 @@ mod tests {
         assert_eq!(choice_from_answer(Answer::Yes), Choice::First);
         assert_eq!(choice_from_answer(Answer::No), Choice::Second);
         assert_eq!(choice_from_answer(Answer::Unanswered), Choice::Nothing);
-        assert_eq!(choice_from_answer(Answer::NoTool), Choice::Nothing);
+        assert_eq!(choice_from_answer(Answer::NoTool), Choice::NotShown);
     }
 
     #[test]

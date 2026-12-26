@@ -176,6 +176,27 @@ Totals:
 
 The pictures say that an app opens, not that every function of it works; they are kept by the maintainer.
 
+**The same after the change of the starts (2026-12-25, Silverblue 45 with b33d0712, Ubuntu 24.04 with fda7bc28 and the
+sandbox helper).** Two of the 39 have no window
+by design and are counted apart: Flameshot (an icon in the notification area) and appimagetool (a command). So the count is over 37 apps. Every
+picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
+
+| | Silverblue 45 | Ubuntu 24.04 |
+|---|---|---|
+| Open their own window | 36 of 37 (34 with main 9162605d) | 30 of 37 |
+| Do not, and the AppImage does not either | KeePassXC (`libcrypto.so.3` is missing there) | Azahar, Hydrogen, Xournal++ (`libjack.so.0` is missing there); Logseq, Super Productivity, and Zettlr at its first start (see below) |
+| Do not, and the AppImage does | none | KeePassXC (see Known limits) |
+
+- New on Silverblue: VSCodium opens, and LibreOffice opens at its first start, three starts of three each; the same on Ubuntu.
+  LibreOffice was tried again on Silverblue with fda7bc28, which no longer starts an app a second time: three first starts of three.
+- Logseq, Super Productivity and the first start of Zettlr show no window on that Ubuntu VM, original and conversion alike: on Wayland they never ask the
+  desktop for one. The VM has no accelerated graphics. On Silverblue the originals of the first two do the same with `--disable-gpu` (no window in 4
+  starts of 4); with X11 they open on Ubuntu too.
+- Krita takes about two minutes to open its main window at its first start, original or converted, while it fills its database (Silverblue,
+  medians of three series: 102 to 109 s the original, 114 to 126 s in Panpak); from the second start 3 to 4 seconds.
+- appimagetool made an AppImage from a folder in Documents, and it runs. Flameshot takes no picture in Panpak: the `Screenshot` portal is closed for
+  every app (PANPAK-FORMAT.md §9); its icon did not show on Ubuntu, where the original shows it. The original does both.
+
 **Web pages with the sandbox of the app (2026-12-24, f2ed4383, Silverblue 45 and Ubuntu 24.04 with the sandbox helper, three starts each).** `convert` now leaves their own sandbox to the apps that use it
 (PANPAK-FORMAT.md §7.9). Data: `docs/bench-data/web-engines-2026-12-24/`.
 
@@ -205,15 +226,16 @@ Known limits:
   Launcher. For them the isolation of abstract sockets is off (PANPAK-FORMAT.md §9). Cura loads its own copy through its `AppRun`
   (appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`) and reaches the X server by its abstract socket, as native;
   with the rule it starts on both systems.
-- **LibreOffice 26.8** is not alive after 30 s, native from its `AppRun` too on Bluefin (on Silverblue the native one stops on the
-  missing FUSE 2): the conversion does as the AppImage. With the start of #231 (its program, not the `AppRun`) it opened its window. An
-  earlier measure saw its first start exit with 81 and ask to be started again (CHANGELOG); this measure records no exit code. A note for those who publish the AppImage: the first start of the profile restarts
-  itself through the `AppRun`, which a desktop entry does not do again.
+- **LibreOffice 26.8**, native, ends with status 81 at the first start with a new profile. In its source 81 means "start me again", and the program that
+  does it (`oosplash`, run by its script `soffice`) is passed over by the AppImage: the link of its command leads straight to `soffice.bin`. A conversion
+  made since 2026-12-25 leads that link to the script (PANPAK-FORMAT.md §7.9) and opens at the first start.
 - **Xournal++ 1.3** dies on Bluefin with an error of uim, the input method library it carries, native and in Panpak. On Silverblue it
   opened its X11 window in both here, but of the four runs there in Panpak (#231, two prototypes, this one) two died and two opened a
   window: not stable, one try each. Cause not found.
-- **KeePassXC** on Silverblue: the native AppImage does not start and the conversion is refused, for the same cause (`libcrypto.so.3` is
-  not on the system).
+- **KeePassXC** on Silverblue: the native AppImage does not start and the conversion is refused, for the same cause: the AppImage does not carry
+  `libcrypto.so.3` (OpenSSL 3) and the system has OpenSSL 4. On Ubuntu 24.04 the native one opens and the conversion does not: its `AppRun` runs
+  `systemd-run`, which in the view is a script that bubblewrap mounts from a file without a name, and the AppArmor profile of Ubuntu for bubblewrap
+  refuses to run such a file. It holds for every AppImage started through `systemd-run`; not corrected yet.
 - **Built packages**: rofi (with and without the network) and GNOME Text Editor with `GDK_BACKEND=x11` open their X11 window with the
   system's libxcb and the isolation of abstract sockets on; rofi with the network reaches `/tmp/.X11-unix/X0`, the path socket. qBittorrent
   with `QT_QPA_PLATFORM=xcb` did not start in that measure: the build from source did not collect the Qt xcb plugin. Since 2026-12-20 a
@@ -251,7 +273,7 @@ Fixed, one commit each:
 - High, convert: `.dynstr` over 1 MiB refused. The limit now follows the file and the section (cap 1 GiB).
 - High, symbol check: loader symbols reported undefined. Cause: no `ldconfig` in `PATH` (`/sbin` is often missing) and the fallback scan did not list the loader.
 - Critical, view: sockets outside `/run`, `/tmp` and home reachable. The root of the view is a new tmpfs with the system folders only.
-- Critical, view/PID namespace: process ids repeat in every view (the app is always process 2), so lock files with a pid (`QLockFile`, Chromium `SingletonLock`, qBittorrent `lockfile`) never expired. The stub removes the recognised ones when no copy is alive; `panpak data unlock <id>` by hand. Limit: a lock with a pid in a format that is not recognised stays; use `data unlock` after extending it, or remove the file.
+- Critical, view/PID namespace: process ids repeat in every view (the app is always process 2, or 3 under the process that a converted app has above it), so lock files with a pid (`QLockFile`, Chromium `SingletonLock`, qBittorrent `lockfile`) never expired. The stub removes the recognised ones when no copy is alive; `panpak data unlock <id>` by hand. Limit: a lock with a pid in a format that is not recognised stays; use `data unlock` after extending it, or remove the file.
 - High, Landlock V9: the rules for the sockets every app may reach (journal, Wayland, resolver, audio) and for `sockets_allow` were dropped without a message, so the journal socket was refused. Cause: `landlock::PathFd` opens files with the standard library, which drops `O_PATH` on musl (musl's `O_ACCMODE` contains `O_PATH`), so the file is opened for reading: ENXIO on a socket, a block on a fifo, EACCES on an unreadable file. All rules of the stub now use `open(O_PATH)`; a rule left out for any reason other than a missing path prints a warning, and `doctor` lists rule paths that cannot be opened. Found on Fedora 44 (Landlock V9), not visible on V8 hosts.
 - High, convert: `panpak convert` now validates the manifest it writes with the rules of `install`, before it signs it, and fails with a clear error; before, a name that `install` refused was signed (this is how the FreeCAD name got through).
 - High, convert: FreeCAD gave `abi.needs` a name with a path (`DT_NEEDED` of the plugin `libqsqlite.so` is `/home/runner/work/FreeCAD/.../libsqlite3.so`). Names with a slash are not needs.
@@ -563,7 +585,7 @@ bubblewrap 0.11.1) with `bwrap --unshare-user --unshare-pid --cap-add CAP_CHECKP
 because the AppArmor profile `unpriv_bwrap` (`/etc/apparmor.d/bwrap-userns-restrict`) strips the capabilities
 of everything bubblewrap starts (documented there: "its children do not have capabilities"). The method
 therefore cannot work on Ubuntu 24.04 and later, nor on any system with
-`apparmor_restrict_unprivileged_userns`. Also: the process that runs the app is the inner stub itself, which
+`apparmor_restrict_unprivileged_userns`. Also: the process that runs the app is the inner stub itself (a child of it for a converted app), which
 is pid 2, so it would have to fork the app and wait for it. The lock files are removed instead (see above).
 Start cost of the stale-lock search: scanning at every start took 38.8 ms against 33.4 ms with the mark `userdata/<id>.in-use` (median of 40 alternating pairs, a private folder of 2,200 entries); with the mark the search runs only after a run that did not end normally.
 

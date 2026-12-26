@@ -1,0 +1,88 @@
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "plain", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "plain", "n": 3, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "plain", "n": 3, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 2.0, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 2.0, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 2.1, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 2.1, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "trace", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "trace", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "original", "variant": "trace", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "logseq", "side": "panpak", "variant": "trace", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "plain", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "plain", "n": 3, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "plain", "n": 3, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 1.6, "title": "Super Productivity"}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 1.7, "title": "Super Productivity"}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 1.6, "title": "Super Productivity"}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 1.7, "title": "Super Productivity"}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "trace", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "trace", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "original", "variant": "trace", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "superproductivity", "side": "panpak", "variant": "trace", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 1.8, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "plain", "n": 3, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "plain", "n": 3, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "x11", "n": 1, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "x11", "n": 2, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "trace", "n": 1, "alive": true, "first_frame_s": 1.6, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "trace", "n": 1, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "original", "variant": "trace", "n": 2, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "zettlr", "side": "panpak", "variant": "trace", "n": 2, "alive": true, "first_frame_s": 1.7, "title": "Zettlr"}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": 0.4, "title": "Ubuntu"}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 0.5, "title": "KeePassXC"}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": 0.2, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 0.1, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "azahar", "side": "original", "variant": "plain", "n": 1, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "azahar", "side": "original", "variant": "plain", "n": 2, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "hydrogen", "side": "original", "variant": "plain", "n": 1, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "hydrogen", "side": "original", "variant": "plain", "n": 2, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "original", "variant": "plain", "n": 1, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "original", "variant": "plain", "n": 2, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "panpak", "variant": "plain, main", "n": 1, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "panpak", "variant": "plain, main", "n": 2, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "panpak", "variant": "plain, main", "n": 1, "alive": true, "first_frame_s": 0.3, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "panpak", "variant": "plain, main", "n": 2, "alive": true, "first_frame_s": 0.2, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "panpak", "variant": "plain, main", "n": 1, "alive": true, "first_frame_s": 3.5, "title": "Heroic Games Launcher"}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "panpak", "variant": "plain, main", "n": 2, "alive": true, "first_frame_s": 9.8, "title": "Heroic Games Launcher"}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "panpak", "variant": "plain, fda7bc28", "n": 1, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "keepassxc", "side": "panpak", "variant": "plain, fda7bc28", "n": 2, "alive": false, "first_frame_s": null, "title": null}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "panpak", "variant": "plain, fda7bc28", "n": 1, "alive": true, "first_frame_s": 0.3, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "xournalpp", "side": "panpak", "variant": "plain, fda7bc28", "n": 2, "alive": true, "first_frame_s": 0.2, "title": "Crash report"}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "panpak", "variant": "plain, fda7bc28", "n": 1, "alive": true, "first_frame_s": 2.2, "title": "Heroic Games Launcher"}
+{"system": "ubuntu-24.04", "app": "heroic", "side": "panpak", "variant": "plain, fda7bc28", "n": 2, "alive": true, "first_frame_s": 1.5, "title": "Heroic Games Launcher"}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": 4.4, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "software", "n": 1, "alive": true, "first_frame_s": 4.3, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 24.7, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "silverblue-45", "app": "logseq", "side": "original", "variant": "software", "n": 2, "alive": true, "first_frame_s": 22.2, "title": "Logseq: A privacy-first platform for knowledge management and collaboration"}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "plain", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "nogpu", "n": 1, "alive": true, "first_frame_s": null, "title": null}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "software", "n": 1, "alive": true, "first_frame_s": 8.4, "title": "Super Productivity"}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "plain", "n": 2, "alive": true, "first_frame_s": 7.6, "title": "Super Productivity"}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "nogpu", "n": 2, "alive": true, "first_frame_s": null, "title": null}
+{"system": "silverblue-45", "app": "superproductivity", "side": "original", "variant": "software", "n": 2, "alive": true, "first_frame_s": 3.1, "title": "Super Productivity"}

@@ -4,7 +4,7 @@
 //! never entered, and nothing is opened, created or removed through a link. The links only let the app find the mounts at their usual places:
 //! Panpak never goes through them, so another copy of the app that changes them while this one starts changes only what the app itself sees.
 
-use crate::view::HomeLink;
+use crate::view::{HomeLink, ViewPlan};
 use panpak_core::safefs::{Dir, Kind, Stat};
 use std::{
     ffi::{OsStr, OsString},
@@ -128,6 +128,28 @@ pub fn make(base: &Path, link: &HomeLink) -> io::Result<Made> {
         }
     }
     Err(io::Error::other("the place keeps changing"))
+}
+
+/// Make all the links of a view, and say which ones are not there. At a start, and at the probe of the start script, which sees the same home.
+pub fn make_all(plan: &ViewPlan, dirs: &panpak_core::AppDirs) {
+    for l in plan.home_links() {
+        let base = if l.in_cache { &dirs.cache } else { &dirs.root };
+        let at = format!(
+            "~/{}{}",
+            if l.in_cache { ".cache/" } else { "" },
+            l.rel.display()
+        );
+        match make(base, &l) {
+            Ok(Made::Done) => {}
+            Ok(Made::Moved(to)) => eprintln!(
+                "panpak: {} was in the place of a mount of the view: moved to {}",
+                base.join(&l.rel).display(),
+                to.to_string_lossy()
+            ),
+            Ok(Made::Skipped(why)) => eprintln!("panpak: {at} is not linked to the view: {why}"),
+            Err(e) => eprintln!("panpak: WARNING: {at}: link to the view not made: {e}"),
+        }
+    }
 }
 
 #[cfg(test)]

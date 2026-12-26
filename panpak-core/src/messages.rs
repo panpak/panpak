@@ -156,6 +156,19 @@ pub const OWN_SANDBOX_OFF_BY_APP_DETAIL: &str =
 pub const OWN_SANDBOX_OFF_BY_YOU: &str = "Web page protection: off, turned off by you";
 pub const OWN_SANDBOX_OFF_BY_YOU_DETAIL: &str =
     "You started it without its own sandbox. The question comes back at the next start.";
+pub const OWN_SANDBOX_PARTLY: &str = "Web page protection: only in part";
+pub const OWN_SANDBOX_PARTLY_DETAIL: &str =
+    "Some pages of the app have only a part of it, or do not have it.";
+pub const OWN_SANDBOX_NOT_ON: &str = "Web page protection: not on";
+pub const OWN_SANDBOX_NOT_ON_DETAIL: &str = "Its web pages have only Panpak's protection.";
+pub const OWN_SANDBOX_NO_PERMISSION: &str = "Web page protection: off on this computer";
+pub const OWN_SANDBOX_NO_PERMISSION_DETAIL: &str =
+    "It needs a system permission: panpak doctor explains how to give it.";
+/// `inspect` of an installed app that a conversion of today would give `inner_sandbox`.
+pub const OWN_SANDBOX_CONVERTED_BEFORE: &str = "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stay; permissions that you chose yourself must be given again.";
+/// Instead of `OWN_SANDBOX_NOT_ACTIVE`, when its window could not be shown.
+pub const OWN_SANDBOX_CLOSED_BY_PANPAK: &str =
+    "Panpak closed {name}: it could not turn on web page protection.";
 pub const OWN_SANDBOX_CLOSED: &str = "Web page protection: cannot be checked while the app is closed. Open the app and run this command again.";
 pub const DOCTOR_OWN_SANDBOX_AVAILABLE: &str =
     "Web page protection for apps that have their own sandbox: available";
@@ -306,6 +319,10 @@ pub const NO_START_TRY_AGAIN: &str = "Try again";
 // An app that did not start: the notification, the reason (always Panpak's own words, never taken from what the app printed) and the button for the log.
 pub const NOT_STARTED_TITLE: &str = "{name} didn't start";
 pub const NOT_STARTED_EXIT: &str = "The app closed right after starting (error code {code}).";
+/// The same in the notification, whose title has the name; the second sentence only with the button.
+pub const NOT_STARTED_CLOSED: &str =
+    "{name} closed right after starting. It may not work with Panpak.";
+pub const NOT_STARTED_WHERE: &str = "The reason is in “Show details”.";
 pub const NOT_STARTED_CRASH: &str = "The app crashed while starting.";
 pub const NOT_STARTED_STOPPED: &str = "The app was stopped by the system.";
 pub const NOT_STARTED_DETAILS: &str = "Show details";
@@ -580,6 +597,14 @@ pub const ALL: &[&str] = &[
     OWN_SANDBOX_OFF_BY_APP_DETAIL,
     OWN_SANDBOX_OFF_BY_YOU,
     OWN_SANDBOX_OFF_BY_YOU_DETAIL,
+    OWN_SANDBOX_PARTLY,
+    OWN_SANDBOX_PARTLY_DETAIL,
+    OWN_SANDBOX_NOT_ON,
+    OWN_SANDBOX_NOT_ON_DETAIL,
+    OWN_SANDBOX_NO_PERMISSION,
+    OWN_SANDBOX_NO_PERMISSION_DETAIL,
+    OWN_SANDBOX_CONVERTED_BEFORE,
+    OWN_SANDBOX_CLOSED_BY_PANPAK,
     OWN_SANDBOX_CLOSED,
     DOCTOR_OWN_SANDBOX_AVAILABLE,
     DOCTOR_OWN_SANDBOX_NOT_AVAILABLE,
@@ -707,6 +732,8 @@ pub const ALL: &[&str] = &[
     NO_START_TRY_AGAIN,
     NOT_STARTED_TITLE,
     NOT_STARTED_EXIT,
+    NOT_STARTED_CLOSED,
+    NOT_STARTED_WHERE,
     NOT_STARTED_CRASH,
     NOT_STARTED_STOPPED,
     NOT_STARTED_DETAILS,
