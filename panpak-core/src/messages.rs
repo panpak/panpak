@@ -58,7 +58,7 @@ pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
 pub const PROTECTED_LINE_NET: &str =
     "{name} is in protected mode: you turned the internet back on.";
 // An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Not isolated) can
-// reach other programs of the computer: protected mode still takes the network and the written programs away from the app itself, but no text says that the
+// reach other programs of the computer: protected mode still takes the network and the direct start of written programs away from the app itself, but no text says that the
 // internet or the files are out of its reach (THREAT-MODEL.md KL-4, "Protected mode"). An app that does not start on this system: only what the author said.
 pub const PROTECTED_REPORTED: &str =
     "The author of {name} reported a serious problem in this version.";

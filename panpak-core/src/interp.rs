@@ -229,7 +229,7 @@ pub fn relative_to_farm(
 }
 
 /// The folders that an app writes in the isolated view, under which an interpreter names a loader that the app itself puts there: the temporary folders and
-/// the home (`/var/home` on Fedora Atomic). The view does not run a file written there (W^X, PANPAK-FORMAT.md §3.1.8).
+/// the home (`/var/home` on Fedora Atomic). The view does not start directly a file written there (W^X, PANPAK-FORMAT.md §3.1.8).
 pub const WRITABLE_FOLDERS: &[&str] = &[
     "/tmp/",
     "/var/tmp/",

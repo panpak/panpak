@@ -200,7 +200,7 @@ picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
   every app (PANPAK-FORMAT.md §9); its icon did not show on Ubuntu, where the original shows it. The original does both.
 
 **VSCodium in use (2026-12-26, f5d0c391, Silverblue 45, one session, every step looked at).** Works: opening a folder of Documents and one outside the shared folders (through the file window of the desktop), editing and saving, an extension
-of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: the direct start of a file that the app or its terminal has written is refused (`Permission denied`): a program just built, a script with `./`,
+of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: starting directly a file that the app or its terminal has written (`Permission denied`): a program just built, a script with `./`,
 the `pip` of a virtual environment; an extension that carries a program of its own (Ruff) installs and then does nothing, without a word. Converted with `exec_written = true` in `--permissions`, the program and Ruff work. `podman` and `sudo` do not work in the sandbox. After
 a new start, the terminal that was open in a folder outside the shared ones is not restored; a new one opens. Not tried: a debugger, a git server, SSH, accounts.
 

@@ -5694,7 +5694,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                     }
                     panpak_core::interp::Rewrite::Untouched => {
                         // A loader in a folder that the app writes (appimage-builder's AppRun copies the one it chose to /tmp at each start): the view does
-                        // not run what the app wrote, so the program gets the loader of the farm (PANPAK-FORMAT.md §7.9).
+                        // not start directly what the app wrote, so the program gets the loader of the farm (PANPAK-FORMAT.md §7.9).
                         if let Some(old) = panpak_core::interp::writable_to_farm(
                             &file,
                             panpak_core::abi::FARM_LOADER,

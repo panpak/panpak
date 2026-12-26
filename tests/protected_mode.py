@@ -11,7 +11,7 @@ the script says whether each one arrived.
 
   1. not in protected mode: everything works and arrives;
   2. a package of another channel with floor 2 is refused (and the floor is seen): the app is marked and the next start is in protected mode: no host TCP,
-     no UDP, no DNS, no IPv6, no address opened, the loopback inside the app works, no written program is run; a start with nobody to ask writes one line
+     no UDP, no DNS, no IPv6, no address opened, the loopback inside the app works, no written program is started directly; a start with nobody to ask writes one line
      with no instruction; `protected --json` says the state and the actions;
      `panpak open` with a file is held to the same floor;
      The same two starts again with no isolated view (bubblewrap masked): a package made here does not start there (PANPAK-FORMAT.md §9.2). The
@@ -19,7 +19,7 @@ the script says whether each one arrived.
      floor of a release: this script does not reach it.
   3. a program of the terminal started from an interactive terminal asks its question with one key, and the answer is acted on; a graphical app (a window
      class in `[desktop]`) is not asked in the terminal, whatever the terminal is;
-  4. `allow-internet --yes` (for scripts): the network is back (TCP, UDP, DNS, addresses), written programs still are not; `--undo` takes it away again;
+  4. `allow-internet --yes` (for scripts): the network is back (TCP, UDP, DNS, addresses), the direct start of written programs is not; `--undo` takes it away again;
   5. the fixed version (revision 2, floor 2) installed over it: the mode ends with a message, the choice is gone, everything works again.
 """
 import json
@@ -296,7 +296,7 @@ def main():
         rep, err = lab.start(masked=True)
         assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
         assert 'reported a serious problem in this version.' in err and 'without isolation' not in err and 'no internet' not in err, err
-        print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
+        print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no direct start of a written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
 
         # `panpak open` starts the installed app as its launcher does. It gives the app the file alone, so the probe reads its
         # ports from a file of its private home.
@@ -356,7 +356,7 @@ def main():
         lab.cli('allow-internet', '--undo', ID)
         rep, _ = lab.start()
         expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[])
-        print('  allow-internet for scripts: the network, UDP, DNS and addresses are back, written programs are not; --undo takes it away: ok')
+        print('  allow-internet for scripts: the network, UDP, DNS and addresses are back, the direct start of written programs is not; --undo takes it away: ok')
 
         # 5. The fixed version: the mode ends by itself, with a message, and the mark and the choice go.
         lab.cli('allow-internet', '--yes', ID)

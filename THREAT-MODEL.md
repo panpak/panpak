@@ -59,7 +59,7 @@ The local store (`~/.local/share/panpak`) is considered **trusted**
   write/truncate/create/rename/unlink/hardlink denied; blobs unchanged).
 - **Confined writes** to the two private roots of the app, the `rw` home paths
   of its manifest and `/tmp` (fork tests and `tests/app_dirs.py`, see §2.2).
-- **A file that the app wrote is not started** (W^X on `execve`): the rights on every folder the app can write lack
+- **A file that the app wrote is not started directly** (W^X on `execve`): the rights on every folder the app can write lack
   Execute unless the package asks for `exec_written` (PANPAK-FORMAT.md §3.1.8). It stops only the direct start of such a
   file. It does not stop an interpreter (`sh`, `python3`) that reads it, the loader of the system with a
   program that uses shared libraries (`/lib64/ld-linux-x86-64.so.2 ./program`, tried on 2026-12-26), nor code loaded with `mmap(PROT_EXEC)`. What runs that way
@@ -978,7 +978,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   is off again": they say that protected mode cannot keep the problem away from the files or from the internet. In the view, only an app whose
   permissions are all on a list that keeps it in is told that it runs without internet (no text says anything of the programs that it downloads, which can
   still run, PANPAK-FORMAT.md §3.1.8): the addresses it is opened with, notices of devices, a sandbox of
-  its own, and what the mode takes away (the network, the programs it writes); that list rests on the code, not on a measure. Where the document
+  its own, and what the mode takes away (the network, the direct start of the programs it writes); that list rests on the code, not on a measure. Where the document
   portal runs, every app has the files chosen in the dialog and the files given at the start, writable and kept, folders too: the same write as a
   folder of the person, so there no app is told that it runs without internet. A runtime folder that is not set or not absolute, and a folder of the
   portal that cannot be looked at, count as the portal; a portal that starts after the check is not seen (`panpak list` run before the portal of the

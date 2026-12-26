@@ -815,7 +815,7 @@ it is started (the launcher, `panpak open`, the record of the store or the packa
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
   window of the risk says the same. In the view, the texts say that the app is kept off the internet
   only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
-  is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a
+  is opened with, notices of devices, a sandbox of its own, and the network and the direct start of the programs it writes, which the mode takes away. Any other row, a
   new one too, counts as a way to programs on this computer that can reach the internet (the files chosen and the files given at the start, which every
   app has where the document portal runs, so that there no app is told that it runs without internet, and the portal counts as running when the runtime
   folder is not set or not absolute or its folder cannot be looked at; a folder of the person or a path of the home, also read-only, X11, the file services, a local
@@ -836,7 +836,7 @@ it is started (the launcher, `panpak open`, the record of the store or the packa
   internet-on | internet-off>`. The commands `panpak update` and `panpak allow-internet` stay for scripts and are not what a message tells a person to
   type. Another front end (the Panpak app) takes the place of the notification, the windows and the questions without changing any rule;
 - turning the internet back on is the person's choice, kept in the state of the client, for that app only, taking effect at the next start (at once
-  when it is made from the question of a terminal); it gives back the network the app asked for and the addresses, never the programs the app wrote; it
+  when it is made from the question of a terminal); it gives back the network the app asked for and the addresses, never the direct start of the programs the app wrote; it
   can be cancelled; it ends with the mode;
 - when a version at or above the floor is put in place, the mode ends: the choice is cleared and the person is told. What enters below the floor
   stays refused (rule 2 above). An update that asks for permissions that the person accepted while a copy of the app was running is applied at the

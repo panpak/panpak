@@ -10,7 +10,7 @@
 //!   `kdialog` that shows the new permissions or explains the risk (the same mechanism as the menu action "Uninstall");
 //! - one line on the standard error, for a start that has nobody to ask.
 //!
-//! The start itself is the stub's: it takes away the network and the programs the app wrote (`panpak_core::release::protect`) and the addresses it may
+//! The start itself is the stub's: it takes away the network and the direct start of the programs the app wrote (`panpak_core::release::protect`) and the addresses it may
 //! open, and says nothing. The texts are the messages of `panpak_core::messages`, the same for every front end.
 
 use super::{installed_manifest, store_dir, Applied};
@@ -179,7 +179,7 @@ impl Reach {
 }
 
 /// The rows of the permissions that keep an app in the view away from the programs on this computer that can reach the internet (THREAT-MODEL.md,
-/// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the programs that the app writes), the
+/// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the direct start of the programs that the app writes), the
 /// addresses the app is opened with, notices of devices and a sandbox of its own. Only an app whose rows are all here is told that it runs without
 /// internet: every other row, a new one too, counts as a way out.
 const KEEPS_IN: &[&str] = &[

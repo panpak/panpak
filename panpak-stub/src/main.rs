@@ -3375,7 +3375,7 @@ enum Protected {
 }
 
 /// Protected mode: the installed version is below a floor that its author set (and that this machine saw in an update). It is not blocked: its manifest is
-/// read in memory with no network (not a port) and no program that the app wrote, unless the person turned the internet back on (then the network the app
+/// read in memory with no network (not a port) and no direct start of a program that the app wrote, unless the person turned the internet back on (then the network the app
 /// asked for stays, the programs do not), and it may not open addresses (they are a way out for data) unless the person turned the internet back on.
 /// Nothing signed is touched. Returns the mode of the app, if it is in one. One small file is read at every start; the rest happens only here.
 /// The app is the one of the signed id, not of the path that was given: a record named by its own path, or a package file of the installed app, is held to the
@@ -3886,7 +3886,7 @@ fn real_main() -> Result<()> {
             }
         }
     }
-    // In protected mode: no network, no written programs, no addresses (see `protected_start`).
+    // In protected mode: no network, no direct start of written programs, no addresses (see `protected_start`).
     let protected = protected_start(&mut man, &store, trust_state.as_ref())?;
     {
         use panpak_core::{
@@ -7125,7 +7125,7 @@ mod tests {
         );
     }
 
-    /// Protected mode at a start: the manifest in memory loses the network and the programs the app wrote when the installed revision is below the floor
+    /// Protected mode at a start: the manifest in memory loses the network and the direct start of the programs the app wrote when the installed revision is below the floor
     /// seen for the app, keeps them when the person turned the internet back on (the programs still go), and is left alone in every other case.
     #[test]
     fn a_version_below_the_floor_starts_without_the_network_and_without_written_programs() {
