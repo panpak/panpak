@@ -2572,7 +2572,9 @@ const ROLLBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Whether a copy of the app runs, as far as Panpak can see.
 fn app_is_open(app_id: &str) -> bool {
     std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|r| {
-        panpak_core::stalelocks::copies_alive(Path::new(&r), app_id).unwrap_or(false)
+        Space::first(app_id)
+            .and_then(|s| panpak_core::stalelocks::copies_alive(Path::new(&r), &s))
+            .unwrap_or(false)
     })
 }
 
@@ -10429,7 +10431,9 @@ fn cmd_install(
         drop(app_lock);
         drop(store_lock);
         gc::after(&store, &[]);
-        if let Err(e) = panpak_core::cachewipe::after_change(&man.app.id) {
+        if let Err(e) =
+            Space::first(&man.app.id).and_then(|s| panpak_core::cachewipe::after_change(&s))
+        {
             eprintln!(
                 "panpak: the cache of {} was not emptied: {}",
                 man.app.id,

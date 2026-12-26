@@ -1898,7 +1898,7 @@ fn start_sound_filter(ctx: &ViewStart, f: &mut soundfilter::SoundFilter) {
         return;
     };
     let app = &ctx.man.app;
-    let note = panpak_core::soundserver::late_note(rt, &app.id);
+    let note = panpak_core::soundserver::late_note(rt, ctx.space);
     let name = app.name.clone();
     let tell = move |why: &str| {
         eprintln!("panpak: the sound filter of the app is not there ({why}): the app has no sound");
@@ -5290,7 +5290,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let ours = ctx.access.sound_dir.as_ref().zip(ctx.runtime_dir);
     let mut sound_filter = ours
         .filter(|(d, _)| panpak_core::soundserver::needs_filter(&d.join("native")))
-        .map(|(_, rt)| panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id))
+        .map(|(_, rt)| panpak_core::stalelocks::app_runtime_dir(rt, ctx.space))
         .map(|d| soundfilter::SoundFilter::new(d.join(format!("snd-{}", std::process::id()))));
     let sound_dir = ours.map(|(d, rt)| {
         let src = sound_filter.as_ref().map_or(d, |f| &f.dir);
