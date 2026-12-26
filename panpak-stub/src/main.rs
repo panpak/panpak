@@ -3327,7 +3327,7 @@ fn ask_protected(id: &str, apps: &Path, app_args: &[String]) {
 /// The app is the one of the signed id, not of the path that was given: a record named by its own path, or a package file of the installed app, is held to the
 /// same floor as a start from the menu. `installed` is the record of the key that the start of an installed app has read; a package file run by itself looks at it here.
 /// Where the package is not of the installed app, the floor is the one kept for its key beside the data (`owners`): nobody can be asked there, so the internet stays
-/// off, also when the record or what is kept cannot be read.
+/// off, also when the record or what is kept (the file of the owner, the warnings) cannot be read.
 fn protected_start(
     man: &mut panpak_core::Manifest,
     store: &Path,
@@ -3350,17 +3350,16 @@ fn protected_start(
         panpak_core::release::below(rev, floor)?;
         panpak_core::release::internet_is_back_on(&appdir)
     } else {
-        let kept = floor.and_then(|_| panpak_core::owners::floor_without_app(store, man));
-        if kept.is_ok_and(|f| rev >= f) {
-            return None;
-        }
+        let kept = floor.and_then(|_| panpak_core::owners::floor_for_a_file(store, man));
+        let line = match kept {
+            Ok(f) if rev >= f => return None,
+            Ok(_) => panpak_core::messages::PROTECTED_LINE,
+            Err(_) => panpak_core::messages::NO_INTERNET_NOT_KNOWN,
+        };
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
         eprintln!(
             "panpak: {}",
-            panpak_core::i18n::fill(
-                &panpak_core::i18n::tr(panpak_core::messages::PROTECTED_LINE),
-                &[("name", name)]
-            )
+            panpak_core::i18n::fill(&panpak_core::i18n::tr(line), &[("name", name)])
         );
         false
     };
@@ -7006,6 +7005,22 @@ mod tests {
         let mut m = manifest();
         assert_eq!(protected_start(&mut m, &root, Some(&state)), None);
         assert_eq!(net(&m), asked);
+        // With no app installed, the file beside the data that says whose they are may hold a warning: damaged, unreadable or of a newer panpak it is not "none".
+        fs::remove_dir_all(&appdir).unwrap();
+        let mut m = manifest();
+        assert_eq!(protected_start(&mut m, &root, None), None);
+        let owner = panpak_core::owners::userdata(&root).join(".owners/org.example.hello");
+        fs::create_dir_all(owner.parent().unwrap()).unwrap();
+        for text in ["", "format=1\ncheck=blake3:00\n", "format=2\n"] {
+            fs::write(&owner, text).unwrap();
+            let mut m = manifest();
+            assert_eq!(protected_start(&mut m, &root, None), Some(false), "{text}");
+            assert_eq!(net(&m), (Some(false), None, Some(false)));
+        }
+        fs::remove_file(&owner).unwrap();
+        std::os::unix::fs::symlink("/nowhere", &owner).unwrap();
+        let mut m = manifest();
+        assert_eq!(protected_start(&mut m, &root, None), Some(false));
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -19,6 +19,7 @@ import fcntl
 import os
 import re
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -70,6 +71,17 @@ class Lab:
 
     def cli(self, *args, ok=True):
         return self.run(BIN / 'panpak', *args, ok=ok)
+
+    def answer(self, word, *args):
+        """`panpak` at a terminal, with the answer of a person: the status and what was printed."""
+        ours, theirs = os.openpty()
+        try:
+            os.write(ours, word.encode() + b'\n')
+            p = subprocess.run([str(BIN / 'panpak'), *args], env=self.env, stdin=theirs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+        finally:
+            os.close(ours)
+            os.close(theirs)
+        return p.returncode, p.stdout
 
     def pack(self, label, key, revision, floor=0, extra=(), channel=''):
         self.n += 1
@@ -131,6 +143,45 @@ def migration(lab):
     return a1, pub
 
 
+def file_of_a_newer_panpak(lab, a1, b1, good, newer):
+    """`data clear` is the way out, for a person who was told to update first: the file is put aside as it is, and never over another one."""
+    kept = lab.tmp / 'kept-data'
+    shutil.copytree(lab.data, kept, symlinks=True)
+    out = lab.cli('data', 'clear', '--yes', ID).stdout
+    assert 'Update Panpak first' in out and 'without --yes' in out and lab.owner.read_text() == newer and not lab.data.exists(), out
+    assert '`panpak data clear' in lab.install(b1, ok=False).stderr
+    for n in (1, 2):
+        lab.owner.write_text(newer)
+        status, out = lab.answer('n', 'data', 'clear', ID)
+        assert status != 0 and lab.owner.read_text() == newer and 'Update Panpak first' in out, out
+        status, out = lab.answer('y', 'data', 'clear', ID)
+        assert status == 0 and not lab.owner.exists() and lab.owner.with_name(f'{ID}@newer-{n}').read_text() == newer, out
+    # A file that is in order, or damaged, or of an installed app is not in this case.
+    for text in (good, good[:40]):
+        lab.owner.write_text(text)
+        assert 'newer' not in lab.answer('n', 'data', 'clear', ID)[1]
+    lab.owner.unlink()
+    lab.install(b1)
+    lab.owner.write_text(newer)
+    status, out = lab.answer('y', 'data', 'clear', ID)
+    assert status == 0 and 'newer' not in out and lab.owner.read_text() == newer, out
+    lab.cli('remove', '--yes', ID)
+    for f in lab.owner.parent.glob('*'):
+        f.unlink()
+    # Started by itself, a package file has no internet while the file cannot be read, and says so; the data are not touched.
+    if lab.data.exists():
+        shutil.rmtree(lab.data)
+    shutil.copytree(kept, lab.data, symlinks=True)
+    for text, net in ((newer, False), (good[:40], False), ('', False), (good, True)):
+        lab.owner.write_text(text)
+        p = lab.run(a1)
+        assert ('network open' in p.stdout) == net and ('starts without internet' in p.stderr) != net, (text[:60], p.stdout, p.stderr)
+        assert lab.owner.read_text() == text
+    shutil.rmtree(lab.data)
+    shutil.copytree(kept, lab.data, symlinks=True)
+    print('  a file of a newer panpak: put aside by `data clear` after its question only; a package file starts without internet and says so PASS')
+
+
 def damaged(lab, a1, pub):
     good = lab.owner.read_text()
     bad = {'cut': good[:len(good) // 2], 'empty': '', 'edited': good.replace('floor=0', 'floor=3'), 'zeros': '\0' * 300,
@@ -143,7 +194,7 @@ def damaged(lab, a1, pub):
         lab.cli('hide', ID)
         lab.cli('show', ID)
         assert lab.owner.read_text() == good, f'{what}: not made again from the installed app'
-        assert lab.owner.with_name(ID + '.unreadable').read_text() == text and lab.picture() == before
+        assert lab.owner.with_name(ID + '@unreadable').read_text() == text and lab.picture() == before
         assert 'the file is damaged' not in lab.cli('doctor', ok=None).stdout
     # Not written over: a newer format, and a file that is not a file.
     lab.owner.write_text(good.replace('format=1', 'format=2'))
@@ -190,6 +241,7 @@ def damaged(lab, a1, pub):
     assert 'PANPAK-E2013' in p.stderr and 'update Panpak' in p.stderr and lab.owner.read_text() == newer and not (lab.app / 'current').exists(), p.stderr
     assert 'update Panpak' in lab.cli('allow-unsafe-versions', '--yes', ID, ok=False).stderr
     aside.rename(lab.data)
+    file_of_a_newer_panpak(lab, a1, b1, good, newer)
     # Another author, and a file that is in order.
     lab.owner.write_text(good)
     assert 'PANPAK-E2013' in lab.install(b1, ok=False).stderr and lab.owner.read_text() == good

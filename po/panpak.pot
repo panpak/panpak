@@ -1243,6 +1243,9 @@ msgstr ""
 msgid "{name} starts only with Panpak's protection, and that cannot be changed."
 msgstr ""
 
+msgid "{name} starts without internet: Panpak cannot read a file about it."
+msgstr ""
+
 msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."
 msgstr ""
 

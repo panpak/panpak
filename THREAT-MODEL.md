@@ -178,7 +178,7 @@ be a program (a script, a binary): the view does not stop it from being run (§3
 - `~/.config/gtk-3.0` and the theme folders of `~/.local/share/icons` can be read and not written, and the real files are unchanged; `gtk-3.0/bookmarks` is empty and `~/.local/share/icons/hicolor` (where the menu icons of earlier versions went) is not in the view;
 - `~/.config/gh` with a fake token file cannot be read, and `~/.config` lists only what is in the private home;
 - missing optional paths do not stop the start;
-- `panpak data clear` deletes only the two roots and, with no app installed, the file that says whose they were; it follows no link and refuses a
+- `panpak data clear` deletes only the two roots and, with no app installed, the file that says whose they were (one of a newer Panpak is put aside whole, after a question that `--yes` does not answer); it follows no link and refuses a
   root that is a link.
 
 The user's folders are mounted as they are, read-only: there is no copy of them in the private home (it holds links to the

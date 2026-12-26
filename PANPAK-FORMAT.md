@@ -1189,7 +1189,8 @@ produced with FastCDC (min 16K, avg 64K, max 256K) — the exact split
 parameters are NOT part of the format: a Reader MUST accept any split
 that respects the §2.1 caps. `chunk_id` indexes the chunk table:
 identical chunks SHOULD be stored once (a Reader also accepts
-duplicates, but still verifies them one by one). Overlapping chunk
+duplicates, but still verifies them one by one). A Reader MUST NOT presume
+any order of the chunks in the file: the index says where each one is. Overlapping chunk
 ranges are structurally allowed, but every chunk MUST be verified
 independently (§5 point 5).
 
@@ -1636,16 +1637,18 @@ changes. A stop at any point leaves an app that starts and work that the next co
 it could not do it more than once, when the file is damaged, and when it cannot be written now; a start stops trying after 5 failures, a command does not.
 
 *A file that is damaged* (its `check` does not match, its `space` is not its name, a field is missing) means that the owner is **not known**. It MUST NOT be read as "no owner" or as "no floor", and
-nothing is deleted because of it. With the app installed the file is put aside (`<space>.unreadable`, never read again) and made again from the installed app. An older
+nothing is deleted because of it. With the app installed the file is put aside (`<space>@unreadable`, never read again) and made again from the installed app. An older
 client may have put an app where the data of another one were: when that app is removed the file of the first owner is put aside too, and the data are of neither for sure. A file that cannot be read, or that is of a newer client (a higher
 `format`, or a `key` or `recovery` that is well written and of a type that is not known), is not written over and not put aside, and while no app with the id is installed no package is installed until the file can be read (`PANPAK-E2013`), also when there are no data.
+For a file of a newer client the message says first to update Panpak, since the file may be right. The other way out is `panpak data clear <id>`: it says what the file is and what is lost, asks (`--yes` is not an answer to that: the file
+then stays), and after the data are deleted it puts the file aside as `<id>@newer-<n>`, whole, under a name that no client writes over, reads or takes away.
 
 *Installing where data are.* When no app with the id is installed and its private home or its cache holds files, a client MUST NOT give them to the package unless the package is of their owner, or a person
 says so: at a terminal (no by default), or with `--use-existing-data`. `--yes` is not that. Otherwise nothing is installed and nothing is touched (`PANPAK-E2013`). A package file of an
 app that is not installed, started by itself where there are no data, is the owner of what it writes.
 
 *The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
-(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
+(`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app or the file of the floors cannot be read, it runs with no internet, and it says so. The same holds, with no app of its author installed, when the file that says whose the data are is damaged, cannot be read or is of a newer client: it may hold a warning. This holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the
 key (a hash of the id, and of the id with the key; who knows an id can check it). That file has a line `format` (1) and a last line `check` too; one with a higher `format` is not changed and not taken away. An author who never gave a floor leaves nothing.
 
 *Setting a warning aside.* `panpak allow-unsafe-versions <id>` says what it means and asks (no by default); then the floor, as it is at that moment, does not hold (`waived_floor`). A higher floor

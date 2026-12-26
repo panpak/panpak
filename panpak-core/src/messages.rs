@@ -55,6 +55,9 @@ pub const DROP_WHY_MOVED: &str = "one of the files was moved while it was being 
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
 pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
 pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
+/// A package file started by itself, when what the author warned about is not known: a file about the app is damaged, unreadable or of a newer panpak.
+pub const NO_INTERNET_NOT_KNOWN: &str =
+    "{name} starts without internet: Panpak cannot read a file about it.";
 pub const PROTECTED_LINE_NET: &str =
     "{name} is in protected mode: you turned the internet back on.";
 // An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Not isolated) can
@@ -530,6 +533,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_TITLE,
     PROTECTED_BODY,
     PROTECTED_LINE,
+    NO_INTERNET_NOT_KNOWN,
     PROTECTED_LINE_NET,
     PROTECTED_REPORTED,
     PROTECTED_NOT_ISOLATED_NOTE,

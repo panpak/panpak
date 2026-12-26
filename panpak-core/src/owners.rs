@@ -359,15 +359,38 @@ pub fn forget(store: &Path, space: &str) -> Result<()> {
     Ok(())
 }
 
-/// Where a file that is not to be trusted is kept, never read again.
+/// Where a file that is not to be trusted is kept, never read again. The name is never that of a space.
 fn aside(dir: &Path, space: &str) -> PathBuf {
-    dir.join(format!("{space}.unreadable"))
+    dir.join(format!("{space}@unreadable"))
 }
 
 fn put_aside(store: &Path, space: &str) -> Result<()> {
     let dir = userdata(store).join(OWNERS);
     fs::rename(dir.join(space), aside(&dir, space))
         .with_context(|| format!("put the owner of {space} aside"))
+}
+
+/// Put the file of a newer panpak aside, after a person said so and with no app installed: nobody knows whose the data are then. It is kept as it is (it may be a good
+/// one), under a name that nothing writes over or takes away. Returns where it is.
+pub fn put_newer_aside(store: &Path, id: &str) -> Result<PathBuf> {
+    ensure!(
+        matches!(read(store, id), Found::Newer),
+        "the file that says whose the data of {id} are changed meanwhile: nothing was put aside"
+    );
+    let dir = userdata(store).join(OWNERS);
+    for n in 1.. {
+        let to = dir.join(format!("{id}@newer-{n}"));
+        // A link, then the removal of the old name: `rename` would write over a file that is there.
+        match fs::hard_link(dir.join(id), &to) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            r => {
+                r.and_then(|()| fs::remove_file(dir.join(id)))
+                    .with_context(|| format!("put the owner of {id} aside"))?;
+                return Ok(to);
+            }
+        }
+    }
+    unreachable!("a free number was found")
 }
 
 /// What `sync` came to.
@@ -848,6 +871,16 @@ pub fn floor_without_app(store: &Path, man: &Manifest) -> Result<u64> {
     Ok(floor.max(effective(k.floor, k.waived)))
 }
 
+/// The floor for a package file started by itself. A file of the owner that is damaged, cannot be read or is of a newer panpak may hold a warning of the author: an
+/// error, never "no floor".
+pub fn floor_for_a_file(store: &Path, man: &Manifest) -> Result<u64> {
+    ensure!(
+        matches!(read(store, &man.app.id), Found::Owner(_) | Found::None),
+        "whose the data are is not known"
+    );
+    floor_without_app(store, man)
+}
+
 /// The highest warning that was kept at a removal for the key of the package of `man` or for one of its past.
 pub fn kept_for(store: &Path, man: &Manifest) -> Result<Kept> {
     let key = man.trust.as_ref().and_then(|t| t.root.first());
@@ -875,7 +908,7 @@ pub enum Data {
 /// Why nobody knows now whose the data of `id` are: the file cannot be read, or is of a newer panpak.
 pub fn not_known_now(id: &str, found: &Found) -> Option<anyhow::Error> {
     let why = match found {
-        Found::Newer => format!("the data of {id} were last used by a newer Panpak: update Panpak, then install the app again. Nothing was changed"),
+        Found::Newer => format!("the data of {id} were last used by a newer Panpak, or the file that says so is damaged: update Panpak, then install the app again. If Panpak is up to date already: `panpak data clear {id}` asks, deletes the data and puts the file aside. Nothing was changed"),
         Found::Unreadable(why) => format!("Panpak cannot read whose data {id} left on this computer ({why}). Nothing was changed"),
         _ => return None,
     };

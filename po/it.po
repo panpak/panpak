@@ -472,6 +472,9 @@ msgstr "L'autore di {name} ha segnalato un problema grave in questa versione. Fi
 msgid "{name} is in protected mode: no internet."
 msgstr "{name} è in modalità protetta: senza internet."
 
+msgid "{name} starts without internet: Panpak cannot read a file about it."
+msgstr "{name} parte senza internet: Panpak non riesce a leggere un file che la riguarda."
+
 msgid "{name} is in protected mode: you turned the internet back on."
 msgstr "{name} è in modalità protetta: hai riattivato internet."
 
