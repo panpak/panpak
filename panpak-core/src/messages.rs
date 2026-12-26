@@ -528,11 +528,24 @@ pub const NOTES_NEWER: &str = "It seems to be of a newer Panpak: update Panpak f
 pub const NOTES_DAMAGED: &str = "The file is damaged.";
 pub const NOTES_UNREADABLE: &str = "The file cannot be read ({why}).";
 /// A package file that is started by itself.
-pub const NOTES_NO_START: &str = "{app} does not start: Panpak cannot use what it wrote down about {id} on this computer. {why} Nothing was changed. To start it, install this file with panpak install: it asks you first.";
-/// `panpak install`, before the question.
-pub const NOTES_ASK: &str = "Panpak cannot use what it wrote down about {id} on this computer. {why} If you go on, {app} starts from scratch, and a warning of the author about a version may be lost.";
+pub const NOTES_NO_START: &str = "{app} does not start.";
+/// The first sentence of every message about it; `{why}` is one of the three above.
+pub const NOTES_CANNOT: &str = "Panpak cannot use what it wrote down in a file about {id}. {why}";
+pub const NOTES_NOTHING: &str = "Nothing was changed.";
+pub const NOTES_INSTALL: &str =
+    "To start it, install this file with panpak install: it asks you first.";
+/// The same while another app of the id is installed.
+pub const NOTES_REMOVE_FIRST: &str = "To start it, first remove the installed app with panpak remove {id} (its data stays), then install this file with panpak install.";
+/// `panpak install`: the one question, for every reason.
+pub const NOTES_ASK: &str = "If you go on, a warning of the author about a version may be lost.";
+/// The same with nobody to ask.
+pub const NOTES_NO_ANSWER: &str =
+    "Nothing was installed. To answer, run the install at a terminal, without --yes.";
+pub const NOTES_SCRATCH: &str = "{app} starts from scratch.";
 pub const NOTES_DATA_STAY: &str = "The data that is here now is not touched. It stays in: {paths}";
-pub const NOTES_QUESTION: &str = "Install {app} and start from scratch?";
+pub const NOTES_QUESTION: &str = "Install {app}?";
+/// The folder of what Panpak writes down is not of the person any more.
+pub const NOTES_FOLDER: &str = "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again.";
 /// A package file whose author has more than one set of data here.
 pub const DATA_IN_USE: &str =
     "{app} uses the data in {path}. The same author has other data here: panpak data {id}";
@@ -797,7 +810,14 @@ pub const ALL: &[&str] = &[
     NOTES_DAMAGED,
     NOTES_UNREADABLE,
     NOTES_NO_START,
+    NOTES_CANNOT,
+    NOTES_NOTHING,
+    NOTES_NO_ANSWER,
+    NOTES_INSTALL,
+    NOTES_REMOVE_FIRST,
     NOTES_ASK,
+    NOTES_SCRATCH,
+    NOTES_FOLDER,
     NOTES_DATA_STAY,
     NOTES_QUESTION,
     DATA_IN_USE,

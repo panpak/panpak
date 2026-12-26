@@ -475,7 +475,9 @@ pub fn place_for(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
             .collect()
     };
     let mut mine = pick(&same);
-    let damaged = all.iter().any(|h| matches!(h.found, Found::Broken));
+    let damaged = all
+        .iter()
+        .any(|h| matches!(h.found, Found::Broken) && !of_installed_app(store, &h.space));
     // Of an earlier key only while no file is damaged: that one may be of a later key, which is nearer.
     if mine.is_empty() && !damaged {
         mine = pick(&continues);
@@ -486,16 +488,7 @@ pub fn place_for(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
         .partition(|(i, _)| mine.contains(i));
     let mut its: Vec<Held> = its.into_iter().map(|(_, h)| h).collect();
     if its.len() > 1 {
-        // The one that a person chose before the others, and before one that was made while nobody could be asked (a gift that was stopped half way leaves both); then with data before
-        // without, and the one that saw the latest version. The names decide the rest, so every start takes the same.
-        its.sort_by_key(|h| {
-            let o = h.owner();
-            (
-                o.is_some_and(|o| o.choice_pending),
-                !h.data,
-                u64::MAX - o.map_or(0, |o| o.seen_revision),
-            )
-        });
+        its.sort_by_key(order_of_use);
         return Ok(Place::Several(its));
     }
     let its = its.pop();
@@ -518,6 +511,33 @@ pub fn place_for(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
         Some(h) => Place::Its(h.space, others),
         None => Place::None(others),
     })
+}
+
+/// Which of several spaces of one owner a start takes: the first in this order. The one that a person chose before the others, and before one that was made while nobody could be asked (a gift
+/// that was stopped half way leaves both); then with data before without, and the one that saw the latest version. The names decide the rest, so every start takes the same.
+fn order_of_use(h: &Held) -> (bool, bool, u64) {
+    let o = h.owner();
+    (
+        o.is_some_and(|o| o.choice_pending),
+        !h.data,
+        u64::MAX - o.map_or(0, |o| o.seen_revision),
+    )
+}
+
+/// Whether a package of the owner of `all[n]` opens other data than these: another set of the same owner comes before, or the owner was given other data.
+pub fn not_in_use(all: &[Held], n: usize) -> bool {
+    let Some(mine) = all[n].owner() else {
+        return false;
+    };
+    let same = |h: &&Held| {
+        h.owner().is_some_and(|o| {
+            !o.left
+                && (o.converted, &o.key, &o.recovery) == (mine.converted, &mine.key, &mine.recovery)
+                && (!o.converted || o.package == mine.package)
+        })
+    };
+    let first = all.iter().filter(same).min_by_key(|h| order_of_use(h));
+    mine.left || first.is_some_and(|h| h.space != all[n].space)
 }
 
 /// A name for a space that is not there: the id itself when nothing of it is, else `<id>@<16 digits>`, drawn at random.
@@ -983,7 +1003,7 @@ pub fn not_certain(store: &Path, space: &Space) -> Option<String> {
     match found {
         Found::Owner(_) => None,
         Found::None => has_data(store, space).then(|| "nothing says whose it is".to_string()),
-        Found::Broken => Some("the file that says whose it is is damaged".into()),
+        Found::Broken => Some("the file that names its owner is damaged".into()),
         Found::Newer => Some("a newer Panpak wrote down whose it is, or the file that says it is damaged: update Panpak first".into()),
         Found::Unreadable(why) => Some(format!("the file that says whose it is cannot be read ({why})")),
     }
@@ -1316,8 +1336,13 @@ pub enum Trouble {
 }
 
 impl Trouble {
-    /// The sentence that says why, and what helps.
-    pub fn why(&self) -> String {
+    /// What cannot be used, why, and that an update helps when it does.
+    pub fn text(&self, id: &str) -> String {
+        let vals = [("id", id.to_string()), ("why", self.why())];
+        crate::i18n::fill(&crate::i18n::tr(crate::messages::NOTES_CANNOT), &vals)
+    }
+
+    fn why(&self) -> String {
         use crate::{i18n, messages as m};
         match self {
             Trouble::Newer => i18n::tr(m::NOTES_NEWER).into_owned(),
@@ -1331,7 +1356,23 @@ impl Trouble {
 
 /// The trouble with the files beside the data of `id`, if there is any: one rule for all of them (PANPAK-FORMAT.md section 6.11). The file about the data of the installed app does not count:
 /// the app says whose they are. The one of a newer panpak is named first: an update helps there, and loses nothing.
+/// A folder that is not of the person any more (after a `sudo`) is no trouble with a file: nothing can be written down there, whatever a person answers, so it is an error that names it.
 pub fn trouble(store: &Path, id: &str) -> Result<Option<Trouble>> {
+    let dir = userdata(store).join(OWNERS);
+    if fs::symlink_metadata(&dir).is_ok() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: access(2) with a NUL-terminated path.
+        if unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) } != 0 {
+            return Err(crate::coded(
+                crate::ErrorCode::E2013,
+                crate::i18n::fill(
+                    &crate::i18n::tr(crate::messages::NOTES_FOLDER),
+                    &[("path", dir.display().to_string())],
+                ),
+            ));
+        }
+    }
     let mut all: Vec<Trouble> = spaces(store, id)?
         .into_iter()
         .filter(|h| !matches!(h.found, Found::None | Found::Owner(_)))
@@ -1404,17 +1445,21 @@ fn look(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
     }
     if let Some(trouble) = trouble(store, &man.app.id)? {
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-        return Err(crate::coded(
-            crate::ErrorCode::E2013,
-            i18n::fill(
-                &i18n::tr(m::NOTES_NO_START),
-                &[
-                    ("app", name),
-                    ("id", man.app.id.clone()),
-                    ("why", trouble.why()),
-                ],
-            ),
-        ));
+        // Another app of the id is installed: an install over it is refused, so it has to go first.
+        let how = if installed(store, &man.app.id) {
+            m::NOTES_REMOVE_FIRST
+        } else {
+            m::NOTES_INSTALL
+        };
+        let vals = [("app", name), ("id", man.app.id.clone())];
+        let say = |t: &'static str| i18n::fill(&i18n::tr(t), &vals);
+        let text = [
+            say(m::NOTES_NO_START),
+            trouble.text(&man.app.id),
+            say(m::NOTES_NOTHING),
+            say(how),
+        ];
+        return Err(crate::coded(crate::ErrorCode::E2013, text.join(" ")));
     }
     place_for(store, man, package)
 }

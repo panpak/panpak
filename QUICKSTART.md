@@ -122,7 +122,7 @@ panpak remove org.example.hello      # launcher, entry, packages and trees go; y
 panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes)
 ```
 
-The data that stay after a removal belong to the author who signed the app: installed again, the app finds them. A package signed with another key does not get them unless you say so, at the
+The data that stays after a removal belongs to the author who signed the app: installed again, the app finds them. A package signed with another key does not get them unless you say so, at the
 question of `panpak install` or with `--use-existing-data`. If the author warned about a serious problem in some versions, the warning stays too, also with `--purge-data`: those versions are not
 installed again. `panpak allow-unsafe-versions <app-id>` removes the warning, after saying what that means.
 

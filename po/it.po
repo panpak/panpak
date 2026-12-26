@@ -1417,17 +1417,38 @@ msgstr "Il file è rovinato."
 msgid "The file cannot be read ({why})."
 msgstr "Il file non si legge ({why})."
 
-msgid "{app} does not start: Panpak cannot use what it wrote down about {id} on this computer. {why} Nothing was changed. To start it, install this file with panpak install: it asks you first."
-msgstr "{app} non si avvia: Panpak non può usare quello che aveva annotato su {id} in questo computer. {why} Non è cambiato niente. Per avviarla, installa questo file con panpak install: prima te lo chiede."
-
-msgid "Panpak cannot use what it wrote down about {id} on this computer. {why} If you go on, {app} starts from scratch, and a warning of the author about a version may be lost."
-msgstr "Panpak non può usare quello che aveva annotato su {id} in questo computer. {why} Se vai avanti, {app} parte da zero, e un avviso dell'autore su una versione può andare perso."
-
 msgid "The data that is here now is not touched. It stays in: {paths}"
 msgstr "I dati che ci sono adesso non vengono toccati. Restano in: {paths}"
 
-msgid "Install {app} and start from scratch?"
-msgstr "Installare {app} e partire da zero?"
-
 msgid "{app} uses the data in {path}. The same author has other data here: panpak data {id}"
 msgstr "{app} usa i dati in {path}. Lo stesso autore ne ha altri qui: panpak data {id}"
+
+msgid "To start it, install this file with panpak install: it asks you first."
+msgstr "Per avviarla, installa questo file con panpak install: prima te lo chiede."
+
+msgid "To start it, first remove the installed app with panpak remove {id} (its data stays), then install this file with panpak install."
+msgstr "Per avviarla, prima rimuovi l'app installata con panpak remove {id} (i suoi dati restano), poi installa questo file con panpak install."
+
+msgid "{app} starts from scratch."
+msgstr "{app} parte da zero."
+
+msgid "Install {app}?"
+msgstr "Installare {app}?"
+
+msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
+msgstr "Panpak non può usare la sua cartella {path}: non è tua, o i suoi permessi sono cambiati. Non è cambiato niente. Rendila di nuovo tua, poi riprova."
+
+msgid "{app} does not start."
+msgstr "{app} non si avvia."
+
+msgid "Panpak cannot use what it wrote down in a file about {id}. {why}"
+msgstr "Panpak non può usare quello che aveva annotato in un file su {id}. {why}"
+
+msgid "Nothing was changed."
+msgstr "Non è cambiato niente."
+
+msgid "If you go on, a warning of the author about a version may be lost."
+msgstr "Se vai avanti, un avviso dell'autore su una versione può andare perso."
+
+msgid "Nothing was installed. To answer, run the install at a terminal, without --yes."
+msgstr "Non è stato installato niente. Per rispondere, lancia l'installazione da un terminale, senza --yes."

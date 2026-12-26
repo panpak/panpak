@@ -295,13 +295,16 @@ def trouble(lab, a1, b1):
         lab.owner.write_text({'damaged': good[:50], 'newer': good.replace('format=1', 'format=2')}.get(what, good))
         if what == 'no rights':
             lab.owner.chmod(0)
-        # Nothing starts by itself, B neither: what cannot be read may hold a warning. Installed, B has its own data and is not asked; A cannot be told from a stranger now.
+        # Nothing starts by itself, B neither: what cannot be read may hold a warning. Installed, B has its own data; A cannot be told from a stranger now.
         before = {k: v for k, v in lab.whole().items() if '.owners' not in k}
         for pkg in (a1, b1):
             p = lab.run(pkg, ok=False)
             assert 'PANPAK-E2013' in p.stderr and 'finds' not in p.stdout, (what, p.stdout, p.stderr)
         assert 'PANPAK-E2013' in lab.install(a1, ok=False).stderr
-        lab.install(b1)
+        # Its own data are known, so only a warning is at stake: the one question.
+        assert 'PANPAK-E2013' in lab.install(b1, ok=False).stderr
+        status, out = lab.answer('y', 'install', '--trust-first-key', '--offline', '--runtime', str(BIN / 'panpak-stub'), str(b1))
+        assert status == 0 and out.count('[y/N]') == 1 and 'from scratch' not in out, out
         assert 'B1 finds: B1' in lab.start().stdout, what
         lab.cli('remove', '--yes', ID)
         assert {k: v for k, v in lab.whole().items() if '.owners' not in k} == before, what
@@ -361,7 +364,7 @@ def deletions(lab, a1, b1):
     lab.cli('data', 'clear', '--yes', '--space', ID, ID)
     assert not lab.data.exists() and lab.labels(mine) == ['B1'] and lab.spaces() == [mine]
     # Nobody knows whose they are: why, and only a person who was told deletes them.
-    for what in ('missing', 'damaged', 'newer'):
+    for what in ('missing', 'damaged', 'newer', *(['no rights'] if os.geteuid() else [])):
         lab.scratch()
         lab.install(a1)
         lab.start()
@@ -370,7 +373,9 @@ def deletions(lab, a1, b1):
         if what == 'missing':
             lab.owner.unlink()
         else:
-            lab.owner.write_text(good[:50] if what == 'damaged' else good.replace('format=1', 'format=2'))
+            lab.owner.write_text({'damaged': good[:50], 'newer': good.replace('format=1', 'format=2')}.get(what, good))
+        if what == 'no rights':
+            lab.owner.chmod(0)
         p = lab.cli('remove', '--yes', '--purge-data', ID, ok=False)
         assert 'PANPAK-E2013' in p.stderr and 'its data was not deleted' in p.stderr and lab.labels(ID) == ['A1'], (what, p.stdout, p.stderr)
         p = lab.cli('data', 'clear', '--yes', ID, ok=False)
@@ -380,7 +385,9 @@ def deletions(lab, a1, b1):
         assert lab.answer('n', 'data', 'clear', '--unknown-owner', ID)[0] != 0 and lab.labels(ID) == ['A1']
         status, out = lab.answer('y', 'data', 'clear', '--unknown-owner', ID)
         assert status == 0 and not lab.data.exists(), out
-        assert lab.owner.exists() == (what == 'newer'), 'a file that another panpak can read stays'
+        assert lab.owner.exists() == (what in ('newer', 'no rights')) == ('stays, because' in out), 'a file that can be read another time stays, and it is said'
+        if lab.owner.exists():
+            lab.owner.chmod(0o600)
     # A damaged file of the installed app is made again from it: its data are certain.
     lab.scratch()
     lab.install(a1)

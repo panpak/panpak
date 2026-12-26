@@ -82,9 +82,6 @@ class Two(Lab):
         out = {}
         for space in others:
             for top in [*self.folders(space).values(), *self.files(space)]:
-                if top.parent.name == '.owners' and '@' in top.name and not top.exists():
-                    out[str(top)] = None   # the made-up space has none, and gets none
-                    continue
                 assert top.exists(), f'{top} is gone'
                 for p in [top, *(top.rglob('*') if top.is_dir() else [])]:
                     m = p.lstat()
@@ -102,9 +99,17 @@ def main():
             top.mkdir(mode=0o700, exist_ok=True)
         try:
             print(' the first owner is changed:')
-            deletions(lab, 'a', OTHERS)
+            # The other owner of the id is a real one: B, started from its file beside A.
+            lab.install(lab.pack('A0', 'a', 1))
+            lab.start()
+            lab.run(lab.pack('B0', 'b', 1))
+            lab.cli('remove', '--yes', ID)
+            [other] = [d.name for d in (lab.store / 'userdata/.owners').iterdir() if d.name.startswith(ID + '@')]
+            others = [other, *OTHERS[1:]]
+            lab.seen.add(other)
+            deletions(lab, 'a', others)
             lab.cli('remove', '--yes', '--purge-data', ID)
-            for space in OTHERS:
+            for space in others:
                 lab.clean(space)
             print(' the second owner is changed:')
             a = lab.pack('A0', 'a', 1)
@@ -131,7 +136,7 @@ def deletions(lab, key, others):
     me = lab.mine()
     assert me not in others and (me == ID) == (key == 'a'), me
     for space in others:
-        # No file of the owner for a made-up space of this id: one that is not whole would stop every install (PANPAK-FORMAT.md 6.11). The second half has a real one.
+        # The owner of a space of this id is a real one, and keeps its file.
         lab.plant(space, owner=space.split('@')[0] != ID)
     before = lab.look(others)
     mine = lab.folders(me)

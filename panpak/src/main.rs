@@ -9310,7 +9310,20 @@ fn choose_data(
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
     use panpak_core::owners::{Doubt, Place};
-    let (its, others) = match panpak_core::owners::place_for(store, man, package)? {
+    let place = panpak_core::owners::place_for(store, man, package)?;
+    if let Some(trouble) = panpak_core::owners::trouble(store, &man.app.id)? {
+        // Data of its own, or data that the person gives to it by name: only a warning is at stake.
+        let given = matches!(&place, Place::None(others) if use_data && others.len() == 1);
+        let scratch = matches!(place, Place::None(_)) && !given;
+        ask_in_trouble(store, man, &trouble, scratch, yes)?;
+        if scratch {
+            return Ok(DataChoice::New {
+                pending: false,
+                asked: true,
+            });
+        }
+    }
+    let (its, others) = match place {
         Place::Its(s, others) => (Some(s), others),
         Place::None(others) => (None, others),
         // All of its owner: a person may choose, else the one that every start takes.
@@ -9334,11 +9347,6 @@ fn choose_data(
         }
     };
     let id = &man.app.id;
-    if its.is_none() && !(use_data && others.len() == 1) {
-        if let Some(trouble) = panpak_core::owners::trouble(store, id)? {
-            return ask_from_scratch(store, man, &trouble, yes);
-        }
-    }
     let scratch = |asked: bool| match &its {
         Some(s) => DataChoice::Its(s.clone(), asked),
         None => DataChoice::New {
@@ -9426,45 +9434,44 @@ fn choose_data(
     })
 }
 
-/// What Panpak wrote down about the id cannot be used (`owners::trouble`): the one question, for every reason. No by default; with nobody to ask the install stops.
-fn ask_from_scratch(
+/// What Panpak wrote down about the id cannot be used (`owners::trouble`): the one question, for every reason. No by default; with nobody to ask the install stops. `scratch`: the package
+/// has no data of its own that Panpak knows of.
+fn ask_in_trouble(
     store: &Path,
     man: &Manifest,
     trouble: &panpak_core::owners::Trouble,
+    scratch: bool,
     yes: bool,
-) -> Result<DataChoice> {
+) -> Result<()> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
     let app = remove::clean(&man.app.name);
-    let mut text = fill(
-        &tr(m::NOTES_ASK),
-        &[
-            ("id", man.app.id.clone()),
-            ("why", trouble.why()),
-            ("app", app.clone()),
-        ],
-    );
-    let paths: Vec<String> = panpak_core::owners::spaces(store, &man.app.id)?
-        .iter()
-        .filter(|h| h.data)
-        .map(|h| {
-            panpak_core::owners::userdata(store)
-                .join(h.space.name())
-                .display()
-                .to_string()
-        })
-        .collect();
-    if !paths.is_empty() {
-        text.push('\n');
-        text.push_str(&fill(
-            &tr(m::NOTES_DATA_STAY),
-            &[("paths", paths.join(", "))],
-        ));
+    let mut text = format!("{} {}", trouble.text(&man.app.id), tr(m::NOTES_ASK));
+    if scratch {
+        let mut more = vec![fill(&tr(m::NOTES_SCRATCH), &[("app", app.clone())])];
+        let paths: Vec<String> = panpak_core::owners::spaces(store, &man.app.id)?
+            .iter()
+            .filter(|h| h.data)
+            .map(|h| {
+                panpak_core::owners::userdata(store)
+                    .join(h.space.name())
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        if !paths.is_empty() {
+            more.push(fill(
+                &tr(m::NOTES_DATA_STAY),
+                &[("paths", paths.join(", "))],
+            ));
+        }
+        text = format!("{text}\n{}", more.join(" "));
     }
     ensure_code!(
         !yes && std::io::IsTerminal::is_terminal(&std::io::stdin()),
         ErrorCode::E2013,
-        "{text}\nNothing was installed: run the install at a terminal, without --yes, to answer"
+        "{text}\n{}",
+        tr(m::NOTES_NO_ANSWER)
     );
     println!("{text}");
     confirm(
@@ -9472,11 +9479,7 @@ fn ask_from_scratch(
         false,
         ErrorCode::E1003,
         "install",
-    )?;
-    Ok(DataChoice::New {
-        pending: false,
-        asked: true,
-    })
+    )
 }
 
 /// A number from `least` to `most` typed at the terminal. Three answers that are none stop the command, and nothing is changed.
@@ -9525,7 +9528,7 @@ fn space_line(h: &panpak_core::owners::Held) -> String {
                 .unwrap_or_else(|_| "an unknown key".into())
         ),
         Found::None => "nothing says whose it is".into(),
-        Found::Broken => "the file that says whose it is is damaged".into(),
+        Found::Broken => "the file that names its owner is damaged".into(),
         Found::Newer => "a newer Panpak wrote down whose it is".into(),
         Found::Unreadable(_) => "the file that says whose it is cannot be read".into(),
     };
@@ -9580,7 +9583,12 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     if let Some(t) =
         owners::trouble(&store, app_id)?.filter(|t| by_data && *t != owners::Trouble::Damaged)
     {
-        bail_code!(ErrorCode::E2013, "Panpak cannot use what it wrote down about {app_id} on this computer. {} Nothing was changed", t.why());
+        bail_code!(
+            ErrorCode::E2013,
+            "{} {}",
+            t.text(app_id),
+            tr(m::NOTES_NOTHING)
+        );
     }
     if by_data {
         for h in owners::spaces(&store, app_id)? {
@@ -9692,18 +9700,19 @@ fn cmd_data_list(app_id: &str) -> Result<()> {
     panpak_core::validate_app_id(app_id)?;
     let store = store_dir()?;
     let mut n = 0;
-    for h in panpak_core::owners::spaces(&store, app_id)? {
+    let all = panpak_core::owners::spaces(&store, app_id)?;
+    for (at, h) in all.iter().enumerate() {
         if !h.data && matches!(h.found, panpak_core::owners::Found::None) {
             continue;
         }
         n += 1;
-        println!("{}", space_line(&h));
+        println!("{}", space_line(h));
         if panpak_core::owners::installed(&store, app_id)
             && panpak_core::owners::of_installed_app(&store, &h.space)
         {
             println!("  used by the installed app");
-        } else if h.owner().is_some_and(|o| o.choice_pending || o.left) {
-            println!("  not in use: another set was chosen, or nobody was asked about it yet");
+        } else if panpak_core::owners::not_in_use(&all, at) {
+            println!("  not in use: the same author has other data here, which is used");
         }
         let dirs = panpak_core::app_dirs(&h.space)?;
         println!("  data:  {}", dirs.root.display());
@@ -9790,11 +9799,15 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     ensure_code!(
         seen == look(&store, &space),
         ErrorCode::E2013,
-        "whose the data of {app_id} is changed while you were asked: nothing was deleted. Run the command again"
+        "the owner of the data of {app_id} changed while you were asked: nothing was deleted. Run the command again"
     );
     let removed = dirs.clear()?;
     println!("deleted {} folder(s)", removed.len());
     panpak_core::owners::after_data_deleted(&store, &space)?;
+    use panpak_core::owners::Found;
+    if let Found::Newer | Found::Unreadable(_) = panpak_core::owners::read(&store, space.name()) {
+        println!("the file that names the owner stays, because Panpak cannot use it: a package file of {app_id} does not start by itself, and an install asks first");
+    }
     Ok(())
 }
 

@@ -3337,8 +3337,10 @@ fn space_of_a_file(
     if let Some(panpak) = &panpak {
         let ask = owners::to_ask_at_a_start(store, man, package).inspect_err(|e| {
             // Said on the desktop too: a file that was opened with a click has no terminal, and the way out is in the text.
-            if panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E2013
-                && !stderr_is_terminal()
+            if matches!(
+                panpak_core::code_of(e, ErrorCode::E2000),
+                ErrorCode::E2013 | ErrorCode::E1004 | ErrorCode::E0002
+            ) && !stderr_is_terminal()
             {
                 spawn_detached(panpak, &["tell", &man.app.name, &e.to_string()]);
             }
@@ -3419,9 +3421,12 @@ fn protected_start(
         Some(s) => Some(s.floor_in_force()),
         None => panpak_core::trust::read_pinned(&appdir)?
             .filter(|s| {
-                man.trust
-                    .as_ref()
-                    .is_some_and(|t| panpak_core::trust::pins(s, t))
+                // Of the pinned key, or of one that continues it.
+                man.trust.as_ref().is_some_and(|t| {
+                    panpak_core::trust::pins(s, t)
+                        || s.pin()
+                            .is_some_and(|p| panpak_core::trust::follow(&man.app.id, &p, t).is_ok())
+                })
             })
             .map(|s| s.floor_in_force()),
     };

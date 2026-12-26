@@ -198,18 +198,24 @@ def cannot_be_used(lab, a1, b1, good):
         before = lab.picture()
         for pkg, label in ((a1, 'A1'), (b1, 'B1')):
             p = lab.run(pkg, ok=False)
-            assert 'PANPAK-E2013' in p.stderr and 'panpak install' in p.stderr and 'finds' not in p.stdout, (what, p.stderr)
+            assert 'PANPAK-E2013' in p.stderr and 'panpak install' in p.stderr and 'panpak remove' not in p.stderr and 'finds' not in p.stdout, (what, p.stderr)
             assert ('update Panpak first' in p.stderr) == ('newer' in what), (what, p.stderr)
-            if label == 'A1' and 'warnings' in what:
-                continue   # its own data are known: the install asks nothing
+            # Its own data are known: only a warning is at stake, and the question says no more.
+            own = label == 'A1' and 'warnings' in what
             args = ('install', '--trust-first-key', '--offline', '--runtime', str(BIN / 'panpak-stub'), str(pkg))
             p = lab.cli(*args, '--yes', ok=False)
-            assert 'PANPAK-E2013' in p.stderr and 'Nothing was installed' in p.stderr and str(lab.data) in p.stderr, (what, p.stderr)
+            assert 'PANPAK-E2013' in p.stderr and 'Nothing was installed' in p.stderr and (str(lab.data) in p.stderr) is not own, (what, p.stderr)
             status, out = lab.answer('n', *args)
             assert status != 0 and out.count('[y/N]') == 1 and not (lab.app / 'current').exists(), (what, out)
-            assert ('update Panpak first' in out) == ('newer' in what) and 'warning of the author' in out and str(lab.data) in out, (what, out)
+            assert ('update Panpak first' in out) == ('newer' in what) and 'warning of the author' in out and (str(lab.data) in out) is not own and ('from scratch' in out) is not own, (what, out)
             status, out = lab.answer('y', *args)
-            assert status == 0 and f'{label} finds: \n' in lab.start().stdout, (what, out)
+            assert status == 0 and (f'{label} finds: \n' in lab.start().stdout) is not own, (what, out)
+            if own:
+                lab.cli('remove', '--yes', ID)
+                shutil.rmtree(lab.data)
+                shutil.copytree(lab.tmp / 'kept-data', lab.data, symlinks=True)
+                before = lab.picture()
+                continue
             assert lab.picture() == before, f'{what}: the install touched what was there'
             lab.cli('remove', '--yes', ID)
             lab.strangers()
@@ -219,9 +225,26 @@ def cannot_be_used(lab, a1, b1, good):
     floors.rmdir()
     # The only data that a damaged file is about can still be given, by a person who asks for it.
     lab.owner.write_text(good[:40])
-    lab.install(a1, '--use-existing-data')
-    assert 'A1 finds: A1' in lab.start().stdout
+    assert 'PANPAK-E2013' in lab.install(a1, '--use-existing-data', ok=False).stderr
+    status, out = lab.answer('y', 'install', '--trust-first-key', '--offline', '--use-existing-data', '--runtime', str(BIN / 'panpak-stub'), str(a1))
+    assert status == 0 and 'warning of the author' in out and 'from scratch' not in out and 'A1 finds: A1' in lab.start().stdout, out
     lab.cli('remove', '--yes', ID)
+    # While another app of the id is installed the way out begins with its removal.
+    lab.install(b1)
+    floors.mkdir()
+    (floors / name).write_text(text[:30])
+    p = lab.run(a1, ok=False)
+    assert 'PANPAK-E2013' in p.stderr and f'panpak remove {ID}' in p.stderr, p.stderr
+    (floors / name).unlink()
+    floors.rmdir()
+    lab.cli('remove', '--yes', ID)
+    lab.strangers()
+    # The folder is not of the person any more: no answer can help, and the message names it.
+    if os.geteuid() != 0:
+        lab.owner.parent.chmod(0o500)
+        for p in (lab.run(a1, ok=False), lab.install(b1, ok=False)):
+            assert 'PANPAK-E2013' in p.stderr and str(lab.owner.parent) in p.stderr, p.stderr
+        lab.owner.parent.chmod(0o700)
     # The data are deleted, and the file of a newer panpak stays: it is not lost, and it keeps nobody out.
     lab.owner.write_text(newer)
     p = lab.cli('data', 'clear', '--yes', ID, ok=False)
@@ -296,7 +319,8 @@ def damaged(lab, a1, pub):
     lab.cli('remove', '--yes', ID)
     lab.strangers()
     lab.owner.write_text(bad['cut'])
-    lab.install(a1, '--use-existing-data')
+    status, out = lab.answer('y', 'install', '--trust-first-key', '--offline', '--use-existing-data', '--runtime', str(BIN / 'panpak-stub'), str(a1))
+    assert status == 0, out
     assert lab.fields()['key'] == pub
     lab.cli('remove', '--yes', ID)
     # The file of A is lost: the data are of nobody, and a person gives them to B.
