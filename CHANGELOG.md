@@ -20,7 +20,7 @@
 - **A build in a git worktree has the date of its own code.** The build scripts looked for the log of the commits under `.git/`, which is a file in a worktree, so a second build there kept the date of the first one, and
   such a `panpak` could count as older than the one it had to replace.
 - **An older `panpak` no longer takes a newer runtime away.** `panpak install` put the runtime of the running program in the place of any other one with the same ABI that was not of a release, also of one built later: an old
-  build run once from a folder made every app start with old code. Now a runtime of a later build stays, and a line says so. The collection no longer deletes a runtime with a higher number than the best one that answers,
+  build run once from a folder made every app start with old code. Now a runtime of a later build stays. A line says why the installed runtime stays, also when it is of a release, and `doctor` has a note for a runtime of another build. The collection no longer deletes a runtime with a higher number than the best one that answers,
   nor any runtime while none answers.
 - **The key record of an installed app says its format, and the start reads it whole.** The file `trust` has a line `format=1` (a file without it is of format 1, so nothing has to be migrated). A higher number, or a key of a type that this Panpak does not know, means "update Panpak"
   (`PANPAK-E0002`): the app does not start until then, the file is not changed, and no command asks to remove the app. A start with a damaged record stops and says so: before, a damaged floor counted as no floor and the app started outside protected mode. The floor also holds

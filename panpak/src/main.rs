@@ -4807,13 +4807,16 @@ fn ensure_own_runtime() -> Result<()> {
     let what = match best_runtime(&store) {
         Err(_) => "installed",
         Ok((abi, _)) if abi < own_abi => "updated",
-        Ok((abi, p))
-            if abi == own_abi && origin(abi).trim() != "release" && sha(&p) != sha(&own) =>
-        {
-            if let Some(why) = stays_before(&p, &own) {
+        Ok((abi, p)) if abi == own_abi && sha(&p) != sha(&own) => {
+            let stays = if origin(abi).trim() == "release" {
+                Some("it is of a signed release")
+            } else {
+                stays_before(&p, &own)
+            };
+            if let Some(why) = stays {
                 eprintln!(
                     "panpak: the installed runtime {abi} stays: {why}. To use the one of this program instead: panpak install-runtime {} --allow-unsigned",
-                    own.display()
+                    shell_word(&own)
                 );
                 return Ok(());
             }
@@ -4857,6 +4860,18 @@ fn stub_build_version(stub: &Path) -> Option<String> {
         .then(|| String::from_utf8(out.stdout).ok())
         .flatten()
         .map(|t| t.trim().to_string())
+}
+
+/// A path as one word of a command that a person copies.
+fn shell_word(p: &Path) -> String {
+    let s = p.display().to_string();
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c))
+    {
+        s
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
 }
 
 /// The runtime that comes with the program `exe`: none for the copy of panpak in the store, whose file beside it is the link to the installed one.
@@ -5085,6 +5100,7 @@ fn cmd_install_runtime(
     )?;
     let dest = store.join("runtimes").join(abi.to_string());
     fs::create_dir_all(&dest)?;
+    let _lock = lock_folder(&store.join("runtimes"))?;
     install_file_atomically(&stub, &dest.join("panpak-stub"), 0o755)?;
     fs::write(dest.join("origin"), "release\n")?; // verified with the release key: `ensure_own_runtime` does not replace it by one of the same ABI
                                                   // The stable stub link, then the stable `panpak` (the release has both binaries): launchers and the menu action use these.
@@ -5205,6 +5221,7 @@ fn install_runtime_stub(stub: &Path, store: &Path) -> Result<()> {
     let abi = stub_abi(stub)?;
     let dest = store.join("runtimes").join(abi.to_string());
     fs::create_dir_all(&dest)?;
+    let _lock = lock_folder(&store.join("runtimes"))?;
     install_file_atomically(stub, &dest.join("panpak-stub"), 0o755)?;
     let _ = fs::remove_file(dest.join("origin")); // put here by hand (a build of your own): `ensure_own_runtime` may replace it
     stable_stub_link(store)?;

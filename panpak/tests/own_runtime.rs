@@ -223,7 +223,10 @@ fn a_runtime_installed_by_hand_follows_the_program_but_a_release_is_kept() {
     .unwrap();
     stub_script(&l.bin.join("panpak-stub"), 1, "another build");
     let t = l.install(&pkg);
-    assert!(!t.contains("panpak: runtime"), "{t}");
+    assert!(
+        !t.contains("panpak: runtime") && t.contains("runtime 1 stays: it is of a signed release"),
+        "{t}"
+    );
     assert!(l.stored_note(1).contains("# beside the program"));
 }
 
