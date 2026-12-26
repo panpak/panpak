@@ -3,8 +3,9 @@
 """Nothing that deletes for one owner of an app id touches what belongs to another owner of the same id (PANPAK-FORMAT.md 6.11), with real binaries.
 
 The space of another owner, `<id>@<16 digits>`, is put on the disk by hand, everywhere a space has a folder: the private home with its mark "in use" and a stale
-lock file, the cache, the temporary files, the two folders in /dev/shm, the folder in the runtime folder, the file of the owner. Then every command that deletes
-something runs for the first owner. Each time: what had to go is gone (else the case proves nothing), and every file of the other space is the same: content,
+lock file, the cache, the temporary files, the two folders in /dev/shm, the folder in the runtime folder, the file of the owner. Then the commands that delete
+something run for the first owner (not `update` and not the document portal, which need a server and a bus). Each time: what had to go is gone, where the command
+takes something of the app away (else the case proves nothing), and every file of the other space is the same: content,
 place on the disk, rights, times. The spaces of an id that only looks alike are watched too.
 
 The other way round (the app of the second owner is removed, the data of the first stay) comes with the change that installs a second owner.
@@ -20,7 +21,6 @@ import isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-import data_owner  # noqa: E402
 from data_owner import BIN, ID, Lab  # noqa: E402
 
 OTHERS = [f'{ID}@0123456789abcdef', f'{ID}_0123456789abcdef', f'{ID}2', f'{ID}.x']
@@ -73,7 +73,7 @@ def main():
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
         lab = Two(tmp, isolation.runtime_dir('two-rt-'))
-        # A name of its own for the shared memory of the system, which every home of this account has in common.
+        # The shared memory of the system: every home of this account has it in common, so what is left there is taken away at the end.
         for top in SHM:
             top.mkdir(mode=0o700, exist_ok=True)
         try:
@@ -87,7 +87,7 @@ def main():
 
 
 def deletions(lab):
-    a1, a2 = lab.pack('A1', 'a', 1), None
+    a1 = lab.pack('A1', 'a', 1)
     a2 = lab.pack('A2', 'a', 2, extra=['--previous', a1])
     lab.install(a1)
     lab.start()
@@ -127,7 +127,7 @@ def deletions(lab):
     # For the rollback below: an install over the app keeps no version by itself, an update does.
     lab.cli('keep-previous', ID)
     (lab.app / 'previous').symlink_to(os.readlink(lab.app / 'current'))
-    case('an update, and the first start after it', lambda: (lab.install(a2), lab.start()), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
+    case('an install of a later version over the app, and the first start after it', lambda: (lab.install(a2), lab.start()), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
     full()
     case('a rollback', lambda: lab.cli('rollback', ID), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
     full()
@@ -135,7 +135,7 @@ def deletions(lab):
     entry.parent.chmod(0o755)
     entry.chmod(0o644)
     entry.write_text('damaged')
-    case('repair', lambda: lab.cli('repair', '--from', a1, ID), (), [mine['home'] / '.config/mine'])
+    case('repair', lambda: lab.cli('repair', '--from', a1, ID), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
     case('gc', lambda: lab.cli('gc'), (), [mine['home'] / '.config/mine', mine['cache']])
     case('doctor --fix', lambda: lab.cli('doctor', '--fix', ok=None), (), [mine['home'] / '.config/mine', mine['cache']])
     case('hide and show', lambda: (lab.cli('hide', ID), lab.cli('show', ID)), (), [mine['home'] / '.config/mine'])

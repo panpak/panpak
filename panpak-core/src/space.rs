@@ -63,7 +63,7 @@ impl Space {
         self.name.get(self.id_len + 1..)
     }
 
-    /// The id that the portals, the scope, the menu entry and the compositor know: `panpak.<id>`, or `panpak_<digits>.<id>` (an `@` is not allowed in any of them).
+    /// The id that the portals, the scope and the compositor know: `panpak.<id>`, or `panpak_<digits>.<id>` (an `@` is not allowed in any of them).
     /// No app id gives the second form of another one: `panpak_...` is never made from an id alone.
     pub fn desktop_id(&self) -> String {
         match self.tag() {

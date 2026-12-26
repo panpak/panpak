@@ -45,6 +45,7 @@ fuzz_target!(|data: &[u8]| {
             let toml = format!("[app]\nid = \"a.b\"\nname = \"x\"\nversion = \"1\"\nentry = \"x\"\n[permissions]\n{own}");
             let man: panpak_core::Manifest = toml::from_str(&toml).unwrap();
             proxy_args(&BusNeeds {
+                space: &panpak_core::space::Space::first("a.b").unwrap(),
                 app_id: "a.b",
                 app_name: "x",
                 entry: "x",
