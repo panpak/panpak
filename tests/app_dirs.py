@@ -306,7 +306,7 @@ def main():
     assert not any(shared_tmp.iterdir()), 'a copy wrote in a shared /tmp that is not private'
     print('a shared /tmp that cannot be used: a private /tmp with the cap, and a full one is said once: ok')
 
-    # 2a. Nothing the app can write is executed (W^X): the probes above ran a copy of /usr/bin/true from the folders of the app, from /tmp, from TMPDIR
+    # 2a. A file that the app wrote is not started directly (W^X on execve): the probes above ran a copy of /usr/bin/true from the folders of the app, from /tmp, from TMPDIR
     # and from /dev/shm and were refused, while the program of the system ran. With `exec_written` the same programs run.
     p = lab.install('[permissions]\nexec_written = true\n')
     assert p.returncode == 0, p.stdout + p.stderr

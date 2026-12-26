@@ -200,8 +200,8 @@ picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
   every app (PANPAK-FORMAT.md §9); its icon did not show on Ubuntu, where the original shows it. The original does both.
 
 **VSCodium in use (2026-12-26, f5d0c391, Silverblue 45, one session, every step looked at).** Works: opening a folder of Documents and one outside the shared folders (through the file window of the desktop), editing and saving, an extension
-of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: anything that the app or its terminal has written cannot be run (`Permission denied`), so not a program just built, a script with `./`,
-nor the `pip` of a virtual environment; an extension that carries a program of its own (Ruff) installs and then does nothing, without a word. Converted with `exec_written = true` in `--permissions`, the program and Ruff work. `podman` and `sudo` do not work in the sandbox. After
+of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: the direct start of a file that the app or its terminal has written is refused (`Permission denied`): a program just built, a script with `./`,
+the `pip` of a virtual environment; an extension that carries a program of its own (Ruff) installs and then does nothing, without a word. Converted with `exec_written = true` in `--permissions`, the program and Ruff work. `podman` and `sudo` do not work in the sandbox. After
 a new start, the terminal that was open in a folder outside the shared ones is not restored; a new one opens. Not tried: a debugger, a git server, SSH, accounts.
 
 **Web pages with the sandbox of the app (2026-12-24, f2ed4383, Silverblue 45 and Ubuntu 24.04 with the sandbox helper, three starts each).** `convert` now leaves their own sandbox to the apps that use it
@@ -612,7 +612,7 @@ Limits of the measure: one start of about 12 s with no work in the app; an app t
 
 ## Programs that apps write and run (measured 2026-11-18)
 
-The rule "nothing an app can write is executed" (`exec_written` allows it) was tried on the 15 apps of the harness, and on Joplin, Bitwarden and Jitsi in use for 45 s with `tests/exec_scan.py`.
+The rule that refuses the direct start of a file that the app wrote (PANPAK-FORMAT.md §3.1.8; `exec_written` lifts it) was tried on the 15 apps of the harness, and on Joplin, Bitwarden and Jitsi in use for 45 s with `tests/exec_scan.py`.
 
 - All 15 apps start with the rule (window times as before the rule; the first start only).
 - After 45 s the private folders of each of the three apps were searched for files with an execute bit: Joplin has `.config/joplin-desktop/cache/7zip/7za` (it copies the 7-Zip program of its bundle there and runs it to unpack plug-ins and archives), Bitwarden and Jitsi have none (Obsidian, Zulip and Simplenote have none either). So Joplin asks for `exec_written` in its recipe of the harness; the others need nothing.

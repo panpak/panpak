@@ -234,9 +234,7 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
     assert_eq!(floor_of(&appdir), "2");
     let list = text(&cli(&l.home, &["list"]));
     assert!(
-        list.contains(
-            "protected mode until updated: no internet, and downloaded program files do not start"
-        ),
+        list.contains("protected mode until updated: no internet") && !list.contains("program"),
         "{list}"
     );
     let json = text(&cli(&l.home, &["list", "--json"]));

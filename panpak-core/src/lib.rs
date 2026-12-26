@@ -569,7 +569,7 @@ pub struct Permissions {
     /// Categories of devices (`gamepad`, `camera`; PANPAK-FORMAT.md §3.1.5): the app may open the uevent socket of netlink and hear of them (PANPAK-FORMAT.md §3.1.6).
     /// `camera` also opens the camera portal and puts the capture devices of the host in the view. Absent: none.
     pub devices: Option<Vec<String>>,
-    /// The app may run programs that it wrote itself (downloaded, unpacked, built) in the folders it can write. Default false: nothing the app can write can be executed (PANPAK-FORMAT.md §3.1.8).
+    /// The app may run programs that it wrote itself (downloaded, unpacked, built) in the folders it can write. Default false: `execve` of a file that the app wrote is refused (PANPAK-FORMAT.md §3.1.8, with what that does not stop).
     pub exec_written: Option<bool>,
     /// The file services of the system (GVfs): network locations, shared folders and connected drives. The app may talk to `org.gtk.vfs.*` on the session bus and reach the sockets of `gvfsd`,
     /// as an app of Flatpak with `--talk-name=org.gtk.vfs.*` does; through them it can read and change any file that the user can (PANPAK-FORMAT.md §3.1.5). Default false.

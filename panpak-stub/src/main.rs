@@ -2032,7 +2032,7 @@ fn build_ruleset(
         .as_ref()
         .and_then(|p| p.x11)
         .unwrap_or(false);
-    // Nothing the app can write may be executed (W^X): the rights of every writable place lack Execute, unless the package asks
+    // A file that the app wrote is not started directly (W^X on `execve`): the rights of every writable place lack Execute, unless the package asks
     // for `exec_written`. The tree, `/usr` and the other read-only places keep theirs. `mmap` with PROT_EXEC is not a right of
     // Landlock and stays possible (PANPAK-FORMAT.md 3.1.8).
     let exec_written = man
@@ -7064,7 +7064,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir3);
     }
 
-    /// Nothing the app can write is executed, unless the package says `exec_written`: a program copied into the folders of the
+    /// A file that the app wrote is not started directly, unless the package says `exec_written`: a program copied into the folders of the
     /// app, into `/tmp` or into the shared `/dev/shm` is refused (EACCES); the same program in the tree and in `/usr` runs.
     #[test]
     fn a_program_the_app_wrote_is_not_executed_unless_exec_written_is_asked_for() {

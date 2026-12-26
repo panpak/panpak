@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A hint for the log when an app that ended with an error had written a program file.
 //!
-//! The rule "nothing the app can write is executed" is a Landlock rule, and Landlock tells nobody when it refuses an
+//! The rule that refuses the direct start of a file that the app wrote is a Landlock rule, and Landlock tells nobody when it refuses an
 //! `execve`: the app gets EACCES and may or may not say why. The outer stub, which stays while the app runs, looks
 //! for the likely cause once the app has ended with an error: program files (the execute bit set) that were written
 //! since the start, in the private folders of the app. It is a hint, not a proof: it names a file and the permission
@@ -51,7 +51,7 @@ pub fn written_programs(roots: &[&Path], since: SystemTime) -> Vec<PathBuf> {
 pub fn message(app: &str, programs: &[PathBuf]) -> Option<String> {
     let first = programs.first()?;
     Some(format!(
-        "{app} ended with an error after it wrote the program {}. Programs that an app writes are not run: if it needs to run what it downloads, its package has to ask for the permission exec_written (\"Run programs that it downloads\").",
+        "{app} ended with an error after it wrote the program {}. An app cannot start such a file directly: if it needs to run what it downloads, its package has to ask for the permission exec_written (\"Run programs that it downloads\").",
         first.display()
     ))
 }

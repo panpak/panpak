@@ -173,8 +173,8 @@ msgstr "Stampare sulle stampanti configurate su questo computer"
 msgid "Run programs that it downloads"
 msgstr "Esegue programmi che scarica"
 
-msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed."
-msgstr "I programmi che l'app scrive nelle sue cartelle (scaricati, estratti o compilati) possono essere eseguiti. Senza questo permesso, nulla di ciò che può scrivere può essere eseguito."
+msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run."
+msgstr "I programmi che l'app scrive nelle sue cartelle (scaricati, estratti o compilati) possono essere eseguiti."
 
 msgid "Put an icon in the notification area"
 msgstr "Mettere un'icona nell'area di notifica"
@@ -529,17 +529,17 @@ msgstr "Panpak scaricherà la versione corretta appena possibile, e la modalità
 msgid "Update now"
 msgstr "Aggiorna ora"
 
-msgid "protected mode until updated: no internet, and downloaded program files do not start"
-msgstr "modalità protetta fino all'aggiornamento: senza internet, e i file di programma scaricati non si avviano"
+msgid "protected mode until updated: no internet"
+msgstr "modalità protetta fino all'aggiornamento: senza internet"
 
-msgid "protected mode until updated: you turned the internet back on; downloaded program files do not start"
-msgstr "modalità protetta fino all'aggiornamento: hai riattivato internet; i file di programma scaricati non si avviano"
+msgid "protected mode until updated: you turned the internet back on"
+msgstr "modalità protetta fino all'aggiornamento: hai riattivato internet"
 
-msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and cannot start a program file that it downloads. The mode ends when the app is updated."
-msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Funziona senza internet e non può avviare i file di programma che scarica. La modalità finisce quando l'app viene aggiornata."
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet. The mode ends when the app is updated."
+msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Funziona senza internet. La modalità finisce quando l'app viene aggiornata."
 
-msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it cannot start a program file that it downloads. The mode ends when the app is updated."
-msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Hai riattivato internet; non può avviare i file di programma che scarica. La modalità finisce quando l'app viene aggiornata."
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on. The mode ends when the app is updated."
+msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Hai riattivato internet. La modalità finisce quando l'app viene aggiornata."
 
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated."
 msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Funziona senza isolamento, quindi la modalità protetta non può tenere il problema lontano dai tuoi file né da internet. La modalità finisce quando l'app viene aggiornata."
@@ -573,9 +573,6 @@ msgstr "Riattivare internet per {name}?"
 
 msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time."
 msgstr "L'autore di {name} ha segnalato un problema grave in questa versione. Con internet attivo il problema può essere sfruttato contro di te, per esempio per inviare i tuoi file all'esterno. Vale solo per {name}, finisce quando aggiorni e puoi annullarlo in qualsiasi momento."
-
-msgid "Even then, it cannot start a program file that it downloads."
-msgstr "Anche così, non può avviare i file di programma che scarica."
 
 msgid "Turn the internet on"
 msgstr "Riattiva internet"

@@ -186,12 +186,11 @@ pub const DOCTOR_HELPER_GROUP: &str = "group {name}";
 pub const DOCTOR_HELPER_EVERY_ACCOUNT: &str = "every account";
 pub const DOCTOR_HELPER_GONE: &str = "account {uid} (no longer exists)";
 pub const UPDATE_NOW: &str = "Update now";
-pub const PROTECTED_LIST: &str =
-    "protected mode until updated: no internet, and downloaded program files do not start";
+pub const PROTECTED_LIST: &str = "protected mode until updated: no internet";
 pub const PROTECTED_LIST_NET: &str =
-    "protected mode until updated: you turned the internet back on; downloaded program files do not start";
-pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and cannot start a program file that it downloads. The mode ends when the app is updated.";
-pub const PROTECTED_DOCTOR_NET: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it cannot start a program file that it downloads. The mode ends when the app is updated.";
+    "protected mode until updated: you turned the internet back on";
+pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet. The mode ends when the app is updated.";
+pub const PROTECTED_DOCTOR_NET: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on. The mode ends when the app is updated.";
 pub const PROTECTED_DOCTOR_NOT_ISOLATED: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated.";
 pub const PROTECTED_DOCTOR_REPORTED: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. The mode ends when the app is updated.";
 pub const ASK_UPDATE: &str = "Update {name} now? [Y/n]";
@@ -203,10 +202,6 @@ pub const UPDATE_DIALOG_OK: &str = "Update";
 pub const NOT_NOW: &str = "Not now";
 pub const INTERNET_DIALOG_TITLE: &str = "Turn the internet back on for {name}?";
 pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time.";
-/// Added to `INTERNET_RISK` only when protected mode keeps the downloaded program files from starting (`protected::Reach::Kept`): a program file,
-/// not code that the app loads in memory or gives to an interpreter (PANPAK-FORMAT.md §3.1.8).
-pub const INTERNET_RISK_PROGRAMS: &str =
-    "Even then, it cannot start a program file that it downloads.";
 pub const INTERNET_ON_LABEL: &str = "Turn the internet on";
 pub const INTERNET_OFF_DIALOG_TITLE: &str = "Turn the internet off again for {name}?";
 pub const INTERNET_OFF_LABEL: &str = "Turn the internet off";
@@ -693,7 +688,6 @@ pub const ALL: &[&str] = &[
     NOT_NOW,
     INTERNET_DIALOG_TITLE,
     INTERNET_RISK,
-    INTERNET_RISK_PROGRAMS,
     INTERNET_ON_LABEL,
     INTERNET_OFF_DIALOG_TITLE,
     INTERNET_OFF_LABEL,

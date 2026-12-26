@@ -702,6 +702,7 @@ dependencies that were taken from the build image instead of being built from th
 Limits, stated here so that nobody reads more in the rule than it gives:
 
 - It is a rule of Landlock, which has no right for `mmap(PROT_EXEC)`: an app can still map a file it wrote as executable code (a plug-in loaded with `dlopen`, a JIT cache on disk), and it can run code from memory. The rule stops a program being started from a written file; it does not stop code from being loaded from one. The seccomp filter does not police `mmap` either.
+- The loader of the system is a program of the system: `/lib64/ld-linux-x86-64.so.2 ./program` loads a written program that uses shared libraries, and it runs. A program that runs past the rule in one of these ways has the same limits as the app: the rule is not a boundary.
 - An interpreter is not a program written by the app: `sh script`, `python file.py` and `node app.js` read the written file as data and run. The rule is about the file that `execve` opens.
 - Landlock tells nobody when it refuses an `execve`. When the app ends with an error after it wrote a program file in its private folders, the outer stub writes one line in the log that names the file and the permission (a hint, not a proof; the outer stub exists only when the app runs in the isolated view). `panpak trace` (step 13t) is to name the refusal itself.
 - Without the isolated view (no bubblewrap) the rule is the same: it is a Landlock rule. What changes is which folders the app can write: there is no private `/tmp`, so `/tmp` of the machine is writable and is covered by the same rule, and the hint of the outer stub is not given.
@@ -786,7 +787,7 @@ it is started (the launcher, `panpak open`, the record of the store or the packa
   manifest is read, in memory at each start, as `network = false` with no TCP port, and the signed manifest is not changed. Without a view there is no
   namespace to take the network away with, so the client MUST make every IPv4 and IPv6 socket fail (a seccomp filter on `socket` and `socketpair`);
   the loopback of the app goes too, and that is the only case where it does;
-- no program that the app wrote is run: the manifest is read as `exec_written = false`;
+- a program file that the app wrote is not started directly: the manifest is read as `exec_written = false` (§3.1.8 says what still runs, so no text promises more);
 - **no address is opened** (`xdg-open`, `OpenURI`): an address in the browser of the person (`https://host/?data=...`) is a way for data to leave. The
   app is told that it failed, and **the person is told too, in the way that fits the app** (a notification for a program with windows, one line on the
   standard error for the other; at most once in 20 seconds, whatever the number of links): "<App> is in protected mode: links do not open until you
@@ -810,15 +811,15 @@ it is started (the launcher, `panpak open`, the record of the store or the packa
 - **the texts say only what the mode keeps away from that app on this system.** An app that runs without isolation can reach other programs of the
   computer, which have the internet and the files (THREAT-MODEL.md KL-4): a package converted from an AppImage without the isolated view (§7.9), and,
   in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
-  above, but for such an app no text says that it is kept off the internet or from starting the program files it downloads: the texts say that it runs without
+  above, but for such an app no text says that it is kept off the internet: the texts say that it runs without
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
-  window of the risk says the same. In the view, the texts say that the app is kept off the internet and from starting the program files it
-  downloads (§3.1.8 says what still runs) only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
+  window of the risk says the same. In the view, the texts say that the app is kept off the internet
+  only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
   is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a
   new one too, counts as a way to programs on this computer that can reach the internet (the files chosen and the files given at the start, which every
   app has where the document portal runs, so that there no app is told that it runs without internet, and the portal counts as running when the runtime
   folder is not set or not absolute or its folder cannot be looked at; a folder of the person or a path of the home, also read-only, X11, the file services, a local
-  service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from starting the program files it downloads, they say that it can reach
+  service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet, they say that it can reach
   other programs on this computer that can reach the internet. A start that opens a file that the app may change is told the same, without the
   document portal too: the file, and with a rename the right to write in its folder, are given to the app directly (the runtime takes only a
   regular file for the file it opens directly, `--panpak-open`, as `panpak open` does). A start while another copy of the app runs is told the
@@ -2635,7 +2636,7 @@ here, so that they can go together with `convert`:
 - **An interpreter in a folder that the app writes.** A program whose interpreter is an absolute path in `/tmp`, `/var/tmp`, `/dev/shm` or a
   home (`/home`, `/var/home`, `/root`), made of plain names, gets the entry `loader` of the farm as above, written in place and padded with
   NUL bytes, and `convert` names the old path. Its start script writes a loader there at each start (appimage-builder: bauh 0.10.7's
-  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view runs nothing that the app wrote. An
+  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view does not start a program that the app wrote. An
   interpreter of the system (`/lib64/ld-linux-x86-64.so.2` and the others) stays as it is.
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its

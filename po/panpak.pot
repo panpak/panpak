@@ -151,9 +151,6 @@ msgstr ""
 msgid "Enchant: the system's copy, with its dictionaries: {reason}"
 msgstr ""
 
-msgid "Even then, it cannot start a program file that it downloads."
-msgstr ""
-
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
@@ -442,7 +439,7 @@ msgstr ""
 msgid "Print on the printers set up on this computer"
 msgstr ""
 
-msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed."
+msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run."
 msgstr ""
 
 msgid "Protection is not complete on this computer."
@@ -1036,10 +1033,10 @@ msgstr ""
 msgid "protected mode until updated"
 msgstr ""
 
-msgid "protected mode until updated: no internet, and downloaded program files do not start"
+msgid "protected mode until updated: no internet"
 msgstr ""
 
-msgid "protected mode until updated: you turned the internet back on; downloaded program files do not start"
+msgid "protected mode until updated: you turned the internet back on"
 msgstr ""
 
 msgid "protected mode: it runs without isolation"
@@ -1240,7 +1237,7 @@ msgstr ""
 msgid "{link} is a link that leads to {target}."
 msgstr ""
 
-msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and cannot start a program file that it downloads. The mode ends when the app is updated."
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet. The mode ends when the app is updated."
 msgstr ""
 
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated."
@@ -1249,7 +1246,7 @@ msgstr ""
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. The mode ends when the app is updated."
 msgstr ""
 
-msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it cannot start a program file that it downloads. The mode ends when the app is updated."
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on. The mode ends when the app is updated."
 msgstr ""
 
 msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"

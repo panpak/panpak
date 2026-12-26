@@ -440,8 +440,8 @@ pub fn set_internet_back_on(appdir: &std::path::Path, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// What protected mode takes away from the permissions of the manifest in memory (the signed manifest is not changed): no program that the app wrote is
-/// run, and no network, not even the ports it listed, unless the person turned the internet back on. The network that stays is the one inside the app's
+/// What protected mode takes away from the permissions of the manifest in memory (the signed manifest is not changed): no program file that the app wrote is
+/// started directly, and no network, not even the ports it listed, unless the person turned the internet back on. The network that stays is the one inside the app's
 /// own view (its loopback), which is what an app without any network permission has.
 pub fn protect(perms: &mut crate::Permissions, internet_back_on: bool) {
     perms.exec_written = Some(false);

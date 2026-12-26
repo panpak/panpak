@@ -143,7 +143,7 @@ pub static ROWS: &[Row] = &[
     row("inner-sandbox", Level::Attention, "security-high-symbolic", "\u{25c8}", "Can protect the web pages it opens, isolating them from the rest of the app and of the computer.",
         "To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled.", ""),
     row("exec-written", Level::Attention, "system-run-symbolic", "\u{2699}", "Run programs that it downloads",
-        "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed.", ""),
+        "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run.", ""),
     row("files-chosen", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open and save the files you choose in the file window of your desktop",
         "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed.", ""),
     row("launch-files", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open the files you start it with",

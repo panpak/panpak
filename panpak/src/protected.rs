@@ -115,10 +115,10 @@ pub struct Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     /// In the isolated view, with every permission on the list that keeps the app in (`KEEPS_IN`), and no document portal that may serve it: the app
-    /// has no internet (unless the person turned it back on) and cannot start a program file that it downloads.
+    /// has no internet (unless the person turned it back on).
     Kept,
     /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`), a document portal that may serve it, or
-    /// (for one start) a file that the app may change: it may reach programs on this computer that can reach the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
+    /// (for one start) a file that the app may change: it may reach programs on this computer that can reach the internet. The app itself has no internet, but no text says that the internet is out of its reach.
     Partial,
     /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
@@ -391,13 +391,12 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
     }))
 }
 
-/// The risk of turning the internet back on. That the app still cannot start a program file it downloads is said only where protected mode keeps them away; for
+/// The risk of turning the internet back on. For
 /// an app without isolation the text says that protected mode keeps nothing away, with the internet on or off, and for an app that can reach other
 /// programs that it cannot keep the problem away from the internet.
 fn risk(name: &str, reach: Reach) -> String {
     let text = fill(&tr(m::INTERNET_RISK), &[("name", name.to_string())]);
     match reach {
-        Reach::Kept => format!("{text} {}", tr(m::INTERNET_RISK_PROGRAMS)),
         Reach::NotIsolated => reported(name, reach),
         Reach::Partial => format!(
             "{text} {}",
@@ -406,7 +405,7 @@ fn risk(name: &str, reach: Reach) -> String {
                 &[("name", name.to_string())]
             )
         ),
-        Reach::DoesNotStart => text,
+        Reach::Kept | Reach::DoesNotStart => text,
     }
 }
 
@@ -1303,15 +1302,12 @@ mod tests {
             x(m::PROTECTED_REPORTED),
             x(m::PROTECTED_NOT_ISOLATED_NOTE)
         );
-        // Kept: no internet, downloaded program files do not start; with the internet turned back on, the texts say that.
+        // Kept: no internet; with the internet turned back on, the texts say that.
         assert_eq!(st.line(), x(m::PROTECTED_LINE));
         assert!(st.body().starts_with(&x(m::PROTECTED_BODY)));
         assert_eq!(doctor_text(&st), xd(m::PROTECTED_DOCTOR));
         assert_eq!(list_text(Reach::Kept, false), tr(m::PROTECTED_LIST));
-        assert_eq!(
-            risk("X", Reach::Kept),
-            format!("{} {}", x(m::INTERNET_RISK), tr(m::INTERNET_RISK_PROGRAMS))
-        );
+        assert_eq!(risk("X", Reach::Kept), x(m::INTERNET_RISK));
         assert_eq!(internet_off_text("X", Reach::Kept), x(m::INTERNET_OFF_DONE));
         let back_on = Status {
             internet_back_on: true,
@@ -1419,7 +1415,7 @@ mod tests {
         ] {
             assert!(!id.to_lowercase().contains("safe"), "{id}");
         }
-        // Where protected mode keeps nothing away, or the app does not start, nothing says that it is kept off the internet or the downloaded programs.
+        // Where protected mode keeps nothing away, or the app does not start, nothing says that it is kept off the internet.
         for id in [
             m::PROTECTED_REPORTED,
             m::PROTECTED_NOT_ISOLATED_NOTE,
@@ -1430,9 +1426,7 @@ mod tests {
             m::PROTECTED_PARTIAL_NOTE,
         ] {
             assert!(
-                !id.contains("no internet")
-                    && !id.contains("without internet")
-                    && !id.contains("does not run programs"),
+                !id.contains("no internet") && !id.contains("without internet"),
                 "{id}"
             );
         }

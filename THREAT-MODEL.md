@@ -59,10 +59,11 @@ The local store (`~/.local/share/panpak`) is considered **trusted**
   write/truncate/create/rename/unlink/hardlink denied; blobs unchanged).
 - **Confined writes** to the two private roots of the app, the `rw` home paths
   of its manifest and `/tmp` (fork tests and `tests/app_dirs.py`, see §2.2).
-- **Nothing written is executed** (W^X): the rights on every folder the app can write lack
-  Execute unless the package asks for `exec_written` (PANPAK-FORMAT.md §3.1.8). An app cannot
-  download a program and run it, nor build one and run it. `mmap(PROT_EXEC)` is not covered by
-  Landlock and stays possible. Tests: `a_program_the_app_wrote_is_not_executed_unless_exec_written_is_asked_for`, `tests/app_dirs.py`.
+- **A file that the app wrote is not started** (W^X on `execve`): the rights on every folder the app can write lack
+  Execute unless the package asks for `exec_written` (PANPAK-FORMAT.md §3.1.8). It stops only the direct start of such a
+  file. It does not stop an interpreter (`sh`, `python3`) that reads it, the loader of the system with a
+  program that uses shared libraries (`/lib64/ld-linux-x86-64.so.2 ./program`, tried on 2026-12-26), nor code loaded with `mmap(PROT_EXEC)`. What runs that way
+  has the same limits as the app. It is not a boundary. Tests: `a_program_the_app_wrote_is_not_executed_unless_exec_written_is_asked_for`, `tests/app_dirs.py`.
 - **No silent fallback**: without Landlock the stub aborts;
   post-restrict self-test (`/dev/null` openable, create on tree denied).
 - **TOFU + pin**: the key is self-signed (proves no identity); at the
@@ -973,10 +974,10 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   no longer starts there, §7.9, so it no longer runs this end to end). An app that runs without isolation can reach other programs of the computer
   (KL-4), which have the network and run programs: a converted package without the view, and, in the view, an app with a permission of the level Not
   isolated (the whole session bus is one: through it an app can ask the session to start programs, §3; deduced, not measured for protected mode).
-  For such an app the texts of protected mode do not say that it is kept off the internet or from the program files it downloads, also next to "The internet
+  For such an app the texts of protected mode do not say that it is kept off the internet, also next to "The internet
   is off again": they say that protected mode cannot keep the problem away from the files or from the internet. In the view, only an app whose
-  permissions are all on a list that keeps it in is told that it runs without internet and cannot start the program files it downloads (code that
-  it loads in memory or gives to an interpreter still runs, PANPAK-FORMAT.md §3.1.8): the addresses it is opened with, notices of devices, a sandbox of
+  permissions are all on a list that keeps it in is told that it runs without internet (no text says anything of the programs that it downloads, which can
+  still run, PANPAK-FORMAT.md §3.1.8): the addresses it is opened with, notices of devices, a sandbox of
   its own, and what the mode takes away (the network, the programs it writes); that list rests on the code, not on a measure. Where the document
   portal runs, every app has the files chosen in the dialog and the files given at the start, writable and kept, folders too: the same write as a
   folder of the person, so there no app is told that it runs without internet. A runtime folder that is not set or not absolute, and a folder of the
@@ -1009,11 +1010,11 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   meant to ask the person in a dialog of the desktop, the Settings and Inhibit portals, the input methods, the filtered accessibility bus, the
   journal, the display; if one of them is a way out, the text "without internet" holds for no app. A test makes every permission
   of the table have one of the two decisions. With the internet turned back on, no text says that the app runs without it. For an app that does not start on this
-  system they say only that the author reported a serious problem. No text says that the files are safe. It cannot start program files that it wrote, and,
+  system they say only that the author reported a serious problem. No text says that the files are safe. The direct start of a program file that it wrote is refused, which is not a boundary (PANPAK-FORMAT.md §3.1.8), and,
   in the view and without the whole session bus, it cannot open addresses through `xdg-open` and OpenURI (tested through the filtered bus too), which would otherwise carry data out in the browser of the person (an app with the notifications or the tray can still show an address that the desktop opens on a click, deduced: such an app is not told that it runs without internet); it fails, and the person is told in one line or one notification, so that a link that does nothing is not a mystery. **Without the view the app can run the `xdg-open` of the system itself: the addresses are not stopped there.** What it does **not** take away: the
   sockets the manifest asks for (D-Bus, portals, the display), what the app can already read and write, and the network of a host service that the app
   reaches through such a socket. The floor must have been seen by this machine (an update check, an install, an update that was refused): a machine that never
-  saw it runs the version as usual. The person can turn the internet back on for one app; the programs it wrote stay refused. Nobody is told to type a
+  saw it runs the version as usual. The person can turn the internet back on for one app; the direct start of the programs it wrote stays refused. Nobody is told to type a
   command: the notification has a button (only when an update is ready), the windows of the system show the permissions and the risk, and a program of the
   terminal asks where it is, once for each fixed version that is ready (after an answer, even a "no", the next starts have one short line until a new version is ready; the record is `apps/<id>/protected-asked`).
 - **Keys and succession** (spec §3.2): the root key signs the packages; the recovery key (24 words of BIP-39 on paper, only its commitment in the package, from the first release)
