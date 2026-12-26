@@ -8,6 +8,7 @@ Build release binaries BEFORE invoking this test. Uses an isolated HOME/store.
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import struct
 import subprocess
@@ -111,7 +112,15 @@ def main():
         stub_reuse = old[:old_stub] == new[:stub]
         # What an update downloads: the footer, the manifest, the signature block (72 bytes), the index and the chunks that the installed version does not have.
         # The stub of the new package is never downloaded: the runtime is installed, and the store keeps no copy of the stub of a package.
-        analytical = 80 + ft[4] + ft[6] + 72 + sum(end - start for start, end in missing)
+        # Chunks that lie near each other come in one request, with the bytes between them (`MERGE_GAP` of panpak/src/ranges.rs), never past the first byte of the index.
+        gap = eval(re.search(r'const MERGE_GAP: u64 = ([0-9 <*_]+);', (ROOT / 'panpak/src/ranges.rs').read_text())[1])
+        spans = []
+        for start, end in sorted(missing):
+            if spans and start - spans[-1][1] <= gap:
+                spans[-1][1] = max(end, spans[-1][1])
+            else:
+                spans.append([start, end])
+        analytical = 80 + ft[4] + ft[6] + 72 + sum(end - start for start, end in spans)
         store = tmp / 'data/panpak'
         current = store / 'apps/org.example.incremental/current'
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'old.panpak'], env)

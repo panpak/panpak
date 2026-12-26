@@ -446,9 +446,10 @@ jobs:
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/update_footer.py
       - name: The release table over HTTP (revision, floor, channel, history, the security number), and an install over an installed app
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           python3 tests/with_timeout.py 120 tests/release_update.py
+          python3 tests/with_timeout.py 120 tests/incremental.py
           python3 tests/with_timeout.py 120 tests/install_over.py
       - name: Who may sign an app (key new, the first install, the succession of the key, the recovery key, a thief, a change of channel)
         timeout-minutes: 5
