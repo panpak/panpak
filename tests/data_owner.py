@@ -151,10 +151,9 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
     if os.geteuid() != 0:
         lab.owner.chmod(0)
         p = lab.cli('data', 'clear', '--yes', ID, ok=False)
-        assert 'left as it is' in p.stderr and not lab.data.exists(), p.stderr
+        assert 'PANPAK-E2013' in p.stderr and 'Nothing was changed' in p.stderr and lab.data.exists(), p.stderr
         lab.owner.chmod(0o600)
         assert lab.owner.read_text() == newer
-        shutil.copytree(kept, lab.data, symlinks=True)
     out = lab.cli('data', 'clear', '--yes', ID).stdout
     assert 'Update Panpak first' in out and 'without --yes' in out and lab.owner.read_text() == newer and not lab.data.exists(), out
     assert '`panpak data clear' in lab.install(b1, ok=False).stderr

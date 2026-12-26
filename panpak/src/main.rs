@@ -9143,6 +9143,13 @@ fn cmd_data(action: &str, app_id: &str, yes: bool) -> Result<()> {
             // A file of a newer panpak keeps every package out while no app is installed (PANPAK-FORMAT.md §6.11). It may be a good one: only a person who read
             // this puts it aside, and `--yes` is not that.
             let told = panpak_core::owners::newer_in_the_way(&store, app_id);
+            // One that cannot be read would stay and keep every package out all the same: said before anything is deleted.
+            let found = panpak_core::owners::read(&store, app_id);
+            if matches!(found, panpak_core::owners::Found::Unreadable(_)) {
+                if let Some(e) = panpak_core::owners::not_known_now(app_id, &found) {
+                    return Err(e);
+                }
+            }
             if told.is_some() {
                 println!("The file that says whose this data is was written by a newer Panpak, or is damaged. Update Panpak first: the file may be right.");
                 println!(
