@@ -441,6 +441,15 @@ fn pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fi
         );
         fs::remove_file(tree.join("bin").join(name)).unwrap();
     }
+    // No reader takes a target with a control character, so no package is signed with one.
+    std::os::unix::fs::symlink("app\nx", tree.join("bin/nl")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("bin/nl") && t.contains("control character"),
+        "{t}"
+    );
+    fs::remove_file(tree.join("bin/nl")).unwrap();
     // Two links that are each inside lead out together: `bin/b` leads to the root, and the `..` after it in `bin/a` steps
     // above it (the kernel follows `b` first). A check of the names alone accepted them.
     std::os::unix::fs::symlink("..", tree.join("bin/b")).unwrap();

@@ -1274,11 +1274,14 @@ package at the first failure:
    tree whatever its links are (the reference runtime opens every path
    below the root of the tree with `openat2(2)` and `RESOLVE_BENEATH`,
    or looks at each name without following a link, and `pack` checks
-   the links the same way).
+   the links by the same rules on the list of the names).
 7. A client MUST NOT run app code before point 4. (Note: on direct
    execution it is the kernel that launches the stub before any
    verification; trust comes from the §5.3 check, which precedes any
    use of the contents.)
+
+A Writer decides much from the content of the files (their kind, the libraries that they need, the lowest glibc). The reference `pack` remembers the hash of what it read, and stops when a file holds something else when it is written: what is signed holds for
+the bytes of the package.
 
 ## 6. Local store [INFORMATIVE, except §6.1]
 

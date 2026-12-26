@@ -146,6 +146,11 @@ impl Tree {
         })
     }
 
+    /// The descriptor of the root, for `openat2`.
+    pub(crate) fn raw_fd(&self) -> libc::c_int {
+        self.fd.as_raw_fd()
+    }
+
     /// The path the tree was opened at.
     pub fn root(&self) -> &Path {
         &self.root

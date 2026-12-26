@@ -520,47 +520,62 @@ pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
 
 /// `read_elf_info` of a file already opened.
 pub fn elf_info_of(src: FileSource) -> Result<ElfInfo> {
-    if !is_elf64(&src) {
-        return Ok(ElfInfo::default());
-    }
-    let secs = sections(&src)?;
-    if secs.is_empty() {
+    elf_info_in(&src, || {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut &src.file, &mut bytes)?;
+        Ok(bytes)
+    })
+}
+
+/// `read_elf_info` of the bytes of a file.
+pub fn elf_info_of_bytes(bytes: &[u8]) -> Result<ElfInfo> {
+    elf_info_in(bytes, || Ok(bytes.to_vec()))
+}
+
+/// `whole` gives every byte, for a file without section headers.
+fn elf_info_in(
+    src: &(impl Source + ?Sized),
+    whole: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<ElfInfo> {
+    if !is_elf64(src) {
+        return Ok(ElfInfo::default());
+    }
+    let secs = sections(src)?;
+    if secs.is_empty() {
         return Ok(ElfInfo {
-            needs: crate::elf_needs_bytes(&bytes).unwrap_or_default(),
+            needs: crate::elf_needs_bytes(&whole()?).unwrap_or_default(),
             runpath: Vec::new(),
             syms: ElfSyms::default(),
         });
     }
     Ok(ElfInfo {
-        needs: needs_of(&src, &secs),
-        runpath: runpath_of(&src, &secs),
-        syms: syms_of(&src, &secs)?,
+        needs: needs_of(src, &secs),
+        runpath: runpath_of(src, &secs),
+        syms: syms_of(src, &secs)?,
     })
 }
 
 /// Is this file a little-endian ELF64 shared object or program, and what is its `DT_SONAME`? `None`: not such a file (or unreadable). `Some(None)`: an ELF file with no
 /// SONAME, or one whose section headers are gone (stripped by `sstrip`): it is a library by its name only. Reads the first bytes, the section headers, the dynamic section
 /// and its string table, never the whole file.
-pub fn elf_soname(path: &Path) -> Option<Option<String>> {
-    soname_of(FileSource::open(path).ok()?)
+pub fn soname_of(src: FileSource) -> Option<Option<String>> {
+    soname_in(&src)
 }
 
-/// `elf_soname` of a file already opened.
-pub fn soname_of(src: FileSource) -> Option<Option<String>> {
-    if !is_elf64(&src) {
+/// `soname_of` the bytes of a file.
+pub fn soname_in(src: &(impl Source + ?Sized)) -> Option<Option<String>> {
+    if !is_elf64(src) {
         return None;
     }
-    let Ok(secs) = sections(&src) else {
+    let Ok(secs) = sections(src) else {
         return Some(None);
     };
     let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else {
         return Some(None);
     };
     let (Some(entries), Some(strs)) = (
-        body(&src, dynamic),
-        secs.get(dynamic.link).and_then(|t| body(&src, t)),
+        body(src, dynamic),
+        secs.get(dynamic.link).and_then(|t| body(src, t)),
     ) else {
         return Some(None);
     };
@@ -610,16 +625,20 @@ pub fn glibc_needed(path: &Path) -> Result<Option<Vec<u32>>> {
 /// What an ELF file asks of the glibc libraries (`.gnu.version_r`): the highest `GLIBC_x.y`, and whether it asks `GLIBC_PRIVATE` (the names
 /// that only the libraries of one build of glibc share: such a file belongs to that build). An error past `MAX_VERSION_NEEDS`.
 pub fn glibc_asks(path: &Path) -> Result<(Option<Vec<u32>>, bool)> {
-    let src = FileSource::open(path)?;
-    if !is_elf64(&src) {
+    glibc_asks_in(&FileSource::open(path)?)
+}
+
+/// `glibc_asks` of a file already opened, or of its bytes.
+pub fn glibc_asks_in(src: &(impl Source + ?Sized)) -> Result<(Option<Vec<u32>>, bool)> {
+    if !is_elf64(src) {
         return Ok((None, false));
     }
     let mut best: Option<Vec<u32>> = None;
     let mut private = false;
-    let secs = sections(&src)?;
+    let secs = sections(src)?;
     let mut budget = MAX_VERSION_NEEDS;
     for s in secs.iter().filter(|s| s.kind == SHT_VERNEED) {
-        for (file, ver) in read_verneed(&src, s, &secs, &mut budget)?.1 {
+        for (file, ver) in read_verneed(src, s, &secs, &mut budget)?.1 {
             if !GLIBC_FILES.contains(&file.as_str()) {
                 continue;
             }

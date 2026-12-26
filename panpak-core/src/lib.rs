@@ -16,7 +16,7 @@ pub mod docshare;
 pub mod domain;
 pub mod droprule;
 pub mod durable;
-mod elfsym;
+pub mod elfsym;
 pub mod envrecord;
 mod errors;
 pub mod failpoint;
@@ -31,6 +31,7 @@ pub mod interp;
 pub mod langs;
 mod layout;
 pub mod libpath;
+pub mod listfs;
 pub mod messages;
 pub mod modules;
 mod openchan;
@@ -77,8 +78,8 @@ pub mod wayland;
 pub mod writable;
 pub mod xcbpath;
 pub use elfsym::{
-    elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
-    sym_hash, version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
+    glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash,
+    version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
 };
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
@@ -1605,14 +1606,20 @@ pub fn read_at(f: &mut File, off: u64, len: u64) -> Result<Vec<u8>> {
 /// Minimal bounds-checked parser (no external ELF crates).
 /// File version; `elf_needs_bytes` operates on bytes (fuzzable).
 pub fn elf_needs(path: &std::path::Path) -> Result<Vec<String>> {
-    let b = std::fs::read(path)?;
-    let mut out = elf_needs_bytes(&b)?;
+    elf_needs_in(
+        &std::fs::read(path)?,
+        path.parent().unwrap_or(std::path::Path::new("")),
+    )
+}
+
+/// `elf_needs` of the bytes of a file that lies in the folder `dir`.
+pub fn elf_needs_in(b: &[u8], dir: &std::path::Path) -> Result<Vec<String>> {
+    let mut out = elf_needs_bytes(b)?;
     // DT_NEEDED with $ORIGIN (e.g. "$ORIGIN/../lib/libpython3.8.so.1.0" in
     // AppImages with bundled Python): resolve against the directory of the
     // file that needs it and compare by basename, as the loader does.
     // Without this, name matching fails and the lib shows up as "missing".
     if out.iter().any(|s| s.contains("$ORIGIN")) {
-        let dir = path.parent().map(|p| p.as_os_str()).unwrap_or_default();
         out = out
             .into_iter()
             .map(|s| {

@@ -122,3 +122,7 @@ path = "fuzz_targets/fuzz_pulse.rs"
 [[bin]]
 name = "fuzz_print"
 path = "fuzz_targets/fuzz_print.rs"
+
+[[bin]]
+name = "fuzz_listfs"
+path = "fuzz_targets/fuzz_listfs.rs"

@@ -125,11 +125,12 @@ impl Image {
         }
     }
 
-    /// Give the DwarFS reader its limit of bytes unpacked (`DWARFS_UNPACK_FACTOR`), from the bytes of the files that the index lists. Nothing for a
-    /// squashfs image, whose reader unpacks each block of a file once, in order.
+    /// Give the DwarFS reader its limit of bytes unpacked (`DWARFS_UNPACK_FACTOR`) for one reading of the image from here on, from the bytes of the files that the index
+    /// lists. Nothing for a squashfs image, whose reader unpacks each block of a file once, in order.
     pub fn limit_unpacking(&mut self, file_bytes: u64) {
         if let Image::Dwarfs { archive, .. } = self {
-            archive.set_unpack_limit(dwarfs_unpack_limit(file_bytes));
+            let before = archive.unpacked_bytes();
+            archive.set_unpack_limit(before.saturating_add(dwarfs_unpack_limit(file_bytes)));
         }
     }
 
@@ -201,6 +202,18 @@ impl Image {
             });
         }
         order
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`convert` still unpacks the image")
+    )]
+    /// Where the content of a file is in the image, for a reading that follows it (`write_order`): 0 for squashfs, where any order costs the same.
+    pub fn place_of(&self, node: &Node) -> u64 {
+        match self {
+            Image::Squashfs(_) => 0,
+            Image::Dwarfs { .. } => node.start,
+        }
     }
 
     /// Give the content of a file node to `f`.

@@ -36,8 +36,23 @@ pub struct Interp {
 
 /// The interpreter of the ELF file `f` (32 or 64 bits, little-endian), or `None` for a file that is not such an ELF or has none.
 pub fn read(f: &File) -> io::Result<Option<Interp>> {
+    read_with(&|b, off| f.read_exact_at(b, off))
+}
+
+/// `read` of the bytes of a file.
+pub fn read_bytes(bytes: &[u8]) -> io::Result<Option<Interp>> {
+    read_with(&|b, off| {
+        let from = usize::try_from(off).unwrap_or(usize::MAX);
+        let part = bytes.get(from..from.saturating_add(b.len()));
+        b.copy_from_slice(part.ok_or(io::ErrorKind::UnexpectedEof)?);
+        Ok(())
+    })
+}
+
+/// `exact` fills its buffer from an offset, or fails as `FileExt::read_exact_at` does.
+fn read_with(exact: &dyn Fn(&mut [u8], u64) -> io::Result<()>) -> io::Result<Option<Interp>> {
     let mut h = [0u8; 64];
-    match f.read_exact_at(&mut h, 0) {
+    match exact(&mut h, 0) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
@@ -66,7 +81,7 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
         return Ok(None);
     }
     let mut ph = vec![0u8; phsize * phnum];
-    match f.read_exact_at(&mut ph, phoff) {
+    match exact(&mut ph, phoff) {
         Ok(()) => {}
         Err(e) if unreadable(&e) => return Ok(None),
         Err(e) => return Err(e),
@@ -91,7 +106,7 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
             return Ok(None);
         }
         let mut raw = vec![0u8; size as usize];
-        match f.read_exact_at(&mut raw, offset) {
+        match exact(&mut raw, offset) {
             Ok(()) => {}
             Err(e) if unreadable(&e) => return Ok(None),
             Err(e) => return Err(e),

@@ -15,6 +15,7 @@ mod background;
 mod dialog;
 mod domaincheck;
 mod families;
+mod files;
 mod floorcheck;
 mod frontend;
 mod gc;
@@ -2983,9 +2984,10 @@ fn load_secret(flag: Option<&str>) -> Result<String> {
 
 struct PayloadEntry {
     entry: Entry,
-    source: Option<PathBuf>, // Source file (None for dirs and symlinks).
+    /// The content is the one of this path in the files of the package (`files::Files`).
+    in_tree: bool,
     embedded: Option<&'static str>, // In-memory content (license texts) instead of a file.
-    data: Option<Vec<u8>>,   // In-memory content that replaces the file (a normalized icon).
+    data: Option<Vec<u8>>,          // In-memory content that replaces the file (a normalized icon).
 }
 
 /// License texts embedded in every package under `.panpak/licenses/` and
@@ -3038,7 +3040,7 @@ fn add_license_entries(payload: &mut Vec<PayloadEntry>) -> Result<()> {
                 kind: Kind::Dir,
                 info: Default::default(),
             },
-            source: None,
+            in_tree: false,
             embedded: None,
             data: None,
         });
@@ -3051,144 +3053,95 @@ fn add_license_entries(payload: &mut Vec<PayloadEntry>) -> Result<()> {
                 kind: Kind::File { chunks: Vec::new() },
                 info: Default::default(),
             },
-            source: None,
+            in_tree: false,
             embedded: Some(text),
             data: None,
         });
     }
-    // Same deterministic order as walk_tree.
+    // Same deterministic order as `payload_of`.
     payload.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     Ok(())
 }
 
-/// The signed facts about a file (PANPAK-FORMAT.md §4): an ELF file (and its SONAME), or a script that sets `LD_LIBRARY_PATH` itself (an executable of at most 64 KiB
-/// that starts with `#!`, not named like a library).
-fn file_info_of(path: &Path, mode: u32) -> Result<panpak_core::FileInfo> {
-    use panpak_core::{FileInfo, FILE_ELF, FILE_SETS_LD_PATH};
-    if let Some(soname) = panpak_core::elf_soname(path) {
-        // The index is read by every client: a SONAME that its reader refuses would make a package that nobody can open.
-        if let Some(n) = soname
-            .as_deref()
-            .filter(|n| n.chars().any(|c| c.is_control() || c == '/'))
-        {
-            bail!("{}: the SONAME {n:?} has a control character or a slash: make the library again with a plain SONAME", path.display());
-        }
-        return Ok(FileInfo {
-            flags: FILE_ELF,
-            soname,
-            patch: None,
-            ext: Vec::new(),
-        });
-    }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let size = fs::metadata(path)?.len();
-    if mode & 0o111 != 0 && !name.contains(".so") && (4..=(64 << 10)).contains(&size) {
-        let bytes = fs::read(path)?;
-        if bytes.starts_with(b"#!")
-            && std::str::from_utf8(&bytes).is_ok_and(panpak_core::libpath::sets_library_path)
-        {
-            return Ok(FileInfo {
-                flags: FILE_SETS_LD_PATH,
-                soname: None,
-                patch: None,
-                ext: Vec::new(),
-            });
-        }
-    }
-    Ok(FileInfo::default())
-}
-
-fn walk_tree(root: &Path) -> Result<Vec<PayloadEntry>> {
+/// Every name below the folder `root`, in the order of the paths.
+pub(crate) fn list_folder(root: &Path) -> Result<Vec<(PathBuf, u32, files::Name)>> {
     let mut out = Vec::new();
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
         let abs = root.join(&rel);
         let meta = fs::symlink_metadata(&abs).with_context(|| format!("stat {}", abs.display()))?;
-        if !rel.as_os_str().is_empty() {
-            let rel_s = rel.to_str().context("non-UTF-8 path in tree")?;
-            if rel_s == "panpak.toml" {
-                continue; // Pack input, not payload: the signed manifest is outside the tree.
+        let mode = meta.permissions().mode();
+        if meta.is_dir() {
+            for e in fs::read_dir(&abs)? {
+                stack.push(rel.join(e?.file_name()));
             }
-            let path = panpak_core::safe_path(rel_s)?;
-            let mode = meta.permissions().mode();
-            ensure!(mode & 0o6000 == 0, "setuid/setgid not allowed: {}", rel_s);
-            if meta.is_dir() {
-                out.push(PayloadEntry {
-                    entry: Entry {
-                        path,
-                        mode: mode & 0o777,
-                        kind: Kind::Dir,
-                        info: Default::default(),
-                    },
-                    source: None,
-                    embedded: None,
-                    data: None,
-                });
-            } else if meta.file_type().is_symlink() {
-                let t = fs::read_link(&abs)?;
-                let t = t.to_str().context("non-UTF-8 symlink target")?.to_string();
+            if !rel.as_os_str().is_empty() {
+                out.push((rel, mode, files::Name::Dir));
+            }
+        } else if meta.file_type().is_symlink() {
+            let t = fs::read_link(&abs)?;
+            let t = t.to_str().context("non-UTF-8 symlink target")?.to_string();
+            out.push((rel, mode, files::Name::Link(t)));
+        } else if meta.is_file() {
+            out.push((rel, mode, files::Name::File));
+        } else {
+            out.push((rel, mode, files::Name::Other));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// The payload of a package: every name of `files`, in the order of the paths (a reproducible index).
+fn payload_of(files: &dyn files::Files) -> Result<Vec<PayloadEntry>> {
+    let mut out = Vec::new();
+    let mut list = panpak_core::listfs::List::default();
+    for (rel, mode, name) in files.list()? {
+        let rel_s = rel.to_str().context("non-UTF-8 path in tree")?;
+        if rel_s == "panpak.toml" {
+            continue; // Pack input, not payload: the signed manifest is outside the tree.
+        }
+        let path = panpak_core::safe_path(rel_s)?;
+        ensure!(mode & 0o6000 == 0, "setuid/setgid not allowed: {}", rel_s);
+        use panpak_core::listfs::Node;
+        let (kind, node) = match name {
+            files::Name::Dir => (Kind::Dir, Node::Dir),
+            files::Name::File => (Kind::File { chunks: Vec::new() }, Node::File),
+            files::Name::Other => bail!("unsupported file type: {rel_s}"),
+            files::Name::Link(t) => {
                 ensure!(
                     !panpak_core::link_escapes(&path, &t),
                     "the link {rel_s} points to {t:?}, outside the package, and the runtime refuses such a link: replace it with a copy of the file or with a relative link inside the tree (for example `ln -sfn ../lib/x {rel_s}`), or delete it"
                 );
-                out.push(PayloadEntry {
-                    entry: Entry {
-                        path,
-                        mode: mode & 0o777,
-                        kind: Kind::Link(t),
-                        info: Default::default(),
-                    },
-                    source: None,
-                    embedded: None,
-                    data: None,
-                });
-                continue;
-            } else if meta.is_file() {
-                out.push(PayloadEntry {
-                    entry: Entry {
-                        path,
-                        mode: mode & 0o777,
-                        kind: Kind::File { chunks: Vec::new() },
-                        info: Default::default(),
-                    },
-                    source: Some(abs),
-                    embedded: None,
-                    data: None,
-                });
-                continue;
-            } else {
-                bail!("unsupported file type: {}", rel_s);
+                (Kind::Link(t.clone()), Node::Link(t))
             }
-        }
-        if meta.is_dir() {
-            let mut kids: Vec<PathBuf> = fs::read_dir(&abs)?
-                .map(|e| e.map(|x| x.file_name()))
-                .collect::<std::io::Result<Vec<_>>>()?
-                .into_iter()
-                .map(|n| rel.join(n))
-                .collect();
-            kids.sort();
-            for k in kids.into_iter().rev() {
-                stack.push(k);
-            }
-        }
+        };
+        list.add(&path, node)?;
+        out.push(PayloadEntry {
+            in_tree: matches!(kind, Kind::File { .. }),
+            entry: Entry {
+                path,
+                mode: mode & 0o777,
+                kind,
+                info: Default::default(),
+            },
+            embedded: None,
+            data: None,
+        });
     }
-    // Deterministic order for a reproducible index.
-    out.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     // Each link again, as the kernel follows it below the root: two links that are each inside can lead out together
     // (`x/b -> ..` and `x/a -> b/../y`), and the runtime refuses such a package (PANPAK-FORMAT.md §5 point 6).
-    let tree = panpak_core::treefs::Tree::open(root)?;
     for p in &out {
         if let Kind::Link(t) = &p.entry.kind {
             let rel_s = p.entry.path.display();
             // `.farm` is added to the root of every tree at install, and leads out of it: a link through it leads out too.
             let through_farm = || {
-                tree.first_missing(&p.entry.path)
+                list.first_missing(&p.entry.path)
                     .ok()
                     .flatten()
                     .is_some_and(|m| m == Path::new(panpak_core::libpath::FARM_LINK))
             };
-            match tree.link_leaves(&p.entry.path) {
+            match list.link_leaves(&p.entry.path) {
                 Ok(false) if !through_farm() => {}
                 Ok(_) => bail!(
                     "the link {rel_s} points to {t:?}, outside the package, and the runtime refuses such a link: replace it with a copy of the file or with a relative link inside the tree (for example `ln -sfn ../lib/x {rel_s}`), or delete it"
@@ -3206,7 +3159,11 @@ fn walk_tree(root: &Path) -> Result<Vec<PayloadEntry>> {
 /// The library path of the app is valid only for its own programs because each folder with a program has a link to the root
 /// of the tree (`panpak_core::libpath`). A package with a program and a folder without the link is refused, with the commands
 /// that make it. `.farm` and `.complete` in the root are kept by the runtime.
-fn check_library_path_links(app_id: &str, payload: &[PayloadEntry]) -> Result<()> {
+fn check_library_path_links(
+    app_id: &str,
+    payload: &[PayloadEntry],
+    facts: &HashMap<PathBuf, files::Facts>,
+) -> Result<()> {
     ensure!(
         !payload.iter().any(|p| p.entry.path == Path::new(panpak_core::libpath::FARM_LINK)),
         "`{}` in the root of the tree is kept by the runtime (the link to the farm of the app): rename it",
@@ -3218,12 +3175,7 @@ fn check_library_path_links(app_id: &str, payload: &[PayloadEntry]) -> Result<()
     );
     let dirs: std::collections::BTreeSet<PathBuf> = payload
         .iter()
-        .filter(|p| matches!(p.entry.kind, Kind::File { .. }))
-        .filter(|p| {
-            p.source
-                .as_deref()
-                .is_some_and(panpak_core::libpath::is_program)
-        })
+        .filter(|p| p.in_tree && facts.get(&p.entry.path).is_some_and(|f| f.is_program))
         .map(|p| p.entry.path.parent().unwrap_or(Path::new("")).to_path_buf())
         .collect();
     let have = |path: &Path| -> Option<String> {
@@ -3575,6 +3527,7 @@ fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
 /// The main programs of a package (PANPAK-FORMAT.md §7.2): the ones that its entry runs, read from the files of the payload (a start script, and the files
 /// that are not ELF files it names, are read as text, never run).
 fn main_programs_of(
+    tree: &mut dyn files::Files,
     payload: &[PayloadEntry],
     elfs: &[panpak_core::modules::ElfFile],
     entry: &str,
@@ -3605,23 +3558,16 @@ fn main_programs_of(
     }
     let mut read_text = |path: &str| -> Option<Vec<u8>> {
         let p = by_path.get(path)?;
-        let mut head = match (&p.data, p.embedded, &p.source) {
+        let mut head = match (&p.data, p.embedded, p.in_tree) {
             (Some(d), _, _) => d.clone(),
             (None, Some(e), _) => e.as_bytes().to_vec(),
-            (None, None, Some(src)) => {
-                use std::io::Read;
+            (None, None, true) => {
                 // An ELF file is known by its first bytes and not read further.
-                let mut f = File::open(src)
-                    .ok()?
-                    .take(panpak_core::modules::MAX_SCRIPT as u64);
-                let mut buf = vec![0u8; 4];
-                let n = f.read(&mut buf).ok()?;
-                buf.truncate(n);
-                if buf.starts_with(b"\x7fELF") {
+                if tree.start_of(&p.entry.path, 4).ok()? == b"\x7fELF" {
                     return None;
                 }
-                f.read_to_end(&mut buf).ok()?;
-                buf
+                tree.start_of(&p.entry.path, panpak_core::modules::MAX_SCRIPT)
+                    .ok()?
             }
             _ => return None,
         };
@@ -3643,8 +3589,40 @@ fn cmd_pack(
     level: i32,
     converted: bool,
 ) -> Result<PathBuf> {
-    let input_toml =
-        fs::read_to_string(dir.join("panpak.toml")).context("read <folder>/panpak.toml")?;
+    pack_files(
+        &mut files::Folder(dir.to_path_buf()),
+        stub,
+        secret,
+        trust,
+        out,
+        extra_icons,
+        previous,
+        level,
+        converted,
+    )
+}
+
+/// `cmd_pack` of files that may be in no folder.
+#[allow(clippy::too_many_arguments)]
+fn pack_files(
+    tree: &mut dyn files::Files,
+    stub: &Path,
+    secret: &str,
+    trust: &TrustArgs,
+    out: Option<&Path>,
+    extra_icons: Vec<IconInput>,
+    previous: Previous<'_>,
+    level: i32,
+    converted: bool,
+) -> Result<PathBuf> {
+    // From here on, a file that was read to decide something has to hold the same when it is written.
+    use files::Files as _;
+    let tree = &mut files::Checked::new(tree);
+    let input_toml = tree
+        .start_of(Path::new("panpak.toml"), usize::MAX)
+        .map_err(|e| anyhow::anyhow!("{}", e.root_cause()))
+        .and_then(|b| Ok(String::from_utf8(b)?))
+        .context("read <folder>/panpak.toml")?;
     // Strict schema in pack: future keys must not silently disappear.
     panpak_core::check_panpak_toml_schema(&input_toml)?;
     let mut man: Manifest = toml::from_str(&input_toml).context("invalid panpak.toml")?;
@@ -3793,9 +3771,17 @@ fn cmd_pack(
     // The table is checked as a reader checks it (the domain fits the id, the forms are right): a package that install refuses must not exist.
     panpak_core::trust::check(&man).context("[trust] of the package")?;
 
-    let mut payload = walk_tree(dir)?;
+    let mut payload = payload_of(tree)?;
     check_reserved_folders(&payload)?;
-    check_library_path_links(&man.app.id, &payload)?;
+    let mut facts = files::facts(
+        tree,
+        payload
+            .iter()
+            .filter(|p| p.in_tree)
+            .map(|p| (p.entry.path.clone(), p.entry.mode))
+            .collect(),
+    )?;
+    check_library_path_links(&man.app.id, &payload, &facts)?;
     add_license_entries(&mut payload)?;
     // The release: the numbers come from the input (or from the earlier package) and the history of the channel from the earlier package.
     // The history is a file of the tree, so it is made here, before the index is.
@@ -3844,7 +3830,7 @@ fn cmd_pack(
                         kind: Kind::File { chunks: Vec::new() },
                         info: Default::default(),
                     },
-                    source: None,
+                    in_tree: false,
                     embedded: None,
                     data: Some(text.as_bytes().to_vec()),
                 });
@@ -3892,10 +3878,12 @@ fn cmd_pack(
         .unwrap_or_default()
     {
         let item = payload.iter().find(|p| p.entry.path == Path::new(icon));
-        let item = item.filter(|p| matches!(p.entry.kind, Kind::File { .. }) && p.source.is_some());
+        let item = item.filter(|p| p.in_tree);
         let item = item
             .with_context(|| format!("desktop.icons: {icon} is not a regular file of the tree"))?;
-        let data = read_icon_input(item.source.as_ref().unwrap())
+        let data = tree
+            .start_of(&item.entry.path, panpak_icon::MAX_INPUT + 1)
+            .and_then(icon_input)
             .with_context(|| format!("desktop.icons: {icon}"))?;
         sources.push(IconInput {
             label: icon.clone(),
@@ -3916,7 +3904,7 @@ fn cmd_pack(
                 kind: Kind::Dir,
                 info: Default::default(),
             },
-            source: None,
+            in_tree: false,
             embedded: None,
             data: None,
         });
@@ -3929,7 +3917,7 @@ fn cmd_pack(
                     kind: Kind::File { chunks: Vec::new() },
                     info: Default::default(),
                 },
-                source: None,
+                in_tree: false,
                 embedded: None,
                 data: Some(data),
             });
@@ -3946,7 +3934,7 @@ fn cmd_pack(
                 })
             }
         }
-        // Same deterministic order as walk_tree.
+        // Same deterministic order as `payload_of`.
         payload.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     }
 
@@ -3972,13 +3960,9 @@ fn cmd_pack(
     if man.origin.is_none() {
         let entry = payload
             .iter()
-            .find(|p| p.entry.path == Path::new(&man.app.entry))
-            .and_then(|p| p.source.as_ref());
-        if let Some(mut f) = entry.and_then(|p| File::open(p).ok()) {
-            use std::io::Read as _;
-            let mut head = [0u8; 64];
-            let n = f.read(&mut head).unwrap_or(0);
-            let line = String::from_utf8_lossy(&head[..n]);
+            .find(|p| p.in_tree && p.entry.path == Path::new(&man.app.entry));
+        if let Some(head) = entry.and_then(|p| tree.start_of(&p.entry.path, 64).ok()) {
+            let line = String::from_utf8_lossy(&head);
             let first = line.lines().next().unwrap_or("");
             if first.starts_with("#!")
                 && [
@@ -4044,26 +4028,27 @@ fn cmd_pack(
         // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
         let mut under_t: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         for p in payload.iter_mut() {
-            if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
-                p.entry.info = file_info_of(src, p.entry.mode)?;
-                // The files of a family's folder are not libraries of the app (PANPAK-FORMAT.md §7.7).
-                if p.entry.info.is_elf() && !panpak_core::abi::in_reserved(&p.entry.path) {
-                    let interp = panpak_core::interp::read(
-                        &File::open(src).with_context(|| format!("read {}", src.display()))?,
-                    )
+            if !p.in_tree || p.data.is_some() {
+                continue;
+            }
+            let src = tree.shown(&p.entry.path);
+            let f = facts.entry(p.entry.path.clone()).or_default();
+            p.entry.info = f.info(&src)?;
+            // The files of a family's folder are not libraries of the app (PANPAK-FORMAT.md §7.7).
+            if p.entry.info.is_elf() && !panpak_core::abi::in_reserved(&p.entry.path) {
+                let interp = std::mem::replace(&mut f.interp, Ok(None))
                     .with_context(|| format!("read {}", src.display()))?;
-                    if let Some(i) = interp.filter(|i| panpak_core::interp::in_tree(&i.path)) {
-                        under_t.push((p.entry.path.clone(), i.path));
-                    }
-                    let needs =
-                        elf_needs(src).with_context(|| format!("scan {}", src.display()))?;
-                    set.extend(needs.iter().cloned());
-                    elfs.push(panpak_core::modules::ElfFile {
-                        path: p.entry.path.to_str().context("non-UTF-8 path")?.to_string(),
-                        is_program: panpak_core::libpath::is_program(src),
-                        needs,
-                    });
+                if let Some(i) = interp.filter(|i| panpak_core::interp::in_tree(&i.path)) {
+                    under_t.push((p.entry.path.clone(), i.path));
                 }
+                let needs = std::mem::replace(&mut f.needs, Ok(Vec::new()))
+                    .with_context(|| format!("scan {}", src.display()))?;
+                set.extend(needs.iter().cloned());
+                elfs.push(panpak_core::modules::ElfFile {
+                    path: p.entry.path.to_str().context("non-UTF-8 path")?.to_string(),
+                    is_program: f.is_program,
+                    needs,
+                });
             }
         }
         // A program that names its interpreter under `/t` (the tree in the isolated view, PANPAK-FORMAT.md §7.4) whose interpreter is no file of the tree is said now.
@@ -4099,7 +4084,7 @@ fn cmd_pack(
         } else {
             let entries: Vec<Entry> = payload.iter().map(|p| p.entry.clone()).collect();
             let bundled = panpak_core::abi::bundled_libs_from_entries(&entries);
-            let main = main_programs_of(&payload, &elfs, &man.app.entry);
+            let main = main_programs_of(tree, &payload, &elfs, &man.app.entry);
             // Each name that would go into the report, checked here so that the error names the file and says why (PANPAK-FORMAT.md §7.2).
             for f in &elfs {
                 let path = panpak_core::modules::escaped(&f.path);
@@ -4125,7 +4110,7 @@ fn cmd_pack(
                     kind: Kind::File { chunks: Vec::new() },
                     info: Default::default(),
                 },
-                source: None,
+                in_tree: false,
                 embedded: None,
                 data: Some(text.into_bytes()),
             });
@@ -4156,18 +4141,15 @@ fn cmd_pack(
         ensure!(man.sbom.is_none(), "[sbom] is written by `panpak pack`");
         let mut libs = Vec::new();
         for p in payload.iter() {
-            if let (Some(src), Some(soname)) = (&p.source, p.entry.info.soname.as_ref()) {
-                if p.entry.info.is_elf() {
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update_reader(
-                        File::open(src).with_context(|| format!("read {}", src.display()))?,
-                    )?;
-                    libs.push(panpak_core::sbom::Lib {
-                        path: p.entry.path.to_str().context("non-UTF-8 path")?.to_string(),
-                        soname: soname.clone(),
-                        blake3: panpak_core::hex(hasher.finalize().as_bytes()),
-                    });
-                }
+            let hash = tree.hash_of(&p.entry.path);
+            if let (true, Some(soname), Some(hash)) =
+                (p.in_tree, p.entry.info.soname.as_ref(), hash)
+            {
+                libs.push(panpak_core::sbom::Lib {
+                    path: p.entry.path.to_str().context("non-UTF-8 path")?.to_string(),
+                    soname: soname.clone(),
+                    blake3: panpak_core::hex(hash.as_bytes()),
+                });
             }
         }
         let (text, coverage) = panpak_core::sbom::make(&panpak_core::sbom::Input {
@@ -4191,7 +4173,7 @@ fn cmd_pack(
                 kind: Kind::File { chunks: Vec::new() },
                 info: Default::default(),
             },
-            source: None,
+            in_tree: false,
             embedded: None,
             data: Some(text.into_bytes()),
         });
@@ -4228,7 +4210,7 @@ fn cmd_pack(
 
     // An icon theme folder without its cache makes Qt look up each icon file by file at the start (tens of thousands of failed lookups): the cache is made here,
     // by panpak itself (`panpak_core::iconcache`, the same bytes as `gtk-update-icon-cache -f -t -i`), for every theme that has none. Nobody has to run a tool.
-    add_icon_caches(&mut payload);
+    add_icon_caches(tree, &mut payload);
     for note in icon_theme_notes(payload.iter().map(|p| p.entry.path.as_path())) {
         eprintln!("panpak: WARNING: {note}");
     }
@@ -4255,13 +4237,15 @@ fn cmd_pack(
                 .iter()
                 .filter(|p| !panpak_core::abi::in_reserved(&p.entry.path))
             {
-                if let Some(src) = &p.source {
-                    if let Some(v) = panpak_core::glibc_needed(src)
-                        .with_context(|| format!("scan {}", src.display()))?
-                    {
-                        if best.as_ref().is_none_or(|b| v > *b) {
-                            best = Some(v);
-                        }
+                let asks = match facts.get_mut(&p.entry.path) {
+                    Some(f) if p.in_tree => std::mem::replace(&mut f.glibc, Ok(None)),
+                    _ => Ok(None),
+                };
+                if let Some(v) =
+                    asks.with_context(|| format!("scan {}", tree.shown(&p.entry.path).display()))?
+                {
+                    if best.as_ref().is_none_or(|b| v > *b) {
+                        best = Some(v);
                     }
                 }
             }
@@ -4283,12 +4267,13 @@ fn cmd_pack(
             .as_ref()
             .map(|v| v.iter().map(u32::to_string).collect::<Vec<_>>().join("."));
         // The glibc that the tree carries (§7.7): never lower than what its files ask.
-        if let Some(src) = payload
-            .iter()
-            .find(|p| p.entry.path == Path::new(panpak_core::abi::GLIBC_DIR).join("libc.so.6"))
-            .and_then(|p| p.source.as_ref())
-        {
-            let carried = panpak_core::host::glibc_of_file(src)
+        let libc = Path::new(panpak_core::abi::GLIBC_DIR).join("libc.so.6");
+        if payload.iter().any(|p| p.in_tree && p.entry.path == libc) {
+            let src = tree.shown(&libc);
+            let info =
+                panpak_core::elfsym::elf_info_of_bytes(&tree.start_of(&libc, usize::MAX)?).ok();
+            let carried = info
+                .and_then(|i| panpak_core::host::glibc_of_info(&i))
                 .with_context(|| format!("{}: not a glibc libc.so.6", src.display()))?;
             if let (Some(c), Some(f)) = (panpak_core::host::numbers(&carried), &floor) {
                 ensure!(
@@ -4348,45 +4333,47 @@ fn cmd_pack(
     let mut refs: u64 = 0;
     // The chunks are compressed on all the cores, in batches: the main thread cuts and hashes, a batch of new chunks is compressed in
     // parallel, and the frames are written in the order of the chunks, so the file is the same as one written by a single thread.
+    tree.reading(None);
     let mut comp = ChunkCompressor::new(level)?;
     let mut pending: Vec<Vec<u8>> = Vec::new();
     let mut pending_bytes = 0usize;
     for p in payload.iter_mut() {
-        let reader: Box<dyn std::io::Read> = match (&p.source, p.embedded) {
-            _ if p.data.is_some() => {
-                Box::new(std::io::Cursor::new(p.data.clone().unwrap_or_default()))
-            }
-            (Some(src), _) => Box::new(File::open(src)?),
-            (None, Some(text)) => Box::new(text.as_bytes()),
-            (None, None) => continue,
-        };
-        let chunker = fastcdc::v2020::StreamCDC::new(reader, CDC_MIN, CDC_AVG, CDC_MAX);
         let mut ids = Vec::new();
-        for chunk in chunker {
-            let chunk =
-                chunk.map_err(|e| anyhow::anyhow!("cdc: cannot read file to chunk ({e})"))?;
-            let raw = chunk.data;
-            let hash = *blake3::hash(&raw).as_bytes();
-            if let Some(&id) = by_hash.get(&hash) {
+        let mut cut = |reader: &mut dyn std::io::Read| -> Result<()> {
+            let chunker = fastcdc::v2020::StreamCDC::new(reader, CDC_MIN, CDC_AVG, CDC_MAX);
+            for chunk in chunker {
+                let chunk =
+                    chunk.map_err(|e| anyhow::anyhow!("cdc: cannot read file to chunk ({e})"))?;
+                let raw = chunk.data;
+                let hash = *blake3::hash(&raw).as_bytes();
+                if let Some(&id) = by_hash.get(&hash) {
+                    ids.push(id);
+                    continue;
+                }
+                let id = chunks.len() as u32;
+                // `off` and `comp` are set when the batch is written.
+                chunks.push(Chunk {
+                    hash,
+                    off: 0,
+                    comp: 0,
+                    raw: raw.len() as u32,
+                });
+                pending_bytes += raw.len();
+                pending.push(raw);
+                by_hash.insert(hash, id);
                 ids.push(id);
-                continue;
+                if pending_bytes >= BATCH_BYTES {
+                    comp.flush(&mut pending, &mut chunks, &mut fout, &mut file_off)?;
+                    pending_bytes = 0;
+                }
             }
-            let id = chunks.len() as u32;
-            // `off` and `comp` are set when the batch is written.
-            chunks.push(Chunk {
-                hash,
-                off: 0,
-                comp: 0,
-                raw: raw.len() as u32,
-            });
-            pending_bytes += raw.len();
-            pending.push(raw);
-            by_hash.insert(hash, id);
-            ids.push(id);
-            if pending_bytes >= BATCH_BYTES {
-                comp.flush(&mut pending, &mut chunks, &mut fout, &mut file_off)?;
-                pending_bytes = 0;
-            }
+            Ok(())
+        };
+        match (p.in_tree, p.embedded) {
+            _ if p.data.is_some() => cut(&mut p.data.as_deref().unwrap_or_default())?,
+            (true, _) => tree.stream_to_write(&p.entry.path, &mut cut)?,
+            (false, Some(text)) => cut(&mut text.as_bytes())?,
+            (false, None) => continue,
         }
         if let Kind::File { chunks: dst } = &mut p.entry.kind {
             refs += ids.len() as u64;
@@ -4398,7 +4385,7 @@ fn cmd_pack(
     // The patches go to the file beside the package; the file is there only when a patch is.
     let patches_path = patches_file_of(&out_path);
     let (n_patches, patch_bytes, patches) = match &prev_files {
-        Some(prev) => make_patches(&mut payload, &chunks, prev, &patches_path)?,
+        Some(prev) => make_patches(tree, &mut payload, &chunks, prev, &patches_path)?,
         None => (0, 0, None),
     };
     let entries: Vec<Entry> = payload.into_iter().map(|p| p.entry).collect();
@@ -4489,11 +4476,11 @@ pub fn patches_file_of(package: &Path) -> PathBuf {
 }
 
 /// The content of a file that the payload holds.
-fn payload_bytes(p: &PayloadEntry) -> Result<Option<Vec<u8>>> {
-    Ok(match (&p.source, p.embedded, &p.data) {
+fn payload_bytes(tree: &mut dyn files::Files, p: &PayloadEntry) -> Result<Option<Vec<u8>>> {
+    Ok(match (p.in_tree, p.embedded, &p.data) {
         (_, _, Some(d)) => Some(d.clone()),
-        (Some(src), _, _) => Some(fs::read(src)?),
-        (None, Some(text), _) => Some(text.as_bytes().to_vec()),
+        (true, _, _) => Some(tree.start_of(&p.entry.path, usize::MAX)?),
+        (false, Some(text), _) => Some(text.as_bytes().to_vec()),
         _ => None,
     })
 }
@@ -4503,6 +4490,7 @@ fn payload_bytes(p: &PayloadEntry) -> Result<Option<Vec<u8>>> {
 /// threads, as many as the cores and the free memory allow (each needs the two files, and the compressor needs a few times the window), and written one after the other
 /// to `path` in the order of the files, so the same input gives the same bytes.
 fn make_patches(
+    tree: &mut dyn files::Files,
     payload: &mut [PayloadEntry],
     chunks: &[Chunk],
     prev: &PrevFiles,
@@ -4596,6 +4584,8 @@ fn make_patches(
     type Made = Option<(Vec<u8>, [u8; 32])>;
     let made: Mutex<Vec<Made>> = Mutex::new((0..jobs.len()).map(|_| None).collect());
     let shared: &[PayloadEntry] = payload;
+    tree.reading(None);
+    let tree = Mutex::new(tree);
     std::thread::scope(|sc| {
         for _ in 0..cores.min(jobs.len()) {
             sc.spawn(|| loop {
@@ -4622,7 +4612,10 @@ fn make_patches(
                     let Some(base) = prev.read(&job.base) else {
                         return Ok(None);
                     };
-                    let Some(new) = payload_bytes(p)? else {
+                    // One file at a time: an image has one reader.
+                    let new =
+                        payload_bytes(&mut **tree.lock().unwrap_or_else(|e| e.into_inner()), p)?;
+                    let Some(new) = new else {
                         return Ok(None);
                     };
                     let bytes = patch::make(&base, &new, ZSTD_LEVEL)?;
@@ -6216,6 +6209,11 @@ fn read_icon_from(f: File) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     f.take(panpak_icon::MAX_INPUT as u64 + 1)
         .read_to_end(&mut data)?;
+    icon_input(data)
+}
+
+/// The bytes of an icon, read one further than the most that is taken.
+fn icon_input(data: Vec<u8>) -> Result<Vec<u8>> {
     ensure!(
         data.len() <= panpak_icon::MAX_INPUT,
         "larger than {} MiB",
@@ -12157,7 +12155,7 @@ fn disk_free(p: &Path) -> Option<u64> {
 
 /// Make the `icon-theme.cache` of every icon theme of the payload (`share/icons/<theme>/`, anywhere below the root, as `icon_theme_notes` finds them) that has icons and
 /// no cache. A link to a file of the same theme counts as that file, as it does for the tool. A theme that the validator of GTK refuses is left alone (the note says so).
-fn add_icon_caches(payload: &mut Vec<PayloadEntry>) {
+fn add_icon_caches(tree: &mut dyn files::Files, payload: &mut Vec<PayloadEntry>) {
     use std::collections::{BTreeMap, BTreeSet, HashMap};
     let mut themes: BTreeMap<PathBuf, ()> = BTreeMap::new();
     let mut cached: BTreeSet<PathBuf> = BTreeSet::new();
@@ -12237,11 +12235,7 @@ fn add_icon_caches(payload: &mut Vec<PayloadEntry>) {
         let mut read = |rel: &str| -> Option<Vec<u8>> {
             let &i = index.get(theme.join(rel).as_path())?;
             let p = &payload[i];
-            match (&p.data, &p.source) {
-                (Some(d), _) => Some(d.clone()),
-                (None, Some(s)) => fs::read(s).ok(),
-                _ => None,
-            }
+            payload_bytes(tree, p).ok().flatten()
         };
         match panpak_core::iconcache::build_from_files_with(&files, &mut read) {
             Ok(bytes) if !bytes.is_empty() => new.push(PayloadEntry {
@@ -12251,7 +12245,7 @@ fn add_icon_caches(payload: &mut Vec<PayloadEntry>) {
                     kind: Kind::File { chunks: Vec::new() },
                     info: Default::default(),
                 },
-                source: None,
+                in_tree: false,
                 embedded: None,
                 data: Some(bytes),
             }),
@@ -14618,7 +14612,7 @@ mod tests {
                 kind: Kind::File { chunks: Vec::new() },
                 info: Default::default(),
             },
-            source: None,
+            in_tree: false,
             embedded: None,
             data: Some(vec![1]),
         };
@@ -14629,7 +14623,7 @@ mod tests {
             file("share/icons/mine/icon-theme.cache"),
             file("bin/app"),
         ];
-        add_icon_caches(&mut payload);
+        add_icon_caches(&mut files::Folder(PathBuf::new()), &mut payload);
         let paths: Vec<String> = payload
             .iter()
             .map(|p| p.entry.path.display().to_string())

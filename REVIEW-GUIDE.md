@@ -103,7 +103,8 @@ hashes in `REPRODUCIBLE-HASHES.md`), `python3 conformance/run.py --rust`,
    Ranges). NOT covered: HTTPS on the internet beyond the tests done.
 9. **Materialization + symlinks** (traversal, absolutes refused,
    internal `../` legal, farm dedup): unit + fork tests,
-   `fuzz_path`. NOT covered: TOCTOU races beyond the tests.
+   `fuzz_path`; the links that `pack` follows on a list of
+   names, against the kernel: `fuzz_listfs`. NOT covered: TOCTOU races beyond the tests.
 10. **Landlock rules** (per-SOM build, V6+ scope, V4+ net, V9 unix,
     fail-closed self-test): fork tests per area (network, scope,
     signals, open/write/rename, X11, sockets). Minimum kernel 5.13;

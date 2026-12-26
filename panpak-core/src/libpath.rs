@@ -22,7 +22,6 @@ use std::{
     collections::BTreeSet,
     ffi::OsString,
     fs::{self, File},
-    io::Read,
     os::unix::{ffi::OsStringExt, fs::PermissionsExt},
     path::{Path, PathBuf},
 };
@@ -67,25 +66,39 @@ pub fn farm_target(root_hex: &str) -> String {
 /// (`.so` in the name), with an execute bit? Only the headers are read, bounded; a file that is not an ELF, or whose
 /// headers do not fit, is not a program.
 pub fn is_program(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    if name.contains(".so") {
+    use std::os::unix::fs::FileExt;
+    if !may_be_program(path) {
         return false;
     }
-    let Ok(mut f) = File::open(path) else {
+    let Ok(f) = File::open(path) else {
         return false;
     };
     let Ok(meta) = f.metadata() else { return false };
-    if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
-        return false;
-    }
-    has_interp(&mut f).unwrap_or(false)
+    meta.is_file()
+        && meta.permissions().mode() & 0o111 != 0
+        && has_interp(&|b, off| f.read_exact_at(b, off).ok()).unwrap_or(false)
 }
 
-fn has_interp(f: &mut File) -> Option<bool> {
+fn may_be_program(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| !n.contains(".so"))
+}
+
+/// `is_program` of a regular file, from its path in the tree, its mode and its bytes.
+pub fn is_program_bytes(path: &Path, mode: u32, bytes: &[u8]) -> bool {
+    let exact = |b: &mut [u8], off: u64| {
+        let from = usize::try_from(off).ok()?;
+        b.copy_from_slice(bytes.get(from..from.checked_add(b.len())?)?);
+        Some(())
+    };
+    may_be_program(path) && mode & 0o111 != 0 && has_interp(&exact).unwrap_or(false)
+}
+
+/// `exact` fills its buffer from an offset, or gives nothing.
+fn has_interp(exact: &dyn Fn(&mut [u8], u64) -> Option<()>) -> Option<bool> {
     let mut h = [0u8; 64];
-    f.read_exact(&mut h).ok()?;
+    exact(&mut h, 0)?;
     if &h[0..4] != b"\x7fELF" || h[5] != 1 {
         return Some(false); // not an ELF, or not little-endian
     }
@@ -107,9 +120,8 @@ fn has_interp(f: &mut File) -> Option<bool> {
     if phnum == 0 || phnum > MAX_PHDRS || phsize < min || phsize > 256 {
         return Some(false);
     }
-    use std::os::unix::fs::FileExt;
     let mut ph = vec![0u8; phsize * phnum];
-    f.read_exact_at(&mut ph, phoff).ok()?;
+    exact(&mut ph, phoff)?;
     Some((0..phnum).any(|i| {
         u32::from_le_bytes(ph[i * phsize..i * phsize + 4].try_into().unwrap()) == PT_INTERP
     }))
