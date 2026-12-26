@@ -392,7 +392,7 @@ pub fn newer_in_the_way(store: &Path, id: &str) -> Option<Which> {
 }
 
 /// Whether an app with the id is installed. What cannot be looked at counts as installed.
-fn installed(store: &Path, id: &str) -> bool {
+pub fn installed(store: &Path, id: &str) -> bool {
     !matches!(
         fs::symlink_metadata(store.join("apps").join(id).join("current")),
         Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)

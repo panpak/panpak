@@ -58,7 +58,8 @@ class Lab:
         self.floors = self.store / 'userdata/.floors'
         self.listener = socket.socket()
         self.listener.bind(('127.0.0.1', 0))
-        self.listener.listen(16)
+        # Nobody takes the connections: each start of an app with the network leaves one in this queue, and with the queue full the next one looks closed.
+        self.listener.listen(256)
         self.port = self.listener.getsockname()[1]
         for k in 'ab':
             self.run(BIN / 'panpak', 'key', 'new', '-o', tmp / f'{k}.key')
@@ -170,6 +171,12 @@ def file_of_a_newer_panpak(lab, a1, b1, good, newer):
     lab.owner.unlink()
     lab.install(b1)
     lab.owner.write_text(newer)
+    if os.geteuid() != 0:
+        lab.start()
+        lab.owner.chmod(0)
+        status, out = lab.answer('y', 'data', 'clear', ID)
+        lab.owner.chmod(0o600)
+        assert status == 0 and not lab.data.exists() and lab.owner.read_text() == newer, out
     status, out = lab.answer('y', 'data', 'clear', ID)
     assert status == 0 and 'newer' not in out and lab.owner.read_text() == newer, out
     assert 'update Panpak before you install the app again' in lab.cli('remove', '--yes', ID).stdout
