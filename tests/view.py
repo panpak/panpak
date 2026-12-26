@@ -808,7 +808,8 @@ def main():
         # `remove` takes the consent away with the app. Then a package that is not converted cannot be allowed (it is installed after the
         # removal: it does not continue the history of the converted one).
         lab.cli('allow', app_dirs.ID)
-        lab.cli('remove', '--yes', app_dirs.ID)
+        # Each package here is another one for the data (PANPAK-FORMAT.md 6.11): the data goes with the app before it, so the report is always in the first space.
+        lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
         assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
         p = lab.install('')
         assert p.returncode == 0, p.stdout + p.stderr
@@ -832,7 +833,7 @@ def main():
         print('a package run from its file: a file `outside` next to it is no consent, it asks: ok')
         # The same file started as an installed start (`panpak-stub run <file>`), signed with the key pinned for the installed app: the consent
         # is the one of the store (none here), never the file next to it.
-        lab.cli('remove', '--yes', app_dirs.ID)
+        lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
                    '--runtime', lab.stub, lab.convert())
         assert p.returncode == 0, p.stdout + p.stderr
@@ -843,7 +844,7 @@ def main():
         print('the same file as an installed start: the consent of the store only: ok')
         # A converted package that keeps a sandbox of its own does not start without the view either (the stub refuses it before it asks):
         # install warns, inspect and doctor say that it does not start, and it cannot be allowed.
-        lab.cli('remove', '--yes', app_dirs.ID)
+        lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
                    '--runtime', lab.stub, lab.convert('[permissions]\ninner_sandbox = "chromium"\n'))
         assert p.returncode == 0, p.stdout + p.stderr
@@ -859,7 +860,7 @@ def main():
         assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
         p, rep = run_report(lab, [], mask=True)
         assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
-        lab.cli('remove', '--yes', app_dirs.ID)
+        lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
         print('a converted package with a sandbox of its own: does not start without the view, cannot be allowed: ok')
         # One that is no browser goes on without it: it can be allowed and starts as its author made it, with the switch that convert took away.
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub,
@@ -875,7 +876,7 @@ def main():
         p, rep = run_report(lab, ['person'], mask=False)
         assert p.returncode == 0 and rep['args'] == want, (p.stderr, want, rep.get('args'))
         print('a converted app that is no browser: starts without its own sandbox where it cannot come on; in the view here:', rep['args'], ': ok')
-        lab.cli('remove', '--yes', app_dirs.ID)
+        lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
         assert lab.install('').returncode == 0
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
