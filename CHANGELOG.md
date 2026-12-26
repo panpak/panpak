@@ -8,7 +8,6 @@
 - An app that closes at once is told in simpler words, and a browser that Panpak closed when no window could be shown is told on the terminal.
 - `docs/PRINCIPLES.md`, point 7: a rule holds for every app made the same way, never for one app by name; if only an exception would make an app work, we say what its limit is. The CI looks for the names of known
   apps in the texts of the product code (`tests/no_app_names.py`).
-- Internal: every private folder of an app, its lock and its id for the portals are made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no longer from the id. Nothing changes for an app: the
 - **Two authors with one app id no longer share data** (PANPAK-FORMAT.md §6.11). A package signed by another key, started from its file or installed after the first app was removed, opened the data, the cache, the shared `/tmp` and
   the permissions in the portals of the first one. Now it has a space of its own: a home and a cache with another name, its own lock, its own name on the desktop. The app that is installed keeps its folders and its names. A package
   finds its data by its key, or by a valid succession from the key that they are of, also after the other app was installed and removed. It is told once when it starts without data where there are some.
@@ -18,7 +17,7 @@
   `data clear --unknown-owner` asks, also with `--yes`. New tests: `tests/second_owner.py`, and `tests/two_owners.py` in both directions.
 - **`panpak install` accepts a package whose key a valid succession continues** (PANPAK-FORMAT.md §3.2), over the installed version, and says so; it refused it before, while `panpak update` took it.
 - What was allowed on the desktop to an app does not pass to another owner of its id. New test `tests/second_owner_portal.py`, with the real permission store and document portal on a private bus.
-- Internal: every private folder and every name on the desktop of an app is made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no more from the id. Nothing changes for an app: the
+- Internal: every private folder of an app, its lock and its id for the portals are made from a *space* (PANPAK-FORMAT.md §6.11), a type of its own, and no longer from the id. Nothing changes for an app: the
   first owner of an id has the names it always had. It prepares a space for each owner of an id.
 - **A change of the author's key that was stopped half way is completed** by the next command on the app, or beside its next start. Stopped at one point (the computer went off, for example), it left the key
   that was replaced accepted beside the new one until a later update. New cases in `tests/failpoints.py`.
