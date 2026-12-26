@@ -524,26 +524,27 @@ pub const DATA_WHO_UNKNOWN: &str = "Panpak cannot confirm who made the new packa
 /// The same for a conversion where the data are of the package of an author, or of another conversion.
 pub const DATA_TO_CONVERTED: &str = "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2.";
 // What Panpak wrote down about an app id (whose the data are, the warnings of the author) cannot be used: one rule for every reason (PANPAK-FORMAT.md 6.11).
-pub const NOTES_NEWER: &str = "It seems to be of a newer Panpak: update Panpak first.";
+pub const NOTES_NEWER: &str =
+    "It seems to have been written by a newer Panpak: update Panpak first.";
 pub const NOTES_DAMAGED: &str = "The file is damaged.";
 pub const NOTES_UNREADABLE: &str = "The file cannot be read ({why}).";
 /// A package file that is started by itself.
 pub const NOTES_NO_START: &str = "{app} does not start.";
 /// The first sentence of every message about it; `{why}` is one of the three above.
-pub const NOTES_CANNOT: &str = "Panpak cannot use what it wrote down in a file about {id}. {why}";
+pub const NOTES_CANNOT: &str = "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}";
 pub const NOTES_NOTHING: &str = "Nothing was changed.";
 pub const NOTES_INSTALL: &str =
-    "To start it, install this file with panpak install: it asks you first.";
+    "To start it, install this file with panpak install: it will ask you to confirm.";
 /// The same while another app of the id is installed.
-pub const NOTES_REMOVE_FIRST: &str = "To start it, first remove the installed app with panpak remove {id} (its data stays), then install this file with panpak install.";
+pub const NOTES_REMOVE_FIRST: &str = "To start it, the installed app has to be removed (its data stays) and this file installed. Do this only if you trust who made this file. The commands: panpak remove {id}, then panpak install with this file.";
 /// `panpak install`: the one question, for every reason.
-pub const NOTES_ASK: &str = "If you go on, a warning of the author about a version may be lost.";
+pub const NOTES_ASK: &str = "If you go on, and the author had reported a problem in a version, Panpak may no longer know it.";
 /// The same with nobody to ask.
 pub const NOTES_NO_ANSWER: &str =
     "Nothing was installed. To answer, run the install at a terminal, without --yes.";
 pub const NOTES_SCRATCH: &str = "{app} starts from scratch.";
 pub const NOTES_DATA_STAY: &str = "The data that is here now is not touched. It stays in: {paths}";
-pub const NOTES_QUESTION: &str = "Install {app}?";
+pub const NOTES_QUESTION: &str = "Install {app} ({id})?";
 /// The folder of what Panpak writes down is not of the person any more.
 pub const NOTES_FOLDER: &str = "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again.";
 /// A package file whose author has more than one set of data here.

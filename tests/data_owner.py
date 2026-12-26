@@ -211,7 +211,7 @@ def cannot_be_used(lab, a1, b1, good):
             assert 'PANPAK-E2013' in p.stderr and 'Nothing was installed' in p.stderr and (str(lab.data) in p.stderr) is not own, (what, p.stderr)
             status, out = lab.answer('n', *args)
             assert status != 0 and out.count('[y/N]') == 1 and not (lab.app / 'current').exists(), (what, out)
-            assert ('update Panpak first' in out) == ('newer' in what) and 'warning of the author' in out and (str(lab.data) in out) is not own and ('from scratch' in out) is not own, (what, out)
+            assert ('update Panpak first' in out) == ('newer' in what) and 'may no longer know it' in out and (str(lab.data) in out) is not own and ('from scratch' in out) is not own, (what, out)
             status, out = lab.answer('y', *args)
             assert status == 0 and (f'{label} finds: \n' in lab.start().stdout) is not own, (what, out)
             if own:
@@ -231,14 +231,14 @@ def cannot_be_used(lab, a1, b1, good):
     lab.owner.write_text(good[:40])
     assert 'PANPAK-E2013' in lab.install(a1, '--use-existing-data', ok=False).stderr
     status, out = lab.answer('y', 'install', '--trust-first-key', '--offline', '--use-existing-data', '--runtime', str(BIN / 'panpak-stub'), str(a1))
-    assert status == 0 and 'warning of the author' in out and 'from scratch' not in out and 'A1 finds: A1' in lab.start().stdout, out
+    assert status == 0 and 'may no longer know it' in out and 'from scratch' not in out and 'A1 finds: A1' in lab.start().stdout, out
     lab.cli('remove', '--yes', ID)
     # While another app of the id is installed the way out begins with its removal.
     lab.install(b1)
     floors.mkdir()
     (floors / name).write_text(text[:30])
     p = lab.run(a1, ok=False)
-    assert 'PANPAK-E2013' in p.stderr and f'panpak remove {ID}' in p.stderr, p.stderr
+    assert 'PANPAK-E2013' in p.stderr and f'panpak remove {ID}' in p.stderr and 'only if you trust who made this file' in p.stderr, p.stderr
     (floors / name).unlink()
     floors.rmdir()
     lab.cli('remove', '--yes', ID)
@@ -404,7 +404,7 @@ def floors(lab, a1):
     text = kept[0].read_text()
     kept[0].write_text(text.replace('=5,', '=1,'))
     p = lab.install(a1, ok=False)
-    assert 'PANPAK-E2013' in p.stderr and 'warning of the author' in p.stderr, p.stderr
+    assert 'PANPAK-E2013' in p.stderr and 'may no longer know it' in p.stderr, p.stderr
     # Nor is one of a newer panpak, which is not taken away.
     newer = text.replace('format=1', 'format=2')
     kept[0].write_text(newer)

@@ -9446,7 +9446,7 @@ fn ask_in_trouble(
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
     let app = remove::clean(&man.app.name);
-    let mut text = format!("{} {}", trouble.text(&man.app.id), tr(m::NOTES_ASK));
+    let mut text = format!("{} {}", trouble.text(), tr(m::NOTES_ASK));
     if scratch {
         let mut more = vec![fill(&tr(m::NOTES_SCRATCH), &[("app", app.clone())])];
         let paths: Vec<String> = panpak_core::owners::spaces(store, &man.app.id)?
@@ -9475,7 +9475,10 @@ fn ask_in_trouble(
     );
     println!("{text}");
     confirm(
-        &fill(&tr(m::NOTES_QUESTION), &[("app", app)]),
+        &fill(
+            &tr(m::NOTES_QUESTION),
+            &[("app", app), ("id", man.app.id.clone())],
+        ),
         false,
         ErrorCode::E1003,
         "install",
@@ -9583,12 +9586,7 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     if let Some(t) =
         owners::trouble(&store, app_id)?.filter(|t| by_data && *t != owners::Trouble::Damaged)
     {
-        bail_code!(
-            ErrorCode::E2013,
-            "{} {}",
-            t.text(app_id),
-            tr(m::NOTES_NOTHING)
-        );
+        bail_code!(ErrorCode::E2013, "{} {}", t.text(), tr(m::NOTES_NOTHING));
     }
     if by_data {
         for h in owners::spaces(&store, app_id)? {

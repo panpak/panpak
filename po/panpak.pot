@@ -196,7 +196,7 @@ msgstr ""
 msgid "If you do not accept, you stay on the current version."
 msgstr ""
 
-msgid "If you go on, a warning of the author about a version may be lost."
+msgid "If you go on, and the author had reported a problem in a version, Panpak may no longer know it."
 msgstr ""
 
 msgid "In protected mode"
@@ -214,7 +214,7 @@ msgstr ""
 msgid "Install xdg-desktop-portal and the portal of your desktop, then start a new session."
 msgstr ""
 
-msgid "Install {app}?"
+msgid "Install {app} ({id})?"
 msgstr ""
 
 msgid "It asks for nothing beyond its own private folders."
@@ -283,7 +283,7 @@ msgstr ""
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
-msgid "It seems to be of a newer Panpak: update Panpak first."
+msgid "It seems to have been written by a newer Panpak: update Panpak first."
 msgstr ""
 
 msgid "Its web pages have only Panpak's protection."
@@ -388,10 +388,10 @@ msgstr ""
 msgid "Panpak cannot open one of the files"
 msgstr ""
 
-msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
+msgid "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}"
 msgstr ""
 
-msgid "Panpak cannot use what it wrote down in a file about {id}. {why}"
+msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
 msgstr ""
 
 msgid "Panpak closed {name}: it could not turn on web page protection."
@@ -733,10 +733,10 @@ msgstr ""
 msgid "To install it anyway, give --force-host (it may not start)."
 msgstr ""
 
-msgid "To start it, first remove the installed app with panpak remove {id} (its data stays), then install this file with panpak install."
+msgid "To start it, install this file with panpak install: it will ask you to confirm."
 msgstr ""
 
-msgid "To start it, install this file with panpak install: it asks you first."
+msgid "To start it, the installed app has to be removed (its data stays) and this file installed. Do this only if you trust who made this file. The commands: panpak remove {id}, then panpak install with this file."
 msgstr ""
 
 msgid "To turn the internet back on for {name} you must confirm, but there is no window to ask you. Open a terminal and type: panpak allow-internet {id}"

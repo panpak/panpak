@@ -1408,7 +1408,7 @@ msgstr "Panpak non può confermare chi ha fatto il nuovo pacchetto."
 msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
 msgstr "Su questo computer ci sono già dati di {app} ({id}, {size}). I dati passeranno a un file che nessuno conferma. 1. Usa questi dati: la nuova app potrà leggere tutto, compresi gli accessi salvati. 2. Parti da zero: quelli vecchi restano da parte, non vengono eliminati. Per vederli: panpak data {id}. Scrivi 1 o 2."
 
-msgid "It seems to be of a newer Panpak: update Panpak first."
+msgid "It seems to have been written by a newer Panpak: update Panpak first."
 msgstr "Sembra scritto da un Panpak più nuovo: prima aggiorna Panpak."
 
 msgid "The file is damaged."
@@ -1423,17 +1423,17 @@ msgstr "I dati che ci sono adesso non vengono toccati. Restano in: {paths}"
 msgid "{app} uses the data in {path}. The same author has other data here: panpak data {id}"
 msgstr "{app} usa i dati in {path}. Lo stesso autore ne ha altri qui: panpak data {id}"
 
-msgid "To start it, install this file with panpak install: it asks you first."
-msgstr "Per avviarla, installa questo file con panpak install: prima te lo chiede."
+msgid "To start it, install this file with panpak install: it will ask you to confirm."
+msgstr "Per avviarla, installa questo file con panpak install: ti chiederà conferma."
 
-msgid "To start it, first remove the installed app with panpak remove {id} (its data stays), then install this file with panpak install."
-msgstr "Per avviarla, prima rimuovi l'app installata con panpak remove {id} (i suoi dati restano), poi installa questo file con panpak install."
+msgid "To start it, the installed app has to be removed (its data stays) and this file installed. Do this only if you trust who made this file. The commands: panpak remove {id}, then panpak install with this file."
+msgstr "Per avviarla bisogna rimuovere l'app installata (i suoi dati restano) e installare questo file. Fallo solo se ti fidi di chi ha fatto questo file. I comandi: panpak remove {id}, poi panpak install con questo file."
 
 msgid "{app} starts from scratch."
 msgstr "{app} parte da zero."
 
-msgid "Install {app}?"
-msgstr "Installare {app}?"
+msgid "Install {app} ({id})?"
+msgstr "Installare {app} ({id})?"
 
 msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
 msgstr "Panpak non può usare la sua cartella {path}: non è tua, o i suoi permessi sono cambiati. Non è cambiato niente. Rendila di nuovo tua, poi riprova."
@@ -1441,14 +1441,14 @@ msgstr "Panpak non può usare la sua cartella {path}: non è tua, o i suoi perme
 msgid "{app} does not start."
 msgstr "{app} non si avvia."
 
-msgid "Panpak cannot use what it wrote down in a file about {id}. {why}"
-msgstr "Panpak non può usare quello che aveva annotato in un file su {id}. {why}"
+msgid "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}"
+msgstr "Panpak non riesce a leggere le sue note su questa app: di chi sono i dati e gli avvisi dell'autore. {why}"
 
 msgid "Nothing was changed."
 msgstr "Non è cambiato niente."
 
-msgid "If you go on, a warning of the author about a version may be lost."
-msgstr "Se vai avanti, un avviso dell'autore su una versione può andare perso."
+msgid "If you go on, and the author had reported a problem in a version, Panpak may no longer know it."
+msgstr "Se vai avanti e l'autore aveva segnalato un problema in una versione, Panpak potrebbe non ricordarlo."
 
 msgid "Nothing was installed. To answer, run the install at a terminal, without --yes."
 msgstr "Non è stato installato niente. Per rispondere, lancia l'installazione da un terminale, senza --yes."

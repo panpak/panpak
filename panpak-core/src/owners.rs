@@ -1351,9 +1351,11 @@ pub enum Trouble {
 
 impl Trouble {
     /// What cannot be used, why, and that an update helps when it does.
-    pub fn text(&self, id: &str) -> String {
-        let vals = [("id", id.to_string()), ("why", self.why())];
-        crate::i18n::fill(&crate::i18n::tr(crate::messages::NOTES_CANNOT), &vals)
+    pub fn text(&self) -> String {
+        crate::i18n::fill(
+            &crate::i18n::tr(crate::messages::NOTES_CANNOT),
+            &[("why", self.why())],
+        )
     }
 
     fn why(&self) -> String {
@@ -1463,7 +1465,7 @@ fn look(store: &Path, man: &Manifest, package: &str) -> Result<Place> {
         let say = |t: &'static str| i18n::fill(&i18n::tr(t), &vals);
         let text = [
             say(m::NOTES_NO_START),
-            trouble.text(&man.app.id),
+            trouble.text(),
             say(m::NOTES_NOTHING),
             say(how),
         ];
