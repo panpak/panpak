@@ -415,15 +415,14 @@ def desktop_moves(lab, sess):
     store = lab.home / '.local/share/panpak'
     split = isolation.app_runtime_dir(lab.env['XDG_RUNTIME_DIR'], app_dirs.ID) / 'scope-split'
 
-    def stub_pid(before):
+    def stub_pid(app):
+        """The process that was started, once it runs the stub: the launcher becomes it. Another process of the stub may be a helper that ends at once, and cannot be moved then."""
         for _ in range(4000):
-            for d in os.listdir('/proc'):
-                if d.isdigit() and int(d) not in before:
-                    try:
-                        if os.readlink(f'/proc/{d}/exe').startswith(str(store)):
-                            return int(d)
-                    except OSError:
-                        pass
+            try:
+                if os.readlink(f'/proc/{app.pid}/exe').startswith(str(store)):
+                    return app.pid
+            except OSError:
+                pass
             time.sleep(0.0005)
         return None
 
@@ -450,10 +449,9 @@ def desktop_moves(lab, sess):
 
     for case, target_unit in (('gnome', f'app-gnome-panpak.{app_dirs.ID}-{os.getpid()}.scope'), ('foreign', f'panpak-test-foreign-{os.getpid()}.scope')):
         split.unlink(missing_ok=True)
-        before = {int(d) for d in os.listdir('/proc') if d.isdigit()}
         app = subprocess.Popen([str(lab.home / '.local/bin' / app_dirs.ID), '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
         try:
-            stub = stub_pid(before)
+            stub = stub_pid(app)
             need(stub is not None, f'{case}: the stub was not seen')
             # As GNOME: after the runtime made its scope (the order seen in 3 of 5 starts from the menu on 30/11).
             own = None
