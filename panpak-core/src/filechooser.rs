@@ -11,10 +11,24 @@ use std::path::PathBuf;
 pub const IFACE: &str = "org.freedesktop.portal.FileChooser";
 /// Files in one answer.
 pub const MAX_FILES: usize = 64;
-/// The largest call of the app that is passed to the actor (a frame carries it).
-pub const MAX_CALL: usize = 24 * 1024;
+/// The largest call of the app that is passed to the actor (a frame carries it). LibreOffice with a filter for every format makes one of 18 KB; a long
+/// folder and a long current filter fit beside it.
+pub const MAX_CALL: usize = 32 * 1024;
 const MAX_TEXT: usize = 512;
-const MAX_ARRAY: usize = 64;
+/// A path, with the NUL that ends it.
+const MAX_PATH: usize = 4096;
+/// The name of a file, without the NUL.
+const MAX_NAME: usize = 255;
+/// The entries of one list: the filters, the types of one filter, the choices. Krita has 95 types in one filter, LibreOffice 218 filters.
+const MAX_LIST: usize = 1024;
+
+/// How the call is read, by the router and by the actor: a path over its limit is left out of the call, it does not make the call unreadable.
+pub fn limits() -> Limits {
+    Limits {
+        max_array_elems: MAX_CALL,
+        ..Limits::default()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -55,6 +69,8 @@ pub struct Call {
     pub writable: bool,
     /// For `SaveFiles`: the names to append to the folder (kept for the check; the portal gets them as given).
     pub names: Vec<Vec<u8>>,
+    /// The options that were left out for their size or their type, each with why: a line in the log for each.
+    pub left_out: Vec<String>,
 }
 
 /// The key, the signature of its value, and the methods it is kept for.
@@ -136,17 +152,21 @@ fn path_text(v: &Value) -> Option<String> {
     String::from_utf8(b).ok().filter(|s| !s.contains('\0'))
 }
 
-/// Strings and arrays are bounded: the app cannot make the actor build a huge call.
-fn bounded(v: &Value, depth: usize) -> bool {
+/// Why a value of an option is too large, if it is: the app cannot make the actor build a huge call. A row of bytes is a text and has the limit of a path
+/// (a name has its own, in `files`); a list has the limit of a list. The nesting is that of the signatures in `OPTIONS`.
+fn too_large(v: &Value) -> Option<String> {
     match v {
-        Value::Str(s) => s.len() <= MAX_TEXT,
-        Value::Array(_, items) => {
-            items.len() <= MAX_ARRAY && depth < 8 && items.iter().all(|i| bounded(i, depth + 1))
+        Value::Str(s) if s.len() > MAX_TEXT => {
+            Some(format!("a text of more than {MAX_TEXT} bytes"))
         }
-        Value::Struct(items) => depth < 8 && items.iter().all(|i| bounded(i, depth + 1)),
-        Value::Entry(k, v) => bounded(k, depth + 1) && bounded(v, depth + 1),
-        Value::Variant(v) => depth < 8 && bounded(v, depth + 1),
-        _ => true,
+        Value::Array(sig, b) if sig == "y" => {
+            (b.len() > MAX_PATH).then(|| format!("a path of more than {} bytes", MAX_PATH - 1))
+        }
+        Value::Array(_, items) if items.len() > MAX_LIST => {
+            Some(format!("a list of more than {MAX_LIST}"))
+        }
+        Value::Array(_, items) | Value::Struct(items) => items.iter().find_map(too_large),
+        _ => None,
     }
 }
 
@@ -163,8 +183,7 @@ pub fn parse_call_with(
     start: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Call> {
     ensure!(raw.len() <= MAX_CALL, "the call is too large");
-    let m: Message =
-        parse_message(raw, 0, &Limits::default()).context("the call is not a D-Bus message")?;
+    let m: Message = parse_message(raw, 0, &limits()).context("the call is not a D-Bus message")?;
     ensure!(
         m.kind == CALL && m.interface.as_deref() == Some(IFACE),
         "not a FileChooser call"
@@ -201,6 +220,7 @@ pub fn parse_call_with(
         directory: false,
         writable: true,
         names: Vec::new(),
+        left_out: Vec::new(),
     };
     for e in entries {
         let Value::Entry(k, v) = e else { continue };
@@ -210,7 +230,15 @@ pub fn parse_call_with(
         let Some((_, sig, methods)) = OPTIONS.iter().find(|(name, _, _)| name == key) else {
             continue;
         };
-        if !methods.contains(&method) || inner.signature() != *sig || !bounded(inner, 0) {
+        if !methods.contains(&method) {
+            continue;
+        }
+        let why = match inner.signature() {
+            s if s == *sig => too_large(inner),
+            _ => Some(format!("not of the type {sig}")),
+        };
+        if let Some(why) = why {
+            call.left_out.push(format!("{key} left out: {why}"));
             continue;
         }
         match key.as_str() {
@@ -238,6 +266,10 @@ pub fn parse_call_with(
                 let Value::Array(_, names) = &**inner else {
                     continue;
                 };
+                ensure!(
+                    names.len() <= MAX_FILES,
+                    "more than {MAX_FILES} files at once"
+                );
                 let list: Option<Vec<Vec<u8>>> = names
                     .iter()
                     .map(|n| {
@@ -246,7 +278,7 @@ pub fn parse_call_with(
                             b.pop();
                         }
                         (!b.is_empty()
-                            && b.len() <= 255
+                            && b.len() <= MAX_NAME
                             && !b.contains(&b'/')
                             && !b.contains(&0)
                             && b != b"."
@@ -256,7 +288,9 @@ pub fn parse_call_with(
                     .collect();
                 match list {
                     Some(l) => call.names = l,
-                    None => bail!("a name in `files` is not a file name"),
+                    None => {
+                        bail!("a name in `files` is not a file name of at most {MAX_NAME} bytes")
+                    }
                 }
             }
             _ => {}
@@ -369,7 +403,7 @@ pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
             "current_filter" => "(sa(us))",
             _ => continue,
         };
-        if v.signature() == want && bounded(v, 0) {
+        if v.signature() == want && too_large(v).is_none() {
             entries.push(Value::Entry(
                 Box::new(Value::str(k)),
                 Box::new(Value::variant(v.clone())),
@@ -377,6 +411,18 @@ pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
         }
     }
     Value::Array("{sv}".into(), entries)
+}
+
+/// The answer with the addresses alone.
+pub fn only_files(dict: &Value) -> Value {
+    let is_uris = |e: &&Value| matches!(e, Value::Entry(k, _) if **k == Value::str("uris"));
+    match dict {
+        Value::Array(sig, entries) => Value::Array(
+            sig.clone(),
+            entries.iter().filter(is_uris).cloned().collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// A dictionary as the router wants it from the actor: only the keys above, with the right types, and at most `MAX_FILES` addresses.
@@ -613,6 +659,125 @@ mod tests {
         assert_eq!(folder("/run/user/1000/doc/x\0y\0"), 0);
     }
 
+    /// A path of `n` bytes below the document folder, NUL included, with accented letters (two bytes each).
+    fn long_path(n: usize) -> Vec<u8> {
+        let mut p = format!("{DOC}ab12/").into_bytes();
+        let left = n - 1 - p.len();
+        p.extend("\u{e8}".repeat(left / 2).bytes());
+        p.extend("x".repeat(left % 2).bytes());
+        p.push(0);
+        assert_eq!(p.len(), n);
+        p
+    }
+
+    #[test]
+    fn each_kind_of_option_has_its_own_limit_and_what_is_left_out_is_said() {
+        let kept = |method: &str, key: &str, v: Value| {
+            let raw = raw(
+                method,
+                "",
+                vec![entry(key, v), entry("modal", Value::Bool(true))],
+            );
+            assert!(raw.len() <= MAX_CALL, "{key}: {}", raw.len());
+            let c = parse_call(&raw, DOC).unwrap();
+            assert!(c.opts.iter().any(|(k, _)| k == "modal"));
+            let is = c.opts.iter().any(|(k, _)| k == key);
+            assert_eq!(
+                c.left_out.len(),
+                usize::from(!is),
+                "{key}: {:?}",
+                c.left_out
+            );
+            assert!(is || c.left_out[0].starts_with(&format!("{key} left out: ")));
+            is
+        };
+        // A path: 63 to 65 bytes were the old limit, 4096 is the one of the system.
+        for n in [63, 64, 65, 300, MAX_PATH - 1, MAX_PATH, MAX_PATH + 1] {
+            for (method, key) in [
+                ("OpenFile", "current_folder"),
+                ("SaveFile", "current_folder"),
+                ("SaveFile", "current_file"),
+            ] {
+                assert_eq!(
+                    kept(method, key, bytes(&long_path(n))),
+                    n <= MAX_PATH,
+                    "{key} {n}"
+                );
+            }
+        }
+        // A list of filters, the types of one filter, the choices. The shortest entries, so that the call is not too large before the list is.
+        let types = |n| {
+            Value::Array(
+                "(us)".into(),
+                vec![Value::Struct(vec![Value::U32(0), Value::str("*")]); n],
+            )
+        };
+        let filter = |name: &str, n| Value::Struct(vec![Value::str(name), types(n)]);
+        for n in [63, 64, 65, 95, 218, MAX_LIST - 1, MAX_LIST, MAX_LIST + 1] {
+            let is = n <= MAX_LIST;
+            assert_eq!(kept("OpenFile", "current_filter", filter("\u{e8}", n)), is);
+            let one = Value::Array("(sa(us))".into(), vec![filter("\u{e8}", n)]);
+            assert_eq!(kept("OpenFile", "filters", one), is, "{n} types");
+            let many = Value::Array("(sa(us))".into(), vec![filter("\u{e8}", 0); n]);
+            assert_eq!(kept("SaveFile", "filters", many), is, "{n} filters");
+            let s = || Value::str("");
+            let choice = Value::Struct(vec![s(), s(), Value::Array("(ss)".into(), vec![]), s()]);
+            let choices = Value::Array("(ssa(ss)s)".into(), vec![choice; n]);
+            // 32 bytes for the shortest choice: the call is too large before the list is.
+            if n < MAX_LIST - 1 {
+                assert!(kept("OpenFile", "choices", choices), "{n} choices");
+            } else {
+                assert!(
+                    parse_call(&raw("OpenFile", "", vec![entry("choices", choices)]), DOC).is_err()
+                );
+            }
+        }
+        // A text, and a value of another type.
+        for (n, is) in [(MAX_TEXT / 2, true), (MAX_TEXT / 2 + 1, false)] {
+            assert_eq!(
+                kept("SaveFile", "current_name", Value::str(&"\u{e8}".repeat(n))),
+                is
+            );
+        }
+        assert!(!kept("OpenFile", "filters", Value::Bool(true)));
+    }
+
+    #[test]
+    fn the_names_of_save_files_have_the_limit_of_a_name() {
+        let call = |names: Vec<Value>| {
+            let files = Value::Array("ay".into(), names);
+            parse_call(&raw("SaveFiles", "", vec![entry("files", files)]), DOC)
+        };
+        let name = |n: usize| {
+            let mut b = "\u{e8}".repeat(n / 2).into_bytes();
+            b.extend(vec![b'x'; n % 2]);
+            b
+        };
+        for (n, ok) in [
+            (63, true),
+            (64, true),
+            (65, true),
+            (MAX_NAME - 1, true),
+            (MAX_NAME, true),
+            (MAX_NAME + 1, false),
+        ] {
+            let with_nul = [name(n), vec![0]].concat();
+            let c = call(vec![bytes(&with_nul)]);
+            assert_eq!(c.is_ok(), ok, "{n}");
+            if let Ok(c) = c {
+                assert_eq!((c.names, c.left_out.len()), (vec![name(n)], 0));
+                assert_eq!(c.opts.len(), 1, "the portal gets the names");
+            }
+        }
+        for (n, ok) in [
+            (MAX_FILES - 1, true),
+            (MAX_FILES, true),
+            (MAX_FILES + 1, false),
+        ] {
+            assert_eq!(call(vec![bytes(b"a\0"); n]).is_ok(), ok, "{n} files");
+        }
+    }
+
     #[test]
     fn a_folder_of_the_host_is_kept_only_as_the_rule_of_the_actor_maps_it() {
         let start =
@@ -773,6 +938,10 @@ mod tests {
         // A dictionary with a key that is not on the list is refused.
         let evil = Value::Array("{sv}".into(), vec![entry("writable", Value::Bool(true))]);
         assert!(check_result_dict(&evil).is_none());
+        // The addresses alone, for an answer that does not fit a frame.
+        let short = only_files(&d);
+        assert_eq!(check_result_dict(&short).as_ref(), Some(&short));
+        assert_ne!(short, d);
         // The payload of a request.
         let p = request_payload(77, b"call");
         assert_eq!(parse_request_payload(&p), Some((77, &b"call"[..])));

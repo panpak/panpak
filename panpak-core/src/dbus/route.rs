@@ -1846,7 +1846,7 @@ impl<F> Router<F> {
             }
             return;
         }
-        let full = parse_message(&msg.raw, msg.fds.len(), &self.lim);
+        let full = parse_message(&msg.raw, msg.fds.len(), &crate::filechooser::limits());
         let token = match &full {
             Ok(f)
                 if f.signature == "ssa{sv}"
@@ -1870,12 +1870,19 @@ impl<F> Router<F> {
                 tok
             }
             _ => {
-                if let Some(raw) = self.error_msg(
-                    c,
-                    m,
-                    "org.freedesktop.DBus.Error.InvalidArgs",
-                    "the file chooser takes (parent_window, title, options)",
-                ) {
+                let max = crate::filechooser::MAX_CALL;
+                let why = if msg.raw.len() > max {
+                    format!(
+                        "the call of the file dialog is larger than {} KiB",
+                        max / 1024
+                    )
+                } else {
+                    "the file chooser takes (parent_window, title, options)".into()
+                };
+                outs.push(Out::Log(format!("file dialog refused: {why}")));
+                if let Some(raw) =
+                    self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", &why)
+                {
                     outs.push(app(c, raw));
                 }
                 return;

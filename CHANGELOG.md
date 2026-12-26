@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The file dialog keeps the folder and the formats that an app asks for.** One limit of 64 held for every list in the call, and a path is a list of
+  bytes: a folder to start in, a file or a name of more than 63 bytes was left out in silence, and so were all the filters of an app with more than 64 types in one
+  (Krita has 95, Okular 74). Now a path may have 4096 bytes, a name 255, a list 1024 entries and the call 32 KiB, and the log says what was left out
+  (docs/FILE-CHOOSER.md §3). `tests/privbus.py` starts a dialog in a folder with a long path.
 - The texts and the documents no longer say that an app cannot run what it downloads. Without `exec_written` the direct start of a file that the app wrote is refused; the loader of the system and the interpreters still run it, with the
   limits of the app. Nothing changes in what an app can do.
 - **More converted apps start.** An app whose command leaves it in the background and ends stays open (VSCodium); a converted LibreOffice opens its window at the first start

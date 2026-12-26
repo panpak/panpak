@@ -833,6 +833,11 @@ def scenario_dialog(lab):
 
     need(started_in(app2, docs) == os.path.realpath(docs), f'D: the dialog of an app given Docs did not start there')
     need(started_in(app2, docs / 'sub') == os.path.realpath(docs), f'D: a folder below a writable given folder did not start at the given folder')
+    # A path of more than 64 bytes, on purpose: such a folder was left out in silence until 2026-12-27, and a short path of the lab hid it.
+    app3, long = 'org.panpaktest.Files3', 'Docs/' + 'è' * 60 + '/' + 'x' * 100
+    (lab.home / long).mkdir(parents=True)
+    lab.install(app3, '[[permissions.home_paths]]\npath = "Docs"\naccess = "ro"\n')
+    need(len(str(lab.home / long).encode()) > 240 and started_in(app3, lab.home / long) == os.path.realpath(lab.home / long), f'D: the dialog did not start in a folder with a long path: {lab.last_out[-400:]}')
     need(started_in(app2, lab.home / '.hidden') == '-', f'D: a folder that the app was not given reached the dialog')
     need(started_in(app, docs) == '-', f'D: a folder reached the dialog of an app given no folder')
     # The launcher starts an app with ONE existing file as `run <app> --panpak-open <file> <file>` (the older way of giving one file). With the document portal served the file is

@@ -162,6 +162,9 @@ impl Actor {
                     // this dialog, not on the thread that reads the requests of the app (opening addresses goes on). The call was checked above.
                     let call = filechooser::parse_call_with(&raw, &doc_prefix, &|p| start(&ctx, p))
                         .unwrap_or(call);
+                    for l in &call.left_out {
+                        eprintln!("panpak: file dialog: {l}");
+                    }
                     let outcome = runner(&ctx, &call);
                     // The copy is free again before the answer is written: the router may send the dialog that waits as soon as it reads the answer.
                     drop(permit);
@@ -288,8 +291,12 @@ pub fn answer_ended(writer: &Writer, payload: &[u8], why: &str) {
 }
 
 fn write_answer(writer: &Writer, token: u32, code: u32, dict: Option<&Value>) {
-    let text = filechooser::response_text(token, code, dict);
-    let Ok(frame) = frames::encode_chooser_response(&text) else {
+    // The files that were chosen come before the filter that was in use, when both do not fit.
+    let files = dict.map(filechooser::only_files);
+    let mut fits = [dict, files.as_ref()]
+        .into_iter()
+        .map(|d| frames::encode_chooser_response(&filechooser::response_text(token, code, d)));
+    let Some(frame) = fits.find_map(Result::ok) else {
         // Too large to carry: the app is told that the dialog ended.
         if let Ok(f) = frames::encode_chooser_response(&filechooser::response_text(token, 2, None))
         {

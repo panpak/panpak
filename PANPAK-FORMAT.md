@@ -3426,10 +3426,10 @@ used to read the bytes of the app itself. It is now two pieces:
   receiver could not be trusted (the address check and its own rate limit), and acts. It never sees the app's bytes.
   A frame that is not a frame (bad magic or version, a length over the limit) ends the conversation.
 
-A request frame is `"PKRQ"`, a version byte (1), a kind byte, a 16-bit length in big-endian order (at most 4096, 24580 for kind 2) and
+A request frame is `"PKRQ"`, a version byte (1), a kind byte, a 16-bit length in big-endian order (at most 4096, 32772 for kind 2) and
 that many bytes. Kind 1 is "open an address" (the payload is the address). Kind 2 is "show a file dialog": the payload is a token of
 the router (4 bytes) and the call of the app (`OpenFile`, `SaveFile` or `SaveFiles` of `org.freedesktop.portal.FileChooser`) as a D-Bus message of at
-most 24 KiB; the actor parses it again and keeps only the options it knows (docs/FILE-CHOOSER.md). Kind 3 (browser for a sign-in) is reserved and
+most 32 KiB; the actor parses it again and keeps only the options it knows, each within the limit of its kind (docs/FILE-CHOOSER.md §3). Kind 3 (browser for a sign-in) is reserved and
 answered `unsupported` until it is defined; every kind other than 1, 2 and 4 is `unsupported`, and so is a kind 2 or 4 whose payload has no token. A response frame
 is `"PKRS"`, the version, a status byte (0 done, 1 refused, 2 failed, 3 unsupported, 4 file dialog), a 16-bit length (at most 256, and at most
 60000 for status 4) and printable ASCII text. Kind 4 is "the files of a drag": the payload is a token of the router and the key of the transfer;
