@@ -124,6 +124,9 @@ msgstr ""
 msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again."
 msgstr ""
 
+msgid "Do not run Panpak with sudo: it installs apps for your account only. Run the same command without sudo."
+msgstr ""
+
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
 msgstr ""
 
@@ -220,6 +223,9 @@ msgstr ""
 msgid "It asks for nothing beyond its own private folders."
 msgstr ""
 
+msgid "It belongs to another account."
+msgstr ""
+
 msgid "It can connect to this Unix socket, and so to the program that listens on it."
 msgstr ""
 
@@ -283,6 +289,9 @@ msgstr ""
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
+msgid "Its permissions do not let you write to it."
+msgstr ""
+
 msgid "Its web pages have only Panpak's protection."
 msgstr ""
 
@@ -332,6 +341,9 @@ msgid "Nothing was changed."
 msgstr ""
 
 msgid "Nothing was changed: this needs your answer, and there is no terminal and no dialog to ask it."
+msgstr ""
+
+msgid "Nothing was installed."
 msgstr ""
 
 msgid "Nothing was installed. If you know better, run the command again with --despite-domain-mismatch and say whom you trust (--trust-first-key or --expect-key)."
@@ -388,7 +400,7 @@ msgstr ""
 msgid "Panpak cannot read its notes about this app: whose the data is, and the warnings of the author. {why}"
 msgstr ""
 
-msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
+msgid "Panpak cannot write to the folder {path}. {why}"
 msgstr ""
 
 msgid "Panpak closed {name}: it could not turn on web page protection."
@@ -517,6 +529,9 @@ msgstr ""
 msgid "Some pages of the app have only a part of it, or do not have it."
 msgstr ""
 
+msgid "Something in it belongs to another account."
+msgstr ""
+
 msgid "Start from scratch"
 msgstr ""
 
@@ -572,6 +587,9 @@ msgid "The checks are off"
 msgstr ""
 
 msgid "The data that is here now is not touched. It stays in: {paths}"
+msgstr ""
+
+msgid "The disk is read-only. Make it writable, then try again."
 msgstr ""
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
@@ -667,6 +685,9 @@ msgstr ""
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr ""
 
+msgid "There is not enough space in {path}: {need} MiB are needed and {free} MiB are free. Free some space (panpak gc deletes what no app uses any more), then try again."
+msgstr ""
+
 msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
 msgstr ""
 
@@ -731,6 +752,9 @@ msgid "To fix this, close and reopen {name}."
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
+msgstr ""
+
+msgid "To put it right, copy this command into a terminal, then try again:"
 msgstr ""
 
 msgid "To start it, install this file with panpak install: it will ask you to confirm."
@@ -1211,6 +1235,9 @@ msgid "{domain} says otherwise: it lists the key of this package as replaced. Wh
 msgstr ""
 
 msgid "{domain} sent the request to another address"
+msgstr ""
+
+msgid "{link} is a link that leads to {target}."
 msgstr ""
 
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and cannot start a program file that it downloads. The mode ends when the app is updated."

@@ -603,46 +603,17 @@ enum Work {
 /// The chunks of a large file that one piece of work takes.
 const PART_CHUNKS: usize = 16;
 
-/// The free space, in bytes, of the filesystem that holds `p` (what a user that is not root can use).
-fn free_bytes(p: &Path) -> Option<u64> {
-    use std::ffi::CString;
-    let c = CString::new(p.as_os_str().as_encoded_bytes()).ok()?;
-    // SAFETY: statvfs(2) fills the struct that is passed, and nothing else.
-    unsafe {
-        let mut st: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs(c.as_ptr(), &mut st) != 0 {
-            return None;
-        }
-        (st.f_bavail as u64).checked_mul(st.f_frsize as u64)
-    }
-}
-
-/// Space that is left for the folders, the links and the records that a tree needs besides the files that are new.
-const SPACE_RESERVE: u64 = 16 << 20;
-
 /// Is there room in the store for the files that are new? They are known from the index (every file that has no blob in the store yet, once),
-/// so a start that cannot finish stops before it writes anything. A filesystem that does not say how much is free is trusted.
+/// so a start that cannot finish stops before it writes anything.
 fn ensure_room(blobs: &Path, need: u64) -> Result<()> {
     if need == 0 {
         return Ok(());
     }
-    let Some(free) = free_bytes(blobs) else {
-        return Ok(());
-    };
-    if free < need.saturating_add(SPACE_RESERVE) {
-        let mib = |b: u64| b.div_ceil(1 << 20);
-        let msg = format!(
-            "not enough free space in the store: the new files of this version need {} MiB and {} MiB are free (with a reserve of {} MiB); nothing was written. Free some space (`panpak gc` takes out what no installed version uses) and try again",
-            mib(need),
-            free >> 20,
-            SPACE_RESERVE >> 20
-        );
-        return Err(anyhow::Error::new(std::io::Error::new(
-            std::io::ErrorKind::StorageFull,
-            msg,
-        )));
-    }
-    Ok(())
+    panpak_core::writable::room(
+        blobs.parent().unwrap_or(blobs),
+        need,
+        panpak_core::messages::NOTES_NOTHING,
+    )
 }
 
 /// Rebuild a file from its patch and the same file of the installed version, writing it to `out`. Only data with a signed hash reaches the decompressor: the patch
@@ -2983,8 +2954,11 @@ fn main() {
         .set(std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"));
     // SAFETY: the first thing of `main`, before any thread of this process exists.
     unsafe { std::env::remove_var(WITHOUT_OWN_SANDBOX) };
-    if let Err(e) = real_main() {
-        if panpak_core::is_storage_full(&e) {
+    if let Err(mut e) = real_main() {
+        if let Ok(store) = panpak_core::desktop::store_dir() {
+            e = panpak_core::writable::explain(&store, e);
+        }
+        if panpak_core::ran_out_of_space(&e) {
             eprintln!("out of space: free disk space and retry");
         }
         let text = panpak_core::render(&e, ErrorCode::E2000);
@@ -3776,6 +3750,7 @@ fn real_main() -> Result<()> {
             .ok_or_else(|| coded(ErrorCode::E5002, "usage: panpak-stub --panpak-inner <fd>"))?;
         return run_inner(fd);
     }
+    panpak_core::writable::refuse_sudo(&panpak_core::desktop::store_dir()?)?;
     // `panpak-stub prepare ...`: what `panpak install` and `panpak update` run so that the app is ready when they end (see `cmd_prepare`).
     if args.get(1).map(|s| s.as_str()) == Some("prepare") {
         return cmd_prepare(&args[2..]);
@@ -8180,11 +8155,9 @@ mod tests {
         // `ensure_room` is what `make_files` calls with the size of the blobs that are not in the store.
         fs::create_dir_all(store.join("blobs")).unwrap();
         let err = ensure_room(&store.join("blobs"), u64::MAX / 2).unwrap_err();
-        assert!(panpak_core::is_storage_full(&err), "{err:#}");
-        assert!(
-            format!("{err:#}").contains("nothing was written"),
-            "{err:#}"
-        );
+        let said = format!("{err:#}");
+        assert!(said.contains("not enough space in"), "{said}");
+        assert!(said.contains("Nothing was changed."), "{said}");
         assert!(ensure_room(&store.join("blobs"), 0).is_ok());
         assert!(ensure_room(&store.join("blobs"), 1000).is_ok());
         // And a start that fits makes its tree.

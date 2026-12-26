@@ -74,6 +74,7 @@ mod userdirs;
 mod validate;
 mod view;
 pub mod wayland;
+pub mod writable;
 pub mod xcbpath;
 pub use elfsym::{
     elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
@@ -186,6 +187,14 @@ pub fn is_storage_full(e: &anyhow::Error) -> bool {
         c.downcast_ref::<std::io::Error>()
             .map(|io| io.kind() == std::io::ErrorKind::StorageFull)
             .unwrap_or(false)
+    })
+}
+
+/// The same, from a write that failed: the error of a look before it (`writable::room`) says what to do by itself.
+pub fn ran_out_of_space(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.raw_os_error() == Some(libc::ENOSPC))
     })
 }
 

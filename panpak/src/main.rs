@@ -10178,15 +10178,6 @@ fn cmd_install(
     // A removal that was interrupted is finished first: it must not delete what this install writes.
     remove::recover();
     let store = store_dir()?;
-    if runtime_opt.is_none() {
-        ensure_own_runtime()?;
-    }
-    if let Some(rt) = runtime_opt {
-        // --runtime points at a local build: like --allow-unsigned (warning included).
-        eprintln!("panpak: --runtime accepts an unverified local build (use only in development)");
-        cmd_install_runtime(rt, None, true, false)?;
-    }
-    mark("runtime ready");
     // From a file, the whole package is read; from an address, the footer, the manifest, the signature and the index now, and later only the chunks of
     // the files that the store does not have. The checks of the signature and of the index are the same function (`verify_parts`).
     let pkg_path = match origin {
@@ -10223,6 +10214,27 @@ fn cmd_install(
     };
     mark("package verified");
     panpak_core::failpoint!("install.verified");
+    // Room for the files that are new, before anything is asked or made (the runtime looks once more when it makes them).
+    let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;
+    if !store
+        .join("trees")
+        .join(panpak_core::hex(&ft.root))
+        .join(".complete")
+        .exists()
+    {
+        let kept = kept_entries(&idx_entries, &install_langs(&store, &ft.root));
+        let need = panpak_core::writable::new_bytes(&store, &idx_chunks, kept.iter());
+        panpak_core::writable::room(&store, need, panpak_core::messages::WRITE_NOT_INSTALLED)?;
+    }
+    if runtime_opt.is_none() {
+        ensure_own_runtime()?;
+    }
+    if let Some(rt) = runtime_opt {
+        // --runtime points at a local build: like --allow-unsigned (warning included).
+        eprintln!("panpak: --runtime accepts an unverified local build (use only in development)");
+        cmd_install_runtime(rt, None, true, false)?;
+    }
+    mark("runtime ready");
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
     let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
@@ -10278,7 +10290,6 @@ fn cmd_install(
         );
     }
     // Never install/run a stub different from the signed one.
-    let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;
     panpak_core::check_glibc_family(&man, &idx_entries)?;
     let stub_len = idx_chunks
         .iter()
@@ -12542,7 +12553,10 @@ fn main() {
     // Whatever the command changed of the key or of the floor of an app is written beside its data too, and an app from before these files gets its own. Apart from
     // the result of the command, which it never changes.
     if may_update_store(&std::env::args().collect::<Vec<_>>()) {
-        if let Ok(store) = store_dir() {
+        if let Some(store) = store_dir()
+            .ok()
+            .filter(|s| panpak_core::writable::refuse_sudo(s).is_ok())
+        {
             for id in protected::installed_ids() {
                 if panpak_core::owners::needs_sync(&store, &id) {
                     panpak_core::owners::sync_quietly(&store, &id);
@@ -12550,17 +12564,48 @@ fn main() {
             }
         }
     }
-    if let Err(e) = done {
+    if let Err(mut e) = done {
+        if let (true, Ok(store)) = (
+            may_update_store(&std::env::args().collect::<Vec<_>>()),
+            store_dir(),
+        ) {
+            e = panpak_core::writable::explain(&store, e);
+        }
         // The document first: writing the text for people may fail (nobody reads standard error).
         if json::asked() {
             json::print_error(&e, generic_code(sub.as_deref()));
         }
-        if panpak_core::is_storage_full(&e) {
+        if panpak_core::ran_out_of_space(&e) {
             eprintln!("out of space: free disk space and retry");
         }
         eprintln!("{}", panpak_core::render(&e, generic_code(sub.as_deref())));
         std::process::exit(1);
     }
+}
+
+/// Whether this command may run as root in the home of another account (`writable::refuse_sudo`). Those that only say something may. Those of an author, which write where they are told, may when
+/// nobody typed `sudo`, as in a container. Every other one may not, and neither may a command that is added later.
+fn left_to_root(command: Option<&str>) -> bool {
+    let says = matches!(
+        command,
+        None | Some(
+            "help" | "--version" | "version" | "--build-epoch" | "licenses" | "sbom" | "dbus-rules"
+        )
+    );
+    let of_an_author = matches!(
+        command,
+        Some(
+            "init"
+                | "build"
+                | "pack"
+                | "convert"
+                | "resign"
+                | "release"
+                | "dump-index"
+                | "dump-manifest"
+        )
+    );
+    says || (of_an_author && std::env::var_os("SUDO_UID").is_none())
 }
 
 /// The commands that change the installation (the apps, the store, the menu, the configuration): only they bring a newer panpak (and its runtime) into
@@ -12635,6 +12680,13 @@ fn real_main() -> Result<()> {
     // or to make a package, must not replace the copy and the runtime of the person's installation.
     // `build.sh` asks for it on purpose (PANPAK_REFRESH_STORE=1 with `config`) after a build from the sources.
     let asked = std::env::var_os("PANPAK_REFRESH_STORE").is_some_and(|v| v == "1");
+    if asked || !left_to_root(args.get(1).map(String::as_str)) {
+        panpak_core::writable::refuse_sudo(&store_dir()?)?;
+    }
+    // An install that cannot write where it has to stops here, before the first change.
+    if args.get(1).map(String::as_str) == Some("install") {
+        panpak_core::writable::check_install(&store_dir()?)?;
+    }
     if !matches!(
         args.get(1).map(String::as_str),
         Some("--version" | "--build-epoch")

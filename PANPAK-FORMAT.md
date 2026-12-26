@@ -1675,7 +1675,14 @@ client may have put an app where the data of another one were: when that app is 
 - `install` asks one question, the same for every reason: whether to go on (no by default). Before it the client MUST say why, MUST say first to update Panpak when the file is of a newer client, and that a warning of the author may be lost; when no space of the package is
   found, also that the app starts from scratch and where the data that is there stays. That data is not touched, and neither is the file: a client that can read it later finds them. With nobody to ask, and with `--yes`, it stops. `--use-existing-data` still gives the only data
   that a damaged file is about, after the same question;
-- a client MUST NOT refuse an install for such a file in any other way. A folder of these files that the person cannot write to is not such a file: nothing can be written down there, and the client names it.
+- a client MUST NOT refuse an install for such a file in any other way.
+
+*When the client cannot write.* A question is asked only when a yes can work. When the client cannot write where an install has to (a folder of another account or without its rights; a read-only disk; a disk without room for the
+files that are new), `install` MUST stop before it asks or changes anything, and say which folder, why and what to do. For a folder that is not of the person, or whose rights were taken away, the message has the command that puts it right, with the exact path and for that
+folder alone. There is no command when a part of the path is a link: the message says what the link leads to. When a write is denied later, and something in the store is of another account, the message is the same, for
+the store. The account in the command is the owner of the home. A client that runs as root while the home or the store is of another account (`sudo` that keeps the home) MUST stop before it writes anything, and say to run the command without `sudo`; a root account with
+a home of its own is not refused, and neither are the commands of an author when `SUDO_UID` is not set (a build in a container). A package file that is started by itself
+stops in the same way when the folder of these files is of another account, without its rights or a link.
 
 *The floor outlives the app.* A floor (§3.1.10) that a client has seen holds after the app is removed, for the packages of its owner, of every earlier key, and of a key that continues them: such a package is not installed
 (`PANPAK-E4003`), and started from its file it runs in protected mode. While the app is installed, a package file of its author is held to the floor of the app; when the key record of the app cannot be read, it is not started. A file that may hold a warning and cannot be used is never "no floor": it stops the start, and `install` asks (above). The floor of a package is the highest one that any space of the id has for its keys. The floor holds when the data are deleted too: then only the floor stays, in a file that names neither the app nor the

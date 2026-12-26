@@ -1435,9 +1435,6 @@ msgstr "{app} parte da zero."
 msgid "Install {app} ({id})?"
 msgstr "Installare {app} ({id})?"
 
-msgid "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again."
-msgstr "Panpak non può usare la sua cartella {path}: non è tua, o i suoi permessi sono cambiati. Non è cambiato niente. Rendila di nuovo tua, poi riprova."
-
 msgid "{app} does not start."
 msgstr "{app} non si avvia."
 
@@ -1452,3 +1449,33 @@ msgstr "Se vai avanti e l'autore aveva segnalato un problema in una versione, Pa
 
 msgid "Nothing was installed. To answer, run the install at a terminal, without --yes."
 msgstr "Non è stato installato niente. Per rispondere, lancia l'installazione da un terminale, senza --yes."
+
+msgid "Panpak cannot write to the folder {path}. {why}"
+msgstr "Panpak non può scrivere nella cartella {path}. {why}"
+
+msgid "It belongs to another account."
+msgstr "Appartiene a un altro account."
+
+msgid "Its permissions do not let you write to it."
+msgstr "I suoi permessi non ti lasciano scrivere."
+
+msgid "{link} is a link that leads to {target}."
+msgstr "{link} è un collegamento che porta a {target}."
+
+msgid "The disk is read-only. Make it writable, then try again."
+msgstr "Il disco è in sola lettura. Rendilo scrivibile, poi riprova."
+
+msgid "Nothing was installed."
+msgstr "Non è stato installato niente."
+
+msgid "To put it right, copy this command into a terminal, then try again:"
+msgstr "Per sistemarla, copia questo comando in un terminale, poi riprova:"
+
+msgid "There is not enough space in {path}: {need} MiB are needed and {free} MiB are free. Free some space (panpak gc deletes what no app uses any more), then try again."
+msgstr "Non c'è abbastanza spazio in {path}: servono {need} MiB e ne sono liberi {free}. Libera un po' di spazio (panpak gc elimina quello che nessuna app usa più), poi riprova."
+
+msgid "Something in it belongs to another account."
+msgstr "Qualcosa al suo interno appartiene a un altro account."
+
+msgid "Do not run Panpak with sudo: it installs apps for your account only. Run the same command without sudo."
+msgstr "Non avviare Panpak con sudo: installa le app solo per il tuo account. Ripeti lo stesso comando senza sudo."

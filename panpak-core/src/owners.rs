@@ -299,15 +299,11 @@ fn own_dir(dir: &Path, make: bool) -> std::io::Result<bool> {
     }
 }
 
-/// The error for a folder of the owners that this account cannot use: it names the folder, since no other answer of a person can help.
-fn folder_not_ours(dir: &Path) -> anyhow::Error {
-    crate::coded(
-        crate::ErrorCode::E2013,
-        crate::i18n::fill(
-            &crate::i18n::tr(crate::messages::NOTES_FOLDER),
-            &[("path", dir.display().to_string())],
-        ),
-    )
+/// The folders of the files beside the data.
+pub fn note_folders(store: &Path) -> impl Iterator<Item = PathBuf> {
+    [OWNERS, FLOORS]
+        .map(|d| userdata(store).join(d))
+        .into_iter()
 }
 
 /// The text of a small regular file, never through a link. `None`: no such file.
@@ -416,7 +412,8 @@ pub fn spaces(store: &Path, id: &str) -> Result<Vec<Held>> {
         let list = match fs::read_dir(&dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && dir.ends_with(OWNERS) => {
-                return Err(folder_not_ours(&dir))
+                crate::writable::check_notes(store, &dir)?;
+                return Err(e).with_context(|| format!("list {}", dir.display()));
             }
             r => r.with_context(|| format!("list {}", dir.display()))?,
         };
@@ -1375,13 +1372,8 @@ impl Trouble {
 /// A folder that is not of the person any more (after a `sudo`) is no trouble with a file: nothing can be written down there, whatever a person answers, so it is an error that names it.
 pub fn trouble(store: &Path, id: &str) -> Result<Option<Trouble>> {
     let dir = userdata(store).join(OWNERS);
-    if own_dir(&dir, false).map_err(|_| folder_not_ours(&dir))? {
-        use std::os::unix::ffi::OsStrExt;
-        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
-        // SAFETY: access(2) with a NUL-terminated path.
-        if unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) } != 0 {
-            return Err(folder_not_ours(&dir));
-        }
+    if fs::symlink_metadata(&dir).is_ok() {
+        crate::writable::check_notes(store, &dir)?;
     }
     let mut all: Vec<Trouble> = spaces(store, id)?
         .into_iter()

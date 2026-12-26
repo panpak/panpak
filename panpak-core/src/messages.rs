@@ -545,8 +545,20 @@ pub const NOTES_NO_ANSWER: &str =
 pub const NOTES_SCRATCH: &str = "{app} starts from scratch.";
 pub const NOTES_DATA_STAY: &str = "The data that is here now is not touched. It stays in: {paths}";
 pub const NOTES_QUESTION: &str = "Install {app} ({id})?";
-/// The folder of what Panpak writes down is not of the person any more.
-pub const NOTES_FOLDER: &str = "Panpak cannot use its folder {path}: it is not yours, or its rights were changed. Nothing was changed. Make it yours again, then try again.";
+/// A program run with `sudo` that kept the home of a person.
+pub const NO_SUDO: &str = "Do not run Panpak with sudo: it installs apps for your account only. Run the same command without sudo.";
+/// A folder where Panpak has to write and cannot (`writable`): which one, why, and the command that puts it right when there is one.
+pub const WRITE_CANNOT: &str = "Panpak cannot write to the folder {path}. {why}";
+pub const WRITE_NOT_YOURS: &str = "It belongs to another account.";
+pub const WRITE_RIGHTS: &str = "Its permissions do not let you write to it.";
+pub const WRITE_LINK: &str = "{link} is a link that leads to {target}.";
+pub const WRITE_READ_ONLY: &str = "The disk is read-only. Make it writable, then try again.";
+/// The same without room for the files of an app; the numbers are in MiB.
+pub const WRITE_NO_ROOM: &str = "There is not enough space in {path}: {need} MiB are needed and {free} MiB are free. Free some space (panpak gc deletes what no app uses any more), then try again.";
+pub const WRITE_INSIDE: &str = "Something in it belongs to another account.";
+pub const WRITE_NOT_INSTALLED: &str = "Nothing was installed.";
+pub const WRITE_COMMAND: &str =
+    "To put it right, copy this command into a terminal, then try again:";
 /// A package file whose author has more than one set of data here.
 pub const DATA_IN_USE: &str =
     "{app} uses the data in {path}. The same author has other data here: panpak data {id}";
@@ -818,7 +830,16 @@ pub const ALL: &[&str] = &[
     NOTES_REMOVE_FIRST,
     NOTES_ASK,
     NOTES_SCRATCH,
-    NOTES_FOLDER,
+    WRITE_CANNOT,
+    WRITE_NOT_YOURS,
+    WRITE_RIGHTS,
+    WRITE_LINK,
+    WRITE_READ_ONLY,
+    WRITE_NO_ROOM,
+    NO_SUDO,
+    WRITE_INSIDE,
+    WRITE_NOT_INSTALLED,
+    WRITE_COMMAND,
     NOTES_DATA_STAY,
     NOTES_QUESTION,
     DATA_IN_USE,

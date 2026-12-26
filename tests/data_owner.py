@@ -247,8 +247,8 @@ def cannot_be_used(lab, a1, b1, good):
     if os.geteuid() != 0:
         for mode in (0o500, 0):
             lab.owner.parent.chmod(mode)
-            for p in (lab.run(a1, ok=False), lab.install(b1, ok=False)):
-                assert 'PANPAK-E2013' in p.stderr and str(lab.owner.parent) in p.stderr and 'Make it yours again' in p.stderr, (oct(mode), p.stderr)
+            for code, p in (('PANPAK-E2013', lab.run(a1, ok=False)), ('PANPAK-E2000', lab.install(b1, ok=False))):
+                assert code in p.stderr and str(lab.owner.parent) in p.stderr and 'chmod u+rwx' in p.stderr, (oct(mode), p.stderr)
             lab.owner.parent.chmod(0o700)
     # The data are deleted, and the file of a newer panpak stays: it is not lost, and it keeps nobody out.
     lab.owner.write_text(newer)
