@@ -1329,7 +1329,7 @@ at every command that changes the installation below, replace one that is older 
 its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that the commands that change the installation
 (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
 from the sources, a package of the system) replaces the copy and installs its own runtime at its first such command, with the code and the
-lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. Every other command (those
+lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. The same build only puts back a sandbox helper that the copy lost (§9.10). Every other command (those
 that only read, those of an author such as `pack`, `convert`, `build`, `resign`, `release`, `init`, `key` and `keygen`, and a command that is not known) MUST NOT
 replace the copy or install a runtime, also when it writes a launcher again (it makes the copy only when there is none): a build run from a test folder against
 the person's installation must not change them. With the environment variable `PANPAK_REFRESH_STORE=1` it does: `build.sh` runs `config` with it after a build
@@ -3644,7 +3644,7 @@ given to it. The account that gets the entry is the one that `pkexec` names in `
 comes from the file `panpak-sandbox-helper` beside the `panpak` of the store, which a release and `panpak install` put there; the profiles
 are in `panpak`. Where the sandbox helper is not installed and that `panpak` does not have the file beside it, the copy is not whole: "Allow" could install nothing and MUST NOT be offered. The
 window then says that the copy is incomplete, which file is missing and to install Panpak again, with the buttons "Cancel" (the default) and "Start without protection", which does what it does below. A
-release MUST have the file: `panpak release` stops without it, and the same Panpak installed again puts it back beside the `panpak` of the store. Which dialog comes:
+release MUST have the file: `panpak release` stops without it, and the same build of Panpak installed again puts it back beside the `panpak` of the store: never the file of another build. A `panpak` that takes the place of the one in the store without the file takes the old file away. Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
 |---|---|---|---|

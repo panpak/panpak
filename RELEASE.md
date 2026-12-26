@@ -13,6 +13,7 @@ channel separate** from the binaries themselves.
 panpak-1.4.0-x86_64-unknown-linux-musl/
   panpak         # CLI (same arch as the target)
   panpak-stub    # runtime
+  panpak-sandbox-helper  # the sandbox helper of Ubuntu
   VERSION      # "1.4.0"
 ```
 

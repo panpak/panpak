@@ -142,7 +142,7 @@ pub const OWN_SANDBOX_PERMISSION_TITLE: &str = "{name} needs a permission to pro
 pub const OWN_SANDBOX_PERMISSION_TEXT: &str = "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password.";
 pub const OWN_SANDBOX_PERMISSION_BELOW: &str = "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only.";
 pub const OWN_SANDBOX_ALLOW: &str = "Allow";
-/// The sandbox helper is not beside the panpak of the store: there is nothing that "Allow" could install, so it is not offered (approved on 2026-12-26).
+/// The sandbox helper is not beside the panpak of the store: there is nothing that "Allow" could install, so it is not offered. The words of this one and of `INCOMPLETE_COPY` were approved on 2026-12-26.
 pub const INCOMPLETE_COPY_START: &str = "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}.";
 pub const INCOMPLETE_COPY_WITHOUT: &str = "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone.";
 /// The same in one breath, for a notification and for `doctor`.

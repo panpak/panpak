@@ -1232,7 +1232,7 @@ Status of the project: pre-beta.
   Panpak's system package, or the same files installed from the dialog of the system permission, with an entry for the person in the ACL of its folder and file (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
   there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
   without its own sandbox when the person chooses so for that start. The runtime uses the sandbox helper where its files are installed and this
-  account has an entry; where they are missing, the dialog of the system permission installs them. The dialog of Ubuntu 24.04 as shipped,
+  account has an entry; where they are missing, the dialog of the system permission installs them, from the file that came with the `panpak` in the store (a plain file of root or of this account that no other account may change; without one the dialog offers no permission). The dialog of Ubuntu 24.04 as shipped,
   where the view itself does not work, is not implemented yet: there this limit holds.
   `convert` gives the key to browsers, to apps with Chromium and its `chrome-sandbox` that do not say what they are, to apps with the web engine of Qt and to the Electron apps whose code shows a use of the sandbox (`PANPAK-FORMAT.md` §7.9). The signs are texts in files that the
   author chooses, so the key goes also to an app that only imitates them, or never uses the code where they are: it then has the rights above for nothing, and the row of `install` says that it has them.

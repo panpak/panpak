@@ -5055,21 +5055,17 @@ fn cmd_install_runtime(
     match find_in(&top, "panpak") {
         Ok(cli) => {
             fs::create_dir_all(dsk::stable_panpak(&store).parent().unwrap())?;
-            install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
-            // The next command asks the new copy what it is.
-            let _ = fs::remove_file(store_copy_version_path(&store));
-            if let Ok(helper) = find_in(&top, panpak_core::SANDBOX_HELPER_FILE) {
-                install_file_atomically(
-                    &helper,
-                    &dsk::stable_panpak(&store).with_file_name(panpak_core::SANDBOX_HELPER_FILE),
-                    0o755,
-                )?;
-            } else {
+            let helper = panpak_core::helper_beside(&cli);
+            if helper.is_none() {
                 eprintln!(
                     "NOTE: the release has no {}: this copy of Panpak is incomplete",
                     panpak_core::SANDBOX_HELPER_FILE
                 );
             }
+            put_helper_beside(helper, &dsk::stable_panpak(&store))?;
+            install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
+            // The next command asks the new copy what it is.
+            let _ = fs::remove_file(store_copy_version_path(&store));
         }
         Err(_) => eprintln!(
             "NOTE: the release has no panpak binary; {} stays as it is",
@@ -5239,7 +5235,12 @@ fn cmd_release(
         .iter()
         .map(|name| {
             let src = rel.join(name);
-            fs::read(&src).map(|data| (*name, data)).with_context(|| {
+            let read = fs::read(&src).and_then(|d| {
+                (!d.is_empty())
+                    .then_some(d)
+                    .ok_or_else(|| std::io::Error::other("the file is empty"))
+            });
+            read.map(|data| (*name, data)).with_context(|| {
                 format!(
                     "a release needs {} and {} cannot be read; nothing was made (build first: ./build.sh --no-install)",
                     RELEASE_PROGRAMS.join(", "),
@@ -7454,7 +7455,7 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
         crate::dialog::Choice::Nothing => return Ok(4),
         crate::dialog::Choice::First => {}
     }
-    if let Err(e) = helper_install::run(helper.as_deref()) {
+    if let Err(e) = helper_install::run(helper) {
         eprintln!("panpak: {}", panpak_core::err_text(&e));
         return Ok(4);
     }
@@ -7649,6 +7650,7 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
     let mut wrote = false;
     match fs::symlink_metadata(&dest) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            put_helper_beside(panpak_core::helper_beside(&me), &dest)?;
             install_file_atomically(&me, &dest, 0o755)?;
             wrote = true;
             note(mine, build_epoch());
@@ -7671,6 +7673,7 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
             Some(have) => {
                 let have_date = reported_build_epoch(&dest);
                 if replaces(mine, build_epoch(), &have, have_date) {
+                    put_helper_beside(panpak_core::helper_beside(&me), &dest)?;
                     install_file_atomically(&me, &dest, 0o755)?;
                     wrote = true;
                     note(mine, build_epoch());
@@ -7685,23 +7688,57 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
             }
         },
     }
-    // The sandbox helper of Ubuntu that comes with this panpak goes beside the copy too, for the dialog of the system permission (PANPAK-FORMAT.md §9.10),
-    // when the copy was written now or has none beside it.
-    let helper = me.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
-    let helper_dest = dest.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
-    if fs::symlink_metadata(&helper).is_ok_and(|m| m.file_type().is_file())
-        && (wrote || fs::symlink_metadata(&helper_dest).is_err())
-        && fs::canonicalize(&me).ok() != fs::canonicalize(&dest).ok()
-    {
-        install_file_atomically(&helper, &helper_dest, 0o755)?;
+    // The same build again puts back a sandbox helper that the copy lost. Never one of another build: "Allow" would install it as root for a panpak that is not its own.
+    if !wrote && fs::canonicalize(&me).ok() != fs::canonicalize(&dest).ok() {
+        if let Some(helper) = panpak_core::helper_beside(&me)
+            .filter(|_| copy_without_helper(&dest) && same_build(store, &me))
+        {
+            put_helper_beside(Some(helper), &dest)?;
+        }
     }
     Ok(wrote)
 }
 
+/// Put the sandbox helper of Ubuntu that comes with a panpak beside its copy at `copy`, for the dialog of the system permission (PANPAK-FORMAT.md §9.10), before the copy itself: after
+/// a stop between the two the next command writes the copy again. Without one, the one of the panpak before goes away: the copy is then not whole, and says so.
+fn put_helper_beside(helper: Option<File>, copy: &Path) -> Result<()> {
+    use std::io::Read;
+    let dest = copy.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
+    let Some(mut f) = helper else {
+        return match fs::remove_file(&dest) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("remove {}", dest.display()))
+            }
+            _ => Ok(()),
+        };
+    };
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)
+        .with_context(|| format!("read {}", panpak_core::SANDBOX_HELPER_FILE))?;
+    panpak_core::durable::write_file(&dest, &bytes, 0o755)
+}
+
+/// Whether the copy of panpak in the store is of the same build as the program `me`: a plain file with the same version and date, both known, or with the same bytes.
+fn same_build(store: &Path, me: &Path) -> bool {
+    let copy = dsk::stable_panpak(store);
+    let plain = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
+    if !plain(&copy) {
+        return false;
+    }
+    let mine = (env!("CARGO_PKG_VERSION").to_string(), build_epoch());
+    if mine.1.is_some() && read_store_copy_version(store).as_ref() == Some(&mine) {
+        return true;
+    }
+    let len = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    len(&copy) == len(me)
+        && fs::read(&copy)
+            .ok()
+            .is_some_and(|a| fs::read(me).ok() == Some(a))
+}
+
 /// Whether the copy of panpak at `copy` is there without the sandbox helper that every release and build has beside it.
 fn copy_without_helper(copy: &Path) -> bool {
-    copy.is_file()
-        && fs::symlink_metadata(copy.with_file_name(panpak_core::SANDBOX_HELPER_FILE)).is_err()
+    copy.is_file() && panpak_core::helper_beside(copy).is_none()
 }
 
 /// The file beside the stored copy of panpak that says its version and the date of its code: `<version> <date>` (the date is empty when unknown).
@@ -7804,7 +7841,9 @@ fn refresh_store_copy() {
     match store_copy_state(&store) {
         StoreCopy::Older => {}
         // The same panpak installed again puts back the program that the copy lost.
-        StoreCopy::Same if copy_without_helper(&dsk::stable_panpak(&store)) => {}
+        StoreCopy::Same
+            if copy_without_helper(&dsk::stable_panpak(&store))
+                && helper_install::helper_source().is_some() => {}
         _ => return,
     }
     // The runtime only when the copy was replaced: a file that says less than the copy is must not bring an older stub in.

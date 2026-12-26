@@ -18,8 +18,9 @@
 //! that fails leaves every entry at `--x` at most, and the state not usable.
 
 use anyhow::{bail, Context, Result};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::io::{Read as _, Write as _};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// The folder of the sandbox helper, the folder of the programs of Panpak that root installs (`hostprog`); the file is
@@ -32,14 +33,10 @@ pub const PROFILES: &str = include_str!("../../data/apparmor/panpak-sandbox-help
 /// The shell of the step as root: checked as every program of the system, run by this name.
 const SH: &str = "/bin/sh";
 
-/// The sandbox helper that comes with this program: the file `panpak-sandbox-helper` in the folder of the running `panpak` (the release
-/// tarball and `target/<triple>/release` hold both, and the copy of `panpak` in the store gets it beside it).
-pub fn helper_source() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let p = me.with_file_name(panpak_core::SANDBOX_HELPER_FILE);
-    std::fs::symlink_metadata(&p)
-        .is_ok_and(|m| m.file_type().is_file())
-        .then_some(p)
+/// The sandbox helper that comes with this program: the file beside the running `panpak` (the release tarball and `target/<triple>/release` hold both, and the copy of
+/// `panpak` in the store gets it beside it).
+pub fn helper_source() -> Option<File> {
+    panpak_core::helper_beside(&std::env::current_exe().ok()?)
 }
 
 /// The script that `pkexec` runs with `/bin/sh`. Its only values are two lengths and two hashes; the paths are fixed.
@@ -96,7 +93,7 @@ apparmor_parser -r "$p"
 /// Runs the step: one password request of the system. `helper` is the sandbox helper that comes with this panpak; without it the step only
 /// gives the entry where the files are already there. `Ok` when the files are in place and the profiles loaded; the error says why not
 /// (the password was not given, or a step failed, with its message on the terminal).
-pub fn run(helper: Option<&Path>) -> Result<()> {
+pub fn run(helper: Option<File>) -> Result<()> {
     // A build for the tests that is given fake programs never reaches the real password window.
     let Some(pkexec) = panpak_core::hostprog::find_only_fake_when_set("pkexec") else {
         bail!("{}", panpak_core::hostprog::not_found("pkexec"));
@@ -108,16 +105,12 @@ pub fn run(helper: Option<&Path>) -> Result<()> {
 }
 
 /// [`run`] with the program that asks for the password given.
-fn run_with(pkexec: &Path, helper: Option<&Path>) -> Result<()> {
-    let bytes = match helper {
-        Some(h) => {
-            if !std::fs::symlink_metadata(h)?.file_type().is_file() {
-                bail!("{} is not a regular file", h.display());
-            }
-            std::fs::read(h).with_context(|| format!("read {}", h.display()))?
-        }
-        None => Vec::new(),
-    };
+fn run_with(pkexec: &Path, helper: Option<File>) -> Result<()> {
+    let mut bytes = Vec::new();
+    if let Some(mut h) = helper {
+        h.read_to_end(&mut bytes)
+            .context("read the sandbox helper that comes with this panpak")?;
+    }
     let mut child = Command::new(pkexec)
         .arg(SH)
         .arg("-c")

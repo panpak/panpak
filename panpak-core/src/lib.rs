@@ -108,8 +108,8 @@ pub use view::{
     PULSE_SOCKET, SYSTEM_RULE_PATHS,
 };
 pub use view::{
-    helper_access, helper_state, userns_restricted, view_command, HelperAccess, HelperState,
-    SANDBOX_HELPER, SANDBOX_HELPER_FILE,
+    helper_access, helper_beside, helper_state, userns_restricted, view_command, HelperAccess,
+    HelperState, SANDBOX_HELPER, SANDBOX_HELPER_FILE,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};

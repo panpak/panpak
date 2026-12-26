@@ -110,11 +110,53 @@ def main():
             (copy / FILE).unlink()
         print('the same Panpak installed again puts the missing program back PASS')
 
+        # Never one of another build, and never a file that is not plainly the one that came with it.
+        def put_back(source, **more):
+            run(source / 'panpak', 'config', want=None, PANPAK_REFRESH_STORE='1', **more)
+            there = (copy / FILE).exists()
+            if there:
+                (copy / FILE).unlink()
+            return there
+        assert put_back(whole)
+        kept = (copy / 'panpak').read_bytes()
+        said = (copy / 'panpak.version').read_text()
+        for what, version, body in (('a newer copy', '99.0.0', None), ('a copy that does not say its version', None, '#!/bin/sh\nexit 1\n')):
+            fake_programs.program(copy / 'panpak', body or f'#!/bin/sh\n[ "$1" = --version ] && echo panpak {version}\n[ "$1" = --build-epoch ] && echo 9999999999\nexit 0\n')
+            (copy / 'panpak.version').unlink(missing_ok=True)
+            assert not put_back(whole), f'{what} got the file of another build'
+            run(whole / 'panpak', 'install', '--yes', '--runtime', BIN / 'panpak-stub', tmp / 'a.panpak', want=None)
+            assert not (copy / FILE).exists(), f'{what} got the file of another build from an install'
+        (copy / 'panpak').write_bytes(kept)
+        (copy / 'panpak.version').write_text(said)
+        helper = whole / FILE
+        text = helper.read_text()
+        helper.unlink()
+        for what, make in (('a link', lambda: helper.symlink_to('/bin/true')), ('an empty file', lambda: helper.write_text('')), ('a file that every account may change', lambda: (helper.write_text(text), helper.chmod(0o777)))):
+            make()
+            assert not put_back(whole), f'{what} was taken'
+            helper.unlink()
+        # A panpak that takes the place of the copy without the file does not leave the one of the panpak before.
+        fake_programs.program(copy / 'panpak', '#!/bin/sh\n[ "$1" = --version ] && echo panpak 0.0.1\nexit 0\n')
+        (copy / 'panpak.version').unlink()
+        fake_programs.program(copy / FILE, text)
+        run(lost / 'panpak', 'config', PANPAK_REFRESH_STORE='1')
+        assert (copy / 'panpak').read_bytes() == (lost / 'panpak').read_bytes() and not (copy / FILE).exists(), 'the file of an older panpak stayed beside a newer one'
+        fake_programs.program(helper, text)
+        assert put_back(whole)
+        # The person's own link to a whole build is whole.
+        (copy / 'panpak').unlink()
+        (copy / 'panpak').symlink_to(whole / 'panpak')
+        assert line not in run(copy / 'panpak', 'doctor', want=None).stdout
+        print('only the file of the same build is put back, and an old one does not stay PASS')
+
         # 3. `doctor`, only where that program is needed and where the isolated view works.
         restricted = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
-        needed = restricted.exists() and restricted.read_text().strip() == '1' and 'NOTE isolated view: not available' not in before
-        assert (line in before) == needed, before
-        print('doctor says that the copy is incomplete PASS' if needed else 'doctor: this system does not need the sandbox helper, and nothing is said PASS')
+        if restricted.exists() and restricted.read_text().strip() == '1' and 'NOTE isolated view: not available' not in before:
+            assert line in before, before
+            print('doctor says that the copy is incomplete PASS')
+        else:
+            assert line not in before, before
+            isolation.skip_part('whole_copy: doctor names an incomplete copy', 'this system does not restrict user namespaces, so nobody needs the sandbox helper')
     print('whole copy PASS')
 
 

@@ -4,6 +4,7 @@
 # The job is the one of .github/workflows/ci.yml (for rust-tests, the shard); `ignored` is for the tests with #[ignore], which no job runs by itself.
 unit | sandbox_unix_allow_path | the kernel of the runner has Landlock V8, the rule for a socket path needs V9 | by hand on the Fedora VM, at every round on the VMs
 unit | the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else | the kernel of the runner has Landlock V8, the rule for a socket folder needs V9 | by hand on the Fedora VM, at every round on the VMs
+scripts | whole_copy: doctor names an incomplete copy | the jobs turn the restriction of user namespaces of Ubuntu off, and only there the line is said | on a developer machine with Ubuntu, and on the Ubuntu VMs
 private-bus | privbus G: a file on a removable drive | the runner has no drive under /run/media or /media | by hand on the VMs, with a second disk
 private-bus | privbus G: a document of the portal is given | xdg-desktop-portal 1.18 of the runner does not say which real file a document is: there only the refusal is checked | on a developer machine and on the Ubuntu 26.04 and Fedora VMs
 private-bus | dbus_filter: org.freedesktop.host.portal.Registry | xdg-desktop-portal 1.18 of the runner does not have it (it came with 1.19.4) | on a developer machine and on the Ubuntu 26.04 and Fedora VMs

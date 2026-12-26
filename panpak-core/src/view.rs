@@ -35,6 +35,26 @@ const SANDBOX_HELPER_NAME: &str = "sandbox-helper";
 /// The name of the same program as a release and a build have it, beside `panpak`: from there the dialog of the system permission installs it.
 pub const SANDBOX_HELPER_FILE: &str = "panpak-sandbox-helper";
 
+/// The sandbox helper that comes with the program `panpak`: the file [`SANDBOX_HELPER_FILE`] beside it (beside the program itself when `panpak` is a link). It is given open,
+/// so that what was looked at is what is read. It must be a plain file, not a link and not empty, of root or of this account, and no other account may change it: anything else
+/// is no sandbox helper, since root installs it after one password.
+pub fn helper_beside(panpak: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let path = panpak
+        .canonicalize()
+        .ok()?
+        .with_file_name(SANDBOX_HELPER_FILE);
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    let m = f.metadata().ok()?;
+    // SAFETY: geteuid(2) cannot fail.
+    let mine = m.uid() == 0 || m.uid() == unsafe { libc::geteuid() };
+    (m.is_file() && m.len() > 0 && mine && m.mode() & 0o002 == 0).then_some(f)
+}
+
 /// The loaded profiles of AppArmor, one folder each (`<name>.<n>`, with the files `name` and `mode`), readable by every user.
 pub const APPARMOR_PROFILES: &str = "/sys/kernel/security/apparmor/policy/profiles";
 

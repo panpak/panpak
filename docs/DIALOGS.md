@@ -1,6 +1,6 @@
 # Questions that Panpak asks, with and without `zenity` or `kdialog`
 
-Panpak asks a question in eight places. Each one is a window with two buttons. An eighth message is not a question: the notification that an app did not start (below).
+Panpak asks a question in nine places. Each one is a window with two buttons. One more message is not a question: the notification that an app did not start (below).
 
 | Question | When | Buttons |
 |---|---|---|

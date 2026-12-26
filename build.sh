@@ -82,6 +82,6 @@ if [ "$install" = 0 ]; then
 fi
 # One cheap command: when a store exists and this build is newer than its copy, the copy that the background jobs run and the runtime are updated now
 # (the check that every command that changes the installation does; `config` only reads, so it is asked for by PANPAK_REFRESH_STORE=1; nothing is written
-# when there is no store or the build is not newer).
+# when there is no store or the build is not newer, but for a sandbox helper that the copy of this same build lost).
 PANPAK_REFRESH_STORE=1 "$bin/panpak" config >/dev/null || echo "build.sh: note: 'panpak config' failed; the copy in the store is updated by the next panpak command that changes the installation"
 echo "(the runtime that comes with panpak, and the copy that the background jobs run, are updated now when a store exists, else by the first install)"

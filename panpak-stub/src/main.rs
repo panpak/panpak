@@ -4774,9 +4774,7 @@ fn own_sandbox_permission(man: &panpak_core::Manifest, pkg: &Path, in_view: bool
     // The terminal says it too: without a window (no display, no tool) or with the window closed the start ends after this line. Where the sandbox helper is not
     // beside that `panpak` the permission is not what is missing, and `panpak` says it.
     if panpak_core::helper_state() != panpak_core::HelperState::Missing
-        || panpak
-            .with_file_name(panpak_core::SANDBOX_HELPER_FILE)
-            .is_file()
+        || panpak_core::helper_beside(&panpak).is_some()
     {
         use panpak_core::{
             i18n::{fill, tr},
