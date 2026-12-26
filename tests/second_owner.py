@@ -270,14 +270,15 @@ def kinds(lab, a1):
         else:
             assert lab.trust()['space'] in lab.tagged() and lab.whole() == before, out
         assert ('that nobody confirms' in out) == (second in (c1, c2)), out
-    # With nobody to ask: from scratch, and it is said.
-    lab.scratch()
-    lab.install(c1)
-    (lab.data / '.config').mkdir(parents=True, exist_ok=True)
-    (lab.data / '.config/labels').write_text('OLD\n')
-    lab.cli('remove', '--yes', ID)
-    p = lab.install(a1)
-    assert T1 in p.stdout and lab.fields_of(lab.trust()['space'])['choice'] == 'pending'
+    # With nobody to ask: from scratch, and it is said; also from one conversion to another.
+    for second in (a1, c2):
+        lab.scratch()
+        lab.install(c1)
+        (lab.data / '.config').mkdir(parents=True, exist_ok=True)
+        (lab.data / '.config/labels').write_text('OLD\n')
+        lab.cli('remove', '--yes', ID)
+        p = lab.install(second)
+        assert T1 in p.stdout and lab.fields_of(lab.trust()['space'])['choice'] == 'pending' and lab.labels(ID) == ['OLD'], p.stdout
     print('  4. between a conversion and the package of an author a person chooses, and nothing is chosen beforehand PASS')
 
 
