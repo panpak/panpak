@@ -447,12 +447,14 @@ def desktop_moves(lab, sess):
             todo += kids.get(q, [])
         return out
 
-    for case, target_unit in (('gnome', f'app-gnome-panpak.{app_dirs.ID}-{os.getpid()}.scope'), ('foreign', f'panpak-test-foreign-{os.getpid()}.scope')):
+    for case in ('gnome', 'foreign'):
         split.unlink(missing_ok=True)
         app = subprocess.Popen([str(lab.home / '.local/bin' / app_dirs.ID), '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
         try:
             stub = stub_pid(app)
             need(stub is not None, f'{case}: the stub was not seen')
+            # The number is the one of the process, as GNOME does: a unit of an earlier start may still be there.
+            target_unit = f'app-gnome-panpak.{app_dirs.ID}-{stub}.scope' if case == 'gnome' else f'panpak-test-foreign-{stub}.scope'
             # As GNOME: after the runtime made its scope (the order seen in 3 of 5 starts from the menu on 30/11).
             own = None
             for _ in range(2000):

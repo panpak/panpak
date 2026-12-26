@@ -135,7 +135,7 @@ def deletions(lab):
     entry.parent.chmod(0o755)
     entry.chmod(0o644)
     entry.write_text('damaged')
-    case('repair', lambda: lab.cli('repair', '--from', a1, ID), [mine['cache'] / 'mine'], [mine['home'] / '.config/mine'])
+    case('repair', lambda: lab.cli('repair', '--from', a1, ID), (), [mine['home'] / '.config/mine'])
     case('gc', lambda: lab.cli('gc'), (), [mine['home'] / '.config/mine', mine['cache']])
     case('doctor --fix', lambda: lab.cli('doctor', '--fix', ok=None), (), [mine['home'] / '.config/mine', mine['cache']])
     case('hide and show', lambda: (lab.cli('hide', ID), lab.cli('show', ID)), (), [mine['home'] / '.config/mine'])
