@@ -297,6 +297,17 @@ def main():
                             else:
                                 for f in (store / 'apps' / ID).glob('pending*'):
                                     f.unlink()
+                                if cmd == 'rotate_rollback' and linked and len(keys()) == 2:
+                                    # The installed version is damaged too: nobody knows which key counts, so nothing goes on with the one that was replaced.
+                                    rec = (store / 'apps' / ID / 'current').resolve()
+                                    good, before = rec.read_bytes(), trust.read_bytes()
+                                    rec.chmod(0o644)
+                                    rec.write_bytes(good[:len(good) // 2])
+                                    (tmp / 'v9.panpak').write_bytes(v9)
+                                    for args in (['rollback', ID], ['install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', tmp / 'v9.panpak']):
+                                        p = run([BIN / 'panpak', *args], e, ok=False)
+                                        assert 'PANPAK-E1004' in p.stderr and 'stopped half way' in p.stderr and trust.read_bytes() == before, f'{name}: {p.stderr}'
+                                    rec.write_bytes(good)
                                 if cmd == 'rotate_rollback':
                                     run([BIN / 'panpak', 'rollback', ID], e, ok=False)
                                 elif cmd == 'rotate_install':
@@ -305,7 +316,13 @@ def main():
                                     p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', tmp / 'v9.panpak'], e, ok=False)
                                     assert ('PANPAK-E1004' in p.stderr) == linked, f'{name}: {p.stderr}'
                                 elif cmd == 'rotate_beside':
-                                    run([BIN / 'panpak', 'sync-owner', ID], e)
+                                    # A start of the app, which launches the check beside itself and does not wait for it.
+                                    out = run([stub, 'run', store / 'apps' / ID / 'current'], {k: v for k, v in e.items() if k != 'PANPAK_NO_BACKGROUND'}).stdout.strip()
+                                    assert out == ('version 2' if linked else 'version 1'), out
+                                    for _ in range(100):
+                                        if len(keys()) == 1:
+                                            break
+                                        time.sleep(0.1)
                                 else:
                                     run([BIN / 'panpak', 'remove', '--yes', ID], e)
                                     owner = (store / 'userdata/.owners' / ID).read_text()

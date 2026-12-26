@@ -496,7 +496,7 @@ pub fn set_internet(app_id: &str, on: bool) -> Result<()> {
 }
 
 /// Tell the person something in a notification of the desktop (best effort).
-fn tell(title: &str, body: &str) {
+pub(crate) fn tell(title: &str, body: &str) {
     if !crate::remove::notify(title, body) {
         panpak_core::chooserhost::notify(title, body);
     }

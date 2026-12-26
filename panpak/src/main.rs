@@ -755,7 +755,7 @@ fn cmd_update(
         .as_deref()
         .map(|p| panpak_core::record::open_installed(p, app_id))
         .transpose()?;
-    finish_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir)?;
     let pin = pinned(&appdir)?;
     let (current_pkg, old) = current.zip(old).context("missing current: reinstall")?;
     let (old_ft, old_man, old_raw) = (old.footer, old.manifest, old.raw_index);
@@ -1191,7 +1191,7 @@ fn apply_staged(
     let Some(staged) = panpak_core::pending::staged_record(&appdir) else {
         return skip("no update is staged");
     };
-    finish_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir)?;
     let state = panpak_core::pending::read_state(&appdir);
     let current_link = appdir.join("current");
     let current_rec =
@@ -2239,7 +2239,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
     let appdir = store_dir()?.join("apps").join(app_id);
     let store = store_dir()?;
-    finish_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir)?;
     ensure!(
         asked.is_none_or(|a| {
             panpak_core::durable::resolve_link(&appdir.join("current")).is_ok_and(|c| c == a)
@@ -3404,55 +3404,75 @@ fn take_key(
 }
 
 fn tell_new_key(man: &panpak_core::Manifest, new_commitment: bool) {
+    eprintln!("panpak: {}", new_key_text(man, new_commitment));
+}
+
+fn new_key_text(man: &panpak_core::Manifest, new_commitment: bool) -> String {
     let msg = if new_commitment {
         panpak_core::messages::KEY_RECOVERED
     } else {
         panpak_core::messages::KEY_CHANGED
     };
-    eprintln!(
-        "panpak: {}",
-        panpak_core::i18n::fill(
-            &panpak_core::i18n::tr(msg),
-            &[("name", man.app.name.clone())]
-        )
-    );
+    panpak_core::i18n::fill(
+        &panpak_core::i18n::tr(msg),
+        &[("name", man.app.name.clone())],
+    )
 }
 
 /// End a change of the key that was stopped half way (PANPAK-FORMAT.md section 6.6): the trust record names the old key and the new one, so that a start works at any
 /// point of the change, and neither may stay for longer than that. The installed version decides: signed by the new key, with a succession that leads to it from the
-/// old one, the change is completed; signed by the old one with nothing staged, the new key never entered and goes away. In any other case nothing is changed. The
-/// caller holds the lock of the app.
-pub(crate) fn finish_key_change(app_id: &str, appdir: &Path) -> Result<()> {
+/// old one, the change is completed; signed by the old one with nothing staged, the new key never entered and goes away. With an installed version that cannot be
+/// read nobody knows which key counts: an error, with the way out. In any other case nothing is changed. The caller holds the lock of the app. Returns what the person has to be
+/// told: the name of the app and the text.
+pub(crate) fn finish_key_change(app_id: &str, appdir: &Path) -> Result<Option<(String, String)>> {
     // A record that is damaged, of a newer panpak or not given now is not touched: the command that needs it says so.
     let Ok(Some(st)) = panpak_core::trust::read_known(appdir) else {
-        return Ok(());
+        return Ok(None);
     };
     let (Some(pin), [old, new]) = (st.pin(), st.roots.as_slice()) else {
-        return Ok(());
+        return Ok(None);
     };
-    let Ok(current) = panpak_core::durable::resolve_link(&appdir.join("current"))
-        .map_err(anyhow::Error::from)
-        .and_then(|c| panpak_core::record::open_verified(&c))
-    else {
-        return Ok(());
+    use panpak_core::record::{cannot_read, look, Look};
+    let current = match panpak_core::durable::resolve_link(&appdir.join("current")) {
+        Ok(c) => look(&c),
+        Err(_) => Look::Missing,
+    };
+    let current = match current {
+        Look::Readable(o) => o,
+        // Another panpak, or another moment, can read it.
+        other @ (Look::Newer(_) | Look::NotRead(_)) => return Err(cannot_read(other, app_id)),
+        Look::Missing | Look::Damaged(_) => bail_code!(
+            ErrorCode::E1004,
+            "a change of the author's key of {app_id} was stopped half way, and the installed version is damaged, so Panpak cannot tell which key counts; nothing was changed. To go on, remove the app with `panpak remove {app_id}`, {}",
+            panpak_core::trust::REMOVE_AND_TRUST_AGAIN
+        ),
     };
     let man = &current.manifest;
     let trust = panpak_core::trust::require(man)?;
     let Some(key) = trust.root.first().map(|k| k.trim()) else {
-        return Ok(());
+        return Ok(None);
     };
     // The succession first: a step of the recovery key may keep the key and change only the commitment.
-    let Ok((followed, recovered)) = panpak_core::trust::follow_steps(app_id, &pin, trust) else {
-        return Ok(());
-    };
-    if followed > 0 && key == new.trim() {
+    let steps = panpak_core::trust::follow_steps(app_id, &pin, trust).ok();
+    if let Some((_, recovered)) = steps.filter(|(n, _)| *n > 0 && key == new.trim()) {
         panpak_core::trust::modify(appdir, |st| {
             take_key(st, key, &trust.recovery, recovered, man)
         })?;
-        tell_new_key(man, trust.recovery != pin.recovery);
-    } else if followed == 0 && panpak_core::pending::staged_record(appdir).is_none() {
+        // The floor of a thief went away with the key: so does what the person chose for the protected mode that it made.
+        protected::mode_ended(appdir, man, false);
+        let text = new_key_text(man, trust.recovery != pin.recovery);
+        return Ok(Some((man.app.name.clone(), text)));
+    } else if key == old.trim() && panpak_core::pending::staged_record(appdir).is_none() {
         let old = old.clone();
         panpak_core::trust::modify(appdir, |st| st.roots = vec![old])?;
+    }
+    Ok(None)
+}
+
+/// `finish_key_change` of a command, which tells the person on the standard error.
+pub(crate) fn say_finished_key_change(app_id: &str, appdir: &Path) -> Result<()> {
+    if let Some((_, text)) = finish_key_change(app_id, appdir)? {
+        eprintln!("panpak: {text}");
     }
     Ok(())
 }
@@ -9774,7 +9794,7 @@ fn cmd_install(
 
     // What the package needs of the system (`[host]`): refused here, with what is needed, what is there and what to do, unless `--force-host`.
     let appdir = store.join("apps").join(&man.app.id);
-    finish_key_change(&man.app.id, &appdir)?;
+    say_finished_key_change(&man.app.id, &appdir)?;
     let pinned_before = panpak_core::trust::read_pinned(&appdir)?;
     let host_forced = check_host(
         &man,
@@ -12637,8 +12657,13 @@ fn real_main() -> Result<()> {
             panpak_core::validate_app_id(id)?;
             let store = store_dir()?;
             // While another command has the lock (a change of the key that is going on, for one) there is nothing to finish.
-            if let Ok(_lock) = panpak_core::applock::lock_for(&store, id, std::time::Duration::ZERO) {
-                finish_key_change(id, &store.join("apps").join(id))?;
+            let told = match panpak_core::applock::lock_for(&store, id, std::time::Duration::ZERO) {
+                Ok(_lock) => finish_key_change(id, &store.join("apps").join(id))?,
+                Err(_) => None,
+            };
+            // Beside a start there is no terminal. Said once the lock is free: the service of the notifications may be slow.
+            if let Some((name, text)) = told {
+                protected::tell(&name, &remove::markup_safe(&text));
             }
             panpak_core::owners::sync_quietly(&store, id);
             Ok(())
