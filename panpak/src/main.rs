@@ -7843,7 +7843,8 @@ fn refresh_store_copy() {
         // The same panpak installed again puts back the program that the copy lost.
         StoreCopy::Same
             if copy_without_helper(&dsk::stable_panpak(&store))
-                && helper_install::helper_source().is_some() => {}
+                && helper_install::helper_source().is_some()
+                && std::env::current_exe().is_ok_and(|me| same_build(&store, &me)) => {}
         _ => return,
     }
     // The runtime only when the copy was replaced: a file that says less than the copy is must not bring an older stub in.

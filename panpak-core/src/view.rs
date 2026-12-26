@@ -36,7 +36,7 @@ const SANDBOX_HELPER_NAME: &str = "sandbox-helper";
 pub const SANDBOX_HELPER_FILE: &str = "panpak-sandbox-helper";
 
 /// The sandbox helper that comes with the program `panpak`: the file [`SANDBOX_HELPER_FILE`] beside it (beside the program itself when `panpak` is a link). It is given open,
-/// so that what was looked at is what is read. It must be a plain file, not a link and not empty, of root or of this account, and no other account may change it: anything else
+/// so that what was looked at is what is read. It must be a plain file, not a link and not empty, of root or of this account, and not writable by every account (a build has the group of its account): anything else
 /// is no sandbox helper, since root installs it after one password.
 pub fn helper_beside(panpak: &Path) -> Option<std::fs::File> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

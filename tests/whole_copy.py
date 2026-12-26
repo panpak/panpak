@@ -124,7 +124,7 @@ def main():
             fake_programs.program(copy / 'panpak', body or f'#!/bin/sh\n[ "$1" = --version ] && echo panpak {version}\n[ "$1" = --build-epoch ] && echo 9999999999\nexit 0\n')
             (copy / 'panpak.version').unlink(missing_ok=True)
             assert not put_back(whole), f'{what} got the file of another build'
-            run(whole / 'panpak', 'install', '--yes', '--runtime', BIN / 'panpak-stub', tmp / 'a.panpak', want=None)
+            run(whole / 'panpak', 'install', '--yes', '--runtime', BIN / 'panpak-stub', tmp / 'a.panpak')
             assert not (copy / FILE).exists(), f'{what} got the file of another build from an install'
         (copy / 'panpak').write_bytes(kept)
         (copy / 'panpak.version').write_text(said)
