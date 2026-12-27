@@ -30,7 +30,7 @@ pub enum Service {
     Programs,
     /// ydotool, keyd: keys and clicks in every app.
     Keyboard,
-    /// tmux, screen, emacs, kitty: commands in the programs that are open.
+    /// tmux, screen, emacs: commands in the programs that are open.
     Terminals,
     /// sway, i3, Hyprland, the accessibility bus: the other apps and the desktop.
     Desktop,
@@ -106,7 +106,7 @@ pub fn service(path: &str) -> Service {
         Service::Programs
     } else if last.contains("ydotool") || starts("keyd") {
         Service::Keyboard
-    } else if starts("tmux-") || has("screen") || starts("S-") || has("emacs") || starts("kitty") {
+    } else if starts("tmux-") || has("screen") || starts("S-") || has("emacs") {
         Service::Terminals
     } else if starts("sway-ipc") || has("i3") || has("hypr") || has("at-spi") {
         Service::Desktop
@@ -291,6 +291,8 @@ mod tests {
                 Service::Desktop,
                 Leaves::Yes,
             ),
+            // The person chooses the place of this one, so its name would seldom be known.
+            ("/tmp/kitty-1234", Service::Unknown, Leaves::May),
             // A name proves nothing: a folder on the way can be a link to another service.
             ("$HOME/a/mpd/socket", Service::Unknown, Leaves::May),
             ("/run/mpd/other", Service::Unknown, Leaves::May),
