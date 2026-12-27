@@ -9,6 +9,7 @@
 - **What the desktop allowed to an app goes from every table of the permission store** before its name or its data go to another owner. The tables were a list
   written by hand, without the one where GNOME keeps who may take the shortcuts of the desktop, and `usb` and `input-capture`. Now they are the ones on the disk,
   and Panpak looks again afterwards: when something is left, the data are not given and the name is not used again (`tests/second_owner_portal.py`).
+- `convert` finds the icon of an app whose entry names it as a file (`Icon=cura-icon.png`): the end `.png`, `.svg` or `.xpm` is taken off, and the whole name is tried after that.
 - The texts and the documents no longer say that an app cannot run what it downloads. Without `exec_written` the direct start of a file that the app wrote is refused; the loader of the system and the interpreters still run it, with the
   limits of the app. Nothing changes in what an app can do.
 - **`panpak repair` empties the cache of the app**, as PANPAK-FORMAT.md §6.9 says. It never did: it took its own lock for an open copy of the app, so what the app had made from the damaged files stayed.

@@ -45,7 +45,8 @@ icons = ["usr/share/icons/hicolor/256x256/apps/audacity.png", "usr/share/icons/h
   absolute path, no link in the way).
 - At most 6 files. The size comes from the PNG header, never from the path or the file name.
 - `panpak convert` fills it from the AppImage: `.DirIcon`, the root-level `<name>.png`, and the
-  `usr/share/icons/hicolor/*/apps/*.png` files of the matching name. `--icon <file.png>` gives one by hand.
+  `usr/share/icons/hicolor/*/apps/*.png` files of the matching name: the one after `Icon=` without the end `.png`, `.svg`
+  or `.xpm` that some entries have, and the whole one when that has no file. `--icon <file.png>` gives one by hand.
   `panpak pack` takes the key from `panpak.toml`.
 - AppStream (`usr/share/metainfo/*.metainfo.xml`) is left out of this step; it can name an icon later
   through the same key. No XML is parsed by Panpak in this step.

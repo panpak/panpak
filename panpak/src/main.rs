@@ -6091,7 +6091,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             let (found, notes) = find_appimage_icons(&tree_fs, dicon.as_deref());
             if found.is_empty() {
                 // Looked at through the tree, as the icons are; a name with `/` is not an icon name (`find_appimage_icons` refuses it too).
-                let svg_only = dicon.as_deref().is_some_and(|n| {
+                let svg_only = icon_names(dicon.as_deref()).any(|n| {
                     !n.contains('/')
                         && (tree_fs.exists(Path::new(&format!("{n}.svg")))
                             || tree_fs.exists(Path::new(&format!(
@@ -6246,6 +6246,15 @@ fn dropped_note(dropped: &[(String, usize)]) -> String {
     )
 }
 
+/// The names to look for an icon under, in order: an entry may say `Icon=app.png` for the icon `app` (the names of icon themes have no such end).
+fn icon_names(icon: Option<&str>) -> impl Iterator<Item = &str> {
+    let short = icon.and_then(|n| {
+        let mut ends = [".png", ".svg", ".xpm"].iter();
+        ends.find_map(|e| n.strip_suffix(e))
+    });
+    short.into_iter().chain(icon).filter(|n| !n.is_empty())
+}
+
 /// The PNG icons of an extracted AppImage: `.DirIcon`, `<icon>.png` at the root and the `hicolor` sizes, in this fixed
 /// order. Nothing is written. A link is followed only inside the tree (also one in a folder on the way, `usr -> .`); a file
 /// that leaves it is not read. Each candidate is cleaned and checked here only to know whether `pack` can use it; of two with
@@ -6257,8 +6266,8 @@ fn find_appimage_icons(
     icon_name: Option<&str>,
 ) -> (Vec<IconInput>, Vec<String>) {
     let mut cands: Vec<PathBuf> = vec![PathBuf::from(".DirIcon")];
-    if let Some(n) = icon_name.filter(|n| !n.is_empty() && !n.contains('/')) {
-        cands.push(PathBuf::from(format!("{n}.png")));
+    for n in icon_names(icon_name).filter(|n| !n.contains('/')) {
+        let mut named = vec![PathBuf::from(format!("{n}.png"))];
         // In name order, so that the same AppImage always gives the same package.
         let hicolor = ["usr/share/icons/hicolor", "share/icons/hicolor"]
             .into_iter()
@@ -6274,7 +6283,12 @@ fn find_appimage_icons(
             .collect();
         sizes.sort();
         for (h, d) in sizes {
-            cands.push(Path::new(h).join(d).join("apps").join(format!("{n}.png")));
+            named.push(Path::new(h).join(d).join("apps").join(format!("{n}.png")));
+        }
+        // The first name that has a file.
+        if named.iter().any(|f| tree.symlink_metadata(f).is_ok()) {
+            cands.extend(named);
+            break;
         }
     }
     let (mut found, mut notes): (Vec<(u32, IconInput)>, Vec<String>) = (Vec::new(), Vec::new());
@@ -15618,6 +15632,23 @@ mod tests {
             "the file is handed over as it is: pack cleans it"
         );
         assert_eq!(listing(&t), before, "nothing is written to the tree");
+        // The entry of some apps names the file (Cura: `Icon=cura-icon.png`).
+        let tree = panpak_core::treefs::Tree::open(&t).unwrap();
+        for name in ["app.png", "app.svg", "app.xpm"] {
+            let labels = |f: Vec<IconInput>| f.into_iter().map(|i| i.label).collect::<Vec<_>>();
+            let as_file = labels(find_appimage_icons(&tree, Some(name)).0);
+            assert_eq!(
+                as_file,
+                labels(find_appimage_icons(&tree, Some("app")).0),
+                "{name}"
+            );
+        }
+        // An icon whose name really has that end.
+        fs::write(hi("48x48").join("other.svg.png"), data("ok-48-rgba.png")).unwrap();
+        let whole = find_appimage_icons(&tree, Some("other.svg")).0;
+        assert!(whole
+            .iter()
+            .any(|i| i.label.ends_with("/48x48/apps/other.svg.png")));
         assert!(
             notes
                 .iter()

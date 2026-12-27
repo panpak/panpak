@@ -401,6 +401,45 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
     assert!(l.entry().contains("\nIcon=application-x-executable\n"));
 }
 
+/// Cura's entry says `Icon=cura-icon.png`: the name of the file, not of the icon.
+#[test]
+fn an_entry_that_names_the_file_of_its_icon_gets_that_icon() {
+    let l = lab("icon-file-name");
+    for (named, file, data, says) in [
+        (
+            "app.png",
+            "usr/share/icons/hicolor/48x48/apps/app.png",
+            fixture("ok-48-rgba.png"),
+            None,
+        ),
+        (
+            "app.svg",
+            "app.svg",
+            b"<svg/>".to_vec(),
+            Some("(it has an SVG only"),
+        ),
+    ] {
+        let entry = String::from_utf8(desktop_file()).unwrap();
+        let image = appimage(vec![
+            Node::File(
+                "app.desktop",
+                entry.replace("Icon=app", &format!("Icon={named}")).into(),
+            ),
+            Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+            Node::File(file, data),
+        ]);
+        let (o, pkg) = l.convert(&image, &[]);
+        let t = text(&o);
+        assert!(o.status.success(), "{t}");
+        assert_eq!(
+            l.manifest(&pkg).contains("icons"),
+            says.is_none(),
+            "{named}: {t}"
+        );
+        assert!(t.contains(says.unwrap_or("")), "{named}: {t}");
+    }
+}
+
 #[test]
 fn a_bin_link_to_a_folder_outside_the_tree_is_not_taken_and_the_wrapper_is_never_written_through_it(
 ) {
