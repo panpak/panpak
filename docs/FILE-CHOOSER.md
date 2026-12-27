@@ -106,7 +106,8 @@ file is chosen. The user does, in a window of the desktop. The chain:
    18 KB. An option over its limit, or of another type, is left out (`current_filter` goes with `filters`), the dialog opens without it, and a line in the log says which and why
    (`panpak: file dialog: filters left out: a list of more than 1024`). A call that is too large, a name in `files` that is not a file name, and more than 64 names
    are refused, with a line in the log and a notification; the app is told that the dialog was cancelled. For a call that is too large the router sends the actor a
-   word in its place, so that the log and the limit on the dialogs of a minute are the same as for any other. An answer that does not fit its frame goes without the filter
+   word in its place, so that the log and the limit on the dialogs of a minute are the same as for any other (a call that cannot be read at all, as one of more than 1 MiB or with one
+   text of more than 64 KiB, is answered with an error, as before). An answer that does not fit its frame goes without the filter
    that was in use, and when that is not enough the app is told "cancelled": never a success without a choice that the person made. A line says which.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
