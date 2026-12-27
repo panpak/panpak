@@ -67,7 +67,7 @@ def call(conn, sender, path, iface, method, params, inv):
         start()
 def acquired(conn, name):
     conn.register_object('/org/freedesktop/portal/desktop', info.interfaces[0], call, lambda *a: GLib.Variant('u', 4), None)
-Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.portal.Desktop', Gio.BusNameOwnerFlags.NONE, acquired, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.portal.Desktop', Gio.BusNameOwnerFlags.NONE, acquired, lambda *a: print('ready', flush=True), None)
 GLib.MainLoop().run()
 '''
 
@@ -162,7 +162,13 @@ def main():
         def attempt(code, mode, *program_args, extra=None):
             """Run the program once against a portal that answers (code, mode); returns (exit code, output of the program, line of the portal)."""
             portal = spawn([sys.executable, str(work / 'portal.py'), str(code), mode])
-            time.sleep(1.0)
+            # A program that starts before the portal has its name gets the dialog of GTK itself, which nobody answers here: it would wait for ever.
+            said = []
+            for line in portal.stdout:  # warnings of Python may come before
+                said.append(line)
+                if line.strip() == 'ready':
+                    break
+            assert said and said[-1].strip() == 'ready', f'the portal of the test did not start: {said}'
             r = subprocess.run([sys.executable, str(work / 'app.py'), *program_args], env={**env, **(extra or {})}, capture_output=True, text=True, timeout=60)
             lines = [l for l in r.stdout.splitlines() if l.startswith(('RESULT', 'EXIT'))]
             os.killpg(portal.pid, signal.SIGTERM)
