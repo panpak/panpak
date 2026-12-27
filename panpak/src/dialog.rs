@@ -489,7 +489,8 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
 pub fn ask(id: &str, title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     match window(id, title, text, &[cancel, ok]) {
         Some(Some(1)) => Answer::Yes,
-        Some(_) => Answer::No,
+        Some(Some(_)) => Answer::No,
+        Some(None) => Answer::Unanswered,
         None => ask_by_notification(title, text, ok, cancel),
     }
 }
@@ -530,7 +531,10 @@ fn window(id: &str, title: &str, text: &str, buttons: &[&str]) -> Option<Option<
             cmd.arg("--icon").arg(icon);
         }
         cmd.args(["--geometry", "460x260", "--title", title, "--menu"])
-            .arg(lines(text, markup_safe).replace('\n', "<br>"));
+            .arg(format!(
+                "<qt>{}",
+                lines(&wrapped(text), markup_safe).replace('\n', "<br>")
+            ));
         for (n, l) in labels.iter().enumerate() {
             cmd.args([&format!("choice-{n}"), l]);
         }
@@ -551,6 +555,27 @@ fn window(id: &str, title: &str, text: &str, buttons: &[&str]) -> Option<Option<
             }
         })
     }))
+}
+
+/// `text` with its long lines broken between words: the list of `kdialog` does not do it, and a long line makes a window that is wider than the screen.
+fn wrapped(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.split('\n') {
+        let mut width = 0;
+        for word in line.split(' ') {
+            let n = word.chars().count();
+            if width > 0 {
+                let new_line = width + 1 + n > 70;
+                out.push(if new_line { '\n' } else { ' ' });
+                width = if new_line { 0 } else { width + 1 };
+            }
+            out.push_str(word);
+            width += n;
+        }
+        out.push('\n');
+    }
+    out.pop();
+    out
 }
 
 /// The icon of the installed app, as its entry in the menu names it.
@@ -672,6 +697,19 @@ fn choice_from_answer(a: Answer) -> Choice {
 mod tests {
     use super::*;
     use panpak_core::dbus::Value;
+
+    #[test]
+    fn long_lines_are_broken_between_words() {
+        let long = "word ".repeat(40) + &"x".repeat(90) + " end";
+        let got = wrapped(&format!("Remove App?\n\n{long}\nlast"));
+        assert!(got.starts_with("Remove App?\n\nword ") && got.ends_with("\nlast"));
+        for l in got.lines() {
+            assert!(l.chars().count() <= 70 || l == "x".repeat(90), "{l}");
+        }
+        let words = |t: &str| t.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert_eq!(words(&got)[2..], words(&format!("{long} last"))[..]);
+        assert_eq!(wrapped("a  b\n"), "a  b\n");
+    }
 
     #[test]
     fn only_a_pressed_button_is_a_choice() {

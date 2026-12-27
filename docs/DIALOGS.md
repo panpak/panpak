@@ -5,7 +5,7 @@ Panpak asks a question in ten places. Each one is a window with two buttons, or 
 | Question | When | Buttons |
 |---|---|---|
 | "{app} doesn't start" | an updated version failed to start twice and an earlier version worked | Go back to {old} / Try again |
-| Remove {app} | the menu action "Uninstall" | Remove / Cancel |
+| Remove {app} | the menu action "Uninstall" | Remove {app} / Cancel |
 | {app} is in protected mode: update | the author reported a serious problem; the update asks for new permissions | Update / Not now |
 | Turn the internet back on for {app} | the menu action of protected mode | Turn on / Not now |
 | Update {app} | the update asks for new permissions | Update / Not now |

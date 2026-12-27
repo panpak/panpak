@@ -97,7 +97,6 @@ fn find<'a>(cat: &'a Catalog, id: &str) -> Option<&'a (&'static str, &'static st
         .map(|i| &cat.entries[i])
 }
 
-/// The translation of a message, or the message itself.
 /// Whether an answer typed at the terminal is a yes: `y` or `yes`, and with `own` (the question was in the language of the person) the words of that language. Anything else,
 /// the empty line included, is no.
 pub fn is_yes(answer: &str, own: bool) -> bool {
@@ -109,10 +108,11 @@ fn is_yes_in(cat: Option<&Catalog>, answer: &str) -> bool {
     a == "y"
         || a == "yes"
         || tr_in(cat, crate::messages::YES_WORDS)
-            .split(' ')
+            .split_whitespace()
             .any(|w| w == a)
 }
 
+/// The translation of a message, or the message itself.
 pub fn tr(id: &'static str) -> Cow<'static, str> {
     tr_in(current(), id)
 }
