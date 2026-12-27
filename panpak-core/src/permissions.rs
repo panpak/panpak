@@ -1864,7 +1864,7 @@ mod tests {
             its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
             [("outside", Level::NotIsolated), ("x11", Level::High)]
         );
-        // The sentence approved by the maintainer on 2026-12-15 (T-1).
+        // The sentence approved by the maintainer on 2026-12-27.
         assert_eq!(its[0].text, "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet.");
         assert_eq!(
             (
@@ -1874,7 +1874,7 @@ mod tests {
             ),
             ("very-high", "[!!!]", "Very high risk")
         );
-        // At the first start the person may give it the whole computer: no sentence about what it cannot do holds.
+        // The person will be able to give it the whole computer: no sentence about what it cannot do holds.
         assert!(cannot(None, &m, ALL).is_empty());
         // "never" is the same as no key.
         assert!(items_in(None, &man("[permissions]\nhost=\"never\"\n")).is_empty());

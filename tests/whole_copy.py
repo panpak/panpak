@@ -5,11 +5,11 @@
 Usage: python3 tests/whole_copy.py        (build the debug programs with the feature test-fake-programs first, tests/fake_programs.py)
 Everything happens in a scratch HOME, with a fake `zenity`.
 
-  1. the question before the start of an app with its own sandbox: from a copy that is not whole it says that the copy is incomplete and which file is missing, with "Cancel" and "Start
+  1. the question before the start of an app with its own sandbox: from a copy that is not whole it says that the installation of Panpak is incomplete, with "Cancel" and "Start
      without protection", never "Allow"; only the second button starts the app (status 3), a closed window and no window do not (4); from a whole copy "Allow" is there;
   2. the same Panpak installed again puts the missing program back, with the command of `build.sh` and with `install-runtime`, and does not write the rest again; a Panpak that does not have
      the program either changes nothing;
-  3. `doctor` says that the copy is incomplete, where the system restricts user namespaces, and nothing of the kind once it is whole.
+  3. `doctor` says it too, with the name of the missing file, where the system restricts user namespaces, and nothing of the kind once it is whole.
 """
 import os
 from pathlib import Path

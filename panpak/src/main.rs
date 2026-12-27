@@ -7974,8 +7974,8 @@ enum StoreCopy {
     Same,
     /// This panpak is newer: it replaces the copy.
     Older,
-    /// The copy is newer than this panpak (`version`): nothing is touched.
-    Newer(String),
+    /// The copy is newer than this panpak (its version and the date of its build): nothing is touched.
+    Newer(String, Option<u64>),
 }
 
 /// One read of a small file: whether this panpak is newer or older than the copy in the store. Without the file (a store of an older panpak), the
@@ -8017,7 +8017,7 @@ fn store_copy_state(store: &Path) -> StoreCopy {
     if replaces(mine, build_epoch(), &have, have_date) {
         StoreCopy::Older
     } else if replaces(&have, have_date, mine, build_epoch()) {
-        StoreCopy::Newer(have)
+        StoreCopy::Newer(have, have_date)
     } else {
         StoreCopy::Same
     }
@@ -11533,11 +11533,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         }
     }
     // A copy of panpak in the store newer than this one: the background jobs run that copy, and this one does not touch it.
-    if let StoreCopy::Newer(have) = store_copy_state(&store) {
+    if let StoreCopy::Newer(have, built) = store_copy_state(&store) {
         use panpak_core::i18n::{fill, tr};
         use panpak_core::messages as m;
+        let [mine, have] = panpak_core::outside::two_builds(
+            (env!("CARGO_PKG_VERSION"), build_epoch()),
+            (&have, built),
+        );
         let vals = vec![
-            ("mine", env!("CARGO_PKG_VERSION").to_string()),
+            ("mine", mine),
             ("have", have),
             ("how", tr(m::how_to_update()).into_owned()),
         ];

@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -259,6 +260,13 @@ def main():
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
             d = run([panpak, 'doctor'], env, ok=None).stdout
             assert 'NOTE There are two versions of Panpak on this computer, ' in d and ' and 99.0.0. Update the older one: in its source folder, run git pull and then ./build.sh.' in d, d
+            # The same version built later: the two are told apart by the date.
+            same = mine.split()[0]
+            stamp.write_text(f'{same} 4000000000\n')
+            d = run([panpak, 'doctor'], env, ok=None).stdout
+            two = re.search(r'two versions of Panpak on this computer, (.+?) and (.+?)\. Update the older one', d)
+            assert two and two[1] != two[2] and all(two[i].startswith(f'{same} (') for i in (1, 2)), d
+            stamp.write_text('99.0.0 1\n')
             # A file that says less than the copy is: the copy is asked again under the lock and stays, the runtime is not touched, the file is put right.
             # The installed stub differs from the one beside this panpak and is not of a release: without the guard the refresh would replace it.
             stub_link = (store / 'bin/panpak-stub').resolve()

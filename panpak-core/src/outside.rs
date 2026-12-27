@@ -61,29 +61,54 @@ pub fn deny(appdir: &Path) -> Result<bool> {
 
 /// The local date of a time (seconds since 1970), as the language of the person writes it; empty when it cannot be told.
 pub fn local_date(secs: u64) -> String {
+    local(secs).map_or_else(String::new, |t| t.0)
+}
+
+/// The local date as [`local_date`], and the time as `14:05`.
+fn local(secs: u64) -> Option<(String, String)> {
     // The type of `t` comes from `localtime_r` (64 bits on the targets of Panpak); naming the alias of libc is deprecated on musl.
-    let Ok(t) = secs.try_into() else {
-        return String::new();
-    };
+    let t = secs.try_into().ok()?;
     // SAFETY: a plain C struct of integers; localtime_r writes only into it.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: both pointers are valid for the call.
     if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return String::new();
+        return None;
     }
-    crate::i18n::fill(
+    let date = crate::i18n::fill(
         &crate::i18n::tr(crate::messages::DATE),
         &[
             ("year", format!("{:04}", tm.tm_year + 1900)),
             ("month", format!("{:02}", tm.tm_mon + 1)),
             ("day", format!("{:02}", tm.tm_mday)),
         ],
-    )
+    );
+    Some((date, format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)))
+}
+
+/// The names of two builds of a program: their versions, and when these are the same also the date and the time of each build.
+pub fn two_builds(a: (&str, Option<u64>), b: (&str, Option<u64>)) -> [String; 2] {
+    let same = a.0 == b.0;
+    [a, b].map(|(version, built)| match built.and_then(local) {
+        Some((date, time)) if same => format!("{version} ({date} {time})"),
+        _ => version.to_string(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_builds_of_a_version_are_told_apart_by_their_dates() {
+        let (a, b) = (1_766_000_000, 1_766_003_600);
+        let [x, y] = two_builds(("0.1.0", Some(a)), ("0.1.0", Some(b)));
+        assert!(x != y && x.starts_with("0.1.0 (") && y.contains(&local_date(b)));
+        assert_eq!(
+            two_builds(("0.1.0", Some(a)), ("0.2.0", Some(b))),
+            ["0.1.0", "0.2.0"]
+        );
+        assert_eq!(two_builds(("1", None), ("1", Some(a)))[0], "1");
+    }
 
     #[test]
     fn the_consent_is_a_regular_file_that_allow_writes_and_deny_takes_away() {

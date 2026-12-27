@@ -946,7 +946,7 @@ runs in the isolated view. `convert` never writes them.
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
 with full access to the computer, like a program installed by the system. The person decides at the first start of the app, with a question
-whose default answer is No; with No the app still starts, isolated, in the wide view (below). The values are a
+whose default answer is No; with No the app still starts, isolated, in the wide view (below). This version of Panpak does not ask yet, and starts it isolated. The values are a
 closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
 refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
 that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
