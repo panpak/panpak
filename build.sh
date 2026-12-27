@@ -67,8 +67,9 @@ rustup target add "$TARGET" >/dev/null 2>&1 || rustup target add "$TARGET" || fa
 
 # 4. The build.
 echo "build.sh: building (the first time takes a few minutes)"
-# What Panpak says when it has to be updated. Only a build that installs is known to be updated from here: one with --no-install may become a release.
-if [ "$install" = 1 ]; then export PANPAK_UPDATED_BY="${PANPAK_UPDATED_BY:-source}"; fi
+# What Panpak says when it has to be updated ("git pull"). Only a build that installs, in a checkout of git, is known to be updated from here: one with
+# --no-install may become a release, and sources from an archive have no git.
+if [ "$install" = 1 ] && [ -e .git ]; then export PANPAK_UPDATED_BY="${PANPAK_UPDATED_BY:-source}"; fi
 cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub -p panpak-sandbox-helper ${args[@]+"${args[@]}"}
 bin="$PWD/target/$TARGET/release"
 # A build for the tests (the feature test-fake-programs, passed as an extra option) is never one that users run or that is installed.

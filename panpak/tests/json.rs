@@ -535,6 +535,13 @@ fn the_icon_is_the_one_of_the_menu() {
         fs::write(&link, &bad).unwrap();
         assert_eq!(icon(), initial);
     }
+    // An app that is not whole stays in the list, so it has a picture: the initial of its id, the C of "contract" as the one of its name.
+    fs::remove_file(menu.with_file_name("current")).unwrap();
+    assert_eq!(
+        l.doc("C", &["list", "--json"])["data"]["apps"][0]["status"],
+        "incomplete"
+    );
+    assert_eq!(icon(), initial);
     assert_eq!(
         l.doc("C", &["icon", "--json", "org.example.nothere"])["error"]["code"],
         "PANPAK-E2004"

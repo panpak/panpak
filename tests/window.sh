@@ -17,7 +17,7 @@ dir=$(mktemp -d /tmp/panpak-window.XXXXXX)
 chmod 700 "$dir"
 sway_pid=
 trap '[ -z "$sway_pid" ] || kill "$sway_pid" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$dir"' EXIT
-printf 'output HEADLESS-1 resolution 1000x800\ndefault_border none\n' >"$dir/config"
+printf 'output HEADLESS-1 resolution 1000x800\ndefault_border none\nfor_window [app_id=".*"] floating enable\n' >"$dir/config"
 clean=(env -i PATH="$PATH" HOME="$dir" XDG_RUNTIME_DIR="$dir" LC_ALL=C.UTF-8 TMPDIR="$dir")
 "${clean[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 sway -c "$dir/config" >"$dir/sway.log" 2>&1 &
 sway_pid=$!
@@ -28,6 +28,10 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [ -n "$display" ] || { echo "window.sh: sway did not start" >&2; cat "$dir/sway.log" >&2; exit 1; }
-"${clean[@]}" CARGO_MANIFEST_DIR="$PWD" WAYLAND_DISPLAY="$display" GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory \
-  timeout 180 "$bin" --ignored --exact window_tests::every_page --nocapture
-echo "window PASS"
+# Once in English, and once in Italian in the narrowest window. (GTK says that it does not know the locale where Italian is not installed: the texts are ours.)
+for how in "LC_ALL=C.UTF-8" "LC_ALL=it_IT.UTF-8 PANPAK_TEST_NARROW=1"; do
+  # shellcheck disable=SC2086 # the variables are words
+  "${clean[@]}" $how WAYLAND_DISPLAY="$display" GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory \
+    timeout 120 "$bin" --ignored --exact window_tests::every_page --nocapture
+  echo "window ($how) PASS"
+done

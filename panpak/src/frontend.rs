@@ -85,14 +85,6 @@ pub struct Updates {
     pub ready: Option<String>,
 }
 
-#[derive(Serialize, Debug)]
-pub struct Bytes {
-    pub package: u64,
-    pub tree: u64,
-    pub data: Option<u64>,
-    pub cache: Option<u64>,
-}
-
 /// An installed app.
 #[derive(Serialize, Debug)]
 pub struct App {
@@ -112,9 +104,6 @@ pub struct App {
     /// Whether the app may start the programs that it wrote: `off` or `on` (the choice of the person, for a converted app), `package` (it asks for it).
     pub own_programs: Option<&'static str>,
     pub waiting: Vec<Waiting>,
-    /// What it takes on the disk: only for one app, because counting reads every folder.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bytes: Option<Bytes>,
     /// When the daily check last came to the end of the files of the app (seconds since 1970).
     pub verified: Option<u64>,
     pub menu_hidden: bool,
@@ -271,7 +260,10 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         .and_then(|c| panpak_core::record::open_verified(c).ok());
     let man = opened.as_ref().map(|o| &o.manifest);
     let bg = panpak_core::bgstate::read(&appdir);
-    let name = third_party(f.name.as_deref().unwrap_or(&f.id));
+    // A name of which nothing is left to see is no name.
+    let name = Some(third_party(f.name.as_deref().unwrap_or_default()))
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| f.id.clone());
     // A version that `convert` made from the time says nothing to the person, and is never shown.
     let unknown = man.is_some_and(panpak_core::version_is_made);
     let version = if unknown {
@@ -390,12 +382,6 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         updates: up,
         previous: back,
         own_programs,
-        bytes: f.sized.then_some(Bytes {
-            package: f.package_bytes,
-            tree: f.tree_bytes,
-            data: f.data_bytes,
-            cache: f.cache_bytes,
-        }),
         verified: f.last_round,
         menu_hidden: f.menu_hidden,
         converted,
@@ -516,12 +502,8 @@ pub fn icon(id: &str) -> Result<()> {
     }
     panpak_core::validate_app_id(id)?;
     let store = store_dir()?;
-    let current = store.join("apps").join(id).join("current");
-    ensure_code!(
-        fs::symlink_metadata(&current).is_ok(),
-        ErrorCode::E2004,
-        "{id} is not installed"
-    );
+    let appdir = store.join("apps").join(id);
+    ensure_code!(appdir.is_dir(), ErrorCode::E2004, "{id} is not installed");
     let mut png = Vec::new();
     let read = File::open(dsk::icon_link(&store, id)).and_then(|f| {
         f.take(panpak_icon::MAX_FILE as u64 + 1)
@@ -533,8 +515,8 @@ pub fn icon(id: &str) -> Result<()> {
             data: base64(&png),
         });
     }
-    // With a record that cannot be read the initial is the one of the id.
-    let name = panpak_core::durable::resolve_link(&current)
+    // An app that is not whole has a picture too: without a record that can be read, the initial of its id.
+    let name = panpak_core::durable::resolve_link(&appdir.join("current"))
         .ok()
         .and_then(|c| panpak_core::record::open_verified(&c).ok())
         .map(|o| o.manifest.app.name)

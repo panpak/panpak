@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file, and tells two builds of
-  the same version apart by their date.
 - **The Panpak app, first part** (`gui/`, GTK 4 and libadwaita; not in a release yet). A window that reads: the installed apps with their icon, version and state, and for each one how it is updated, its protection and what it can do. It
   changes nothing. When there is no `panpak`, when it is too old, or when it does not answer in 15 seconds, a page says so and what to do. Everything it shows comes from `panpak … --json` (docs/JSON.md).
-- `panpak icon --json <id>` gives `type` and `data`, and has a picture for every installed app: its PNG, or the initial that the menu shows (`image/svg+xml`, made by Panpak at that moment, never read from a file). The field `icon` of an app is gone.
-- **How to update Panpak** is said right for each way it was installed: "run git pull and then ./build.sh" only after a `./build.sh` that installs; a release says "follow the instructions at panpak.org/update". `panpak version --json` has the line, `how_to_update`.
-- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file.
+- `panpak icon --json <id>` gives `type` and `data`, and has a picture for every app of the store: its PNG, or the initial that the menu shows (`image/svg+xml`, made by Panpak at that moment, never read from a file). The fields `icon` and `bytes` of an app are gone: counting the files of an app could take longer than a front end waits.
+- **How to update Panpak** is said right for each way it was installed: "run git pull and then ./build.sh" only after a `./build.sh` that installs, in a checkout of git; a release says "follow the instructions at panpak.org/update". `panpak version --json` has the line, `how_to_update`.
+- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file, and tells two builds of
+  the same version apart by their date.
   The sentence of `host = "always"` no longer promises a question at the first start, which this version does not ask: "This version of Panpak does not give it yet." In the JSON the highest level of a permission is `very-high` (it was
   `not-isolated`), as its word "Very high risk"; `reach` of `protected` keeps `not-isolated` (docs/JSON.md).
 - **Every app has an icon.** `convert` and `pack` now use the SVG of the author (`.svg`, `.svgz`), and a PNG of 16 bits or not square, when there is no PNG of at least 256 pixels: the picture is drawn into a PNG of 512 pixels by the

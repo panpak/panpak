@@ -612,7 +612,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
@@ -622,7 +622,7 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt
           echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
       - name: GTK, libadwaita and Sway
-        timeout-minutes: 12
+        timeout-minutes: 24
         run: ./scripts/apt-install.sh libgtk-4-dev libadwaita-1-dev librsvg2-common adwaita-icon-theme sway
       - name: Format, lints and tests
         timeout-minutes: 12
@@ -633,7 +633,7 @@ jobs:
           cargo test --locked
       - name: The pages of the window on a headless Sway
         timeout-minutes: 5
-        run: ./tests/window.sh
+        run: python3 tests/with_timeout.py 270 ./tests/window.sh
 
   private-bus:
     # The private bus of each app against a real user session: a router, two proxies, the portal of the runner with the fake backend of the lab. The

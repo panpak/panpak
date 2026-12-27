@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# cargo-deny for the Panpak app: `cargo deny --manifest-path gui/Cargo.toml --config gui/deny.toml check`. The rules of ../deny.toml, without its exceptions.
+# cargo-deny for the Panpak app: `cargo deny --manifest-path gui/Cargo.toml --config gui/deny.toml check`. The rules of ../deny.toml, with one exception of its own.
 [graph]
 targets = ["x86_64-unknown-linux-gnu"]
 

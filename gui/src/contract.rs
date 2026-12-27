@@ -2,18 +2,21 @@
 //! The JSON contract of `panpak` (docs/JSON.md), read by the window. Fields that the window does not use are not here: a reader ignores what it does not know.
 use serde::Deserialize;
 use std::{
-    io::Read,
+    io::{ErrorKind, Read},
     os::unix::process::ExitStatusExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::mpsc,
-    time::Duration,
+    sync::{mpsc, Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 const CONTRACT: u32 = 1;
 
-/// How long `panpak` may take for a document: a list on a slow disk after the computer was started takes a few seconds.
+/// How long `panpak` may take for a page: a list on a slow disk after the computer was started takes a few seconds.
 pub const PATIENCE: Duration = Duration::from_secs(15);
+
+/// The most that is read of what `panpak` writes: a list of a thousand apps is about 2 MiB.
+const MOST: usize = 16 << 20;
 
 /// The most that the details keep of what `panpak` wrote for people.
 const DETAILS: usize = 4000;
@@ -131,31 +134,95 @@ struct Problem {
     technical: String,
 }
 
-/// Why there is nothing to show.
+/// Why there is nothing to show. `details` is for "Copy the details".
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
-    /// There is no `panpak` to ask.
-    Missing,
-    /// It does not speak this version of the contract. With the line that says how it is updated, when it knows.
-    Old(String),
-    /// It took too long, or it ended before it could answer.
+    /// There is no `panpak` that can be started.
+    Missing { details: String },
+    /// It does not speak this version of the contract. `how` is the line that says how it is updated, empty when it does not know.
+    Old { how: String, details: String },
+    /// It took too long, it ended before it could answer, or what it wrote is no answer.
     Silent { details: String },
     /// It answered with an error, in the words for the person.
     Said { text: String, details: String },
 }
 
-/// What `panpak` wrote, read as the document of `T`.
-fn read<T: for<'a> Deserialize<'a>>(out: &[u8]) -> Result<T, Trouble> {
-    let old = || Trouble::Old(String::new());
-    let doc: Envelope<T> = serde_json::from_slice(out).map_err(|_| old())?;
+/// What `panpak` wrote, read as the document of `T`. `how`: how this `panpak` is updated.
+fn read<T: for<'a> Deserialize<'a>>(out: &[u8], how: &str) -> Result<T, Trouble> {
+    let old = |details: String| Trouble::Old {
+        how: how.to_string(),
+        details,
+    };
+    let doc: Envelope<T> = match serde_json::from_slice(out) {
+        Ok(d) => d,
+        // A document, of another form.
+        Err(e) if e.is_data() => return Err(old(e.to_string())),
+        Err(e) => {
+            return Err(Trouble::Silent {
+                details: format!("no document: {e}"),
+            })
+        }
+    };
     match (doc.data, doc.error) {
-        _ if doc.panpak_json != CONTRACT => Err(old()),
+        _ if doc.panpak_json != CONTRACT => {
+            Err(old(format!("version {} of the contract", doc.panpak_json)))
+        }
         (Some(d), None) => Ok(d),
         (_, Some(e)) => Err(Trouble::Said {
             text: e.text,
             details: e.technical,
         }),
-        (None, None) => Err(old()),
+        (None, None) => Err(old("an empty document".into())),
+    }
+}
+
+/// What `panpak` wrote for people, fit to be pasted in a report: no control character, none that hides text or changes its direction, and the home as `~`.
+fn shown(text: &str) -> String {
+    let hidden = |c: char| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let clean: String = text.chars().filter(|c| !hidden(*c)).collect();
+    match std::env::var("HOME") {
+        Ok(h) if h.len() > 1 => clean.replace(&h, "~"),
+        _ => clean,
+    }
+}
+
+/// What was read of a stream so far. The channel closes at its end.
+struct Stream {
+    read: Arc<Mutex<Vec<u8>>>,
+    end: mpsc::Receiver<()>,
+}
+
+impl Stream {
+    /// Reads to the end, or to the limit, in a thread of its own: a full pipe would stop the program, and one that is held open would stop the window.
+    fn of(stream: Option<impl Read + Send + 'static>) -> Stream {
+        let (open, end) = mpsc::channel();
+        let read = Arc::new(Mutex::new(Vec::new()));
+        let into = read.clone();
+        std::thread::spawn(move || {
+            let _open: mpsc::Sender<()> = open;
+            let mut part = [0; 1 << 16];
+            let Some(mut s) = stream else { return };
+            while let Ok(n @ 1..) = s.read(&mut part) {
+                let mut all = into.lock().unwrap();
+                all.extend_from_slice(&part[..n]);
+                if all.len() >= MOST {
+                    break;
+                }
+            }
+        });
+        Stream { read, end }
+    }
+
+    /// Whether the stream came to its end in this time.
+    fn ends_in(&self, time: Duration) -> bool {
+        self.end.recv_timeout(time) == Err(mpsc::RecvTimeoutError::Disconnected)
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut self.read.lock().unwrap())
     }
 }
 
@@ -175,79 +242,112 @@ impl Panpak {
         }
     }
 
-    /// Runs `panpak` with these arguments, each apart, never through a shell, and gives what it wrote on standard output. It waits, so it is never called from the
-    /// thread of the window.
-    fn run(&self, args: &[&str]) -> Result<Vec<u8>, Trouble> {
+    fn end(&self) -> Instant {
+        Instant::now() + self.patience
+    }
+
+    /// Runs `panpak` with these arguments, each apart, never through a shell, and gives what it wrote on standard output. After `end` it is stopped. It waits, so
+    /// it is never called from the thread of the window.
+    fn run(&self, args: &[&str], end: Instant) -> Result<Vec<u8>, Trouble> {
         let mut child = Command::new(&self.program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|_| Trouble::Missing)?;
-        // Each stream in a thread of its own: a full pipe would stop the program, and one that is held open would stop the window.
-        let reader = |stream: Option<Box<dyn Read + Send>>| {
-            let (send, receive) = mpsc::channel();
-            std::thread::spawn(move || {
-                let mut all = Vec::new();
-                if let Some(mut s) = stream {
-                    let _ = s.read_to_end(&mut all);
+            .map_err(|e| {
+                let details = format!("{}: {e}", self.program.display());
+                match e.kind() {
+                    ErrorKind::NotFound | ErrorKind::PermissionDenied => {
+                        Trouble::Missing { details }
+                    }
+                    // Too many open files, no memory: the program may well be there.
+                    _ => Trouble::Silent { details },
                 }
-                let _ = send.send(all);
-            });
-            receive
+            })?;
+        let left = || end.saturating_duration_since(Instant::now());
+        let (out, err) = (
+            Stream::of(child.stdout.take()),
+            Stream::of(child.stderr.take()),
+        );
+        let answered = out.ends_in(left());
+        let ended = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if answered && !left().is_zero() => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => break None,
+            }
         };
-        let out = reader(child.stdout.take().map(|s| Box::new(s) as _));
-        let err = reader(child.stderr.take().map(|s| Box::new(s) as _));
-        let answer = out.recv_timeout(self.patience);
-        if answer.is_err() {
+        if ended.is_none() {
             let _ = child.kill();
+            // One that the kernel cannot end yet must not hold the window.
+            std::thread::spawn(move || child.wait());
         }
-        let ended = child.wait();
-        let how = match (&answer, &ended) {
-            (Err(_), _) => format!("no answer in {} s", self.patience.as_secs_f32()),
-            (_, Ok(s)) if s.signal().is_some() => s.to_string(),
-            (Ok(out), _) => return Ok(out.clone()),
+        let out = out.take();
+        let how = match ended {
+            Some(s) if answered && s.signal().is_none() && out.len() < MOST => return Ok(out),
+            Some(s) => s.to_string(),
+            None => format!("no answer in {} s", self.patience.as_secs_f32()),
         };
-        let said = err.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
-        let said = String::from_utf8_lossy(&said);
-        let tail: Vec<char> = said.trim_end().chars().rev().take(DETAILS).collect();
-        let tail: String = tail.into_iter().rev().collect();
+        err.ends_in(Duration::from_millis(200));
+        let said = shown(&String::from_utf8_lossy(&err.take()));
+        let from = said.char_indices().rev().nth(DETAILS).map_or(0, |c| c.0);
         Err(Trouble::Silent {
-            details: format!("panpak {}: {how}\n{tail}", args.join(" "))
+            details: format!("panpak {}: {how}\n{}", args.join(" "), &said[from..])
                 .trim_end()
                 .to_string(),
         })
     }
 
-    fn ask<T: for<'a> Deserialize<'a>>(&self, command: &str, args: &[&str]) -> Result<T, Trouble> {
-        read(&self.run(&[&[command, "--json=1"], args].concat())?)
+    fn ask<T: for<'a> Deserialize<'a>>(
+        &self,
+        command: &str,
+        args: &[&str],
+        how: &str,
+        end: Instant,
+    ) -> Result<T, Trouble> {
+        read(
+            &self.run(&[&[command, "--json=1"], args].concat(), end)?,
+            how,
+        )
     }
 
-    /// Whether this `panpak` speaks the contract of the window. The form of this one document never changes, so the number in front is not looked at.
-    fn speaks(&self) -> Result<(), Trouble> {
-        let out = self.run(&["version", "--json"])?;
+    /// Whether this `panpak` speaks the contract of the window, and how it is updated. The form of this one document never changes, so the number in front is
+    /// not looked at.
+    fn speaks(&self, end: Instant) -> Result<String, Trouble> {
+        let out = self.run(&["version", "--json"], end)?;
         let v = serde_json::from_slice::<Envelope<Version>>(&out)
             .ok()
             .and_then(|e| e.data);
         match v {
-            Some(v) if (v.json.min..=v.json.max).contains(&CONTRACT) => Ok(()),
-            v => Err(Trouble::Old(v.map(|v| v.how_to_update).unwrap_or_default())),
+            Some(v) if (v.json.min..=v.json.max).contains(&CONTRACT) => Ok(v.how_to_update),
+            Some(v) => Err(Trouble::Old {
+                how: v.how_to_update,
+                details: format!("versions {} to {} of the contract", v.json.min, v.json.max),
+            }),
+            // From before the contract.
+            None => Err(Trouble::Old {
+                how: String::new(),
+                details: "panpak version --json: no document".into(),
+            }),
         }
     }
 
     /// Everything the first page shows.
     pub fn list(&self) -> Result<List, Trouble> {
-        self.speaks()?;
-        self.ask("list", &[])
+        let end = self.end();
+        let how = self.speaks(end)?;
+        self.ask("list", &[], &how, end)
     }
 
     pub fn inspect(&self, id: &str) -> Result<Inspected, Trouble> {
-        self.ask("inspect", &[id])
+        self.ask("inspect", &[id], "", self.end())
     }
 
     pub fn icon(&self, id: &str) -> Option<Icon> {
-        self.ask("icon", &[id]).ok()
+        self.ask("icon", &[id], "", self.end()).ok()
     }
 }
 
@@ -268,21 +368,21 @@ mod tests {
 
     #[test]
     fn the_examples_of_the_contract_are_read() {
-        let l: List = read(&example("list-it")).unwrap();
+        let l: List = read(&example("list-it"), "").unwrap();
         assert_eq!(l.apps.len(), 1);
         assert_eq!(l.apps[0].version_text, "Versione 1.0");
-        let i: Inspected = read(&example("inspect-app")).unwrap();
+        let i: Inspected = read(&example("inspect-app"), "").unwrap();
         assert!(i.app.is_some() && !i.permissions.can.is_empty());
-        let i: Inspected = read(&example("inspect-file")).unwrap();
+        let i: Inspected = read(&example("inspect-file"), "").unwrap();
         assert!(i.app.is_none());
-        let i: Icon = read(&example("icon")).unwrap();
+        let i: Icon = read(&example("icon"), "").unwrap();
         assert_eq!(i.kind, "image/svg+xml");
     }
 
     /// The example is of a package that asks for a lot (panpak/tests/json.rs): what asks for attention has a name, and a long explanation has the words of its link.
     #[test]
     fn a_permission_has_all_its_words() {
-        let i: Inspected = read(&example("inspect-permissions")).unwrap();
+        let i: Inspected = read(&example("inspect-permissions"), "").unwrap();
         assert!(i.permissions.can.len() > 12);
         for r in &i.permissions.can {
             assert!(!r.text.is_empty() && !r.icon.is_empty());
@@ -292,18 +392,23 @@ mod tests {
     }
 
     #[test]
-    fn an_error_is_what_panpak_says_and_another_version_is_an_old_one() {
+    fn an_answer_that_is_no_list_is_told_for_what_it_is() {
+        let list = |out: &[u8]| read::<List>(out, "This way.").unwrap_err();
         assert!(matches!(
-            read::<List>(&example("error-not-installed")),
-            Err(Trouble::Said { text, details }) if text.contains("not installed") && details.starts_with("PANPAK-E2004")
+            list(&example("error-not-installed")),
+            Trouble::Said { text, details } if text.contains("not installed") && details.starts_with("PANPAK-E2004")
         ));
-        for old in [&example("error-version")[..], b"panpak 0.0", b""] {
-            assert_eq!(read::<List>(old).unwrap_err(), Trouble::Old(String::new()));
+        // Another version, a list of another form: it is the panpak that has to be updated, and it said how.
+        for old in [&example("error-version")[..], &example("version")] {
+            assert!(matches!(list(old), Trouble::Old { how, .. } if how == "This way."));
+        }
+        for none in [&b"panpak 0.0"[..], b"", b"{\"panpak_json\": 1, "] {
+            assert!(matches!(list(none), Trouble::Silent { .. }));
         }
     }
 
     fn script(name: &str, text: &str) -> Panpak {
-        let p = std::env::temp_dir().join(format!("panpak-gui-{}-{name}", std::process::id()));
+        let p = std::env::temp_dir().join(name);
         std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         Panpak {
@@ -313,27 +418,61 @@ mod tests {
     }
 
     #[test]
-    fn each_trouble_is_told_apart() {
-        let silent = |t: Trouble, what: &str| matches!(&t, Trouble::Silent { details } if details.contains(what));
+    fn each_trouble_is_told_apart_in_time() {
+        let silent = |p: Panpak, what: &str| {
+            let start = Instant::now();
+            let t = p.list().unwrap_err();
+            assert!(start.elapsed() < Duration::from_secs(3), "{what}");
+            assert!(
+                matches!(&t, Trouble::Silent { details } if details.contains(what)),
+                "{t:?}"
+            );
+        };
         let none = Panpak {
             program: "/nowhere/panpak".into(),
             patience: PATIENCE,
         };
-        assert_eq!(none.list().unwrap_err(), Trouble::Missing);
-        // It holds its output open and writes no more: the window does not wait for it, nor for what it started.
-        let p = script("slow", "echo working >&2; sleep 60 & sleep 60");
-        let t = p.list().unwrap_err();
-        assert!(silent(t.clone(), "no answer in 1 s"), "{t:?}");
-        let p = script("killed", "echo 'went wrong' >&2; kill -9 $$");
-        assert!(silent(p.list().unwrap_err(), "went wrong"));
+        assert!(
+            matches!(none.list(), Err(Trouble::Missing { details }) if details.contains("/nowhere/panpak"))
+        );
+        // It holds its output open and writes no more, itself or through a program that it started.
+        silent(
+            script("slow", "echo working >&2; sleep 5 & exec sleep 5"),
+            "no answer in 1 s\nworking",
+        );
+        // It closes its output and does not end.
+        silent(
+            script("closed", "exec >&-; exec sleep 5"),
+            "no answer in 1 s",
+        );
+        silent(
+            script(
+                "killed",
+                "printf \"$HOME went \\033[1m\\342\\200\\256wrong\" >&2; kill -9 $$",
+            ),
+            "\n~ went [1mwrong",
+        );
+        // It writes without end: it is stopped at the limit.
+        silent(
+            script("much", "exec cat /dev/zero"),
+            "panpak version --json: ",
+        );
+        let version = String::from_utf8(example("version")).unwrap();
+        silent(
+            script(
+                "broken",
+                &format!("[ $1 = list ] && exit 101\ncat <<'E'\n{version}\nE"),
+            ),
+            "no document",
+        );
         // From before the contract: no document.
         let p = script("before", "echo 'unknown option' >&2; exit 1");
-        assert_eq!(p.list().unwrap_err(), Trouble::Old(String::new()));
+        assert!(matches!(p.list(), Err(Trouble::Old { how, .. }) if how.is_empty()));
         // Of a later one: the document of `version` is read whatever the number in front.
         let p = script(
             "later",
             r#"echo '{"panpak_json":9,"panpak":"9","lang":"en","data":{"json":{"min":8,"max":9},"features":[],"how_to_update":"This way."}}'"#,
         );
-        assert_eq!(p.list().unwrap_err(), Trouble::Old("This way.".into()));
+        assert!(matches!(p.list(), Err(Trouble::Old { how, .. }) if how == "This way."));
     }
 }

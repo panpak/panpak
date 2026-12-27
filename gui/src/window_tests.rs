@@ -100,6 +100,8 @@ fn every_page() {
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.register(None::<&gio::Cancellable>).unwrap();
+    // In the narrowest window that the app allows, when asked: nothing on a page wants more.
+    let narrow = std::env::var_os("PANPAK_TEST_NARROW").is_some();
     let mut ui = build(
         &app,
         Panpak {
@@ -108,10 +110,23 @@ fn every_page() {
         },
     );
 
+    if narrow {
+        ui.window.set_default_size(360, 694);
+    }
+    let fits = |ui: &Ui| {
+        assert!(
+            !narrow || ui.window.width() == 360,
+            "{} px",
+            ui.window.width()
+        );
+    };
+
     // No program at all.
-    ui.wait_for("The installation of Panpak is incomplete");
-    ui.wait_for("Install Panpak again: the instructions are at panpak.org/update");
-    assert!(ui.button("Close").is_some() && ui.button("Copy the details").is_none());
+    ui.wait_for(tr("The installation of Panpak is incomplete"));
+    ui.wait_for(tr(
+        "Install Panpak again: the instructions are at panpak.org/update",
+    ));
+    assert!(ui.button(tr("Close")).is_some() && ui.button(tr("Copy the details")).is_none());
     let link = |ui: &Ui| {
         let l: Vec<gtk::Label> = ui.of_type();
         let l = l.into_iter().find(|l| l.text().contains(PAGE)).unwrap();
@@ -121,11 +136,12 @@ fn every_page() {
             .contains("<a href=\"https://panpak.org/update\">panpak.org/update</a>"));
     };
     link(&ui);
+    fits(&ui);
 
     // From before the contract, and of a later one that says how it is updated.
     ui.panpak.program = fake.program("exit 1");
     ui.load();
-    ui.wait_for("Panpak needs to be updated");
+    ui.wait_for(tr("Panpak needs to be updated"));
     link(&ui);
     let mut later = example("version");
     later["panpak_json"] = json!(9);
@@ -135,19 +151,21 @@ fn every_page() {
     ui.load();
     ui.wait_for("Install the updates of your system.");
 
-    // No answer: the details only after some tries, and "Try again" is what Enter presses.
+    // No answer: the details only after some tries, and tr("Try again") is what Enter presses.
     ui.panpak.program = fake.program("echo stuck >&2; exec sleep 60");
     ui.tries.set(TRIES - 2);
     ui.load();
-    ui.wait_for("Panpak is not responding");
-    assert!(ui.button("Copy the details").is_none());
-    let again = ui.button("Try again").unwrap();
+    ui.wait_for(tr("Panpak is not responding"));
+    assert!(ui.button(tr("Copy the details")).is_none());
+    let again = ui.button(tr("Try again")).unwrap();
     assert_eq!(
         gtk::prelude::GtkWindowExt::focus(&ui.window),
         Some(again.clone().upcast())
     );
     again.emit_clicked();
-    ui.wait("the details", || ui.button("Copy the details").is_some());
+    ui.wait("the details", || {
+        ui.button(tr("Copy the details")).is_some()
+    });
 
     // An error of panpak, in its words as they are: a title is not markup.
     let mut said = example("error-not-installed");
@@ -162,17 +180,29 @@ fn every_page() {
     empty["data"]["apps"] = json!([]);
     ui.panpak.program = fake.says(&[("version", version.clone()), ("list", empty)]);
     ui.load();
-    ui.wait_for("No apps yet");
-    assert!(ui.button("Try again").is_none() && ui.button("Close").is_none());
+    ui.wait_for(tr("No apps yet"));
+    assert!(ui.button(tr("Try again")).is_none() && ui.button(tr("Close")).is_none());
 
     // Two apps, one of which waits for an answer and is not whole, and what is left of a third.
     let mut list = example("list");
     let mut page = example("inspect-permissions");
     page["data"]["app"] = list["data"]["apps"][0].clone();
+    page["data"]["app"]["name"] = json!("A name without end ".repeat(16));
+    // What a package can write into a permission, at its worst.
+    let evil = "<a href=\"https://example.org\">x</a> & panpak.org/update";
+    let rows = page["data"]["permissions"]["can"].as_array_mut().unwrap();
+    let mut row = rows.last().unwrap().clone();
+    for k in ["title", "text", "more", "detail"] {
+        row[k] = json!(format!("{k} {evil}"));
+    }
+    row["icon"] = json!("no-such-icon-symbolic");
+    rows.push(row);
+    let doc = page.clone();
     let one = list["data"]["apps"][0].clone();
     let (mut two, mut gone) = (one.clone(), one.clone());
     two["id"] = json!("org.example.two");
     two["name"] = json!("<b>Two</b>");
+    two["version_text"] = json!("9".repeat(300));
     two["problems"] = json!(["its files are missing"]);
     two["waiting"] = json!([{ "kind": "x", "text": "Two asks something", "actions": [] }]);
     gone["status"] = json!("data-only");
@@ -188,9 +218,9 @@ fn every_page() {
     ui.wait_for("<b>Two</b>");
     let texts = ui.texts();
     for t in [
-        "Waiting for your answer",
+        tr("Waiting for your answer"),
         "Two asks something",
-        "Your apps",
+        tr("Your apps"),
         "Contract",
         "its files are missing",
     ] {
@@ -202,6 +232,7 @@ fn every_page() {
         i.iter().filter(|i| i.paintable().is_some()).count() == n
     };
     ui.wait("the pictures of the apps", || drawn(&ui, 3));
+    fits(&ui);
 
     // The page of an app: every permission of the document with its words.
     let open = |ui: &Ui| {
@@ -209,9 +240,14 @@ fn every_page() {
         let list = lists.last().unwrap();
         list.emit_by_name::<()>("row-activated", &[&list.row_at_index(0).unwrap()]);
     };
+    // Two clicks open one page.
     open(&ui);
-    ui.wait_for("What it can do");
-    let doc = example("inspect-permissions");
+    open(&ui);
+    ui.wait_for(tr("What it can do"));
+    std::thread::sleep(Duration::from_millis(300));
+    while glib::MainContext::default().iteration(false) {}
+    assert_eq!(ui.nav.navigation_stack().n_items(), 2);
+    fits(&ui);
     let texts = ui.texts();
     for r in doc["data"]["permissions"]["can"].as_array().unwrap() {
         let s = |k: &str| r[k].as_str().unwrap();
@@ -224,6 +260,11 @@ fn every_page() {
     let p = &doc["data"]["permissions"]["protection"]["text"];
     assert!(texts.iter().any(|t| t == p.as_str().unwrap()), "{texts:?}");
     let labels: Vec<gtk::Label> = ui.of_type();
+    // Nothing of a package is a link: the only one of a permission is ours.
+    for l in labels.iter().filter(|l| l.uses_markup()) {
+        assert!(l.label().matches("<a ").count() <= 1, "{}", l.label());
+        assert!(!l.label().contains("<a href=\"http"), "{}", l.label());
+    }
     let more = labels
         .iter()
         .find(|l| l.label().contains("href=\"more\""))
@@ -254,6 +295,11 @@ fn every_page() {
     ui.wait("what panpak says", said);
     ui.wait_for("<b>Two</b>");
     assert_eq!(ui.nav.visible_page().unwrap().title(), "Panpak");
+
+    // An app whose page does not come: the person reads why, and is not left with the list as it was.
+    ui.panpak.program = fake.program("exec sleep 5");
+    open(&ui);
+    ui.wait_for(tr("Panpak is not responding"));
     ui.window.close();
     let _ = fs::remove_dir_all(&fake.dir);
 }

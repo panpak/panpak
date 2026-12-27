@@ -41,8 +41,7 @@ read that as "too old".
 
 - `version` is empty, and `version_text` says "Unknown version", for an app converted from an AppImage that says no version. `updates.ready`, `previous.version`, the `version` of `verify` and `update.version` of `protected` are empty in the same case; the
   texts beside them then name no version.
-- There is no icon in it: `icon <id>` has one for every installed app. There is never a path: an isolated front end does not see the store.
-- `bytes`: what it takes on the disk; only in `inspect`, because counting reads every folder.
+- There is no icon in it: `icon <id>` has one for every app of the store, also one that is not whole. There is never a path: an isolated front end does not see the store.
 - `status`: `ok`, `incomplete` (`problems` says why: for example its files are missing, or it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
 - `lines`: what to show under the name, in order, each with a `key` and a `text`. "Up to date" (`current`) is there only when Panpak checked, and "Manual update" (`by_hand`) when it cannot
   check this app.

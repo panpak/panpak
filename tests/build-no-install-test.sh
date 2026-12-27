@@ -34,6 +34,7 @@ run() { # $1: name of the case; the rest: the arguments of build.sh
     { echo "FAIL: build.sh $* ended with an error:"; cat "$tmp/out-$name"; fail=1; }
 }
 
+touch "$tmp/repo/.git"
 run plain --jobs 2
 if ! grep -q '^config refresh=1$' "$tmp/log-plain.panpak" 2>/dev/null; then
   echo "FAIL: without --no-install, build.sh did not update the installation (the test would not tell the two apart)"; fail=1
@@ -55,6 +56,10 @@ fi
 if ! grep -q 'were left as they are' "$tmp/out-noinst"; then
   echo "FAIL: build.sh --no-install does not say that the installation was left alone:"; cat "$tmp/out-noinst"; fail=1
 fi
+
+rm "$tmp/repo/.git"
+run archive --jobs 2
+[ -z "$(cat "$tmp/log-archive.by")" ] || { echo "FAIL: a build of sources without git says to run git pull"; fail=1; }
 
 run alone --no-install
 if [ -e "$tmp/log-alone.panpak" ]; then

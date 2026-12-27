@@ -5,15 +5,21 @@ mod contract;
 mod texts;
 
 use adw::prelude::*;
-use contract::{App, Icon, Inspected, List, Panpak, Protection, Row, Trouble};
+use contract::{App, Icon, Inspected, List, Panpak, Permissions, Protection, Row, Trouble};
 use gtk::{gdk, gio, glib, pango};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use texts::tr;
 
 const APP_ID: &str = "org.panpak.Panpak";
 
 /// The page of the site about updating Panpak, as `panpak` writes it in a text: the window makes it a link.
 const PAGE: &str = "panpak.org/update";
+
+/// The most that a picture takes, as `panpak` has it.
+const ICON_MOST: usize = 256 * 1024;
 
 /// From this try on, the page of a trouble has "Copy the details".
 const TRIES: u32 = 3;
@@ -63,12 +69,17 @@ fn row(child: &gtk::Box, activatable: bool) -> gtk::ListBoxRow {
         .build()
 }
 
-/// A picture of the contract, or `None` for a type that the window does not know.
+/// A picture of the contract, or `None` for a type that the window does not know, or bytes that are of another. `panpak` checked the PNG; the SVG is its own.
 fn picture(icon: &Icon) -> Option<gdk::Texture> {
-    if !["image/png", "image/svg+xml"].contains(&icon.kind.as_str()) {
+    let bytes = glib::base64_decode(&icon.data);
+    let start: &[u8] = match icon.kind.as_str() {
+        "image/png" => b"\x89PNG\r\n\x1a\n",
+        "image/svg+xml" => b"<svg ",
+        _ => return None,
+    };
+    if !bytes.starts_with(start) || bytes.len() > ICON_MOST {
         return None;
     }
-    let bytes = glib::base64_decode(&icon.data);
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
 }
 
@@ -108,6 +119,10 @@ struct Ui {
     /// What the first page shows: the list, or a trouble.
     first: gtk::Box,
     tries: Rc<Cell<u32>>,
+    /// The number of the last page of an app that was asked for: an answer to an earlier click opens nothing.
+    asked: Rc<Cell<u32>>,
+    /// The pictures still to ask for, one at a time, each with its app.
+    icons: Rc<RefCell<Vec<(String, gtk::Image)>>>,
 }
 
 impl Ui {
@@ -118,56 +133,88 @@ impl Ui {
             .pixel_size(size)
             .icon_name("application-x-executable")
             .build();
-        let (panpak, id, shown) = (self.panpak.clone(), app.id.clone(), image.clone());
-        away(
-            move || panpak.icon(&id),
-            move |icon| {
-                if let Some(t) = icon.as_ref().and_then(picture) {
-                    shown.set_paintable(Some(&t));
-                }
-            },
-        );
+        let idle = self.icons.borrow().is_empty();
+        self.icons
+            .borrow_mut()
+            .push((app.id.clone(), image.clone()));
+        if idle {
+            self.next_icon();
+        }
         image
     }
 
+    fn next_icon(&self) {
+        let Some((id, _)) = self.icons.borrow().first().cloned() else {
+            return;
+        };
+        let (ui, panpak, of) = (self.clone(), self.panpak.clone(), id.clone());
+        away(
+            move || panpak.icon(&of),
+            move |icon| {
+                let t = icon.as_ref().and_then(picture);
+                // Every image of this app at once, wherever it is.
+                ui.icons.borrow_mut().retain(|(i, image)| {
+                    if let Some(t) = t.as_ref().filter(|_| *i == id) {
+                        image.set_paintable(Some(t));
+                    }
+                    *i != id
+                });
+                ui.next_icon();
+            },
+        );
+    }
+
+    /// Takes away what the first page shows.
+    fn clear(&self) {
+        while let Some(c) = self.first.first_child() {
+            self.first.remove(&c);
+        }
+        self.icons.borrow_mut().truncate(1);
+    }
+
     fn load(&self) {
+        self.clear();
+        let wait = gtk::Spinner::builder()
+            .spinning(true)
+            .width_request(32)
+            .height_request(32)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .vexpand(true)
+            .build();
+        self.first.append(&wait);
         let (ui, panpak) = (self.clone(), self.panpak.clone());
         away(
             move || panpak.list(),
-            move |r| {
-                while let Some(c) = ui.first.first_child() {
-                    ui.first.remove(&c);
+            move |r| match r {
+                Ok(list) => {
+                    ui.tries.set(0);
+                    ui.clear();
+                    ui.show_list(&list);
                 }
-                match r {
-                    Ok(list) => {
-                        ui.tries.set(0);
-                        ui.show_list(&list);
-                    }
-                    Err(t) => {
-                        ui.tries.set(ui.tries.get() + 1);
-                        ui.show_trouble(&t);
-                    }
-                }
+                Err(t) => ui.show_trouble(&t),
             },
         );
     }
 
     /// The page in the place of the list: one sentence, what to do, "Try again" and "Close".
     fn show_trouble(&self, t: &Trouble) {
+        self.clear();
+        self.tries.set(self.tries.get() + 1);
         let (title, text, details) = match t {
-            Trouble::Missing => (
+            Trouble::Missing { details } => (
                 tr("The installation of Panpak is incomplete"),
                 tr("Install Panpak again: the instructions are at panpak.org/update"),
-                "",
+                details.as_str(),
             ),
-            Trouble::Old(how) => (
+            Trouble::Old { how, details } => (
                 tr("Panpak needs to be updated"),
                 if how.is_empty() {
                     tr("Follow the instructions at panpak.org/update")
                 } else {
                     how
                 },
-                "",
+                details.as_str(),
             ),
             Trouble::Silent { details } => (
                 tr("Panpak is not responding"),
@@ -196,10 +243,7 @@ impl Ui {
         button(tr("Close"), &["pill"]).connect_clicked(move |_| window.close());
         let again = button(tr("Try again"), &["pill", "suggested-action"]);
         let ui = self.clone();
-        again.connect_clicked(move |b| {
-            b.set_sensitive(false);
-            ui.load();
-        });
+        again.connect_clicked(move |_| ui.load());
         below.append(&buttons);
         if !details.is_empty() && self.tries.get() >= TRIES {
             let copy = gtk::Button::builder()
@@ -286,7 +330,7 @@ impl Ui {
         names.set_valign(gtk::Align::Center);
         names.append(&label(&app.name, &["app-name"]));
         // "Up to date" has a place of its own in the row.
-        let version = match app.version_text.split_once(", ") {
+        let version = match app.version_text.rsplit_once(", ") {
             Some((v, _)) if app.lines.iter().any(|l| l.key == "current") => v,
             _ => &app.version_text,
         };
@@ -320,23 +364,38 @@ impl Ui {
 
     fn open_app(&self, id: &str) {
         let (ui, panpak, id) = (self.clone(), self.panpak.clone(), id.to_string());
+        let this = self.asked.get().wrapping_add(1);
+        self.asked.set(this);
+        self.window.set_cursor_from_name(Some("progress"));
         away(
             move || panpak.inspect(&id),
-            move |r| match r {
-                Ok(i) => ui.show_app(&i),
-                // The app went away while the list was open, for example: it is said, and the list is read again.
-                Err(Trouble::Said { text, .. }) => {
-                    let toast = adw::Toast::builder().title(text).use_markup(false).build();
-                    ui.toasts.add_toast(toast);
-                    ui.load();
+            move |r| {
+                if ui.asked.get() != this {
+                    return;
                 }
-                Err(_) => ui.load(),
+                ui.window.set_cursor(None);
+                match r {
+                    Ok(Inspected {
+                        app: Some(app),
+                        permissions,
+                    }) => ui.show_app(&app, &permissions),
+                    // The app went away while the list was open, for example: it is said, and the list is read again.
+                    Err(Trouble::Said { text, .. }) => {
+                        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+                        ui.toasts.add_toast(toast);
+                        ui.load();
+                    }
+                    Err(t) => ui.show_trouble(&t),
+                    // The document of a file, which was not asked for.
+                    Ok(_) => ui.show_trouble(&Trouble::Silent {
+                        details: "panpak inspect: a document without the app".into(),
+                    }),
+                }
             },
         );
     }
 
-    fn show_app(&self, i: &Inspected) {
-        let Some(app) = &i.app else { return };
+    fn show_app(&self, app: &App, permissions: &Permissions) {
         let content = boxed(gtk::Orientation::Vertical, 10);
         let head = boxed(gtk::Orientation::Horizontal, 18);
         head.append(&self.app_icon(app, 72));
@@ -382,14 +441,14 @@ impl Ui {
         let from = app.updates.host.as_deref().unwrap_or_default();
         fact(tr("Updates from"), from, "");
         fact(tr("Updates"), &app.updates.text, "");
-        let p = &i.permissions.protection;
+        let p = &permissions.protection;
         fact(tr("Protection"), &p.text, &p.note);
         content.append(&facts);
 
-        if !i.permissions.can.is_empty() {
+        if !permissions.can.is_empty() {
             content.append(&label(tr("What it can do"), &["title-4", "section"]));
             let group = rows();
-            for p in &i.permissions.can {
+            for p in &permissions.can {
                 group.append(&row(&permission(p), false));
             }
             content.append(&group);
@@ -443,7 +502,9 @@ fn permission(p: &Row) -> gtk::Box {
         _ if p.attention() => "dialog-warning-symbolic",
         // The theme has the picture of a browser under this name; ours is a globe, as in the approved screens.
         "web-browser-symbolic" => "org.panpak.Panpak-globe-symbolic",
-        name => name,
+        // The document names icons of the theme; one that the theme does not have is no picture of a mistake.
+        name if gtk::IconTheme::for_display(&line.display()).has_icon(name) => name,
+        _ => "dialog-information-symbolic",
     });
     icon.set_valign(gtk::Align::Start);
     line.append(&icon);
@@ -535,7 +596,8 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
                     .application_name("Panpak")
                     .application_icon(APP_ID)
                     .version(env!("CARGO_PKG_VERSION"))
-                    .license_type(gtk::License::MitX11)
+                    .license_type(gtk::License::Custom)
+                    .license("Apache-2.0 OR MIT")
                     .build()
                     .present(Some(&window));
             }
@@ -550,6 +612,8 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         toasts,
         first,
         tries: Rc::default(),
+        asked: Rc::default(),
+        icons: Rc::default(),
     };
     ui.load();
     ui.window.present();
@@ -569,5 +633,8 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
+#[cfg(test)]
+#[path = "../../testsupport/testtmp.rs"]
+mod testtmp;
 #[cfg(test)]
 mod window_tests;

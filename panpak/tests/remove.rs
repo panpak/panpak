@@ -915,13 +915,6 @@ fn list_with_none_one_and_several_apps() {
     let of = |id: &str| apps.iter().find(|a| a["id"] == id).unwrap();
     assert_eq!(of(A)["status"], "ok");
     assert_eq!(of(B)["version"], "2");
-    // The sizes are counted for one app only.
-    let bytes = |id: &str| {
-        let j = String::from_utf8(cli(&e.home, &["inspect", "--json", id]).stdout).unwrap();
-        serde_json::from_str::<serde_json::Value>(&j).unwrap()["data"]["app"]["bytes"].clone()
-    };
-    assert!(of(A).get("bytes").is_none() && bytes(A)["data"].is_null());
-    assert!(bytes(B)["data"].as_u64().unwrap() > 0);
     // Unknown arguments are refused with a code.
     let o = cli(&e.home, &["list", "--bogus"]);
     assert!(!o.status.success() && text(&o).contains("PANPAK-E5001"));
