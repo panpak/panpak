@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file.
+- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file, and tells two builds of
+  the same version apart by their date.
   The sentence of `host = "always"` no longer promises a question at the first start, which this version does not ask: "This version of Panpak does not give it yet." In the JSON the highest level of a permission is `very-high` (it was
   `not-isolated`), as its word "Very high risk"; `reach` of `protected` keeps `not-isolated` (docs/JSON.md).
 - **Every app has an icon.** `convert` and `pack` now use the SVG of the author (`.svg`, `.svgz`), and a PNG of 16 bits or not square, when there is no PNG of at least 256 pixels: the picture is drawn into a PNG of 512 pixels by the
