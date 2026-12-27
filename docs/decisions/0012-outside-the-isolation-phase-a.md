@@ -48,7 +48,7 @@ not, with less access, never with more.
   longer protects the person from it, and the trust is in the signed key and its domain.
 - Only packages built for a start outside the view can start there; a converted package or one built on another image stays in the view.
 - Outside the view the app sees the translations of the system only.
-- `inspect --json` has a new value of `isolation`, `none`, and a new level, `not-isolated`.
+- `inspect --json` has a new value of `isolation`, `none`, and a new level, `very-high` ("Very high risk").
 
 ## Sources
 

@@ -100,7 +100,7 @@ msgstr ""
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr ""
 
-msgid "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start."
+msgid "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet."
 msgstr ""
 
 msgid "Attention"
@@ -793,7 +793,13 @@ msgstr ""
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr ""
 
+msgid "The folder of your session (XDG_RUNTIME_DIR) is in a place that apps can change, so Panpak cannot protect them. panpak doctor says how to move it."
+msgstr ""
+
 msgid "The icon of {name} cannot be used: {why}. In its place: {icon}."
+msgstr ""
+
+msgid "The installation of Panpak is incomplete. Install Panpak again."
 msgstr ""
 
 msgid "The installed version is damaged and cannot be read. This package asks for:"
@@ -859,9 +865,6 @@ msgstr ""
 msgid "The reason is in “Show details”."
 msgstr ""
 
-msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
-msgstr ""
-
 msgid "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it."
 msgstr ""
 
@@ -884,6 +887,9 @@ msgid "The whole home folder is open to it for reading: your documents, settings
 msgstr ""
 
 msgid "The whole home folder is open to it, with your documents, settings and everything other programs keep there."
+msgstr ""
+
+msgid "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}."
 msgstr ""
 
 msgid "There is no dialog tool (zenity or kdialog) to ask you. To remove {name}, run in a terminal: {command}"
@@ -913,9 +919,6 @@ msgstr ""
 msgid "They seem to have been written by a newer Panpak: update Panpak first."
 msgstr ""
 
-msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
-msgstr ""
-
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
@@ -929,9 +932,6 @@ msgid "This computer already has data of {app} ({id}, {size}), used by a convert
 msgstr ""
 
 msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
-msgstr ""
-
-msgid "This copy of Panpak is incomplete. Install Panpak again."
 msgstr ""
 
 msgid "This holds for this computer, where all of Panpak's protections are active."
@@ -1273,7 +1273,7 @@ msgstr ""
 msgid "one of the files was moved while it was being passed"
 msgstr ""
 
-msgid "preparing it needs the package {package}. Install it and convert again"
+msgid "preparing it needs the package {package}. Install it and try again"
 msgstr ""
 
 msgid "protected mode until updated"
@@ -1585,7 +1585,7 @@ msgstr ""
 msgid "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor"
 msgstr ""
 
-msgid "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}."
+msgid "{name} does not start: the installation of Panpak is incomplete. Install Panpak again, then open {name}."
 msgstr ""
 
 msgid "{name} doesn't start"

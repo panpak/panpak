@@ -258,7 +258,7 @@ def main():
             p = run(change, env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
             d = run([panpak, 'doctor'], env, ok=None).stdout
-            assert 'NOTE This Panpak (' in d and ') is older than the one the background updates use (99.0.0). Update it: in its source folder, run git pull and then ./build.sh.' in d, d
+            assert 'NOTE There are two versions of Panpak on this computer, ' in d and ' and 99.0.0. Update the older one: in its source folder, run git pull and then ./build.sh.' in d, d
             # A file that says less than the copy is: the copy is asked again under the lock and stays, the runtime is not touched, the file is put right.
             # The installed stub differs from the one beside this panpak and is not of a release: without the guard the refresh would replace it.
             stub_link = (store / 'bin/panpak-stub').resolve()

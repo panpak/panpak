@@ -73,7 +73,7 @@ pass them as separate arguments, never through a shell. An action whose command 
 ## What a front end can count on
 
 - Within a version only additions are made: fields, commands, and values of the open lists. A reader ignores what it does not know, and shows the `text` beside a key that is new to it.
-- Closed lists (a new value is a new version): `status`, the `level` of a permission (`normal`, `attention`, `high`, `not-isolated`), the first element of `run`.
+- Closed lists (a new value is a new version): `status`, the `level` of a permission (`normal`, `attention`, `high`, `very-high`), the first element of `run`.
 - A text that comes from a package (a name, a version, a host) has no control character and none that changes the direction of the text, and has at most 300 characters. It is still text
   of a third party: a front end shows it as plain text, never as markup.
 - The home of the person is written `~` in the error texts.

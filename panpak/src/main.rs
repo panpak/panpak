@@ -5246,7 +5246,7 @@ fn cmd_install_runtime(
             let helper = panpak_core::helper_beside(&cli);
             if helper.is_none() {
                 eprintln!(
-                    "NOTE: the release has no {}: this copy of Panpak is incomplete",
+                    "NOTE: the release has no {}: the installation of Panpak is incomplete",
                     panpak_core::SANDBOX_HELPER_FILE
                 );
             }
@@ -8760,7 +8760,11 @@ fn own_sandbox_doctor_line(view: bool) {
         && helper == Some(HelperState::Missing)
         && store_dir().is_ok_and(|s| copy_without_helper(&dsk::stable_panpak(&s)))
     {
-        println!("     {}", tr(m::INCOMPLETE_COPY));
+        println!(
+            "     {} ({})",
+            tr(m::INCOMPLETE_COPY),
+            panpak_core::SANDBOX_HELPER_FILE
+        );
     }
     if let Some(access) = panpak_core::helper_access() {
         let accounts = helper_accounts_text(

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file.
+  The sentence of `host = "always"` no longer promises a question at the first start, which this version does not ask: "This version of Panpak does not give it yet." In the JSON the highest level of a permission is `very-high` (it was
+  `not-isolated`), as its word "Very high risk"; `reach` of `protected` keeps `not-isolated` (docs/JSON.md).
 - **Every app has an icon.** `convert` and `pack` now use the SVG of the author (`.svg`, `.svgz`), and a PNG of 16 bits or not square, when there is no PNG of at least 256 pixels: the picture is drawn into a PNG of 512 pixels by the
   image library of the system, in a closed process without network. An app with no icon at all shows its initial on a coloured square, not the generic icon of the system. A picture that cannot be used no longer stops `pack` (a missing file, or one of more than 4 MiB, does), and the text always
   says which icon the package got. The package format does not change (PANPAK-FORMAT.md §3.1.3).
@@ -63,7 +66,7 @@
 - **`panpak/tests/host.rs` runs its tests one at a time.** They start apps of the same id in homes of their own, and the shared `/tmp` of an id is one for each user: a start could empty the one of
   another test (1 of 240 starts in a trial, none with an id for each home).
 - **A copy of Panpak without its sandbox helper says what is wrong.** On Ubuntu, from a copy of Panpak without the file `panpak-sandbox-helper`, a browser did not start, and the reason given was the
-  protection of Panpak that "is not available here". Now a window says that this copy is incomplete and has to be installed again, and "Start without protection" starts the app once; `doctor` says it too. The same
+  protection of Panpak that "is not available here". Now a window says that the installation of Panpak is incomplete and has to be installed again, and "Start without protection" starts the app once; `doctor` says it too. The same
   Panpak installed again puts the missing file back (before, only an install or an update of an app did), and `panpak release` stops, and makes nothing, when a program is missing: it left the sandbox helper out in silence.
 - **A build in a git worktree has the date of its own code.** The build scripts looked for the log of the commits under `.git/`, which is a file in a worktree, so a second build there kept the date of the first one, and
   such a `panpak` could count as older than the one it had to replace.
@@ -461,8 +464,8 @@
   `/etc/resolv.conf`: that folder holds the socket of the resolver, which looks names up for whoever connects. Measured:
   `docs/bench-data/view-mount-points-2026-12-16/`.
   A session whose runtime folder (`XDG_RUNTIME_DIR`) is in the home, or below `/var/tmp` or `/dev/shm`, no longer starts apps in the view: the
-  start ends with the new code `PANPAK-E3003`, whose first line (what the notification shows) is "The runtime folder of your session
-  (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it." and whose
+  start ends with the new code `PANPAK-E3003`, whose first line (what the notification shows) is "The folder of your session
+  (XDG_RUNTIME_DIR) is in a place that apps can change, so Panpak cannot protect them. panpak doctor says how to move it." and whose
   second line says where it is and how to set it to a folder outside the home (translated); `panpak doctor` names the case (known limit,
   THREAT-MODEL.md KL-47 (7)). The tests that put the runtime folder in their home now put it beside it, as a session does.
   The folder of an app in the runtime folder is now `$XDG_RUNTIME_DIR/panpak/<h>`, `<h>` being 32 hex digits of a SHA-256 of the app id, in place of
@@ -860,7 +863,7 @@
   `install` and `apply` replaced, so after `git pull` and `./build.sh` the jobs kept the old Panpak. Every command now reads one small file beside the
   copy (`bin/panpak.version`) and, when it is newer, replaces the copy and installs its runtime with the code and the lock of `install`;
   `build.sh` runs one command at its end, so `git pull` and `./build.sh` are enough. An older
-  Panpak touches nothing, and `panpak doctor` says "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
+  Panpak touches nothing, and `panpak doctor` says "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}."
   PANPAK-FORMAT.md §6.
 
 - **The collection no longer leaves a link that names nothing.** When `panpak gc` dropped the previous version (the installed one has worked) or the last good one

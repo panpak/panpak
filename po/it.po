@@ -275,14 +275,14 @@ msgstr "Senza, {name} può partire solo senza quella protezione: le sue pagine w
 msgid "Allow"
 msgstr "Dai il permesso"
 
-msgid "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}."
-msgstr "{name} non si avvia: questa copia di Panpak è incompleta, manca il file panpak-sandbox-helper. Reinstalla Panpak, poi riapri {name}."
+msgid "{name} does not start: the installation of Panpak is incomplete. Install Panpak again, then open {name}."
+msgstr "{name} non si avvia: l'installazione di Panpak è incompleta. Reinstalla Panpak, poi riapri {name}."
 
 msgid "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone."
 msgstr "\"Avvia senza protezione\" vale solo per questo avvio: le pagine web di {name} hanno soltanto la protezione di Panpak."
 
-msgid "This copy of Panpak is incomplete. Install Panpak again."
-msgstr "Questa copia di Panpak è incompleta. Reinstalla Panpak."
+msgid "The installation of Panpak is incomplete. Install Panpak again."
+msgstr "L'installazione di Panpak è incompleta. Reinstalla Panpak."
 
 msgid "{name} cannot receive {place}: it is part of the system."
 msgstr "{name} non può ricevere {place}: è una parte del sistema."
@@ -592,8 +592,8 @@ msgstr "{name}: passando a un altro canale hai ricevuto una versione con lo stes
 msgid "Updates: from {host}, named by the author."
 msgstr "Aggiornamenti: da {host}, indicato dall'autore."
 
-msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
-msgstr "Questo Panpak ({mine}) è più vecchio di quello che usano gli aggiornamenti in background ({have}). Aggiornalo: {how}."
+msgid "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}."
+msgstr "Su questo computer ci sono due versioni di Panpak, {mine} e {have}. Aggiorna la più vecchia: {how}."
 
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr "Questa app non si aggiorna da sola: per una nuova versione scarica di nuovo il file dall'autore."
@@ -1103,8 +1103,8 @@ msgstr "update --all non va avanti quando la chiave nuova di un autore non corri
 msgid "Very high risk"
 msgstr "Rischio molto alto"
 
-msgid "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start."
-msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Panpak te lo chiederà al primo avvio."
+msgid "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet."
+msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Questa versione di Panpak non glielo dà ancora."
 
 msgid "Read, change and delete the files of your home folder, except keys and startup files"
 msgstr "Legge, cambia e cancella i file della tua cartella Home, tranne le chiavi e i file di avvio"
@@ -1178,8 +1178,8 @@ msgstr "{app}: la sua cartella temporanea /tmp è piena ({mib} MiB è il massimo
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr "Un'altra copia dell'app la sta bloccando, oppure Panpak la sta aggiornando, riparando o rimuovendo. Chiudi le finestre dell'app o aspetta qualche secondo, poi riprova."
 
-msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
-msgstr "La cartella runtime della sessione (XDG_RUNTIME_DIR) è nella home o in una cartella scritta dalle app: le app non partono nella vista. panpak doctor spiega come spostarla."
+msgid "The folder of your session (XDG_RUNTIME_DIR) is in a place that apps can change, so Panpak cannot protect them. panpak doctor says how to move it."
+msgstr "La cartella della sessione (XDG_RUNTIME_DIR) è in un posto che le app possono modificare, quindi Panpak non può proteggerle. panpak doctor spiega come spostarla."
 
 msgid "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr "Ora è {path}. Impostala su una cartella fuori dalla home che solo tu puoi aprire: sulla maggior parte dei sistemi è /run/user/{uid}, creata all'accesso. Cambiala dove viene impostata oggi (per esempio nel profilo della shell o in uno script della sessione), poi esci e rientra."
@@ -1745,8 +1745,8 @@ msgstr "{day}/{month}/{year}"
 msgid "The icon of {name} cannot be used: {why}. In its place: {icon}."
 msgstr "L'icona di {name} non si può usare: {why}. Al suo posto: {icon}."
 
-msgid "preparing it needs the package {package}. Install it and convert again"
-msgstr "per prepararla serve il pacchetto {package}. Installalo e converti di nuovo"
+msgid "preparing it needs the package {package}. Install it and try again"
+msgstr "per prepararla serve il pacchetto {package}. Installalo e riprova"
 
 msgid "its file cannot be read"
 msgstr "il suo file non si riesce a leggere"

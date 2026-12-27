@@ -140,10 +140,10 @@ pub const OWN_SANDBOX_PERMISSION_TEXT: &str = "{name} protects the web pages it 
 pub const OWN_SANDBOX_PERMISSION_BELOW: &str = "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only.";
 pub const OWN_SANDBOX_ALLOW: &str = "Allow";
 /// The sandbox helper is not beside the panpak of the store: there is nothing that "Allow" could install, so it is not offered. The words of this one and of `INCOMPLETE_COPY` were approved on 2026-12-26.
-pub const INCOMPLETE_COPY_START: &str = "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}.";
+pub const INCOMPLETE_COPY_START: &str = "{name} does not start: the installation of Panpak is incomplete. Install Panpak again, then open {name}.";
 pub const INCOMPLETE_COPY_WITHOUT: &str = "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone.";
 /// The same in one breath, for a notification and for `doctor`.
-pub const INCOMPLETE_COPY: &str = "This copy of Panpak is incomplete. Install Panpak again.";
+pub const INCOMPLETE_COPY: &str = "The installation of Panpak is incomplete. Install Panpak again.";
 pub const OWN_SANDBOX_STARTED_WITHOUT: &str =
     "{name} started without its web page protection, for this start only.";
 pub const OWN_SANDBOX_ON: &str = "Web page protection: on";
@@ -472,7 +472,7 @@ pub const VIEW_APPARMOR_OTHER: &str = "to get it, AppArmor needs a profile that 
 // The profile is in /etc/apparmor.d and also in /etc/apparmor.d/disable (`aa-disable`): the administrator turned it off.
 pub const VIEW_APPARMOR_OFF: &str =
     "the bubblewrap profile of this system is turned off: ask whoever manages this computer";
-pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
+pub const DOCTOR_STORE_COPY_NEWER: &str = "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
 // What a front end shows about the apps (docs/JSON.md).
@@ -655,7 +655,7 @@ pub const DOCTOR_OWNER_DISK: &str = "check that there is free disk space and tha
 
 /// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
 /// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
-pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
+pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The folder of your session (XDG_RUNTIME_DIR) is in a place that apps can change, so Panpak cannot protect them. panpak doctor says how to move it.";
 pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
 /// The sockets that a start makes in the folder of the app in the runtime folder do not fit in the 107 bytes of a socket path (PANPAK-E3004). The
 /// first line is what the notification shows (at most 200 characters with the code, in every language); the second says how.
@@ -664,8 +664,7 @@ pub const SOCKET_PATHS_HOW: &str = "It is {path}. Set it to a shorter folder tha
 
 // The icon that a package got, said when it is made.
 pub const ICON_INSTEAD: &str = "The icon of {name} cannot be used: {why}. In its place: {icon}.";
-pub const ICON_NEEDS: &str =
-    "preparing it needs the package {package}. Install it and convert again";
+pub const ICON_NEEDS: &str = "preparing it needs the package {package}. Install it and try again";
 pub const ICON_UNREADABLE: &str = "its file cannot be read";
 pub const ICON_IS_PNG: &str = "the PNG icon of the app";
 pub const ICON_IS_INITIAL: &str = "an icon with its initial";
