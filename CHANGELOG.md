@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Closing the window "{app} doesn't start" changes nothing: the question stays, and comes back at the next start. It started the app again, as "Try again" does.
 - The answer "Go back" to "{app} doesn't start" is no longer lost when the last open copy of the app ends at the very moment that Panpak looks at it: the version stayed, and the question came back at the next start.
 - **No window of Panpak opens on a yes, and only a chosen answer is one.** Enter on "Remove {app}?", on an update that asks for new permissions, or on "Turn the internet back on" was a yes, because `zenity` and `kdialog` open on their
   first button. Now Enter is "Cancel" or "Not now" everywhere, and the answer is the word that the person chose, never the exit status of the tool. On KDE the question is a list with "Cancel" chosen. The questions about the system
