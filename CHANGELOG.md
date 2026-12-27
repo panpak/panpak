@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The answer "Go back" to "{app} doesn't start" is no longer lost when the last open copy of the app ends at the very moment that Panpak looks at it: the version stayed, and the question came back at the next start.
 - **No window of Panpak opens on a yes.** Enter on the question "Remove {app}?", on an update that asks for new permissions, or on "Turn the internet back on" was a yes, because `zenity` and `kdialog` open on their first
   button. Now Enter is "Cancel" or "Not now" everywhere. The questions about the system permission and about an app that is no longer in the menu have a new first button, "Cancel" and "Not now" (docs/DIALOGS.md).
 - **`panpak allow-own-programs <id>`**: a person can let a converted app start the programs that it downloads or makes (extensions with a program of their own, what is built in an editor), without converting it again. It is off at

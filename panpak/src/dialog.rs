@@ -624,6 +624,10 @@ fn in_a_window(
     first: &str,
     second: &str,
 ) -> Option<Choice> {
+    // A button that reads as an answer and is none would make Enter an answer.
+    if leave.is_some_and(|l| l == first || l == second) {
+        return Some(Choice::Nothing);
+    }
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)

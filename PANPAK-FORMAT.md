@@ -3732,7 +3732,7 @@ own sandbox, so the dialog offers it:
   your account to work inside Panpak: you will be asked for your password."
 - Below: "Without it, {app} can start only without that protection: its web pages have Panpak's protection alone. "Start without
   protection" is for this start only."
-- Buttons: "Allow" (the default) and "Start without protection".
+- Buttons: "Cancel" (the default), "Allow" and "Start without protection".
 
 "Start without protection" does what it does in the window above: `--no-sandbox` and the filter of an app without `inner_sandbox`, for that
 start only, with nothing saved; `inspect` then says "Web page protection: off, turned off by you". Closing the dialog does not start the

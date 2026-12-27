@@ -2639,12 +2639,17 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
                     .is_err_and(|e| panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E2002)
             };
             let mut done = cmd_rollback(app_id, Some(&cur));
-            // The start that made the question may still be ending, or a new one that fails like it: a short wait, longer than a failed start.
+            // The start that made the question may still be ending, or a new one that fails like it: a short wait, longer than a failed start. A refusal is tried again also when
+            // the copy has ended just after it: the answer must not be lost in between.
             let since = std::time::Instant::now();
-            while refused(&done) && app_is_open(app_id) && since.elapsed() < ROLLBACK_WAIT {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+            while refused(&done) && since.elapsed() < ROLLBACK_WAIT {
+                if app_is_open(app_id) {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    continue;
+                }
+                done = cmd_rollback(app_id, Some(&cur));
                 if !app_is_open(app_id) {
-                    done = cmd_rollback(app_id, Some(&cur));
+                    break;
                 }
             }
             // The app is open: nothing was changed, the question stays, and the next start asks it again.
@@ -7611,7 +7616,7 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<i32> {
     )
 }
 
-/// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Allow" (the first button) and "Start
+/// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Cancel" (the first button), "Allow" and "Start
 /// without protection". The status: 0 when the permission was given and the sandbox helper is now usable (the start goes on through it), 3 for "Start without
 /// protection", 4 when the app does not start (the window closed, nothing to ask with, the password not given, a step that failed). The stub takes any other
 /// status as "not asked", as with a `panpak` that does not know this command. A panpak without its sandbox helper asks too, without "Allow".
