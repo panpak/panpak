@@ -1682,3 +1682,24 @@ fn a_conversion_keeps_the_sandbox_of_the_apps_that_use_it() {
         }
     }
 }
+
+/// What uruntime 0.8 puts in front of the real image, alone in a file: a script that says so, and what describes the app.
+#[test]
+fn an_appimage_with_nothing_to_start_makes_no_package() {
+    let l = lab("nothing");
+    let img = appimage(vec![
+        Node::File(
+            "AppRun",
+            b"#!/bin/sh\necho 'not the real one' >&2\nexit 1\n".to_vec(),
+        ),
+        Node::File("app.desktop", desktop_file()),
+        Node::File("app.png", fixture("ok-48-rgba.png")),
+    ]);
+    let (o, pkg) = l.convert(&img, &[]);
+    let t = text(&o);
+    assert!(!o.status.success() && !pkg.exists(), "{t}");
+    assert!(t.contains("has no program to start"), "{t}");
+    // An app that is one script can say so.
+    let (o, pkg) = l.convert(&img, &["--entry", "AppRun"]);
+    assert!(o.status.success() && pkg.exists(), "{}", text(&o));
+}

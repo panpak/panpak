@@ -4,12 +4,18 @@
 //! (`e_shoff + e_shnum * e_shentsize`). `panpak convert` reads the image there and only there, so a string in the runtime that looks like an
 //! image is never taken. The image is a squashfs 4 (most AppImages) or a DwarFS (some made with uruntime). The file is untrusted input:
 //! nothing here runs it.
+//!
+//! The runtime uruntime starts the second of two images when the first one is in its slot for a description: a squashfs, zeros up to 128 KiB, then a DwarFS
+//! (`payload_offset_after_metadata` in its src/main.rs, commit e025236c). The same rule holds here, and nothing else is ever searched for.
 
 /// Bytes that must be readable after the start of the image to tell its kind.
 pub const HEAD_AFTER: usize = 96;
 
 /// How much of the file `panpak convert` reads to find the image: the whole runtime, which is 1 to 2 MB in a usual AppImage.
 pub const HEAD_MAX: u64 = 64 << 20;
+
+/// The slot of uruntime for a small squashfs with the icon and the desktop file, for programs that draw thumbnails. The app is the DwarFS right after it.
+const SLOT: usize = 128 << 10;
 
 /// The kind of image, and where it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +35,8 @@ pub enum NoImage {
     PastHead(u64),
     /// At the end of the ELF there is neither a squashfs 4 nor a DwarFS image.
     Unknown(u64),
+    /// A squashfs, and a DwarFS where the slot of the first would end, but the first does not fill a slot as uruntime wants it: which one is the app cannot be told.
+    Two(u64),
 }
 
 impl std::fmt::Display for NoImage {
@@ -44,6 +52,11 @@ impl std::fmt::Display for NoImage {
             NoImage::Unknown(o) => write!(
                 f,
                 "no squashfs 4 or DwarFS image at the end of the runtime of the AppImage (offset {o})"
+            ),
+            NoImage::Two(o) => write!(
+                f,
+                "the AppImage has two images, a squashfs at {o} and a DwarFS at {}, and it cannot be told which one is the app",
+                o + SLOT as u64
             ),
         }
     }
@@ -101,7 +114,27 @@ pub fn image_of(head: &[u8], len: u64) -> Result<Image, NoImage> {
         .ok_or(NoImage::PastHead(end))?;
     let b = &head[at..at + HEAD_AFTER];
     if squashfs_superblock_ok(b) {
-        Ok(Image::Squashfs(end))
+        let Some(after) = head
+            .get(at + SLOT..)
+            .filter(|a| a.starts_with(b"DWARFS\x02"))
+        else {
+            return Ok(Image::Squashfs(end));
+        };
+        // The bytes that the squashfs says it takes; the rest of the slot is zeros.
+        let used = usize::try_from(u64::from_le_bytes(b[40..48].try_into().expect("8 bytes")));
+        match used {
+            Ok(n) if (HEAD_AFTER..=SLOT).contains(&n) => {
+                let rest = &head[at + n..head.len() - after.len()];
+                if rest.iter().all(|b| *b == 0) {
+                    Ok(Image::Dwarfs(end + SLOT as u64))
+                } else {
+                    Err(NoImage::Two(end))
+                }
+            }
+            // The squashfs goes on past that place: what looks like a DwarFS there is a piece of it.
+            Ok(n) if n > SLOT => Ok(Image::Squashfs(end)),
+            _ => Err(NoImage::Two(end)),
+        }
     } else if b.starts_with(b"DWARFS") {
         Ok(Image::Dwarfs(end))
     } else {
@@ -202,6 +235,46 @@ mod tests {
         n[100..100 + HEAD_AFTER].copy_from_slice(&superblock(17));
         n.resize(392 + HEAD_AFTER, 0);
         assert_eq!(image_of(&n, 10_000), Err(NoImage::Unknown(392)));
+    }
+
+    /// The layout of uruntime 0.8: a squashfs of `used` bytes in a slot of 128 KiB, then a DwarFS.
+    #[test]
+    fn the_image_after_the_slot_of_a_description_is_the_app() {
+        let file = |used: u64, dirt: Option<usize>, after: &[u8]| {
+            let mut f = elf64(200, 3, 392);
+            let mut slot = superblock(17);
+            slot[40..48].copy_from_slice(&used.to_le_bytes());
+            slot.resize(SLOT, 0);
+            slot[HEAD_AFTER..(used as usize).clamp(HEAD_AFTER, SLOT)].fill(7);
+            if let Some(d) = dirt {
+                slot[d] = 1;
+            }
+            f.extend_from_slice(&slot);
+            f.extend_from_slice(after);
+            f
+        };
+        let of = |f: Vec<u8>| image_of(&f, f.len() as u64 + 1000);
+        let (dwarfs, app) = (b"DWARFS\x02\x05", Ok(Image::Dwarfs(392 + SLOT as u64)));
+        assert_eq!(of(file(3745, None, dwarfs)), app);
+        assert_eq!(of(file(SLOT as u64, None, dwarfs)), app);
+        // Something between the two, or a squashfs that says no size: not the layout of uruntime, and two images.
+        assert_eq!(of(file(3745, Some(5000), dwarfs)), Err(NoImage::Two(392)));
+        assert_eq!(
+            of(file(3745, Some(SLOT - 1), dwarfs)),
+            Err(NoImage::Two(392))
+        );
+        assert_eq!(of(file(0, None, dwarfs)), Err(NoImage::Two(392)));
+        assert!(NoImage::Two(392).to_string().contains("cannot be told"));
+        // One image: nothing after it, something else after it, or a piece of the squashfs that looks like a DwarFS.
+        for f in [
+            file(3745, None, b""),
+            file(3745, None, b"DWARFS"),
+            file(3745, None, b"gpg signature"),
+            file(SLOT as u64 + 1, None, dwarfs),
+            file(u64::MAX, None, b"x"),
+        ] {
+            assert_eq!(of(f), Ok(Image::Squashfs(392)));
+        }
     }
 
     #[test]

@@ -2567,7 +2567,10 @@ here, so that they can go together with `convert`:
   the glibc of Ubuntu 16.04, 2026-12-19); outside Panpak it gets no such value either. The programs it starts get the variable again only
   if it sets one.
 - **The image of the AppImage.** The image starts where the ELF of the runtime ends (the end of its table of section headers), as the runtime
-  of the AppImage finds it; nothing else of the runtime is read but the `.upd_info` section (§3.1.15). `convert` reads two kinds there:
+  of the AppImage finds it; nothing else of the runtime is read but the `.upd_info` section (§3.1.15). When that image is a squashfs that lies in the slot of uruntime for a
+  description (the squashfs, zeros up to 128 KiB, then a DwarFS), the app is the DwarFS, as that runtime starts it (Alacritty 0.17.0 of pkgforge, 2026-12-27); with a DwarFS in that place
+  and something other than zeros before it, `convert` cannot tell which image is the app and refuses. No other place of the file is searched. An AppImage whose AppRun is a
+  script and whose other files only describe an app has nothing to start, and is refused (`--entry AppRun` converts it all the same). `convert` reads two kinds there:
   squashfs 4 (blocks up to 1 MiB, the size of PrismLauncher 11) and DwarFS (format 2.3 to 2.5, blocks compressed with zstd or not at all;
   VSCodium 1.143 and RPCS3 0.0.44 are DwarFS, 2026-12-19). Anything else is refused with what was found. The image is read as data, by
   readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, unpacks at

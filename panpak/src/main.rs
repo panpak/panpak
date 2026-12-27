@@ -5926,6 +5926,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     } else {
         anyhow::bail!("the AppImage has no AppRun at its root (use --entry)");
     };
+    if entry_ov.is_none() && appends.is_empty() && only_describes(&nodes, &tree_fs) {
+        anyhow::bail!("the AppImage has no program to start: beside its AppRun, a script, it has only what describes an app (a desktop file, icons). If that script is the whole app, convert it with --entry AppRun");
+    }
     if !dropped_links.is_empty() {
         let shown: Vec<String> = dropped_links
             .iter()
@@ -6754,6 +6757,28 @@ fn conversion_date_version(now: std::time::SystemTime) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+/// Whether an AppImage has nothing to start: its AppRun is a script, and every other file describes an app (desktop files, icons, AppStream). Such an image is what
+/// some builders put in front of the real one, for programs that show a picture of the file.
+fn only_describes(nodes: &[image::Node], tree: &panpak_core::treefs::Tree) -> bool {
+    use std::io::Read;
+    let describes = |p: &Path| {
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        p == Path::new(".DirIcon")
+            || ["desktop", "png", "svg", "svgz", "xpm", "ico"].contains(&ext)
+            || (ext == "xml"
+                && p.components()
+                    .any(|c| ["metainfo", "appdata"].iter().any(|d| c.as_os_str() == *d)))
+    };
+    let start = Path::new("AppRun");
+    let mut two = [0u8; 2];
+    nodes.iter().all(|n| {
+        !matches!(n.kind, image::Kind::File { .. }) || n.path == start || describes(&n.path)
+    }) && tree
+        .open_regular(start)
+        .and_then(|mut f| f.read_exact(&mut two))
+        .is_ok_and(|()| two == *b"#!")
 }
 
 /// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
