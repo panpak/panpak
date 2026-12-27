@@ -732,7 +732,9 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 
   **The process above a converted app** (PANPAK-FORMAT.md §7.9, *Starts that need a hand*). The inner stub does not become the app: it starts it and waits, as the first process
   of the view. It has the Landlock rules and the seccomp filter of the app, so an app that took it over would gain nothing, and it is not dumpable, so the app cannot read its environment, which is the one of
-  the session. A process that the app leaves behind, when its command ends well within 20 seconds, keeps the view, its lock and an update that waits for the end of the app, as an app that does not end does.
+  the session. A process that the app leaves behind, when its command ends well within 20 seconds, keeps the view, its lock and an update that waits for the end of the app only while it has a library of the
+  display loaded; the others end after about 10 seconds. That is a rule for the life of the view, not a barrier: an app that wants to stay maps a file with such a name, and has what an app that does not end has. For it
+  the process above reads the `maps` and the names of the processes of the view, under the filter of the app.
   Panpak does not start an app again because of how it ended: it may have written or sent something. (After a browser that Panpak closed, "Start without protection" is the choice of the person.) What the
   start script runs in the probe of PANPAK-FORMAT.md §7.5, before a start that has no record, may run twice; there it has no network, socket or bus, but it can write in the private home.
 

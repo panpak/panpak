@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """The starts of a converted package that need a hand (PANPAK-FORMAT.md section 7.9), through the real launcher and the isolated view:
 
-1. a command that leaves its app in the background and ends with success: the view lives until the app ends; a command that ends with an error ends the view
+1. a command that leaves its app in the background and ends with success: the view stays with what it left; a command that ends with an error ends the view
    at once, whatever it left; a stop of the launcher ends all; the process above the app has the filter of the app;
+1b. what such a command left keeps the view only when it has a library of the display loaded: a process with one keeps it to its own end; a service, and a process that
+   cannot be read, for 10 seconds at most;
 2. a program that writes a line and ends with an error leaves one line, from its first start on, with and without a terminal, also when the start script is recorded;
 3. the check for user namespaces of the Anylinux start scripts is off at the first start of all, where the script runs in the probe that records its environment, and
    after the cache was emptied.
@@ -40,8 +42,23 @@ background) grep -E '^(Seccomp|Seccomp_filters):' /proc/2/status > above.txt; ca
 error) (sleep 60) & exit 3 ;;
 long) sleep 60 ;;
 fails) exit 81 ;;
+left) shift; for w in "$@"; do setsid python3 "$APPDIR/bin/left.py" $w < /dev/null > /dev/null 2>&1 & done; exit 0 ;;
 esac
 exit 0
+'''
+# What a command leaves behind: `window` has a library of the display loaded (a file of that name is mapped: /proc says no more of a real one), `hidden` too, but nobody can read it.
+LEFT = r'''import ctypes, mmap, os, sys, time
+what, secs = sys.argv[1].split(':')
+os.chdir(os.environ['HOME'])
+if what == 'hidden':   # before the library is there: a look in between would find it
+    ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
+if what != 'service':
+    open('libX11.so.6', 'w').write('x')
+    held = [mmap.mmap(os.open(f, os.O_RDONLY), 1, prot=mmap.PROT_READ) for f in ('libX11.so.6',)]
+    open(b'caf\xe9', 'w').write('x')   # a name that is not UTF-8, as a document may have
+    held.append(mmap.mmap(os.open(b'caf\xe9', os.O_RDONLY), 1, prot=mmap.PROT_READ))
+time.sleep(float(secs))
+open(what + '.txt', 'w').write('ended by itself')
 '''
 
 
@@ -49,7 +66,7 @@ def package(lab, apprun=APPRUN, past_script=False, entry=()):
     lab.n += 1
     src = lab.work / f'appdir{lab.n}'
     (src / 'bin').mkdir(parents=True)
-    for name, text in (('AppRun', apprun), ('bin/app', APP), ('bin/05-fix-namespaces.hook', HOOK)):
+    for name, text in (('AppRun', apprun), ('bin/app', APP), ('bin/left.py', LEFT), ('bin/05-fix-namespaces.hook', HOOK)):
         (src / name).write_text(text)
         (src / name).chmod(0o755)
     for text, name in ((APPRUN_ENV, 'env'), (APPRUN_SH, 'sh')):
@@ -129,6 +146,20 @@ def main():
         app.send_signal(signal.SIGTERM)
         app.wait(20)
         print('1. an app left in the background keeps the view, an error and a stop end it, the process above has the filter: ok')
+
+        # What is left keeps the view only when it can talk to a display (PANPAK-FORMAT.md section 7.9), and the app can be removed as soon as the view is gone.
+        for what, least, most, ended, closed in ((['window:13'], 13, 22, ['window'], []), (['service:60'], 10, 30, [], ['python3']), (['hidden:60'], 10, 30, [], ['python3']),
+                                                 (['window:3', 'service:60'], 13, 40, ['window'], ['python3'])):
+            for f in ('window.txt', 'service.txt', 'hidden.txt'):
+                (data / f).unlink(missing_ok=True)
+            p, took = start('left', *what)
+            assert p.returncode == 0 and least <= took < most, (what, p.returncode, took, p.stderr)
+            assert [w for w in ('window', 'service', 'hidden') if (data / f'{w}.txt').exists()] == ended, what
+            said = [l for l in p.stderr.splitlines() if 'its start command ended and left only' in l and 'found no display library in them' in l]
+            assert len(said) == len(closed) and all(c in said[0] for c in closed), (what, p.stderr)
+        lab.cli('remove', '--yes', app_dirs.ID)
+        lab.cli('install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub, pkg)
+        print('1b. a process with a library of the display keeps the view to its own end, a service and a process that cannot be read do not: ok')
 
         # LibreOffice ends with 81 to be started again: that is for its own start program, never for Panpak (PANPAK-FORMAT.md section 7.9).
         for what, args in ((pkg, ['fails']), (package(lab, APPRUN_SH), [])):

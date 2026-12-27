@@ -32,6 +32,7 @@ mod chooser;
 mod dbus_layer;
 mod envprobe;
 mod homelinks;
+mod leftover;
 mod opener;
 mod probe;
 mod pyccache;
@@ -6098,7 +6099,8 @@ fn run_inner(fd: i32) -> Result<()> {
 extern "C" fn left_to_the_app(_: libc::c_int) {}
 
 /// Start a converted app and stay above it, as the first process of the view, which ends the view when it goes. Some start commands leave the app in the background and
-/// end at once, with success (VSCodium): the view then lives as long as a process of the app does. Any other end of the command ends the view, as without this process.
+/// end at once, with success (VSCodium): the view then lives as long as a process that can talk to the display does (`leftover`). Any other end of the command ends the
+/// view, as without this process.
 /// The filter comes first and holds for this process too: one without it, in the view, is one that the app could use.
 fn stay_above(
     cmd: &mut Command,
@@ -6147,6 +6149,8 @@ fn stay_above(
             {
                 std::process::exit(code);
             }
+            leftover::stay(&man.app.name.escape_debug().to_string());
+            std::process::exit(0);
         } else if pid < 0
             && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
         {
