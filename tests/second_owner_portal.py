@@ -149,6 +149,8 @@ def scenario(lab, session):
         assert lab.spaces() == [ID] and (documents(first), allowed(first)) == (0, 0), (others, lab.spaces(), documents(first))
 
     db = Path(session.env['XDG_DATA_HOME']) / 'flatpak/db'
+    # The store of xdg-desktop-portal 1.18.4 (Ubuntu 24.04) frees the error of a write twice, and ends by itself at a later call: then this is what the message says.
+    ended = 'disconnected from message bus without replying'
     # A name may stay in a file of the store with an empty list, which allows nothing (the store itself does not show it): what counts is the name with the right after it.
     for table, right in (('only-here', b'yes'), ('documents', b'read')):
         lab.scratch()
@@ -171,11 +173,13 @@ def scenario(lab, session):
         db.chmod(0o555)
         for n in (1, 2):
             p = lab.install(b1, '--use-existing-data', ok=False)
-            assert 'PANPAK-E2013' in p.stderr and '`' + table + '`' in p.stderr and not (lab.app / 'current').exists() and on_disk(), (table, n, p.stdout + p.stderr)
+            assert 'PANPAK-E2013' in p.stderr and ('`' + table + '`' in p.stderr or ended in p.stderr) and not (lab.app / 'current').exists() and on_disk(), (table, n, p.stdout + p.stderr)
         db.chmod(0o755)
         (db / table).chmod(0o644)
-        lab.install(b1, '--use-existing-data')
-        assert not on_disk() and lab.labels(ID) == ['X'], table
+        p = lab.install(b1, '--use-existing-data', ok=None)
+        if ended in p.stderr:   # the store that was already broken ends at this call; the next one has a new store
+            p = lab.install(b1, '--use-existing-data', ok=None)
+        assert p.returncode == 0 and not on_disk() and lab.labels(ID) == ['X'], (table, p.stdout + p.stderr)
     assert f'{first}.desktop'.encode() + b'\0read' in (db / 'documents').read_bytes(), 'the documents of the app `<id>.desktop` went with those of `<id>`'
 
     # Another data folder on the same desktop, as in a trial by hand: the app of every day keeps its documents.
