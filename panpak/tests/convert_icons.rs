@@ -31,23 +31,29 @@ fn work(name: &str) -> PathBuf {
 }
 
 fn cli(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_panpak"))
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            "unix:path=/nonexistent/panpak-test-no-bus",
-        )
-        .args(args)
-        .current_dir(home)
-        .env("HOME", home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("PANPAK_TEST_LINK_STORE", "1")
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", runtime_of(home))
-        .env_remove("PANPAK_SECRET_FILE")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap()
+    let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
+    // A folder of tools that is a file: no program of the system is found.
+    if home.join("no-tools").exists() {
+        c.env("PANPAK_TEST_TOOLS_DIR", home.join("no-tools"));
+    }
+    c.env(
+        "DBUS_SESSION_BUS_ADDRESS",
+        "unix:path=/nonexistent/panpak-test-no-bus",
+    )
+    .args(args)
+    .current_dir(home)
+    .env("HOME", home)
+    .env("LC_ALL", "C")
+    .env_remove("LANGUAGE")
+    .env("XDG_CONFIG_HOME", home.join(".config"))
+    .env("XDG_CACHE_HOME", home.join(".cache"))
+    .env("PANPAK_TEST_LINK_STORE", "1")
+    .env("XDG_DATA_HOME", home.join(".local/share"))
+    .env("XDG_RUNTIME_DIR", runtime_of(home))
+    .env_remove("PANPAK_SECRET_FILE")
+    .stdin(std::process::Stdio::null())
+    .output()
+    .unwrap()
 }
 
 fn text(o: &Output) -> String {
@@ -420,6 +426,37 @@ fn an_entry_that_names_the_file_of_its_icon_gets_that_icon() {
         assert!(o.status.success(), "{t}");
         let icon = format!("icons = [\".panpak/icons/{side}.png\"]");
         assert!(l.manifest(&pkg).contains(&icon), "{named}: {t}");
+    }
+}
+
+/// Without Python the conversion goes on with a smaller PNG of the app, or with none, and names the package.
+#[test]
+fn without_what_draws_the_next_icon_is_used_and_the_package_is_named() {
+    let l = lab("icon-no-python");
+    fs::write(l.home.join("no-tools"), "").unwrap();
+    let svg =
+        b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path d='M0 0H8V8Z'/></svg>";
+    let small = "usr/share/icons/hicolor/48x48/apps/app.png";
+    for (png, icon) in [
+        (true, "the PNG icon of the app"),
+        (false, "an icon with its initial"),
+    ] {
+        let mut nodes = vec![
+            Node::File("app.desktop", desktop_file()),
+            Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+            Node::File("app.svg", svg.to_vec()),
+        ];
+        if png {
+            nodes.push(Node::File(small, fixture("ok-48-rgba.png")));
+        }
+        let (o, pkg) = l.convert(&appimage(nodes), &[]);
+        let t = text(&o);
+        assert!(o.status.success(), "{t}");
+        let said = format!(
+            "needs the package python3. Install it and convert again. In its place: {icon}."
+        );
+        assert!(t.contains(&said), "{t}");
+        assert_eq!(l.manifest(&pkg).contains("/48.png"), png, "{t}");
     }
 }
 

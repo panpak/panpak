@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The picture of an app as a PNG of 512 pixels: standard input to standard output. panpak/src/app_icon.rs runs it closed: no network, no file but the ones of the system.
 import sys, zlib, xml.parsers.expat
 try:
@@ -22,8 +23,7 @@ if data[:4] != b'\x89PNG':
     at, box = [], []
     def start(name, a):
         if not box:
-            view = a.get('viewBox', '0 0 512 512').replace(',', ' ').split()
-            box[:] = map(float, view)
+            box[:] = map(float, a.get('viewBox', '0 0 512 512').replace(',', ' ').split())
         if name == 'http://www.w3.org/2000/svg mask' and a.get('maskUnits') == 'userSpaceOnUse' and not {'x', 'y', 'width', 'height'} & set(a):
             at.append(parser.CurrentByteIndex)
     parser = xml.parsers.expat.ParserCreate(namespace_separator=' ')

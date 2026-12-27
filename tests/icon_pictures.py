@@ -146,7 +146,7 @@ def main():
         run(BIN / 'panpak', 'keygen', '-o', key)
         count = 0
 
-        def icon(name, data, more=None, before=()):
+        def icon(name, data, more=None):
             """What `pack` says, and the icon of the app once installed (None: the one with the initial)."""
             nonlocal count
             count += 1
@@ -161,9 +161,9 @@ def main():
                 names += f', "{more[0]}"'
             (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Pictures"\nversion = "{count}"\nentry = "bin/app"\n[desktop]\nicons = [{names}]\n[release]\nrevision = {count}\n')
             out = tmp / f'{count}.panpak'
-            said = run(*before, BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', out)
+            said = run(BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', out)
             again = tmp / f'{count}b.panpak'
-            run(*before, BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', again)
+            run(BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', again)
             need(out.read_bytes() == again.read_bytes(), f'{name}: packed again it is another package')
             run(BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', out)
             link = tmp / f'data/panpak/apps/{ID}/icon.png'
@@ -193,13 +193,7 @@ def main():
                                (5, 'import gi\ngi.require_version("GdkPixbuf", "2.0")\nfrom gi.repository import GdkPixbuf\nGdkPixbuf.Pixbuf.get_formats = staticmethod(lambda: [])')):
             p = subprocess.run([sys.executable, '-I', '-c', f'import sys, types\n{stand_in}\nexec(open({str(script)!r}).read())'], input=plain, capture_output=True, timeout=30)
             need(p.returncode == want, f'without a part of the library: {p.returncode}, not {want}: {p.stderr[-300:]}')
-        # Without Python at all, `pack` goes on with the small PNG, or with none, and names the package.
-        python = os.path.realpath('/usr/bin/python3')
-        hide = ['bwrap', '--dev-bind', '/', '/', '--ro-bind', '/dev/null', python]
-        for more, end in ((('small.png', png(128, 128, 8, bytes(GREEN))), 'the PNG icon of the app.'), (None, 'an icon with its initial.')):
-            said, got = icon('a.svg', plain, more, hide)
-            need('needs the package python3. Install it and convert again. In its place: ' + end in said and bool(got) == bool(more), f'without Python: {said}')
-        print('  without a part of the library: the next icon, and the name of the package: ok')
+        print('  what the script says when a part of the library is not there: ok')
 
         server = socket.create_server(('127.0.0.1', 0))
         server.setblocking(False)
