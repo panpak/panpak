@@ -6773,12 +6773,13 @@ fn only_describes(nodes: &[image::Node], tree: &panpak_core::treefs::Tree) -> bo
     };
     let start = Path::new("AppRun");
     let mut two = [0u8; 2];
-    nodes.iter().all(|n| {
-        !matches!(n.kind, image::Kind::File { .. }) || n.path == start || describes(&n.path)
-    }) && tree
-        .open_regular(start)
-        .and_then(|mut f| f.read_exact(&mut two))
-        .is_ok_and(|()| two == *b"#!")
+    nodes
+        .iter()
+        .all(|n| matches!(n.kind, image::Kind::Dir) || n.path == start || describes(&n.path))
+        && tree
+            .open_regular(start)
+            .and_then(|mut f| f.read_exact(&mut two))
+            .is_ok_and(|()| two == *b"#!")
 }
 
 /// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
