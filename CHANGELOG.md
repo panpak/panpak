@@ -8,6 +8,7 @@
   (docs/FILE-CHOOSER.md §3). `tests/privbus.py` starts a dialog in a folder with a long path.
 - The texts and the documents no longer say that an app cannot run what it downloads. Without `exec_written` the direct start of a file that the app wrote is refused; the loader of the system and the interpreters still run it, with the
   limits of the app. Nothing changes in what an app can do.
+- **`panpak repair` empties the cache of the app**, as PANPAK-FORMAT.md §6.9 says. It never did: it took its own lock for an open copy of the app, so what the app had made from the damaged files stayed.
 - **More converted apps start.** An app whose command leaves it in the background and ends stays open (VSCodium); a converted LibreOffice opens its window at the first start
   (its AppImage goes past the program that starts it again when it asks for it; `convert` makes the link lead there); the check for user namespaces of the AppImages made with the Anylinux tools, which stopped the start with a question about the system, is turned off with its own switch.
 - **`panpak inspect` says more of the protection of web pages**: also "only in part" and "not on", and also for an open app that does not have the permission `inner_sandbox`.

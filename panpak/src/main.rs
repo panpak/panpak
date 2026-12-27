@@ -1906,6 +1906,7 @@ fn cmd_repair(
             rec.manifest.app.version
         );
     }
+    // Held to the end: no copy starts on a tree that is half made, and the cache is emptied under it.
     let _lock = remove::lock_no_copies(app_id, "the repair")?;
     // The chunks that no intact file holds, of the files that the tree will have.
     let mut used = vec![false; chunks.len()];
@@ -1972,6 +1973,16 @@ fn cmd_repair(
     };
     println!("fetched {n} chunk(s), {bytes} bytes");
     panpak_core::failpoint!("repair.fetched");
+    // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
+    // Before the tree is made right: after a stop later than that, the next repair finds nothing to do.
+    if let Err(e) = app_space(app_id).and_then(|s| panpak_core::cachewipe::while_locked(&s)) {
+        eprintln!(
+            "panpak: the cache of {app_id} was not emptied: {}",
+            panpak_core::err_text(&e)
+        );
+    }
+    // Before anything moves: an error here leaves the tree where it is.
+    let stub = stable_stub_link(&store)?;
     // The damaged tree moves aside; the new one is made from its intact files and the chunks; only when it is there does the old one go.
     let aside = tree.with_extension(format!("damaged{}", std::process::id()));
     let had_tree = fs::symlink_metadata(&tree).is_ok();
@@ -1980,7 +1991,6 @@ fn cmd_repair(
         let _ = fs::remove_file(tree.with_extension("readonly"));
     }
     panpak_core::failpoint!("repair.tree_moved_aside");
-    let stub = stable_stub_link(&store)?;
     let langs_arg = langs.to_arg();
     let mut args: Vec<&std::ffi::OsStr> = vec![
         rec_path.as_os_str(),
@@ -2011,13 +2021,6 @@ fn cmd_repair(
     }
     let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     panpak_core::starts::clear_pending(&store.join("apps").join(app_id));
-    // The cache of the app can be made again, and some caches only see files that are newer than themselves (PANPAK-FORMAT.md section 6.9).
-    if let Err(e) = app_space(app_id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
-        eprintln!(
-            "panpak: the cache of {app_id} was not emptied: {}",
-            panpak_core::err_text(&e)
-        );
-    }
     println!("repaired {app_id} {}", rec.manifest.app.version);
     clear_damaged(&appdir);
     refresh_menu_entry(app_id);

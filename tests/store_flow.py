@@ -127,8 +127,15 @@ def main():
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             time.sleep(0.4)
+            # What the app keeps in its cache was made from the damaged files: it goes with the repair, but for `tmp` (PANPAK-FORMAT.md §6.9). The data stays.
+            cache, data = Path(env['XDG_CACHE_HOME']) / 'panpak' / ID, store / 'userdata' / ID
+            for kept in (cache / 'made/from-damaged', cache / 'tmp/work', data / 'kept'):
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_text('x')
             r = run([BIN / 'panpak', 'repair', '--allow-insecure-http', '--timeout', '5', ID], env)
             assert 'repaired' in r.stdout and 'fetched' in r.stdout, r.stdout
+            assert not (cache / 'made').exists() and not (cache / '.panpak-cache-of').exists(), 'the repair left the cache of the app, or its mark'
+            assert (cache / 'tmp/work').exists() and (data / 'kept').exists(), 'the repair took more than the cache'
             assert (tree1 / 'payload4').read_bytes() == original
             assert not list((store / 'trees').glob('*.damaged*')), 'the damaged tree is gone'
             r = run([BIN / 'panpak', 'repair', '--allow-insecure-http', ID], env)

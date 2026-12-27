@@ -5,7 +5,7 @@
 //! drop an icon cache older than its folder). The times in a tree come from its content (the stub, `tree_times`), so a file that changed may have an older
 //! time than the cache. A cache can always be made again by the app, so the folder is emptied: by `update`, `repair` and `rollback`, when no copy of the app
 //! runs, and by the first copy that starts on a tree other than the one the cache was made on (the stamp), which covers a copy that was running at that moment.
-//! Never emptied: `tmp` (the app's `TMPDIR`, which the stub empties by its own rule) and the stamp. Rules: PANPAK-FORMAT.md section 6.9.
+//! Never emptied: `tmp` (the app's `TMPDIR`, which the stub empties by its own rule) and the stamp, which only a repair takes away. Rules: PANPAK-FORMAT.md section 6.9.
 use anyhow::{Context, Result};
 use std::{
     fs,
@@ -54,7 +54,7 @@ pub fn at_start(cache: &Path, tree: &str) -> Result<usize> {
     Ok(n)
 }
 
-/// After an update, a repair or a rollback of an app: empty the cache of its space, unless a copy runs (`None`; the first copy that starts afterwards does it by the stamp).
+/// After an update or a rollback of an app: empty the cache of its space, unless a copy runs (`None`; the first copy that starts afterwards does it by the stamp).
 pub fn after_change(space: &crate::space::Space) -> Result<Option<usize>> {
     let dirs = crate::app_dirs(space)?;
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
@@ -64,6 +64,21 @@ pub fn after_change(space: &crate::space::Space) -> Result<Option<usize>> {
         return Ok(None);
     }
     empty(&dirs.cache).map(Some)
+}
+
+/// `after_change` for a caller that holds the lock of the copies (`repair`): for `copies_alive` that lock is a copy that runs, and the stamp does not help afterwards,
+/// because the tree that was made right has the same root hash. So the stamp goes first: what an error or a power cut leaves here, the next start takes away.
+pub fn while_locked(space: &crate::space::Space) -> Result<usize> {
+    let cache = crate::app_dirs(space)?.cache;
+    match fs::remove_file(cache.join(STAMP)) {
+        // On the disk before the tree is made right: a power cut must not bring back the mark alone.
+        Ok(()) => crate::durable::fsync_dir(&cache)?,
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).context("remove its mark")
+        }
+        Err(_) => {}
+    }
+    empty(&cache)
 }
 
 #[cfg(test)]

@@ -387,6 +387,11 @@ def main():
                         victim.chmod(0o644)
                         victim.write_bytes(b'damaged')
                         victim.chmod(0o444)
+                        run([stub, 'run', store / 'apps' / ID / 'current'], e)   # the mark of the tree is in the cache: a later start does not empty it
+                        cached = Path(e['XDG_CACHE_HOME']) / 'panpak' / ID / 'made/from-damaged'
+                        cached.parent.mkdir(parents=True, exist_ok=True)
+                        cached.write_text('x')
+                        assert (cached.parent.parent / '.panpak-cache-of').exists(), 'the start wrote no mark'
                         args = [BIN / 'panpak', 'repair', '--allow-insecure-http', '--timeout', '5', ID]
                         p = run(args, dict(e, **fp), ok=False)
                         fired = f'failpoint {name}' in p.stderr
@@ -394,6 +399,7 @@ def main():
                             whole(store, e, {'version 1'}, allow_missing_files=True)
                             run(args, e)
                         assert (store / 'trees' / root / 'payload4').read_bytes() == original, f'{name}: repair again did not make the file right'
+                        assert not cached.exists(), f'{name}: what the app made from the damaged file is still in its cache'
                         assert whole(store, e, {'version 1'}) == 'version 1'
                     if fired:
                         hit[name].append(cmd)

@@ -5408,7 +5408,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             eprintln!("panpak: removed a stale lock file: {}", gone.display());
         }
     }
-    // The first copy that starts on another tree than the one the cache was made on (an update, a repair, a rollback) empties the cache: a file of the new tree may have an
+    // The first copy that starts on another tree than the one the cache was made on (an update, a rollback) empties the cache: a file of the new tree may have an
     // older time than the cache that was made from the old one, and some caches (ksycoca, the icon caches) only look for files that are newer (PANPAK-FORMAT.md section 6.9).
     if let (Some(_), Some(dirs)) = (shared.as_ref().filter(|s| s.alone), app_dirs.as_ref()) {
         if let Some(tree) = ctx.tree.file_name().and_then(|n| n.to_str()) {
