@@ -139,11 +139,11 @@ pub const OWN_SANDBOX_PERMISSION_TITLE: &str = "{name} needs a permission to pro
 pub const OWN_SANDBOX_PERMISSION_TEXT: &str = "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password.";
 pub const OWN_SANDBOX_PERMISSION_BELOW: &str = "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only.";
 pub const OWN_SANDBOX_ALLOW: &str = "Allow";
-/// The sandbox helper is not beside the panpak of the store: there is nothing that "Allow" could install, so it is not offered. The words of this one and of `INCOMPLETE_COPY` were approved on 2026-12-26.
-pub const INCOMPLETE_COPY_START: &str = "{name} does not start: this copy of Panpak is incomplete, the file panpak-sandbox-helper is missing. Install Panpak again, then open {name}.";
+/// The sandbox helper is not beside the panpak of the store: there is nothing that "Allow" could install, so it is not offered. The words of this one and of `INCOMPLETE_COPY` were approved on 2026-12-27.
+pub const INCOMPLETE_COPY_START: &str = "{name} does not start: the installation of Panpak is incomplete. Install Panpak again, then open {name}.";
 pub const INCOMPLETE_COPY_WITHOUT: &str = "\"Start without protection\" is for this start only: the web pages of {name} then have Panpak's protection alone.";
 /// The same in one breath, for a notification and for `doctor`.
-pub const INCOMPLETE_COPY: &str = "This copy of Panpak is incomplete. Install Panpak again.";
+pub const INCOMPLETE_COPY: &str = "The installation of Panpak is incomplete. Install Panpak again.";
 pub const OWN_SANDBOX_STARTED_WITHOUT: &str =
     "{name} started without its web page protection, for this start only.";
 pub const OWN_SANDBOX_ON: &str = "Web page protection: on";
@@ -402,7 +402,7 @@ pub const ROLLBACK_LATER: &str = "{name} is open, so it cannot go back to versio
 pub const ROLLBACK_INSTEAD: &str = "The last version of {name} that worked is damaged or missing: going back to version {old} instead.";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
 // An update of an app that needs a newer panpak (`[format].min_panpak`, an unknown compression or critical field, `[runtime].min_runtime`): the notice, given
-// once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is `HOW_SOURCE` or `HOW_SYSTEM`.
+// once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is what `how_to_update` gives.
 pub const NEEDS_NEWER_TITLE: &str = "{name} {version} needs a newer Panpak";
 pub const NEEDS_NEWER_BODY: &str =
     "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}.";
@@ -472,9 +472,14 @@ pub const VIEW_APPARMOR_OTHER: &str = "to get it, AppArmor needs a profile that 
 // The profile is in /etc/apparmor.d and also in /etc/apparmor.d/disable (`aa-disable`): the administrator turned it off.
 pub const VIEW_APPARMOR_OFF: &str =
     "the bubblewrap profile of this system is turned off: ask whoever manages this computer";
-pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
+pub const DOCTOR_STORE_COPY_NEWER: &str = "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
+pub const HOW_PAGE: &str = "follow the instructions at panpak.org/update";
+/// The same three on a line of their own, for a front end that this panpak is too old for (`how_to_update_line`).
+pub const HOW_SOURCE_LINE: &str = "In its source folder, run git pull and then ./build.sh";
+pub const HOW_SYSTEM_LINE: &str = "Install the updates of your system.";
+pub const HOW_PAGE_LINE: &str = "Follow the instructions at panpak.org/update";
 // What a front end shows about the apps (docs/JSON.md).
 pub const FRONT_PROTECTED: &str = "Full protection on this computer.";
 pub const FRONT_PROTECTED_TEXT: &str = "All of Panpak's protections are active.";
@@ -554,11 +559,22 @@ pub const UPDATE_ALL_NO_FORCE_HOST: &str = "update --all does not install versio
 pub const UPDATE_ALL_NO_DESPITE: &str = "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>";
 
 /// How this panpak is updated, fixed when it is built: `PANPAK_UPDATED_BY=system` (for a package of a distribution) says "with your system's software
-/// updates"; without it, the way of a build from the sources.
+/// updates", `PANPAK_UPDATED_BY=source` (set by `build.sh` when it installs) the way of a build from the sources. Any other build, a release among them, does not
+/// know: the page of the site says it.
 pub fn how_to_update() -> &'static str {
+    how(HOW_SYSTEM, HOW_SOURCE, HOW_PAGE)
+}
+
+/// The same as a line of its own.
+pub fn how_to_update_line() -> &'static str {
+    how(HOW_SYSTEM_LINE, HOW_SOURCE_LINE, HOW_PAGE_LINE)
+}
+
+fn how(system: &'static str, source: &'static str, page: &'static str) -> &'static str {
     match option_env!("PANPAK_UPDATED_BY") {
-        Some("system") => HOW_SYSTEM,
-        _ => HOW_SOURCE,
+        Some("system") => system,
+        Some("source") => source,
+        _ => page,
     }
 }
 
@@ -655,7 +671,7 @@ pub const DOCTOR_OWNER_DISK: &str = "check that there is free disk space and tha
 
 /// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
 /// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
-pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
+pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The folder of your session (XDG_RUNTIME_DIR) is in a place that apps can change, so Panpak cannot protect them. panpak doctor says how to move it.";
 pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
 /// The sockets that a start makes in the folder of the app in the runtime folder do not fit in the 107 bytes of a socket path (PANPAK-E3004). The
 /// first line is what the notification shows (at most 200 characters with the code, in every language); the second says how.
@@ -664,8 +680,7 @@ pub const SOCKET_PATHS_HOW: &str = "It is {path}. Set it to a shorter folder tha
 
 // The icon that a package got, said when it is made.
 pub const ICON_INSTEAD: &str = "The icon of {name} cannot be used: {why}. In its place: {icon}.";
-pub const ICON_NEEDS: &str =
-    "preparing it needs the package {package}. Install it and convert again";
+pub const ICON_NEEDS: &str = "preparing it needs the package {package}. Install it and try again";
 pub const ICON_UNREADABLE: &str = "its file cannot be read";
 pub const ICON_IS_PNG: &str = "the PNG icon of the app";
 pub const ICON_IS_INITIAL: &str = "an icon with its initial";
@@ -1033,6 +1048,10 @@ pub const ALL: &[&str] = &[
     VIEW_APPARMOR_OFF,
     HOW_SOURCE,
     HOW_SYSTEM,
+    HOW_PAGE,
+    HOW_SOURCE_LINE,
+    HOW_SYSTEM_LINE,
+    HOW_PAGE_LINE,
     UPDATE_ALL_START,
     UPDATE_ALL_UPDATED,
     UPDATE_ALL_READY,

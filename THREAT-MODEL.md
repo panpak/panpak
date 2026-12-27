@@ -503,7 +503,11 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
 
 - **A front end cannot answer for the person.** With `--json` every option that answers a question (`--yes`, `--trust-first-key`) is refused, and so is any option that is not in a closed list.
 - **What comes from a package is cleaned.** Names, versions and files have no control character, none that hides text or changes its direction, and a limit on their length; what an app can do is not cut
-  at that length. The icon passes the check of `panpak-icon` and leaves as bytes, never as a path. The front end decodes its pixels.
+  at that length. The icon leaves as bytes, never as a path, and is one of two: the PNG of the app, after the check of `panpak-icon`, or the initial that Panpak draws itself (an SVG of a fixed table of shapes; one that is
+  read from a file or from a package never leaves).
+- **The window of the Panpak app (`gui/`) shows every text as plain text.** Only its own words are markup: a name in bold, and links whose address it writes itself. It reads at most 16 MiB of an answer, for 15 seconds, and a PNG only when the
+  bytes begin as one. **Until it has a package of its own it runs outside the sandbox**, finds `panpak` by the variable `PANPAK_BIN` or in the `PATH`, and decodes the PNG of a package with the library of GTK, with the rights of the person: as the menu does with the same file
+  (section 2.1, the row on icons).
 - **`panpak start --json` runs the installed version with the runtime of the store**, not the file in `~/.local/bin`, and passes no open file of the front end to it.
 - **Not covered:** a program that runs outside the sandbox can run `panpak` with any option, as the person can.
 

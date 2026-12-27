@@ -1,14 +1,7 @@
 {
   "data": {
     "app": {
-      "bytes": {
-        "cache": null,
-        "data": null,
-        "package": 4096,
-        "tree": 4096
-      },
       "converted": false,
-      "icon": false,
       "id": "org.example.contract",
       "lines": [],
       "menu_hidden": false,

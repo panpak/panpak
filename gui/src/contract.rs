@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The JSON contract of `panpak` (docs/JSON.md), read by the window. Fields that the window does not use are not here: a reader ignores what it does not know.
+use serde::Deserialize;
+use std::{
+    io::{ErrorKind, Read},
+    os::unix::process::ExitStatusExt,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{mpsc, Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const CONTRACT: u32 = 1;
+
+/// How long `panpak` may take for a page: a list on a slow disk after the computer was started takes a few seconds.
+pub const PATIENCE: Duration = Duration::from_secs(15);
+
+/// The most that is read of what `panpak` writes: a list of a thousand apps is about 2 MiB.
+const MOST: usize = 16 << 20;
+
+/// The most that the details keep of what `panpak` wrote for people.
+const DETAILS: usize = 4000;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Keyed {
+    pub key: String,
+    pub text: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Protection {
+    pub key: String,
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Waiting {
+    pub text: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Updates {
+    pub host: Option<String>,
+    pub text: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct State {
+    pub text: String,
+    /// The line below, in smaller words; empty when there is nothing more to say.
+    pub note: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    pub version_text: String,
+    pub status: String,
+    pub problems: Vec<String>,
+    pub lines: Vec<Keyed>,
+    pub updates: Updates,
+    pub waiting: Vec<Waiting>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct List {
+    pub summary: String,
+    pub protection: Protection,
+    pub apps: Vec<App>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Row {
+    pub level: Keyed,
+    pub icon: String,
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+    pub more: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Permissions {
+    pub protection: State,
+    pub can: Vec<Row>,
+}
+
+impl Row {
+    /// A level that this window does not know asks for attention.
+    pub fn attention(&self) -> bool {
+        self.level.key != "normal"
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Inspected {
+    pub app: Option<App>,
+    pub permissions: Permissions,
+}
+
+#[derive(Deserialize)]
+pub struct Icon {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub data: String,
+}
+
+#[derive(Deserialize)]
+struct Spoken {
+    min: u32,
+    max: u32,
+}
+
+#[derive(Deserialize)]
+struct Version {
+    json: Spoken,
+    #[serde(default)]
+    how_to_update: String,
+}
+
+#[derive(Deserialize)]
+struct Envelope<T> {
+    panpak_json: u32,
+    data: Option<T>,
+    error: Option<Problem>,
+}
+
+#[derive(Deserialize)]
+struct Problem {
+    text: String,
+    #[serde(default)]
+    technical: String,
+}
+
+/// Why there is nothing to show. `details` is for "Copy the details".
+#[derive(Debug, Clone, PartialEq)]
+pub enum Trouble {
+    /// There is no `panpak` that can be started.
+    Missing { details: String },
+    /// It does not speak this version of the contract. `how` is the line that says how it is updated, empty when it does not know.
+    Old { how: String, details: String },
+    /// It took too long, it ended before it could answer, or what it wrote is no answer.
+    Silent { details: String },
+    /// It answered with an error, in the words for the person.
+    Said { text: String, details: String },
+}
+
+/// What `panpak` wrote, read as the document of `T`. `how`: how this `panpak` is updated.
+fn read<T: for<'a> Deserialize<'a>>(out: &[u8], how: &str) -> Result<T, Trouble> {
+    let old = |details: String| Trouble::Old {
+        how: how.to_string(),
+        details,
+    };
+    let doc: Envelope<T> = match serde_json::from_slice(out) {
+        Ok(d) => d,
+        // A document, of another form.
+        Err(e) if e.is_data() => return Err(old(e.to_string())),
+        Err(e) => {
+            return Err(Trouble::Silent {
+                details: format!("no document: {e}"),
+            })
+        }
+    };
+    match (doc.data, doc.error) {
+        _ if doc.panpak_json != CONTRACT => {
+            Err(old(format!("version {} of the contract", doc.panpak_json)))
+        }
+        (Some(d), None) => Ok(d),
+        (_, Some(e)) => Err(Trouble::Said {
+            text: e.text,
+            details: e.technical,
+        }),
+        (None, None) => Err(old("an empty document".into())),
+    }
+}
+
+/// What `panpak` wrote for people, fit to be pasted in a report: no character that is not seen or that changes how the others are, and the home as `~`: the
+/// rules of `own_text` in panpak/src/json.rs.
+fn shown(text: &str, home: &str) -> String {
+    let hidden = |c: char| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let clean: String = text.chars().filter(|c| !hidden(*c)).collect();
+    if home.len() < 2 {
+        return clean;
+    }
+    let mut parts = clean.split(home);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        // Only as a whole name: `/home/ann` is not the start of `/home/anna`.
+        let longer = p.starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
+        out.push_str(if longer { home } else { "~" });
+        out.push_str(p);
+    }
+    out
+}
+
+/// What was read of a stream so far. The channel closes at its end.
+struct Stream {
+    read: Arc<Mutex<Vec<u8>>>,
+    end: mpsc::Receiver<()>,
+}
+
+impl Stream {
+    /// Reads to the end, or to the limit, in a thread of its own: a full pipe would stop the program, and one that is held open would stop the window.
+    fn of(stream: Option<impl Read + Send + 'static>) -> Stream {
+        let (open, end) = mpsc::channel();
+        let read = Arc::new(Mutex::new(Vec::new()));
+        let into = read.clone();
+        std::thread::spawn(move || {
+            let _open: mpsc::Sender<()> = open;
+            let mut part = [0; 1 << 16];
+            let Some(mut s) = stream else { return };
+            while let Ok(n @ 1..) = s.read(&mut part) {
+                let mut all = into.lock().unwrap();
+                all.extend_from_slice(&part[..n]);
+                if all.len() >= MOST {
+                    break;
+                }
+            }
+        });
+        Stream { read, end }
+    }
+
+    /// Whether the stream came to its end in this time.
+    fn ends_in(&self, time: Duration) -> bool {
+        self.end.recv_timeout(time) == Err(mpsc::RecvTimeoutError::Disconnected)
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut self.read.lock().unwrap())
+    }
+}
+
+/// The `panpak` that the window asks.
+#[derive(Clone)]
+pub struct Panpak {
+    pub program: PathBuf,
+    pub patience: Duration,
+}
+
+impl Panpak {
+    /// `PANPAK_BIN`, for the tests and until the window has a package; else the one of the `PATH`.
+    pub fn of_this_computer() -> Panpak {
+        Panpak {
+            program: std::env::var_os("PANPAK_BIN").map_or("panpak".into(), PathBuf::from),
+            patience: PATIENCE,
+        }
+    }
+
+    fn end(&self) -> Instant {
+        Instant::now() + self.patience
+    }
+
+    /// Runs `panpak` with these arguments, each apart, never through a shell, and gives what it wrote on standard output. After `end` it is stopped. It waits, so
+    /// it is never called from the thread of the window.
+    fn run(&self, args: &[&str], end: Instant) -> Result<Vec<u8>, Trouble> {
+        let mut child = Command::new(&self.program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                let details = format!("{}: {e}", self.program.display());
+                match e.kind() {
+                    ErrorKind::NotFound | ErrorKind::PermissionDenied => {
+                        Trouble::Missing { details }
+                    }
+                    // Too many open files, no memory: the program may well be there.
+                    _ => Trouble::Silent { details },
+                }
+            })?;
+        let left = || end.saturating_duration_since(Instant::now());
+        let (out, err) = (
+            Stream::of(child.stdout.take()),
+            Stream::of(child.stderr.take()),
+        );
+        let answered = out.ends_in(left());
+        let ended = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if answered && !left().is_zero() => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => break None,
+            }
+        };
+        if ended.is_none() {
+            let _ = child.kill();
+            // One that the kernel cannot end yet must not hold the window.
+            std::thread::spawn(move || child.wait());
+        }
+        let out = out.take();
+        let how = match ended {
+            Some(s) if answered && s.signal().is_none() && out.len() < MOST => return Ok(out),
+            Some(s) => s.to_string(),
+            None => format!("no answer in {} s", self.patience.as_secs_f32()),
+        };
+        err.ends_in(Duration::from_millis(200));
+        let home = std::env::var("HOME").unwrap_or_default();
+        let said = shown(&String::from_utf8_lossy(&err.take()), &home);
+        let from = said.char_indices().rev().nth(DETAILS).map_or(0, |c| c.0);
+        Err(Trouble::Silent {
+            details: format!("panpak {}: {how}\n{}", args.join(" "), &said[from..])
+                .trim_end()
+                .to_string(),
+        })
+    }
+
+    fn ask<T: for<'a> Deserialize<'a>>(
+        &self,
+        command: &str,
+        args: &[&str],
+        how: &str,
+        end: Instant,
+    ) -> Result<T, Trouble> {
+        read(
+            &self.run(&[&[command, "--json=1"], args].concat(), end)?,
+            how,
+        )
+    }
+
+    /// Whether this `panpak` speaks the contract of the window, and how it is updated. The form of this one document never changes, so the number in front is
+    /// not looked at.
+    fn speaks(&self, end: Instant) -> Result<String, Trouble> {
+        let out = self.run(&["version", "--json"], end)?;
+        let v = serde_json::from_slice::<Envelope<Version>>(&out)
+            .ok()
+            .and_then(|e| e.data);
+        match v {
+            Some(v) if (v.json.min..=v.json.max).contains(&CONTRACT) => Ok(v.how_to_update),
+            Some(v) => Err(Trouble::Old {
+                how: v.how_to_update,
+                details: format!("versions {} to {} of the contract", v.json.min, v.json.max),
+            }),
+            // From before the contract.
+            None => Err(Trouble::Old {
+                how: String::new(),
+                details: "panpak version --json: no document".into(),
+            }),
+        }
+    }
+
+    /// Everything the first page shows.
+    pub fn list(&self) -> Result<List, Trouble> {
+        let end = self.end();
+        let how = self.speaks(end)?;
+        self.ask("list", &[], &how, end)
+    }
+
+    pub fn inspect(&self, id: &str) -> Result<Inspected, Trouble> {
+        self.ask("inspect", &[id], "", self.end())
+    }
+
+    pub fn icon(&self, id: &str) -> Option<Icon> {
+        self.ask("icon", &[id], "", self.end()).ok()
+    }
+}
+
+/// The folder of the examples of the contract, for the tests.
+#[cfg(test)]
+pub fn examples() -> PathBuf {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../conformance/json").into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn example(name: &str) -> Vec<u8> {
+        std::fs::read(examples().join(format!("{name}.json"))).unwrap()
+    }
+
+    #[test]
+    fn the_examples_of_the_contract_are_read() {
+        let l: List = read(&example("list-it"), "").unwrap();
+        assert_eq!(l.apps.len(), 1);
+        assert_eq!(l.apps[0].version_text, "Versione 1.0");
+        let i: Inspected = read(&example("inspect-app"), "").unwrap();
+        assert!(i.app.is_some() && !i.permissions.can.is_empty());
+        let i: Inspected = read(&example("inspect-file"), "").unwrap();
+        assert!(i.app.is_none());
+        let i: Icon = read(&example("icon"), "").unwrap();
+        assert_eq!(i.kind, "image/svg+xml");
+    }
+
+    /// The example is of a package that asks for a lot (panpak/tests/json.rs): what asks for attention has a name, and a long explanation has the words of its link.
+    #[test]
+    fn a_permission_has_all_its_words() {
+        let i: Inspected = read(&example("inspect-permissions"), "").unwrap();
+        assert!(i.permissions.can.len() > 12);
+        for r in &i.permissions.can {
+            assert!(!r.text.is_empty() && !r.icon.is_empty());
+            assert_eq!(r.attention(), !r.title.is_empty(), "{}", r.text);
+            assert!(!r.attention() || r.detail.is_empty() == r.more.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_answer_that_is_no_list_is_told_for_what_it_is() {
+        let list = |out: &[u8]| read::<List>(out, "This way.").unwrap_err();
+        assert!(matches!(
+            list(&example("error-not-installed")),
+            Trouble::Said { text, details } if text.contains("not installed") && details.starts_with("PANPAK-E2004")
+        ));
+        // Another version, a list of another form: it is the panpak that has to be updated, and it said how.
+        for old in [&example("error-version")[..], &example("version")] {
+            assert!(matches!(list(old), Trouble::Old { how, .. } if how == "This way."));
+        }
+        for none in [&b"panpak 0.0"[..], b"", b"{\"panpak_json\": 1, "] {
+            assert!(matches!(list(none), Trouble::Silent { .. }));
+        }
+    }
+
+    #[test]
+    fn what_is_copied_can_be_shown() {
+        assert_eq!(
+            shown(
+                "a\u{1b}[1m\u{202e}b\u{61c}\n/home/ann/x /home/anna /home/ann",
+                "/home/ann"
+            ),
+            "a[1mb\n~/x /home/anna ~"
+        );
+    }
+
+    fn script(name: &str, text: &str) -> Panpak {
+        let p = std::env::temp_dir().join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Panpak {
+            program: p,
+            patience: Duration::from_secs(1),
+        }
+    }
+
+    #[test]
+    fn each_trouble_is_told_apart_in_time() {
+        let silent = |p: Panpak, what: &str| {
+            let start = Instant::now();
+            let t = p.list().unwrap_err();
+            assert!(start.elapsed() < Duration::from_secs(3), "{what}");
+            assert!(
+                matches!(&t, Trouble::Silent { details } if details.contains(what)),
+                "{t:?}"
+            );
+        };
+        let none = Panpak {
+            program: "/nowhere/panpak".into(),
+            patience: PATIENCE,
+        };
+        assert!(
+            matches!(none.list(), Err(Trouble::Missing { details }) if details.contains("/nowhere/panpak"))
+        );
+        // It holds its output open and writes no more, itself or through a program that it started.
+        silent(
+            script("slow", "echo working >&2; sleep 5 & exec sleep 5"),
+            "no answer in 1 s\nworking",
+        );
+        // It closes its output and does not end.
+        silent(
+            script("closed", "exec >&-; exec sleep 5"),
+            "no answer in 1 s",
+        );
+        silent(
+            script(
+                "killed",
+                "printf \"$HOME went \\033[1m\\342\\200\\256wrong\" >&2; kill -9 $$",
+            ),
+            "\n~ went [1mwrong",
+        );
+        // It writes without end: it is stopped at the limit.
+        silent(
+            script("much", "exec cat /dev/zero"),
+            "panpak version --json: ",
+        );
+        let version = String::from_utf8(example("version")).unwrap();
+        silent(
+            script(
+                "broken",
+                &format!("[ $1 = list ] && exit 101\ncat <<'E'\n{version}\nE"),
+            ),
+            "no document",
+        );
+        // From before the contract: no document.
+        let p = script("before", "echo 'unknown option' >&2; exit 1");
+        assert!(matches!(p.list(), Err(Trouble::Old { how, .. }) if how.is_empty()));
+        // Of a later one: the document of `version` is read whatever the number in front.
+        let p = script(
+            "later",
+            r#"echo '{"panpak_json":9,"panpak":"9","lang":"en","data":{"json":{"min":8,"max":9},"features":[],"how_to_update":"This way."}}'"#,
+        );
+        assert!(matches!(p.list(), Err(Trouble::Old { how, .. }) if how == "This way."));
+    }
+}

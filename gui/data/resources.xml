@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<gresources>
+  <gresource prefix="/org/panpak/Panpak">
+    <file>style.css</file>
+    <file alias="icons/scalable/apps/org.panpak.Panpak.svg">org.panpak.Panpak.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-globe-symbolic.svg">org.panpak.Panpak-globe-symbolic.svg</file>
+  </gresource>
+</gresources>

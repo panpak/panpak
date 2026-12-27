@@ -25,9 +25,9 @@ programs of the person, their command lines, and the right to end them), `host_f
 `"rw"` reserved) and `ssh_agent` (the SSH agent, not the keys). All five fields are critical: a Reader that does not know them refuses the
 package with "update panpak".
 
-**A fourth level, Not isolated (`[!!!]`), above High risk.** `host = "always"` is at this level, and so is the bus of the whole desktop in
-`sockets_allow`, which can start programs outside the view. On a system where apps start, the first line of the summary then begins with
-"No isolation", and no sentence says what the app cannot do. `home`,
+**A fourth level, Very high risk (`[!!!]`), above High risk.** `host = "always"` is at this level, and so is the bus of the whole desktop in
+`sockets_allow`, which can start programs outside the view. On a system where apps start, the first line of the summary then says
+"Protection: Limited", and no sentence says what the app cannot do. `home`,
 `processes` and `ssh_agent` are High risk; `host_files` is Attention.
 
 **The order of the work:** the format first, then the runtime in small steps (the wide view and `home`, a build image with an older glibc
@@ -38,7 +38,7 @@ not, with less access, never with more.
 ## Alternatives that were not chosen
 
 - Booleans instead of strings for `host`: an older Reader could not tell a newer value from an error of the author.
-- The bus of the whole desktop at High risk, as before: through it an app can start programs outside its view, which is what Not isolated means.
+- The bus of the whole desktop at High risk, as before: through it an app can start programs outside its view, which is what Very high risk means.
 - `/var` in `host_files`: it holds the caches and logs of other programs; left out of this phase.
 - A question with Yes as the default answer: the person must choose the wider access, not accept it by pressing Enter.
 
@@ -48,7 +48,7 @@ not, with less access, never with more.
   longer protects the person from it, and the trust is in the signed key and its domain.
 - Only packages built for a start outside the view can start there; a converted package or one built on another image stays in the view.
 - Outside the view the app sees the translations of the system only.
-- `inspect --json` has a new value of `isolation`, `none`, and a new level, `not-isolated`.
+- `inspect --json` has a new value of `isolation`, `none`, and a new level, `very-high` ("Very high risk").
 
 ## Sources
 

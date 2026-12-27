@@ -452,9 +452,8 @@ fn without_what_draws_the_next_icon_is_used_and_the_package_is_named() {
         let (o, pkg) = l.convert(&appimage(nodes), &[]);
         let t = text(&o);
         assert!(o.status.success(), "{t}");
-        let said = format!(
-            "needs the package python3. Install it and convert again. In its place: {icon}."
-        );
+        let said =
+            format!("needs the package python3. Install it and try again. In its place: {icon}.");
         assert!(t.contains(&said), "{t}");
         assert_eq!(l.manifest(&pkg).contains("/48.png"), png, "{t}");
     }

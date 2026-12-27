@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# The fixed texts of the window of the Panpak app (gui/src/main.rs). One line for each text: gui/src/texts.rs reads no other form.
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Your apps"
+msgstr "Le tue app"
+
+msgid "Main menu"
+msgstr "Menu principale"
+
+msgid "About Panpak"
+msgstr "Informazioni su Panpak"
+
+msgid "Updates"
+msgstr "Aggiornamenti"
+
+msgid "Updates from"
+msgstr "Aggiornamenti da"
+
+msgid "Protection"
+msgstr "Protezione"
+
+msgid "What it can do"
+msgstr "Cosa può fare"
+
+msgid "Waiting for your answer"
+msgstr "Serve una tua risposta"
+
+msgid "No apps yet"
+msgstr "Non c'è ancora nessuna app"
+
+msgid "Panpak needs to be updated"
+msgstr "Panpak deve essere aggiornato"
+
+msgid "Follow the instructions at panpak.org/update"
+msgstr "Segui le istruzioni su panpak.org/update"
+
+msgid "The installation of Panpak is incomplete"
+msgstr "L'installazione di Panpak è incompleta"
+
+msgid "Install Panpak again: the instructions are at panpak.org/update"
+msgstr "Reinstalla Panpak: le istruzioni sono su panpak.org/update"
+
+msgid "Panpak is not responding"
+msgstr "Panpak non risponde"
+
+msgid "Your apps have not changed. Wait a moment, then press Try again."
+msgstr "Le tue app non sono cambiate. Aspetta un momento, poi premi Riprova."
+
+msgid "Try again"
+msgstr "Riprova"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Copy the details"
+msgstr "Copia i dettagli"

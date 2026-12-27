@@ -85,14 +85,6 @@ pub struct Updates {
     pub ready: Option<String>,
 }
 
-#[derive(Serialize, Debug)]
-pub struct Bytes {
-    pub package: u64,
-    pub tree: u64,
-    pub data: Option<u64>,
-    pub cache: Option<u64>,
-}
-
 /// An installed app.
 #[derive(Serialize, Debug)]
 pub struct App {
@@ -100,8 +92,6 @@ pub struct App {
     pub name: String,
     pub version: String,
     pub version_text: String,
-    /// Whether `icon` has a picture for it; else the front end shows a generic one.
-    pub icon: bool,
     /// Whether the app has a window (the others are programs of the terminal).
     pub window: bool,
     /// `ok`, `incomplete`, `data-only`.
@@ -114,9 +104,6 @@ pub struct App {
     /// Whether the app may start the programs that it wrote: `off` or `on` (the choice of the person, for a converted app), `package` (it asks for it).
     pub own_programs: Option<&'static str>,
     pub waiting: Vec<Waiting>,
-    /// What it takes on the disk: only for one app, because counting reads every folder.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bytes: Option<Bytes>,
     /// When the daily check last came to the end of the files of the app (seconds since 1970).
     pub verified: Option<u64>,
     pub menu_hidden: bool,
@@ -263,6 +250,16 @@ fn waiting(
     out
 }
 
+/// The name of an app for the person. One of which nothing is left to see is no name: then it is the id.
+fn shown_name(name: Option<&str>, id: &str) -> String {
+    let name = third_party(name.unwrap_or_default());
+    if name.trim().is_empty() {
+        id.to_string()
+    } else {
+        name
+    }
+}
+
 /// The document of an installed app; `None` when no version of it is installed (only its data are there, or its folder is damaged).
 fn app(f: &remove::Facts, checks_on: bool) -> App {
     let store = store_dir().unwrap_or_default();
@@ -273,7 +270,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         .and_then(|c| panpak_core::record::open_verified(c).ok());
     let man = opened.as_ref().map(|o| &o.manifest);
     let bg = panpak_core::bgstate::read(&appdir);
-    let name = third_party(f.name.as_deref().unwrap_or(&f.id));
+    let name = shown_name(f.name.as_deref(), &f.id);
     // A version that `convert` made from the time says nothing to the person, and is never shown.
     let unknown = man.is_some_and(panpak_core::version_is_made);
     let version = if unknown {
@@ -385,7 +382,6 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         name,
         version,
         version_text,
-        icon: fs::metadata(dsk::icon_link(&store, &f.id)).is_ok_and(|m| m.is_file()),
         window: man.is_some_and(panpak_core::release::is_graphical),
         status: f.status(),
         problems: f.problems.iter().map(|p| own_text(p)).collect(),
@@ -393,12 +389,6 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         updates: up,
         previous: back,
         own_programs,
-        bytes: f.sized.then_some(Bytes {
-            package: f.package_bytes,
-            tree: f.tree_bytes,
-            data: f.data_bytes,
-            cache: f.cache_bytes,
-        }),
         verified: f.last_round,
         menu_hidden: f.menu_hidden,
         converted,
@@ -506,32 +496,41 @@ pub fn one(id: &str) -> Result<Option<App>> {
     Ok(remove::facts_of(id)?.map(|f| app(&f, checks_on)))
 }
 
-/// `panpak icon --json <id>`: the picture of an app, with the check that every icon passes before it reaches a program of the desktop (`panpak_icon::check`). The
-/// bytes and not a path: a front end that is isolated does not see the store.
+/// `panpak icon --json <id>`: the picture that the menu shows for an app. Its PNG, with the check that every icon passes before it reaches a program of the desktop
+/// (`panpak_icon::check`); without one that passes, the icon with its initial, made here (`panpak_core::initial`): an SVG is never read from a file or from a package.
+/// The bytes and not a path: a front end that is isolated does not see the store.
 pub fn icon(id: &str) -> Result<()> {
     use std::io::Read;
     #[derive(Serialize)]
     struct Icon {
-        side: u32,
-        png: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        data: String,
     }
     panpak_core::validate_app_id(id)?;
-    let mut data = Vec::new();
-    File::open(dsk::icon_link(&store_dir()?, id))
-        .and_then(|f| {
-            f.take(panpak_icon::MAX_FILE as u64 + 1)
-                .read_to_end(&mut data)
-        })
-        .map_err(|_| coded(ErrorCode::E2004, format!("{id} has no icon")))?;
-    let icon = panpak_icon::check(&data).map_err(|why| {
-        coded(
-            ErrorCode::E0000,
-            format!("the icon of {id} is not used: {why}"),
-        )
-    })?;
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(id);
+    ensure_code!(appdir.is_dir(), ErrorCode::E2004, "{id} is not installed");
+    let mut png = Vec::new();
+    let read = File::open(dsk::icon_link(&store, id)).and_then(|f| {
+        f.take(panpak_icon::MAX_FILE as u64 + 1)
+            .read_to_end(&mut png)
+    });
+    if read.is_ok() && panpak_icon::check(&png).is_ok() {
+        return json::print(Icon {
+            kind: "image/png",
+            data: base64(&png),
+        });
+    }
+    // An app that is not whole has a picture too: without a record that can be read, the initial of its id.
+    let name = panpak_core::durable::resolve_link(&appdir.join("current"))
+        .ok()
+        .and_then(|c| panpak_core::record::open_verified(&c).ok())
+        .map(|o| o.manifest.app.name)
+        .unwrap_or_default();
     json::print(Icon {
-        side: icon.side,
-        png: base64(&data),
+        kind: "image/svg+xml",
+        data: base64(panpak_core::initial::svg(&name, id).as_bytes()),
     })
 }
 
@@ -597,6 +596,20 @@ pub fn start(id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_always_has_a_name() {
+        let shown = |n| shown_name(n, "org.x.app");
+        assert_eq!(shown(Some("Krita\u{202e}")), "Krita");
+        for none in [
+            None,
+            Some(""),
+            Some("\u{200b}\u{2060}"),
+            Some(" \u{200b}\t"),
+        ] {
+            assert_eq!(shown(none), "org.x.app");
+        }
+    }
 
     #[test]
     fn base64_of_the_standard() {

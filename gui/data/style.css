@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* Colours come from the theme (light, dark, accent of the person); the bands and the warnings have their own, with a contrast of at least 4.5:1. */
+.band { border-radius: 12px; padding: 12px 16px; }
+.band.full { background: alpha(@success_color, .12); border: 1px solid alpha(@success_color, .25); }
+.band.full image { color: @success_color; }
+.band.less { background: alpha(@warning_color, .14); border: 1px solid alpha(@warning_color, .3); }
+.band.less image { color: @warning_color; }
+.app-row { padding: 12px 16px; }
+.app-name { font-weight: bold; }
+.app-title { font-size: 1.8em; font-weight: 800; }
+row.flat { padding: 0; }
+.permission { padding: 12px 16px; }
+.permission.attention { background: #fff7e8; color: #4a3a1e; }
+.permission.attention image { color: #8f4e00; }
+.dark .permission.attention { background: #3d3420; color: #f6e7c8; }
+.dark .permission.attention image { color: #f5c04e; }
+.permission.attention a { color: #0b5cd5; }
+.dark .permission.attention a { color: #9cc4ff; }
+.secondary, .state, .fact-name { font-size: .95em; }
+.secondary, .fact-name { color: #5a5d66; }
+.dark .secondary, .dark .fact-name { color: #c0c3cb; }
+.success.state { color: #1e6b3b; font-weight: 500; }
+.dark .success.state { color: #8fe0a9; }
+.warning.state { color: #8a4b00; font-weight: 500; }
+.dark .warning.state { color: #f5c04e; }
+.long { margin-top: 6px; font-size: .95em; }
+toolbarview > .top-bar { background: mix(@window_bg_color, @window_fg_color, .05); }
+.facts { padding: 6px 0; }
+.facts > row { border-bottom: none; min-height: 0; }
+.key-row { padding: 6px 16px; }
+/* The space above a title is the one of its section: the page adds 10 px on both sides. */
+.section { margin-top: 14px; }

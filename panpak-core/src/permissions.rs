@@ -24,7 +24,7 @@ impl Level {
             Level::Normal => "normal",
             Level::Attention => "attention",
             Level::High => "high",
-            Level::NotIsolated => "not-isolated",
+            Level::NotIsolated => "very-high",
         }
     }
     /// The name in the language of the catalog.
@@ -82,7 +82,7 @@ const fn row(
 /// The table. Rows that make a promise the sandbox does not keep yet are not here.
 pub static ROWS: &[Row] = &[
     row("outside", Level::NotIsolated, "security-low-symbolic", "\u{26a0}",
-        "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start.",
+        "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet.",
         ""),
     row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish."),
@@ -1864,17 +1864,17 @@ mod tests {
             its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
             [("outside", Level::NotIsolated), ("x11", Level::High)]
         );
-        // The sentence approved by the maintainer on 2026-12-15 (T-1).
-        assert_eq!(its[0].text, "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start.");
+        // The sentence approved by the maintainer on 2026-12-27.
+        assert_eq!(its[0].text, "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet.");
         assert_eq!(
             (
                 Level::NotIsolated.key(),
                 Level::NotIsolated.mark(),
                 &*Level::NotIsolated.word(None)
             ),
-            ("not-isolated", "[!!!]", "Very high risk")
+            ("very-high", "[!!!]", "Very high risk")
         );
-        // At the first start the person may give it the whole computer: no sentence about what it cannot do holds.
+        // The person will be able to give it the whole computer: no sentence about what it cannot do holds.
         assert!(cannot(None, &m, ALL).is_empty());
         // "never" is the same as no key.
         assert!(items_in(None, &man("[permissions]\nhost=\"never\"\n")).is_empty());

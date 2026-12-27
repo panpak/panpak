@@ -273,6 +273,8 @@ pub fn own_text(s: &str) -> String {
 struct Version {
     json: Supported,
     features: &'static [&'static str],
+    /// How this panpak is updated: what a front end shows when it needs a newer one.
+    how_to_update: std::borrow::Cow<'static, str>,
 }
 
 /// `panpak version --json`: the first thing a front end asks. Its form never changes, in any version of the contract: it is the one document that two programs of
@@ -281,6 +283,7 @@ pub fn cmd_version() -> Result<()> {
     print(Version {
         json: SUPPORTED,
         features: COMMANDS,
+        how_to_update: panpak_core::i18n::tr(panpak_core::messages::how_to_update_line()),
     })
 }
 

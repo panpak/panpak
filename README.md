@@ -192,7 +192,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 <!-- permissions:start -->
 | Level | What the app may do | What it means |
 |---|---|---|
-| \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start. |  |
+| \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet. |  |
 | \[!!!\] Very high risk | **Desktop services.** It can talk to every service of your session. | It can talk to every service of your session, also to start programs and to read what other apps publish. |
 | \[!!\] High risk | **Old-style windows (X11).** It can see and control other apps of this kind, and read what you copy at any time. | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
 | \[!!\] High risk | **Session sound and video.** It can see and record every sound and video stream, cameras and shared screens included, without asking. | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
@@ -378,8 +378,9 @@ export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
 At its end `build.sh` updates the panpak and the runtime installed for you, when there are some and the build is newer. `./build.sh --no-install`
 builds and leaves them as they are (a build to try something, or for tests).
 
-When an update of an app needs a newer Panpak, Panpak says how to update itself: by default "in its source folder, run git pull and then ./build.sh". A
-distribution that packages Panpak builds it with `PANPAK_UPDATED_BY=system`, and the text becomes "with your system's software updates".
+When an update of an app needs a newer Panpak, Panpak says how to update itself: after `./build.sh` in a checkout of git, "in its source folder, run git pull and then ./build.sh". A
+distribution that packages Panpak builds it with `PANPAK_UPDATED_BY=system`, and the text becomes "with your system's software updates". Any other build (a release, the sources from an archive, or
+`--no-install`) says "follow the instructions at panpak.org/update".
 
 Build an app from its recipe (the folder that holds `panpak.toml`, the one above), install it, run it:
 

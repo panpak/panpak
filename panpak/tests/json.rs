@@ -243,6 +243,7 @@ fn the_documents_are_the_examples() {
     } else {
         skip::here("this computer has not every protection: the documents of an app differ");
     }
+    is_example("icon", l.doc("C", &["icon", "--json", ID]));
     is_example("verify", l.doc("C", &["verify", "--json", ID]));
     is_example("protected", l.doc("C", &["protected", "--json", ID]));
     is_example(
@@ -491,51 +492,77 @@ fn a_start_gives_the_app_nothing_of_the_front_end() {
     assert!(!text.contains("held-by-the-front-end"), "{text}");
 }
 
+/// The picture of `icon --json` is the one that the menu shows: the file that `Icon=` of the entry names.
 #[test]
-fn the_icon_is_checked_before_it_leaves() {
+fn the_icon_is_the_one_of_the_menu() {
     let l = Lab::new("icon");
-    let pkg = l.package("1.0", 1);
-    let o = l.cli(
-        "C",
-        &[
-            "install",
-            "--yes",
-            "--trust-first-key",
-            pkg.to_str().unwrap(),
-        ],
+    let few = "[desktop]\nwm_class = \"contract\"\n";
+    l.install(&l.package_asking("1.0", 1, few));
+    let entry = fs::read_dir(l.home.join(".local/share/applications"))
+        .unwrap()
+        .map(|e| fs::read_to_string(e.unwrap().path()).unwrap_or_default())
+        .find(|t| t.contains(ID))
+        .expect("a menu entry");
+    let menu = PathBuf::from(entry.lines().find_map(|e| e.strip_prefix("Icon=")).unwrap());
+    let icon = || {
+        let d = l.doc("C", &["icon", "--json", ID]);
+        assert_eq!(d["data"].as_object().unwrap().len(), 2, "{d}");
+        let s = |k: &str| d["data"][k].as_str().unwrap().to_string();
+        (s("type"), s("data"))
+    };
+    let initial = (
+        "image/svg+xml".to_string(),
+        base64(&fs::read(&menu).unwrap()),
     );
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let link = l
-        .home
-        .join(format!(".local/share/panpak/apps/{ID}/icon.png"));
-    let _ = fs::remove_file(&link);
-    assert_eq!(
-        l.doc("C", &["icon", "--json", ID])["error"]["code"],
-        "PANPAK-E2004"
-    );
-    // A file that starts as a picture and is far too large is refused for its size.
-    let mut large = b"\x89PNG\r\n\x1a\n".to_vec();
-    large.resize(3 << 20, 0);
-    fs::write(&link, &large).unwrap();
-    let d = l.doc("C", &["icon", "--json", ID]);
-    assert!(
-        d["error"]["text"].as_str().unwrap().contains("larger than"),
-        "{d}"
-    );
-    // Not a picture, a header that announces one of enormous size, and a file that is too large: an error each time, and no bytes.
+    assert_eq!(menu.extension().unwrap(), "svg");
+    assert_eq!(icon(), initial);
+    // An SVG on the disk is never what the front end gets.
+    fs::write(&menu, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+    assert_eq!(icon(), initial);
+    let link = menu.with_file_name("icon.png");
+    let png = include_bytes!("../../panpak-icon/tests/data/ok-48-rgba.png");
+    fs::write(&link, png).unwrap();
+    assert_eq!(icon(), ("image/png".to_string(), base64(png)));
+    // Not a picture, a header that announces one of enormous size, and a file that is too large: the initial each time.
     let mut huge = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     huge.extend([
         0x7f, 0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 8, 6, 0, 0, 0,
     ]);
     huge.extend([0; 4]);
-    for bad in [b"#!/bin/sh\n".to_vec(), huge, vec![0x89; 3 << 20]] {
+    let mut large = b"\x89PNG\r\n\x1a\n".to_vec();
+    large.resize(3 << 20, 0);
+    for bad in [b"#!/bin/sh\n".to_vec(), huge, large] {
         fs::write(&link, &bad).unwrap();
-        let d = l.doc("C", &["icon", "--json", ID]);
-        assert!(
-            d["error"]["code"].is_string() && d.get("data").is_none(),
-            "{d}"
-        );
+        assert_eq!(icon(), initial);
     }
+    // What the app takes on the disk is not counted: it could be more than a front end waits for.
+    assert!(l.doc("C", &["inspect", "--json", ID])["data"]["app"]
+        .get("bytes")
+        .is_none());
+    // An app that is not whole stays in the list, so it has a picture: the initial of its id, the C of "contract" as the one of its name.
+    fs::remove_file(menu.with_file_name("current")).unwrap();
+    assert_eq!(
+        l.doc("C", &["list", "--json"])["data"]["apps"][0]["status"],
+        "incomplete"
+    );
+    assert_eq!(icon(), initial);
+    assert_eq!(
+        l.doc("C", &["icon", "--json", "org.example.nothere"])["error"]["code"],
+        "PANPAK-E2004"
+    );
+}
+
+/// With `base64` of the system, not with the code under test.
+fn base64(data: &[u8]) -> String {
+    use std::io::Write;
+    let mut c = Command::new("base64")
+        .arg("-w0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(data).unwrap();
+    String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
 }
 
 #[test]

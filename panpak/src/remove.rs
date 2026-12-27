@@ -214,8 +214,6 @@ fn package_names(packages: &Option<Dir>) -> Vec<String> {
 
 /// Everything known about one app id.
 pub struct Facts {
-    /// The sizes were counted; else they are zero.
-    pub sized: bool,
     pub id: String,
     pub in_apps: bool,
     pub problems: Vec<String>,
@@ -337,10 +335,9 @@ impl Ctx {
         self.facts_sized(id, true)
     }
 
-    /// `sized`: also what everything takes on the disk, which reads every folder of the app.
+    /// `sized`: also what everything takes on the disk, which reads every folder of the app; else the sizes are zero.
     fn facts_sized(&self, id: &str, sized: bool) -> Facts {
         let mut f = Facts {
-            sized,
             id: id.to_string(),
             in_apps: false,
             problems: Vec::new(),
@@ -553,9 +550,9 @@ impl Ctx {
     }
 }
 
-/// What the store has of `id`; none when nothing of it is there.
+/// What the store has of `id`, without the sizes: an app with very many files would hold the answer. None when nothing of it is there.
 pub fn facts_of(id: &str) -> Result<Option<Facts>> {
-    let f = Ctx::open()?.facts(id);
+    let f = Ctx::open()?.facts_sized(id, false);
     Ok(f.found_anything().then_some(f))
 }
 

@@ -5,11 +5,11 @@
 Usage: python3 tests/whole_copy.py        (build the debug programs with the feature test-fake-programs first, tests/fake_programs.py)
 Everything happens in a scratch HOME, with a fake `zenity`.
 
-  1. the question before the start of an app with its own sandbox: from a copy that is not whole it says that the copy is incomplete and which file is missing, with "Cancel" and "Start
+  1. the question before the start of an app with its own sandbox: from a copy that is not whole it says that the installation of Panpak is incomplete, with "Cancel" and "Start
      without protection", never "Allow"; only the second button starts the app (status 3), a closed window and no window do not (4); from a whole copy "Allow" is there;
   2. the same Panpak installed again puts the missing program back, with the command of `build.sh` and with `install-runtime`, and does not write the rest again; a Panpak that does not have
      the program either changes nothing;
-  3. `doctor` says that the copy is incomplete, where the system restricts user namespaces, and nothing of the kind once it is whole.
+  3. `doctor` says it too, with the name of the missing file, where the system restricts user namespaces, and nothing of the kind once it is whole.
 """
 import os
 from pathlib import Path
@@ -79,7 +79,7 @@ def main():
 
         # 1. The question. Statuses for the stub: 3 starts the app without the protection of its web pages, 4 does not start it.
         shown = dict(WAYLAND_DISPLAY='wayland-fake')
-        said = f'this copy of Panpak is incomplete, the file {FILE} is missing. Install Panpak again, then open Whole Copy.'
+        said = 'the installation of Panpak is incomplete. Install Panpak again, then open Whole Copy.'
         for press, want in (('2', 3), ('1', 4), ('', 4)):
             log.unlink(missing_ok=True)
             p = run(copy / 'panpak', 'own-sandbox-allow', ID, want=want, PANPAK_FAKE_PRESS=press, **shown)
@@ -90,7 +90,7 @@ def main():
         p = run(copy / 'panpak', 'own-sandbox-allow', ID, want=4)
         assert said in p.stderr and not log.exists(), 'with no window the terminal says it and the app does not start'
         it = run(copy / 'panpak', 'own-sandbox-allow', ID, want=4, PANPAK_FAKE_PRESS='', LC_ALL='it_IT.UTF-8', **shown).stderr
-        assert 'questa copia di Panpak' in it and 'poi riapri Whole Copy' in it, it
+        assert "l'installazione di Panpak è incompleta" in it and 'poi riapri Whole Copy' in it, it
         # The first button, which Enter presses, is "Cancel" here too; the third is "Start without protection".
         for press, want in (('', 4), ('1', 4), ('3', 3)):
             run(whole / 'panpak', 'own-sandbox-allow', ID, want=want, PANPAK_FAKE_PRESS=press, **shown)
@@ -100,7 +100,7 @@ def main():
         print('a copy without its sandbox helper says so, does not offer "Allow", and can start the app once without protection PASS')
 
         # 2. The same Panpak again.
-        line = 'This copy of Panpak is incomplete. Install Panpak again.'
+        line = 'The installation of Panpak is incomplete. Install Panpak again.'
         before = run(copy / 'panpak', 'doctor', want=None).stdout
         inode = (copy / 'panpak').stat().st_ino
         for what, args, more in (('the command of build.sh', ['config'], dict(PANPAK_REFRESH_STORE='1')), ('install-runtime', ['install-runtime', BIN / 'panpak-stub', '--allow-unsigned'], {})):
@@ -156,7 +156,7 @@ def main():
         # 3. `doctor`, only where that program is needed and where the isolated view works.
         restricted = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
         if restricted.exists() and restricted.read_text().strip() == '1' and 'NOTE isolated view: not available' not in before:
-            assert line in before, before
+            assert f'{line} ({FILE})' in before, before  # `doctor` names the file
             print('doctor says that the copy is incomplete PASS')
         else:
             assert line not in before, before

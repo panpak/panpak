@@ -555,7 +555,7 @@ def front_end_says(lab, allowed):
     """Without the view a front end is told, before every other permission, that the converted app is not isolated, and whether the person allowed it."""
     d = json.loads(masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout)['data']
     perms = d['permissions']
-    assert perms['can'][0]['id'] == 'no-view' and perms['can'][0]['level']['key'] == 'not-isolated', perms
+    assert perms['can'][0]['id'] == 'no-view' and perms['can'][0]['level']['key'] == 'very-high', perms
     assert perms['protection']['key'] == ('off' if allowed else 'asks') and perms['cannot'] == [] and perms['note'] == '', perms
 
 

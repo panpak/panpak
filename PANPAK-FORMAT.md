@@ -946,14 +946,14 @@ runs in the isolated view. `convert` never writes them.
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
 with full access to the computer, like a program installed by the system. The person decides at the first start of the app, with a question
-whose default answer is No; with No the app still starts, isolated, in the wide view (below). The values are a
+whose default answer is No; with No the app still starts, isolated, in the wide view (below). This version of Panpak does not ask yet, and starts it isolated. The values are a
 closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
 refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
 that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
 with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program. Panpak will ask you at its first start.", the first line of `install`, and of an `update` that adds it, says "Protection: Limited" (where
+computer, like a normally installed program. This version of Panpak does not give it yet.", the first line of `install`, and of an `update` that adds it, says "Protection: Limited" (where
 apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
 because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
@@ -3723,7 +3723,7 @@ folder of its own made with `mktemp -d`: root never opens a path of the user's a
 given to it. The account that gets the entry is the one that `pkexec` names in `PKEXEC_UID` (THREAT-MODEL.md, KL-42). The sandbox helper
 comes from the file `panpak-sandbox-helper` beside the `panpak` of the store, which a release and `panpak install` put there; the profiles
 are in `panpak`. Where the sandbox helper is not installed and that `panpak` does not have the file beside it, the copy is not whole: "Allow" could install nothing and MUST NOT be offered. The
-window then says that the copy is incomplete, which file is missing and to install Panpak again, with the buttons "Cancel" (the default) and "Start without protection", which does what it does below. A
+window then says that the installation of Panpak is incomplete and to install Panpak again (`panpak doctor` names the file), with the buttons "Cancel" (the default) and "Start without protection", which does what it does below. A
 release MUST have the file: `panpak release` stops without it, and the same build of Panpak installed again puts it back beside the `panpak` of the store: never the file of another build. A `panpak` that takes the place of the one in the store without the file takes the old file away. Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
