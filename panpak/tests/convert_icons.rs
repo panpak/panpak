@@ -427,27 +427,32 @@ fn an_entry_that_names_the_file_of_its_icon_gets_that_icon() {
 #[test]
 fn many_links_to_one_bad_picture_cost_a_few_tries() {
     let l = lab("icon-many-links");
-    let entry = Node::File("app.desktop", desktop_file());
-    let mut nodes = vec![
-        entry,
-        Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
-    ];
-    nodes.push(Node::File("bad.svg", b"<svg".to_vec()));
-    let names: Vec<String> = (0..300)
-        .map(|n| format!("usr/share/icons/hicolor/{n}/apps/app.svg"))
-        .collect();
-    nodes.extend(
-        names
-            .iter()
-            .map(|n| Node::Link(n, "../../../../../../bad.svg")),
-    );
-    let (o, pkg) = l.convert(&appimage(nodes), &[]);
-    let t = text(&o);
-    assert!(
-        o.status.success() && !l.manifest(&pkg).contains("icons"),
-        "{t}"
-    );
-    assert_eq!(t.matches("could not be prepared").count(), 3, "{t}");
+    // The first is taken for an SVG and fails when it is drawn; the second is seen to be no picture as soon as it is read.
+    for (data, said, times) in [
+        ("<svg", "could not be prepared", 3),
+        ("no picture", "neither a PNG nor an SVG", 63),
+    ] {
+        let mut nodes = vec![
+            Node::File("app.desktop", desktop_file()),
+            Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+            Node::File("bad.svg", data.into()),
+        ];
+        let names: Vec<String> = (0..300)
+            .map(|n| format!("usr/share/icons/hicolor/{n}/apps/app.svg"))
+            .collect();
+        nodes.extend(
+            names
+                .iter()
+                .map(|n| Node::Link(n, "../../../../../../bad.svg")),
+        );
+        let (o, pkg) = l.convert(&appimage(nodes), &[]);
+        let t = text(&o);
+        assert!(
+            o.status.success() && !l.manifest(&pkg).contains("icons"),
+            "{t}"
+        );
+        assert_eq!(t.matches(said).count(), times, "{t}");
+    }
 }
 
 fn with_icon(named: &str, file: &str, data: Vec<u8>) -> Vec<u8> {
@@ -552,14 +557,14 @@ fn the_icon_option_replaces_what_the_appimage_has_and_is_read_from_outside_the_t
         "it reaches the 32-pixel icon of the tree"
     );
     assert!(l.icons_installed().is_empty());
-    // A file given with --icon that is not a picture does not stop the conversion; one that is not there does.
+    // A file given with --icon that is not a picture leaves the icon of the app; one that is not there stops the conversion.
     fs::write(&mine, "no picture").unwrap();
     let (o, _) = l.convert(
         &appimage(real_layout()),
         &["--icon", mine.to_str().unwrap()],
     );
     assert!(
-        o.status.success() && text(&o).contains("cannot be used: its file cannot be read"),
+        o.status.success() && text(&o).contains("Icon: the PNG of the app, 256 pixels."),
         "{}",
         text(&o)
     );

@@ -280,14 +280,9 @@ pub fn icon_paths(icons: &[String], ends: &[&str]) -> Result<()> {
     for (i, f) in icons.iter().enumerate() {
         let named = ends.iter().any(|e| f.to_ascii_lowercase().ends_with(e));
         if f.len() > MAX_PATH_LEN || safe_path(f).is_err() || !named {
-            return Err(bad_field(
-                "desktop.icons",
-                &format!(
-                    "{}: must be a relative path to a {} file, without '.', '..' or empty segments",
-                    shown(f),
-                    ends.join(" or ")
-                ),
-            ));
+            let (f, ends) = (shown(f), ends.join(" or "));
+            let why = format!("{f}: must be a relative path to a {ends} file, without '.', '..' or empty segments");
+            return Err(bad_field("desktop.icons", &why));
         }
         if icons[..i].contains(f) {
             let twice = format!("{} listed twice", shown(f));

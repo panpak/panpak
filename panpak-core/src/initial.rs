@@ -22,11 +22,16 @@ const NONE: &str = "M30 16A20 20 0 0 1 30 56A20 20 0 0 1 30 16Z";
 const GROUNDS: &str =
     "#1c62c4 #0b7285 #1f7a3d #5f6b12 #a04a00 #b3261e #a8246b #7a3fb0 #4b53b8 #5a6472";
 
+/// The letters that an accent changes in the languages of western Europe, each after its plain one.
+const ACCENTS: &str = "AÀÁÂÃÄÅ CÇ EÈÉÊË IÌÍÎÏ NÑ OÒÓÔÕÖØ UÙÚÛÜ YÝ";
+
 fn shape(c: char) -> Option<&'static str> {
-    (SHAPES.split(';')).find_map(|l| l.strip_prefix(c.to_ascii_uppercase()))
+    let c = c.to_uppercase().next()?;
+    let c = (ACCENTS.split(' ').find(|a| a.contains(c))).map_or(c, |a| a.as_bytes()[0].into());
+    (SHAPES.split(';')).find_map(|l| l.strip_prefix(c))
 }
 
-/// The SVG for an app: the first letter or digit of its name or, when that has an accent or is of another alphabet, the first one of the last part of the id, which has
+/// The SVG for an app: the first letter or digit of its name or, when that is of another alphabet, the first one of the last part of the id, which has
 /// only plain letters. The colour comes from the id: it is always the same.
 pub fn svg(name: &str, app_id: &str) -> String {
     let first = name.chars().find(|c| c.is_alphanumeric()).and_then(shape);
@@ -54,7 +59,8 @@ mod tests {
         for (name, id, c) in [
             ("krita", "org.kde.x", 'K'),
             ("  \"0 A.D.", "com.play0ad", '0'),
-            ("\u{c9}cole", "org.x.school", 'S'),
+            ("\u{c9}cole", "org.x.school", 'E'),
+            ("\u{df}", "org.x.y", 'S'),
             ("\u{5fae}\u{4fe1}", "com.tencent.-wechat", 'W'),
         ] {
             assert!(svg(name, id).contains(&path(c)), "{name}");

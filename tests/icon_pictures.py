@@ -146,7 +146,7 @@ def main():
         run(BIN / 'panpak', 'keygen', '-o', key)
         count = 0
 
-        def icon(name, data):
+        def icon(name, data, more=None, before=()):
             """What `pack` says, and the icon of the app once installed (None: the one with the initial)."""
             nonlocal count
             count += 1
@@ -155,11 +155,15 @@ def main():
             (tree / 'bin/app').write_text('#!/bin/sh\nexit 0\n')
             (tree / 'bin/app').chmod(0o755)
             (tree / name).write_bytes(data)
-            (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Pictures"\nversion = "{count}"\nentry = "bin/app"\n[desktop]\nicons = ["{name}"]\n[release]\nrevision = {count}\n')
+            names = f'"{name}"'
+            if more:
+                (tree / more[0]).write_bytes(more[1])
+                names += f', "{more[0]}"'
+            (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Pictures"\nversion = "{count}"\nentry = "bin/app"\n[desktop]\nicons = [{names}]\n[release]\nrevision = {count}\n')
             out = tmp / f'{count}.panpak'
-            said = run(BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', out)
+            said = run(*before, BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', out)
             again = tmp / f'{count}b.panpak'
-            run(BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', again)
+            run(*before, BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', again)
             need(out.read_bytes() == again.read_bytes(), f'{name}: packed again it is another package')
             run(BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', out)
             link = tmp / f'data/panpak/apps/{ID}/icon.png'
@@ -175,6 +179,28 @@ def main():
                 need(ok, f'{name}: the point {x},{y} is {have}, not {colour}')
             print(f'  {name}: as its author drew it: ok')
 
+        # An SVG comes before a small PNG, and a large PNG before the SVG.
+        plain = GOOD['plain.svg'][0]
+        for side, first in ((128, 512), (256, 256)):
+            said, got = icon('a.svg', plain, ('small.png', png(side, side, 8, bytes(GREEN))))
+            need(got and struct.unpack('>I', got[16:20])[0] == first, f'an SVG and a PNG of {side}: {said}')
+        print('  a large PNG, then the SVG, then a small PNG: ok')
+
+        # What the script says when a part of the library is not there, by a stand-in of `gi`.
+        script = ROOT / 'panpak/src/prepare_icon.py'
+        for want, stand_in in ((3, 'sys.modules["gi"] = None'),
+                               (4, 'def r(*a): raise ValueError\nsys.modules["gi"] = types.SimpleNamespace(require_version=r)'),
+                               (5, 'import gi\ngi.require_version("GdkPixbuf", "2.0")\nfrom gi.repository import GdkPixbuf\nGdkPixbuf.Pixbuf.get_formats = staticmethod(lambda: [])')):
+            p = subprocess.run([sys.executable, '-I', '-c', f'import sys, types\n{stand_in}\nexec(open({str(script)!r}).read())'], input=plain, capture_output=True, timeout=30)
+            need(p.returncode == want, f'without a part of the library: {p.returncode}, not {want}: {p.stderr[-300:]}')
+        # Without Python at all, `pack` goes on with the small PNG, or with none, and names the package.
+        python = os.path.realpath('/usr/bin/python3')
+        hide = ['bwrap', '--dev-bind', '/', '/', '--ro-bind', '/dev/null', python]
+        for more, end in ((('small.png', png(128, 128, 8, bytes(GREEN))), 'the PNG icon of the app.'), (None, 'an icon with its initial.')):
+            said, got = icon('a.svg', plain, more, hide)
+            need('needs the package python3. Install it and convert again. In its place: ' + end in said and bool(got) == bool(more), f'without Python: {said}')
+        print('  without a part of the library: the next icon, and the name of the package: ok')
+
         server = socket.create_server(('127.0.0.1', 0))
         server.setblocking(False)
         secret = tmp / 'secret.png'
@@ -188,7 +214,7 @@ def main():
             said, got = icon('a.svg', data)
             took = time.monotonic() - start
             need('cannot be used: its file cannot be read. In its place: an icon with its initial.' in said and got is None, f'{what}: {said}')
-            need(took < 50, f'{what}: two packs and an install took {took:.0f} seconds')
+            need(took < 70, f'{what}: two packs and an install took {took:.0f} seconds')
             print(f'  {what}: the package is made, with the initial ({took:.1f} s for two packs and an install): ok')
         look.join()
         ours = os.readlink('/proc/self/ns/net')

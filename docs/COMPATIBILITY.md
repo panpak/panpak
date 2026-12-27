@@ -183,10 +183,6 @@ sandbox helper).** Two of the 39 have no window
 by design and are counted apart: Flameshot (an icon in the notification area) and appimagetool (a command). So the count is over 37 apps. Every
 picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
 
-**Icons** (2026-12-27, the 39 AppImages): 27 use a PNG of the author of at least 256 pixels, 8 have their SVG drawn when they are converted, 4 use a smaller PNG, none needs the initial. A drawn icon needs Python's `gi` and
-GdkPixbuf with its reader of SVG, which Ubuntu 24.04 and 26.04, Fedora KDE and Silverblue have from the start (tried); a KDE system of Debian or Ubuntu installed without the recommended packages may lack them, and `convert` then names
-the package. Its bytes can differ between systems, so the same AppImage can give different packages there.
-
 | | Silverblue 45 | Ubuntu 24.04 |
 |---|---|---|
 | Open their own window | 36 of 37 (34 with main 9162605d) | 30 of 37 |
@@ -202,6 +198,10 @@ the package. Its bytes can differ between systems, so the same AppImage can give
   medians of three series: 102 to 109 s the original, 114 to 126 s in Panpak); from the second start 3 to 4 seconds.
 - appimagetool made an AppImage from a folder in Documents, and it runs. Flameshot takes no picture in Panpak: the `Screenshot` portal is closed for
   every app (PANPAK-FORMAT.md §9); its icon did not show on Ubuntu, where the original shows it. The original does both.
+
+**Icons** (2026-12-27, the 39 AppImages): 27 use a PNG of the author of at least 256 pixels, 8 have their SVG drawn when they are converted, 4 use a smaller PNG, none needs the initial. A drawn icon needs Python's `gi` and
+GdkPixbuf with its reader of SVG, which Ubuntu 24.04 and 26.04, Fedora KDE and Silverblue have from the start (tried); a KDE system of Debian or Ubuntu installed without the recommended packages may lack them, and `convert` then names
+the package. Its bytes can differ between systems, so the same AppImage can give different packages there.
 
 **VSCodium in use (2026-12-26, f5d0c391, Silverblue 45, one session, every step looked at).** Works: opening a folder of Documents and one outside the shared folders (through the file window of the desktop), editing and saving, an extension
 of the marketplace (YAML), the terminal inside it with the programs of the system (Python, git, the network), the normal close. Does not: starting directly a file that the app or its terminal has written (`Permission denied`): a program just built, a script with `./`,

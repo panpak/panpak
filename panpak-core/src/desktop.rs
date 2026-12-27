@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The icon of an installed app, as the path of a file inside its tree (`store/trees/<root>`), or `None` (the generic icon).
+/// The icon of an installed app, as the path of a file inside its tree (`store/trees/<root>`), or `None` (the app shows its initial, see [`point_icon`]).
 ///
 /// The rule, the same everywhere: of the PNG files that `[desktop] icons` names, the one with the largest side; of two with the same side, the first
 /// in the list. Only a regular file counts, found without following a link (no component of the path below the tree is a link: the path stays inside
@@ -70,8 +70,7 @@ pub fn point_icon(
             fs::remove_file(&link).with_context(|| format!("remove {}", link.display()))?;
         }
         // The package names icons and none is there: a tree that is damaged or not made yet, not an app without an icon.
-        let icons = man.desktop.as_ref().and_then(|d| d.icons.as_ref());
-        if icons.is_some_and(|i| !i.is_empty()) {
+        if (man.desktop.iter().flat_map(|d| &d.icons)).any(|i| !i.is_empty()) {
             return Ok(None);
         }
         let svg = crate::initial::svg(&man.app.name, app_id);
@@ -97,9 +96,7 @@ pub fn point_icon(
         crate::durable::replace_symlink(&target, &link)?;
     }
     // Last, so that the entry never names a file that is not there.
-    if fs::symlink_metadata(&made).is_ok_and(|m| m.is_file()) {
-        fs::remove_file(&made).with_context(|| format!("remove {}", made.display()))?;
-    }
+    let _ = fs::remove_file(&made);
     Ok(Some(link))
 }
 

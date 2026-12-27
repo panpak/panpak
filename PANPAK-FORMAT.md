@@ -612,9 +612,10 @@ through a link is not a regular file of the tree and is refused). `pack` reads t
 generated entries `.panpak/icons/<side>.png`, where `<side>` is the side of the image; of two sources with the same side the first one stays, and
 at most 6 sizes are kept, the largest first. The manifest that `pack` signs lists those generated paths, not the sources, so in an installed
 package `desktop.icons` always points below `.panpak/icons/`. **The icon that a package gets** is chosen when the package is made, by one rule for
-`pack`, `convert` and `build`: (1) a PNG of the author of at least 256 pixels, as it is; (2) else an SVG of the author (`.svg`, `.svgz`), or a PNG that a package cannot hold (16 bits, not square),
-drawn into a PNG of 512 pixels, centred on nothing and never stretched; (3) else a smaller PNG of the author; (4) else none. So in the `panpak.toml` that `pack` reads, `desktop.icons` may also name
-`.svg` and `.svgz` files; in the signed manifest every path ends in `.png`. The tool says which icon the package got. A picture that cannot be used never stops the package. What draws is the image library
+`pack` and `convert`: (1) a PNG of the author of at least 256 pixels, as it is; (2) else an SVG of the author (`.svg`, `.svgz`), or a PNG that a package cannot hold (for example of 16 bits, or not square),
+drawn into a PNG of 512 pixels, centred on a transparent ground and never stretched; (3) else a smaller PNG of the author; (4) else none. So in the `panpak.toml` that `pack` reads, `desktop.icons` may also name
+`.svg` and `.svgz` files; in the signed manifest every path ends in `.png`. The tool says which icon the package got. A picture that cannot be used does not stop the package; a path with no file, or a file of more than 4 MiB, does. `panpak build` draws the `icon_svg` of a recipe
+in its build image, with the tool pinned there, and gives `pack` the PNG files. What draws is the image library
 of the system where the package is made, so **the bytes of a drawn icon, and with them the package, can differ between systems**; on one system the same input gives the same package. `pack` also takes icons from its caller in memory (`panpak convert` does this) and
 never writes them to the tree. `install` and `update` check each file again before anything is written, and refuse the package if one fails.
 A file in a package MUST be a PNG of at most 256 KiB whose chunks are all in this list: `IHDR` (first, 13 bytes), `PLTE`,

@@ -44,12 +44,13 @@ icons = ["usr/share/icons/hicolor/256x256/apps/audacity.png", "usr/share/icons/h
 - Paths are relative to the tree of the package, like `entry`; same path rules as `entry` (no `..`, no
   absolute path, no link in the way).
 - At most 6 files. The size comes from the PNG header, never from the path or the file name.
-- `panpak convert` fills it from the AppImage: `.DirIcon`, the root-level `<name>.png`, and the
-  `usr/share/icons/hicolor/*/apps/*.png` files of the matching name: the one after `Icon=` without the end `.png`, `.svg`
-  or `.xpm` that some entries have, and the whole one when that has no file. `--icon <file.png>` gives one by hand.
+- `panpak convert` fills it from the AppImage: `.DirIcon`, then the `.png`, `.svg` and `.svgz` files of the matching name at the root, in
+  `usr/share/icons/hicolor/*/apps/` and in `usr/share/pixmaps`: the one after `Icon=` without the end `.png`, `.svg`
+  or `.xpm` that some entries have, and the whole one when that has no file. `--icon <file>` gives a PNG or an SVG by hand;
+  when that cannot be used, the icon of the app is.
   `panpak pack` takes the key from `panpak.toml`.
 - AppStream (`usr/share/metainfo/*.metainfo.xml`) is left out of this step; it can name an icon later
-  through the same key. No XML is parsed by Panpak in this step.
+  through the same key.
 
 ### Where it goes
 
@@ -109,7 +110,7 @@ and in file dialogs, Qt in KDE). Rules, applied by `install` and `update` before
 Chosen on 2026-12-27: no SVG in a package, and **an SVG becomes a PNG of 512 pixels when the package is made** (PANPAK-FORMAT.md §3.1.3 has the order). `panpak/src/app_icon.rs` runs the image library of the
 system (GdkPixbuf with librsvg, by Python) in a closed process: no network, only the files of the system, limits of memory and time (THREAT-MODEL.md). The PNG that comes out passes the check of every icon.
 
-- The author's icon shows, and the same on GNOME and on KDE, whose drawing library does masks and clips in part. Of 291 SVG icons of GNOME and KDE apps, all were drawn (2026-12-27).
+- The author's icon shows, and the same on GNOME and on KDE, whose drawing library does masks and clips in part. Of 291 SVG icons (80 of GNOME apps, 206 of KDE apps, 5 of AppImages), 290 were drawn and the one left is a template with nothing in it (2026-12-27).
 - No library is added to Panpak. Where Python or a part of the library is missing, the package is made with the next icon and the text names the package of the system to install.
 - What it costs: the bytes of the PNG depend on the library, so the same AppImage can give different packages on two systems. On one system the package is the same each time.
 - One error of the files is corrected before they are drawn: a mask in the units of the drawing that says no size is cut by the standard to the area around the icon, and shapes that were moved from far away are
@@ -120,7 +121,7 @@ Not chosen: the SVG in the package after a check with a closed list (the desktop
 ### No icon
 
 The initial of the name on a coloured square (`panpak_core::initial`), written as `<store>/apps/<id>/icon.svg` by `install`, `update`, `rollback` and `repair`; it is never in a package. The colour comes from the id, so it is always
-the same. A name that begins with an accent or with another alphabet uses the first letter or digit of the last part of the id. An app installed by an earlier panpak gets it at its next start, `update` or `repair`.
+the same. A letter with an accent uses its plain one; a name of another alphabet uses the first letter or digit of the last part of the id. For an app installed by an earlier panpak the menu shows it after the next `update` or `repair`.
 
 ### Tests and cost
 

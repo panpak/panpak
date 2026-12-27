@@ -18,6 +18,7 @@ const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 const MEMORY: u64 = 1 << 30;
 const SECONDS: u32 = 20;
 
+#[derive(Clone)]
 pub struct IconInput {
     pub label: String,
     pub data: Vec<u8>,
@@ -93,12 +94,10 @@ pub fn choose(name: &str, sources: Vec<IconInput>) -> (Vec<(u32, Vec<u8>)>, Stri
                     ready.truncate(6);
                     return (ready, tr(m::ICON_PREPARED).into_owned());
                 }
-                Err(Fail::Missing(package)) => {
-                    why = Some(fill(&tr(m::ICON_NEEDS), &[("package", package.into())]))
-                }
-                Err(Fail::Bad(e)) => {
-                    eprintln!("panpak pack: icon {label}: {e}");
-                    why.get_or_insert(tr(m::ICON_UNREADABLE).into_owned());
+                // The last reason is the one that is said: what is missing comes after a file that is wrong.
+                Err((reason, note)) => {
+                    eprintln!("panpak pack: icon {label}: {note}");
+                    why = Some(reason);
                 }
             }
         }
@@ -117,24 +116,20 @@ pub fn choose(name: &str, sources: Vec<IconInput>) -> (Vec<(u32, Vec<u8>)>, Stri
     (ready, said)
 }
 
-enum Fail {
-    /// The package of this system that brings what is missing.
-    Missing(&'static str),
-    Bad(String),
-}
-
 /// The package of this system for what `prepare_icon.py` did not find: Python's `gi` (3), the description of GdkPixbuf (4), its reader of SVG (5).
-fn package(missing: i32) -> &'static str {
-    let system = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+fn package(missing: i32, system: &str) -> &'static str {
     let ids = || system.lines().filter(|l| l.starts_with("ID"));
     let is = |id| ids().any(|l| l.split(['=', '"', ' ']).any(|w| w == id));
-    let names = if is("fedora") {
-        "python3-gobject-base gdk-pixbuf2 librsvg2"
-    } else if is("arch") {
-        "python-gobject gdk-pixbuf2 librsvg"
-    } else {
-        "python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common"
-    };
+    let others = [
+        ("fedora", "python3-gobject-base gdk-pixbuf2 librsvg2"),
+        ("arch", "python-gobject gdk-pixbuf2 librsvg"),
+        (
+            "suse",
+            "python3-gobject typelib-1_0-GdkPixbuf-2_0 gdk-pixbuf-loader-rsvg",
+        ),
+    ];
+    let debian = "python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common";
+    let names = others.iter().find(|o| is(o.0)).map_or(debian, |o| o.1);
     names.split(' ').nth(missing as usize - 3).unwrap()
 }
 
@@ -166,6 +161,8 @@ fn closed() -> anyhow::Result<Command> {
             let ok = libc::setrlimit(libc::RLIMIT_AS, &memory) == 0
                 && libc::fcntl(filter.as_raw_fd(), libc::F_SETFD, 0) == 0;
             // Kept over the exec, out of the reach of what runs inside, which ends with `bwrap`.
+            // An empty set of signals is all zeros.
+            libc::sigprocmask(libc::SIG_SETMASK, &std::mem::zeroed(), std::ptr::null_mut());
             libc::signal(libc::SIGALRM, libc::SIG_DFL);
             libc::alarm(SECONDS);
             ok.then_some(()).ok_or_else(std::io::Error::last_os_error)
@@ -174,11 +171,16 @@ fn closed() -> anyhow::Result<Command> {
     Ok(c)
 }
 
-/// The picture as a PNG of 512 pixels that a package can hold.
-fn prepare(data: Vec<u8>) -> Result<Vec<u8>, Fail> {
-    let bad = |e: String| Fail::Bad(format!("it could not be prepared: {e}"));
+/// The picture as a PNG of 512 pixels that a package can hold; or why not, for the person and for the author of the package.
+fn prepare(data: Vec<u8>) -> Result<Vec<u8>, (String, String)> {
+    let unreadable = || tr(m::ICON_UNREADABLE).into_owned();
+    let bad = |e: String| (unreadable(), format!("it could not be prepared: {e}"));
+    let missing = |package: &str| {
+        let needs = fill(&tr(m::ICON_NEEDS), &[("package", package.into())]);
+        (needs.clone(), needs)
+    };
     if panpak_core::hostprog::find("python3").is_none() {
-        return Err(Fail::Missing("python3"));
+        return Err(missing("python3"));
     }
     let mut c = closed().map_err(|e| bad(panpak_core::err_text(&e)))?;
     c.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -197,7 +199,10 @@ fn prepare(data: Vec<u8>) -> Result<Vec<u8>, Fail> {
     let status = child.wait().map_err(|e| bad(e.to_string()))?;
     match status.code() {
         Some(0) => {}
-        Some(n @ 3..=5) => return Err(Fail::Missing(package(n))),
+        Some(n @ 3..=5) => {
+            let system = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+            return Err(missing(package(n, &system)));
+        }
         _ => return Err(bad("the image library cannot read it".into())),
     }
     let png = panpak_icon::normalize(&read.map_err(|e| bad(e.to_string()))?)
@@ -247,12 +252,40 @@ mod tests {
         // An SVG beside a large PNG is not looked at.
         let svg = IconInput {
             label: "s".into(),
-            data: b"<svg".to_vec(),
+            data: b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path d='M0 0H8V8Z'/></svg>".to_vec(),
         };
         assert_eq!(
             choose("X", vec![svg, src("p", "ok-256-rgba.png")]).0.len(),
             1
         );
+    }
+
+    #[test]
+    fn what_is_missing_has_the_name_of_the_package_of_the_system() {
+        for (system, names) in [
+            (
+                "ID=ubuntu\nID_LIKE=debian\n",
+                ["python3-gi", "gir1.2-gdkpixbuf-2.0", "librsvg2-common"],
+            ),
+            (
+                "NAME=\"Fedora Linux\"\nID=fedora\n",
+                ["python3-gobject-base", "gdk-pixbuf2", "librsvg2"],
+            ),
+            (
+                "ID=\"cachyos\"\nID_LIKE=\"arch\"\n",
+                ["python-gobject", "gdk-pixbuf2", "librsvg"],
+            ),
+            (
+                "ID=\"aeon\"\nID_LIKE=\"suse opensuse\"\n",
+                [
+                    "python3-gobject",
+                    "typelib-1_0-GdkPixbuf-2_0",
+                    "gdk-pixbuf-loader-rsvg",
+                ],
+            ),
+        ] {
+            assert_eq!([3, 4, 5].map(|n| package(n, system)), names);
+        }
     }
 
     #[test]

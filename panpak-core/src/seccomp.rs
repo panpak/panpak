@@ -255,11 +255,8 @@ pub struct Insn {
 impl Insn {
     /// As `bwrap --seccomp` reads it.
     pub fn bytes(&self) -> [u8; 8] {
-        let mut b = [0; 8];
-        b[..2].copy_from_slice(&self.code.to_ne_bytes());
-        (b[2], b[3]) = (self.jt, self.jf);
-        b[4..].copy_from_slice(&self.k.to_ne_bytes());
-        b
+        let (c, k) = (self.code.to_ne_bytes(), self.k.to_ne_bytes());
+        [c[0], c[1], self.jt, self.jf, k[0], k[1], k[2], k[3]]
     }
 }
 

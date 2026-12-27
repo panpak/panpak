@@ -6,7 +6,7 @@ except ImportError:
     sys.exit(3)
 try:
     gi.require_version('GdkPixbuf', '2.0')
-    from gi.repository import GdkPixbuf
+    from gi.repository import GdkPixbuf, Gio
 except (ImportError, ValueError):
     sys.exit(4)
 data = sys.stdin.buffer.read()
@@ -37,14 +37,8 @@ if data[:4] != b'\x89PNG':
             data = data[:i] + b' x="%f" y="%f" width="%f" height="%f"' % (x + w / 2 - side / 2, y + h / 2 - side / 2, side, side) + data[i:]
     except Exception:
         pass  # As it is: what draws it says what is wrong.
-loader = GdkPixbuf.PixbufLoader()
-def fit(loader, w, h):
-    k = 512 / max(w, h, 1)
-    loader.set_size(max(1, round(w * k)), max(1, round(h * k)))
-loader.connect('size-prepared', fit)
-loader.write(data)
-loader.close()
-picture = loader.get_pixbuf().add_alpha(False, 0, 0, 0)
+stream = Gio.MemoryInputStream.new_from_data(data)
+picture = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 512, 512, True, None).add_alpha(False, 0, 0, 0)
 out = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 512, 512)
 out.fill(0)
 w, h = picture.get_width(), picture.get_height()

@@ -77,6 +77,10 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
   with a squashfs 4 image or a DwarFS image compressed with zstd (or not compressed).
 
+- **To convert an AppImage, or pack an app, whose icon is an SVG** (optional): Python 3 with `gi`, and GdkPixbuf with its description for `gi` and its reader of SVG
+  (`python3-gi`, `gir1.2-gdkpixbuf-2.0`, `librsvg2-common` on Debian and Ubuntu). Without them the package gets a smaller PNG of the app, or the app shows its initial, and the command names what to install.
+  The tests of the icons (`cargo test -p panpak`, `tests/icon_pictures.py`) need them too.
+
 ## To build Panpak
 
 - `build.sh` (run as ./build.sh) does everything below and says what is missing. It needs `rustup` (the Rust toolchain of `rust-toolchain.toml`, 1.99.1, and the target

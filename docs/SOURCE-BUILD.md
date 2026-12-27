@@ -498,7 +498,8 @@ The build image has `librsvg2-bin`; `rsvg-convert` renders the SVG of the app at
 at most 6 files, the size read from the PNG header, cleaned by one deterministic function (the `bKGD` chunk of
 `rsvg-convert` output is removed, with one message per file). Proposal: sizes 512 (only from a source that is at
 least that large), 256, 128, 64, 48, 32; symbolic icons are not part of the desktop entry. Rendering in the build image
-keeps the user's machine free of an SVG renderer and keeps the output the same for everyone.
+keeps the user's machine free of an SVG renderer and keeps the output the same for everyone: that is why `build` does not leave the SVG
+to `pack`, which would draw it with the library of the system (PANPAK-FORMAT.md §3.1.3).
 
 ### 3.5 Signing
 
