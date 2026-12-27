@@ -9,6 +9,7 @@
       "verify",
       "protected"
     ],
+    "how_to_update": "Follow the instructions at panpak.org/update",
     "json": {
       "max": 1,
       "min": 1

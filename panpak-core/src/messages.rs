@@ -402,7 +402,7 @@ pub const ROLLBACK_LATER: &str = "{name} is open, so it cannot go back to versio
 pub const ROLLBACK_INSTEAD: &str = "The last version of {name} that worked is damaged or missing: going back to version {old} instead.";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
 // An update of an app that needs a newer panpak (`[format].min_panpak`, an unknown compression or critical field, `[runtime].min_runtime`): the notice, given
-// once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is `HOW_SOURCE` or `HOW_SYSTEM`.
+// once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is what `how_to_update` gives.
 pub const NEEDS_NEWER_TITLE: &str = "{name} {version} needs a newer Panpak";
 pub const NEEDS_NEWER_BODY: &str =
     "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}.";
@@ -475,6 +475,11 @@ pub const VIEW_APPARMOR_OFF: &str =
 pub const DOCTOR_STORE_COPY_NEWER: &str = "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
+pub const HOW_PAGE: &str = "follow the instructions at panpak.org/update";
+/// The same three on a line of their own, for a front end that this panpak is too old for (`how_to_update_line`).
+pub const HOW_SOURCE_LINE: &str = "In its source folder, run git pull and then ./build.sh";
+pub const HOW_SYSTEM_LINE: &str = "Install the updates of your system.";
+pub const HOW_PAGE_LINE: &str = "Follow the instructions at panpak.org/update";
 // What a front end shows about the apps (docs/JSON.md).
 pub const FRONT_PROTECTED: &str = "Full protection on this computer.";
 pub const FRONT_PROTECTED_TEXT: &str = "All of Panpak's protections are active.";
@@ -554,11 +559,22 @@ pub const UPDATE_ALL_NO_FORCE_HOST: &str = "update --all does not install versio
 pub const UPDATE_ALL_NO_DESPITE: &str = "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>";
 
 /// How this panpak is updated, fixed when it is built: `PANPAK_UPDATED_BY=system` (for a package of a distribution) says "with your system's software
-/// updates"; without it, the way of a build from the sources.
+/// updates", `PANPAK_UPDATED_BY=source` (set by `build.sh` when it installs) the way of a build from the sources. Any other build, a release among them, does not
+/// know: the page of the site says it.
 pub fn how_to_update() -> &'static str {
+    how(HOW_SYSTEM, HOW_SOURCE, HOW_PAGE)
+}
+
+/// The same as a line of its own.
+pub fn how_to_update_line() -> &'static str {
+    how(HOW_SYSTEM_LINE, HOW_SOURCE_LINE, HOW_PAGE_LINE)
+}
+
+fn how(system: &'static str, source: &'static str, page: &'static str) -> &'static str {
     match option_env!("PANPAK_UPDATED_BY") {
-        Some("system") => HOW_SYSTEM,
-        _ => HOW_SOURCE,
+        Some("system") => system,
+        Some("source") => source,
+        _ => page,
     }
 }
 
@@ -1032,6 +1048,10 @@ pub const ALL: &[&str] = &[
     VIEW_APPARMOR_OFF,
     HOW_SOURCE,
     HOW_SYSTEM,
+    HOW_PAGE,
+    HOW_SOURCE_LINE,
+    HOW_SYSTEM_LINE,
+    HOW_PAGE_LINE,
     UPDATE_ALL_START,
     UPDATE_ALL_UPDATED,
     UPDATE_ALL_READY,

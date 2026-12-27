@@ -3,7 +3,6 @@
     "apps": [
       {
         "converted": false,
-        "icon": false,
         "id": "org.example.contract",
         "lines": [],
         "menu_hidden": false,

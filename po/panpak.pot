@@ -217,6 +217,9 @@ msgstr ""
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
+msgid "Follow the instructions at panpak.org/update"
+msgstr ""
+
 msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
 msgstr ""
 
@@ -280,6 +283,9 @@ msgstr ""
 msgid "If you go on, and the author had reported a problem in a version, Panpak may no longer know it."
 msgstr ""
 
+msgid "In its source folder, run git pull and then ./build.sh"
+msgstr ""
+
 msgid "In protected mode"
 msgstr ""
 
@@ -290,6 +296,9 @@ msgid "Incoming connections"
 msgstr ""
 
 msgid "Install it only if you trust the place where you got the file."
+msgstr ""
+
+msgid "Install the updates of your system."
 msgstr ""
 
 msgid "Install xdg-dbus-proxy and start it from a session that has a user bus."
@@ -1214,6 +1223,9 @@ msgid "every account"
 msgstr ""
 
 msgid "folders of compiled Python files taken away: {n}; the next start of each app makes them again"
+msgstr ""
+
+msgid "follow the instructions at panpak.org/update"
 msgstr ""
 
 msgid "game pads"

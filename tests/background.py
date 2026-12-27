@@ -221,7 +221,7 @@ def main():
             assert 'Test 1.2 needs a newer Panpak: ' in p.stderr, p.stderr
             assert (appdir / 'current').readlink() == installed, 'the installed version stays'
             d = run([panpak, 'doctor'], env, ok=None).stdout
-            assert 'NOTE Test: version 1.2 is available but needs a newer Panpak. Update Panpak: in its source folder, run git pull and then ./build.sh.' in d, d
+            assert 'NOTE Test: version 1.2 is available but needs a newer Panpak. Update Panpak: follow the instructions at panpak.org/update.' in d, d
             assert '(format level' not in run([panpak, 'doctor', '--details'], env, ok=None).stdout, 'the levels are said for the format level only'
             kept = (appdir / 'update-state').read_text()
             run([panpak, 'background', '--allow-insecure-http', ID], env)
@@ -259,7 +259,7 @@ def main():
             p = run(change, env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
             d = run([panpak, 'doctor'], env, ok=None).stdout
-            assert 'NOTE There are two versions of Panpak on this computer, ' in d and ' and 99.0.0. Update the older one: in its source folder, run git pull and then ./build.sh.' in d, d
+            assert 'NOTE There are two versions of Panpak on this computer, ' in d and ' and 99.0.0. Update the older one: follow the instructions at panpak.org/update.' in d, d
             # The same version built later: the two are told apart by the date. A panpak built from a checkout without its history (the CI) does not know its own.
             dated = run([panpak, '--build-epoch'], env, ok=None).stdout.strip() != ''
             same = mine.split()[0]

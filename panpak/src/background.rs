@@ -525,7 +525,7 @@ mod tests {
         {
             assert!(
                 text.contains("Aname 2.0 needs a newer Panpak")
-                    && text.contains("Aname keeps working at version 1.9. To get the new version, update Panpak: in its source folder, run git pull and then ./build.sh.")
+                    && text.contains("Aname keeps working at version 1.9. To get the new version, update Panpak: follow the instructions at panpak.org/update.")
                     && !text.contains('\n'),
                 "{text}"
             );

@@ -646,6 +646,18 @@ msgstr "{app} non può essere installata su questo sistema: è troppo vecchio pe
 msgid "{app} is installed, but it cannot start on this computer yet: it needs a permission from the system. You can give it whenever you want: panpak doctor tells you how."
 msgstr "{app} è installata, ma su questo computer non può ancora partire: le manca un permesso del sistema. Puoi darlo quando vuoi: panpak doctor ti dice come."
 
+msgid "follow the instructions at panpak.org/update"
+msgstr "segui le istruzioni su panpak.org/update"
+
+msgid "In its source folder, run git pull and then ./build.sh"
+msgstr "Nella cartella dei sorgenti esegui git pull e poi ./build.sh"
+
+msgid "Install the updates of your system."
+msgstr "Installa gli aggiornamenti del sistema."
+
+msgid "Follow the instructions at panpak.org/update"
+msgstr "Segui le istruzioni su panpak.org/update"
+
 msgid "with your system's software updates"
 msgstr "con gli aggiornamenti del sistema"
 

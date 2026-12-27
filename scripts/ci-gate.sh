@@ -10,7 +10,7 @@
 #   HEAVY, FUZZ, DISTRO_ON, FLOOR_ON, REPRO
 #                              outputs of the changes job: "true", "false", or empty
 #   R_<JOB>                    result of each job: success, failure, cancelled, skipped
-#                              (JOB is MONDAY, CHANGES, BUILD_TEST, RUST_TESTS, PRIVATE_BUS, SWAY, CLIPPY, FUZZ_SMOKE,
+#                              (JOB is MONDAY, CHANGES, BUILD_TEST, RUST_TESTS, PRIVATE_BUS, SWAY, WINDOW, CLIPPY, FUZZ_SMOKE,
 #                              REPRO_JOB, LICENSES, DISTRO, FLOOR, DCO, SECRETS)
 # Exit status: 0 all as expected, 1 some job is not, 2 input missing.
 set -euo pipefail
@@ -57,7 +57,7 @@ else
   want DCO skipped
 fi
 
-# The changes job decides the rest: build-test, rust-tests, private-bus and sway when something is not documentation; fuzz-smoke and distro in
+# The changes job decides the rest: build-test, rust-tests, private-bus, sway and window when something is not documentation; fuzz-smoke and distro in
 # addition on the full level; repro on the full level or when the reference hashes changed.
 if [ "$all" = true ]; then
   want CHANGES success
@@ -66,12 +66,13 @@ if [ "$all" = true ]; then
   heavy RUST_TESTS HEAVY
   heavy PRIVATE_BUS HEAVY
   heavy SWAY HEAVY
+  heavy WINDOW HEAVY
   heavy FUZZ_SMOKE FUZZ
   heavy DISTRO DISTRO_ON
   heavy FLOOR FLOOR_ON
   heavy REPRO_JOB REPRO
 else
-  for j in CHANGES BUILD_TEST RUST_TESTS PRIVATE_BUS SWAY FUZZ_SMOKE DISTRO FLOOR REPRO_JOB; do want "$j" skipped; done
+  for j in CHANGES BUILD_TEST RUST_TESTS PRIVATE_BUS SWAY WINDOW FUZZ_SMOKE DISTRO FLOOR REPRO_JOB; do want "$j" skipped; done
 fi
 
 printf '%s' "$rows"

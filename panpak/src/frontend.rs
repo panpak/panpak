@@ -100,8 +100,6 @@ pub struct App {
     pub name: String,
     pub version: String,
     pub version_text: String,
-    /// Whether `icon` has a picture for it; else the front end shows a generic one.
-    pub icon: bool,
     /// Whether the app has a window (the others are programs of the terminal).
     pub window: bool,
     /// `ok`, `incomplete`, `data-only`.
@@ -385,7 +383,6 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         name,
         version,
         version_text,
-        icon: fs::metadata(dsk::icon_link(&store, &f.id)).is_ok_and(|m| m.is_file()),
         window: man.is_some_and(panpak_core::release::is_graphical),
         status: f.status(),
         problems: f.problems.iter().map(|p| own_text(p)).collect(),
@@ -506,32 +503,45 @@ pub fn one(id: &str) -> Result<Option<App>> {
     Ok(remove::facts_of(id)?.map(|f| app(&f, checks_on)))
 }
 
-/// `panpak icon --json <id>`: the picture of an app, with the check that every icon passes before it reaches a program of the desktop (`panpak_icon::check`). The
-/// bytes and not a path: a front end that is isolated does not see the store.
+/// `panpak icon --json <id>`: the picture that the menu shows for an app. Its PNG, with the check that every icon passes before it reaches a program of the desktop
+/// (`panpak_icon::check`); without one that passes, the icon with its initial, made here (`panpak_core::initial`): an SVG is never read from a file or from a package.
+/// The bytes and not a path: a front end that is isolated does not see the store.
 pub fn icon(id: &str) -> Result<()> {
     use std::io::Read;
     #[derive(Serialize)]
     struct Icon {
-        side: u32,
-        png: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        data: String,
     }
     panpak_core::validate_app_id(id)?;
-    let mut data = Vec::new();
-    File::open(dsk::icon_link(&store_dir()?, id))
-        .and_then(|f| {
-            f.take(panpak_icon::MAX_FILE as u64 + 1)
-                .read_to_end(&mut data)
-        })
-        .map_err(|_| coded(ErrorCode::E2004, format!("{id} has no icon")))?;
-    let icon = panpak_icon::check(&data).map_err(|why| {
-        coded(
-            ErrorCode::E0000,
-            format!("the icon of {id} is not used: {why}"),
-        )
-    })?;
+    let store = store_dir()?;
+    let current = store.join("apps").join(id).join("current");
+    ensure_code!(
+        fs::symlink_metadata(&current).is_ok(),
+        ErrorCode::E2004,
+        "{id} is not installed"
+    );
+    let mut png = Vec::new();
+    let read = File::open(dsk::icon_link(&store, id)).and_then(|f| {
+        f.take(panpak_icon::MAX_FILE as u64 + 1)
+            .read_to_end(&mut png)
+    });
+    if read.is_ok() && panpak_icon::check(&png).is_ok() {
+        return json::print(Icon {
+            kind: "image/png",
+            data: base64(&png),
+        });
+    }
+    // With a record that cannot be read the initial is the one of the id.
+    let name = panpak_core::durable::resolve_link(&current)
+        .ok()
+        .and_then(|c| panpak_core::record::open_verified(&c).ok())
+        .map(|o| o.manifest.app.name)
+        .unwrap_or_default();
     json::print(Icon {
-        side: icon.side,
-        png: base64(&data),
+        kind: "image/svg+xml",
+        data: base64(panpak_core::initial::svg(&name, id).as_bytes()),
     })
 }
 

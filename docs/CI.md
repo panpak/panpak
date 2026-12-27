@@ -8,7 +8,7 @@ The workflow is `.github/workflows/ci.yml`; the weekly app harness is `.github/w
 
 | Level | When | Jobs | Wall time |
 |---|---|---|---|
-| Fast | every pull request that changes more than documentation (`*.md`, `docs/**`) | changes, DCO, secrets, licenses, clippy, build-test (with `tests/app_dirs.py`, 5 s), private-bus, sway; repro too when `REPRODUCIBLE-HASHES.md` changes; floor when the change touches what the floor check reads; `changes` also checks, with no build, that a change of code carries the build date of its last code commit in `REPRODUCIBLE-HASHES.md` (`scripts/check-repro-date.sh`) | about 4 minutes |
+| Fast | every pull request that changes more than documentation (`*.md`, `docs/**`) | changes, DCO, secrets, licenses, clippy, build-test (with `tests/app_dirs.py`, 5 s), private-bus, sway, window; repro too when `REPRODUCIBLE-HASHES.md` changes; floor when the change touches what the floor check reads; `changes` also checks, with no build, that a change of code carries the build date of its last code commit in `REPRODUCIBLE-HASHES.md` (`scripts/check-repro-date.sh`) | about 4 minutes |
 | Full | every push to main, a manual run, the weekly run, a pull request with the label `full-ci` | the fast level, `tests/view.py` (the isolated view end to end, 2.5 minutes, a step of build-test), and fuzz-smoke (25 targets, 30 s each), repro (two builds, same bytes), distro (the runtime in four containers), floor | about 4 minutes (the jobs run in parallel), 32 job-minutes |
 | Weekly | Monday 03:17 UTC | the full level with 300 s for each fuzz target; the workflow apps-harness builds and starts Text Editor | |
 
@@ -93,6 +93,9 @@ fills the caches.
 ## The Sway job and the caches of the fixed downloads
 
 - `sway` (the Wayland security context against a real Sway) is a job of its own, with its own release build, so it runs beside the others; `gate` waits for it (it was advisory until 2026-12-22, and had passed in every run that was looked at). It was a step of `build-test`, where it took 7 to 284 s, most of it `apt`.
+- `window` (the Panpak app, `gui/`) has the GTK of Ubuntu 24.04 (4.14, libadwaita 1.5), the oldest that the app is written for. It checks the format, the lints and the tests of `gui/`, then opens the window on a headless Sway
+  (`tests/window.sh`) with a `panpak` made of the examples in `conformance/json/`, and reads each page: the list, an app, no app, Panpak missing, too old, or without an answer. `gate` waits for it. It has no cache: the build is done each time.
+  `licenses` checks the libraries of the app apart (`gui/deny.toml`), because `gui/` is not in the workspace.
 - In `build-test` the Rust toolchain is cached with a key that holds what it is, `rustup-<toolchain>-minimal-rustfmt-musl`. A cache is never trusted for what it holds: the step still runs `rustup toolchain install` (a no-op when the cache is right). Measured: the toolchain took 10 to 21 s, with the cache 3 s (restore 2 s, step 1 s). The Zig wheel was cached too and taken out again: with the cache the two steps took 7 s against 6 to 8 s without it, so there was nothing to save.
 
 ## Time limits, the package mirror, and the stores of the tests

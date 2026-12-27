@@ -28,11 +28,11 @@ read that as "too old".
 
 | Command | `data` | Example |
 |---|---|---|
-| `version` | `json` (`min`, `max`), `features` (the commands that have a document). **Its form never changes, in any version** | [version](../conformance/json/version.json) |
+| `version` | `json` (`min`, `max`), `features` (the commands that have a document), `how_to_update` (a line: how this panpak is updated, for a front end that needs a newer one). **Its form never changes, in any version** | [version](../conformance/json/version.json) |
 | `list` | `summary`, `waiting` (how many apps wait for an answer), `protection`, `apps` | [list](../conformance/json/list.json) |
 | `inspect <id>` | `app` (as in the list), `permissions`, `key_fingerprint`, `programs_not_working`, `modules_not_available`, `families`, `identity_problem`, `menu_hidden`, `sbom_coverage` | [inspect-app](../conformance/json/inspect-app.json) |
 | `inspect -- <file>` | the same; `app` is `null` | [inspect-file](../conformance/json/inspect-file.json) |
-| `icon <id>` | `png`: the picture of the app, a checked PNG in base64; `side`: its size in pixels | |
+| `icon <id>` | the picture that the menu shows: `type` and `data`, in base64. `image/png` is the icon of the app, checked; `image/svg+xml` is only the initial that Panpak draws when the app has no icon, or none that can be used: never an SVG of a file or of a package. A front end that does not know a type shows a generic icon | [icon](../conformance/json/icon.json) |
 | `start <id>` | `started`: the app was started on its own, and goes on when the front end is closed. It says nothing about how the start ends | |
 | `verify <id>` | `ok`, `files`, `bytes`, `modified`, `extra`; the exit status is 1 when `ok` is false | [verify](../conformance/json/verify.json) |
 | `protected [<id>]` | `protected` for one app (`null`: not in protected mode; an app that is not here is an error), or `apps` and `unreadable`: the ids whose record cannot be read, so the answer is not known | [protected](../conformance/json/protected.json), [an app in the mode](../conformance/json/protected-app.json) |
@@ -41,7 +41,7 @@ read that as "too old".
 
 - `version` is empty, and `version_text` says "Unknown version", for an app converted from an AppImage that says no version. `updates.ready`, `previous.version`, the `version` of `verify` and `update.version` of `protected` are empty in the same case; the
   texts beside them then name no version.
-- `icon`: whether `icon <id>` has a picture for it. There is never a path: an isolated front end does not see the store.
+- There is no icon in it: `icon <id>` has one for every installed app. There is never a path: an isolated front end does not see the store.
 - `bytes`: what it takes on the disk; only in `inspect`, because counting reads every folder.
 - `status`: `ok`, `incomplete` (`problems` says why: for example its files are missing, or it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
 - `lines`: what to show under the name, in order, each with a `key` and a `text`. "Up to date" (`current`) is there only when Panpak checked, and "Manual update" (`by_hand`) when it cannot
