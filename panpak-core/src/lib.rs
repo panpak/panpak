@@ -3177,16 +3177,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A folder for one test (never removed: it is small).
+    /// A folder for one test (never removed: it is small). The time is in the name because the CI brings `target` back from an earlier run, whose processes had
+    /// the same numbers.
     fn inventory_dir(n: &str) -> std::path::PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../target/inventory-tests")
             .join(format!(
-                "{n}-{}-{}",
+                "{n}-{}-{}-{}",
                 std::process::id(),
-                N.fetch_add(1, Ordering::SeqCst)
+                N.fetch_add(1, Ordering::SeqCst),
+                std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
             ));
         std::fs::create_dir_all(&d).unwrap();
         d

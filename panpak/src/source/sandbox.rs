@@ -275,16 +275,18 @@ mod tests {
         );
     }
 
-    /// A new, empty folder on disk for one test (never removed: it is small, and nothing here deletes).
+    /// A new, empty folder on disk for one test (never removed: it is small, and nothing here deletes). The time is in the name: the CI brings `target` back from an
+    /// earlier run, whose processes had the same numbers.
     fn fresh(n: &str) -> PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let p = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../target/sandbox-tests")
             .join(format!(
-                "{n}-{}-{}",
+                "{n}-{}-{}-{}",
                 std::process::id(),
-                N.fetch_add(1, Ordering::SeqCst)
+                N.fetch_add(1, Ordering::SeqCst),
+                std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
             ));
         std::fs::create_dir_all(&p).unwrap();
         p
