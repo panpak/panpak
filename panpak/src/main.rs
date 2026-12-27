@@ -808,7 +808,12 @@ fn cmd_update(
         .release
         .as_ref()
         .context("the remote manifest has no [release]")?;
-    panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+    panpak_core::release::note_release(
+        &appdir,
+        rel.floor,
+        rel.revision,
+        panpak_core::version_said(&man),
+    )?;
     // The floor may have put the installed version in protected mode (or taken it out): the mark and the menu follow.
     if panpak_core::release::sync_protected(
         &appdir,
@@ -830,12 +835,14 @@ fn cmd_update(
         if !quiet {
             println!(
                 "{} already at version {} (revision {})",
-                app_id, man.app.version, rel.revision
+                app_id,
+                panpak_core::version_label(&man),
+                rel.revision
             );
         }
         let _ = current_pkg;
         return Ok(UpdateOutcome::UpToDate {
-            version: man.app.version.clone(),
+            version: panpak_core::version_label(&man),
         });
     }
     let (index_comp, index_raw) = remote.index()?;
@@ -869,12 +876,19 @@ fn cmd_update(
     let added = panpak_core::permissions::added(&old_man, &man);
     // `update --all` never asks: a version with new permissions is staged for the person to accept, one app at a time.
     let stage_only = stage_only || (quiet && !added.is_empty());
-    let (old_v, new_v) = (old_man.app.version.clone(), man.app.version.clone());
+    let (old_v, new_v) = (
+        panpak_core::version_said(&old_man).to_string(),
+        panpak_core::version_said(&man).to_string(),
+    );
+    let (old_shown, new_shown) = (
+        panpak_core::version_label(&old_man),
+        panpak_core::version_label(&man),
+    );
     let (mut n_reused, mut n_fetched, mut downloaded) = (0u64, 0u64, 0u64);
     let mut n_from_store = 0u64;
     if already_staged {
         if !quiet {
-            println!("version {} of {app_id} is already staged", man.app.version);
+            println!("version {new_shown} of {app_id} is already staged");
         }
     } else {
         // New permissions need a yes before anything is downloaded (current stays on a no). A staging for later (`--stage`: the background job, with no
@@ -1039,9 +1053,9 @@ fn cmd_update(
             || panpak_core::pending::read_state(&appdir).is_some_and(|s| !s.waits());
         if !quiet {
             if ready {
-                println!("staged {app_id} {} -> {} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`", old_man.app.version, man.app.version);
+                println!("staged {app_id} {old_shown} -> {new_shown} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`");
             } else {
-                println!("staged {app_id} {} -> {}: it asks for permissions that {} does not have; it waits for you: `panpak update --accept-new-permissions {app_id}`", old_man.app.version, man.app.version, old_man.app.version);
+                println!("staged {app_id} {old_shown} -> {new_shown}: it asks for permissions that {old_shown} does not have; it waits for you: `panpak update --accept-new-permissions {app_id}`");
             }
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
@@ -1073,7 +1087,7 @@ fn cmd_update(
                 );
             }
             if !quiet {
-                println!("updated {app_id}: {} -> {} (reused chunks {n_reused}, fetched chunks {n_fetched}, runtime {best_abi})", old_man.app.version, man.app.version);
+                println!("updated {app_id}: {old_shown} -> {new_shown} (reused chunks {n_reused}, fetched chunks {n_fetched}, runtime {best_abi})");
                 println!("downloaded bytes: {downloaded}");
                 if n_from_store > 0 {
                     println!("{n_from_store} files were already on this computer");
@@ -1088,10 +1102,7 @@ fn cmd_update(
         }
         Applied::Skipped(why) => {
             if !quiet {
-                println!(
-                    "{app_id} {} is staged and not applied yet: {why}",
-                    man.app.version
-                );
+                println!("{app_id} {new_shown} is staged and not applied yet: {why}");
             }
             panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
             warn_if_built_without_view(&man, &ft.root, &index_raw);
@@ -1254,7 +1265,12 @@ fn apply_staged(
         let checked = (|| -> Result<panpak_core::release::Standing> {
             was_protected = seen_protected
                 .unwrap_or_else(|| panpak_core::release::is_marked_protected(&appdir));
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            panpak_core::release::note_release(
+                &appdir,
+                rel.floor,
+                rel.revision,
+                panpak_core::version_said(man),
+            )?;
             if panpak_core::release::sync_protected(
                 &appdir,
                 old_man.release.as_ref().map_or(0, |r| r.revision),
@@ -1464,7 +1480,8 @@ fn apply_staged(
     if at_start {
         eprintln!(
             "panpak: {app_id} updated from {} to {} (it was staged)",
-            old_man.app.version, man.app.version
+            panpak_core::version_label(old_man),
+            panpak_core::version_label(man)
         );
     }
     Ok(Applied::Done {
@@ -1780,7 +1797,7 @@ fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
     if json {
         json::print(Verified {
             id: app_id,
-            version: json::third_party(&rec.manifest.app.version),
+            version: json::third_party(panpak_core::version_said(&rec.manifest)),
             root: panpak_core::hex(&rec.footer.root),
             files,
             bytes,
@@ -1791,7 +1808,7 @@ fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
     } else if bad.is_empty() && extra.is_empty() {
         println!(
             "{app_id} {}: the signature of the record is good and all {files} files ({bytes} bytes) match the signed index (root {}).\nThis is a check of the files in the store now: it does not prove that they stay as they are until the app runs.",
-            rec.manifest.app.version,
+            panpak_core::version_label(&rec.manifest),
             &panpak_core::hex(&rec.footer.root)[..16]
         );
     } else {
@@ -1885,7 +1902,7 @@ fn cmd_repair(
     if complete && bad.is_empty() && !new_langs {
         println!(
             "{app_id} {}: the files match the signed index; nothing to repair",
-            rec.manifest.app.version
+            panpak_core::version_label(&rec.manifest)
         );
         clear_damaged(&appdir);
         // The menu entry names the stable icon link, moved to the icon of the tree; the copies that an earlier panpak made in the user's hicolor go (nothing else is touched).
@@ -1903,8 +1920,8 @@ fn cmd_repair(
         println!("{app_id}: {} file(s) of the tree are missing or do not match the signed index, for example {}", bad.len(), bad.iter().take(3).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
     } else {
         println!(
-            "{app_id}: the files of version {} are not in the store",
-            rec.manifest.app.version
+            "{app_id}: the files of the installed version ({}) are not in the store",
+            panpak_core::version_label(&rec.manifest)
         );
     }
     // Held to the end: no copy starts on a tree that is half made, and the cache is emptied under it.
@@ -2022,7 +2039,10 @@ fn cmd_repair(
     }
     let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     panpak_core::starts::clear_pending(&store.join("apps").join(app_id));
-    println!("repaired {app_id} {}", rec.manifest.app.version);
+    println!(
+        "repaired {app_id} {}",
+        panpak_core::version_label(&rec.manifest)
+    );
     clear_damaged(&appdir);
     refresh_menu_entry(app_id);
     icons::forget_legacy_told(&store, app_id);
@@ -2185,10 +2205,16 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         if key.is_some() && !panpak_core::trust::is_pinned_key(appdir, &pman_for_floor) {
             let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
             let now = panpak_core::record::open_verified(&cur_t)?.manifest;
+            let known = !panpak_core::version_is_made(&pman_for_floor)
+                && !panpak_core::version_is_made(&now);
             return Err(panpak_core::coded(
                 ErrorCode::E1004,
                 panpak_core::i18n::fill(
-                    &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_KEY_CHANGED),
+                    &panpak_core::i18n::tr(if known {
+                        panpak_core::messages::ROLLBACK_KEY_CHANGED
+                    } else {
+                        panpak_core::messages::ROLLBACK_KEY_CHANGED_UNKNOWN
+                    }),
                     &[
                         ("name", clean(&now.app.name)),
                         ("old", clean(&pman_for_floor.app.version)),
@@ -2200,7 +2226,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
         (
             pft,
             pman_for_floor.app.name.clone(),
-            pman_for_floor.app.version.clone(),
+            panpak_core::version_said(&pman_for_floor).to_string(),
             prev_rev,
         )
     };
@@ -2258,7 +2284,10 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
         coded(
             ErrorCode::E2002,
             panpak_core::i18n::fill(
-                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_RUNNING),
+                &panpak_core::i18n::tr(panpak_core::messages::for_version(
+                    panpak_core::messages::ROLLBACK_RUNNING,
+                    &back_version,
+                )),
                 &[("name", clean(&back_name)), ("old", clean(&back_version))],
             ),
         )
@@ -2268,7 +2297,10 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
         println!(
             "{}",
             panpak_core::i18n::fill(
-                &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_INSTEAD),
+                &panpak_core::i18n::tr(panpak_core::messages::for_version(
+                    panpak_core::messages::ROLLBACK_INSTEAD,
+                    &back_version,
+                )),
                 &[("name", clean(&back_name)), ("old", clean(&back_version))],
             )
         );
@@ -2302,7 +2334,10 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
         println!(
             "{}",
             fill(
-                &tr(panpak_core::messages::ROLLED_BACK),
+                &tr(panpak_core::messages::for_version(
+                    panpak_core::messages::ROLLED_BACK,
+                    &back_version,
+                )),
                 &[("name", name), ("old", old)]
             )
         );
@@ -2310,7 +2345,16 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     Ok(prev_t)
 }
 
-/// The notification after "Go back": the title is the name of the app, the body says that it is back (`name`, `old`), or that it could not go back and why. The reason is
+/// The AppImage that a package was converted from, with the version that it said.
+fn converted_from(man: &panpak_core::Manifest, o: &panpak_core::Origin) -> String {
+    if panpak_core::version_is_made(man) {
+        format!("{} (unknown version)", o.converted_from)
+    } else {
+        format!("{} (version {})", o.converted_from, o.version)
+    }
+}
+
+/// The notification after "Go back": the title is the name of the app, the body says that it is back (`name`, `old`, empty when it is unknown), or that it could not go back and why. The reason is
 /// the first line of the error, without control characters and at most 200 characters; it comes from Panpak, never from the app.
 fn rollback_notice(
     name: &str,
@@ -2329,7 +2373,10 @@ fn rollback_notice(
 /// The body of that notification when the app is open: nothing was changed, and the question comes back.
 fn rollback_later(cat: Option<&panpak_core::i18n::Catalog>, name: &str, old: &str) -> String {
     panpak_core::i18n::fill(
-        &panpak_core::i18n::tr_in(cat, panpak_core::messages::ROLLBACK_LATER),
+        &panpak_core::i18n::tr_in(
+            cat,
+            panpak_core::messages::for_version(panpak_core::messages::ROLLBACK_LATER, old),
+        ),
         &[
             ("name", crate::remove::markup_safe(name)),
             ("old", crate::remove::markup_safe(old)),
@@ -2357,7 +2404,10 @@ fn rollback_notice_in(
         v
     };
     let body = match done {
-        Ok(()) => fill(&tr_in(cat, m::ROLLBACK_DONE), &vals(None)),
+        Ok(()) => fill(
+            &tr_in(cat, m::for_version(m::ROLLBACK_DONE, old)),
+            &vals(None),
+        ),
         Err(e) => {
             // The first line of the error, without the paths of the store (they hold the name of the user), without control characters, at most 200 characters.
             let reason: String =
@@ -2366,7 +2416,10 @@ fn rollback_notice_in(
                     .filter(|c| !c.is_control())
                     .take(200)
                     .collect();
-            fill(&tr_in(cat, m::ROLLBACK_FAILED), &vals(Some(reason)))
+            fill(
+                &tr_in(cat, m::for_version(m::ROLLBACK_FAILED, old)),
+                &vals(Some(reason)),
+            )
         }
     };
     (name.to_string(), body)
@@ -2588,6 +2641,12 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
         panpak_core::record::open_verified(&good)?.manifest,
     );
     let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
+    let known = !panpak_core::version_is_made(&now) && !panpak_core::version_is_made(&before);
+    let (body_text, go_back) = if known {
+        (m::NO_START_BODY, m::NO_START_GO_BACK)
+    } else {
+        (m::NO_START_BODY_UNKNOWN, m::NO_START_GO_BACK_UNKNOWN)
+    };
     let vals = vec![
         ("name", clean(&now.app.name)),
         ("new", clean(&now.app.version)),
@@ -2616,15 +2675,15 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
         Some(r) => format!(
             "{} {}",
             panpak_core::starts::reason_text(r),
-            fill(&tr(m::NO_START_BODY), &vals)
+            fill(&tr(body_text), &vals)
         ),
-        None => fill(&tr(m::NO_START_BODY), &vals),
+        None => fill(&tr(body_text), &vals),
     };
     let answer = crate::dialog::ask(
         app_id,
         &fill(&tr(m::NO_START_TITLE), &vals),
         &body,
-        &fill(&tr(m::NO_START_GO_BACK), &vals),
+        &fill(&tr(go_back), &vals),
         &tr(m::NO_START_TRY_AGAIN),
     );
     match answer {
@@ -2663,18 +2722,19 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
             drop(_waiting);
             // The person pressed a button and sees a spinner: tell them how it ended (nothing is told after "Try again": the app itself is the answer). The version in the
             // text is the one that came back (`cmd_rollback` picks its own target and can fall back to `previous`), not the one that the question named.
+            let said_before = remove::clean(panpak_core::version_said(&before));
             let restored: Option<String> = done
                 .as_ref()
                 .ok()
                 .and_then(|p| panpak_core::record::open_verified(p).ok())
-                .map(|o| clean(&o.manifest.app.version));
+                .map(|o| remove::clean(panpak_core::version_said(&o.manifest)));
             let (title, mut body) = rollback_notice(
                 &vals[0].1,
-                restored.as_deref().unwrap_or(&vals[2].1),
+                restored.as_deref().unwrap_or(&said_before),
                 done.as_ref().map(|_| ()),
             );
             if open {
-                body = rollback_later(panpak_core::i18n::current(), &vals[0].1, &vals[2].1);
+                body = rollback_later(panpak_core::i18n::current(), &vals[0].1, &said_before);
             }
             crate::remove::notify(&title, &body);
             done?;
@@ -3357,7 +3417,8 @@ fn take_key(
     st.recovery = Some(recovery.to_string());
     if let (true, Some(rel)) = (recovered, &man.release) {
         (st.floor, st.seen_revision, st.waived_floor) = (rel.floor, rel.revision, 0);
-        st.floor_version = (rel.floor == rel.revision).then(|| remove::clean(&man.app.version));
+        st.floor_version = (rel.floor == rel.revision && !panpak_core::version_is_made(man))
+            .then(|| remove::clean(&man.app.version));
     }
 }
 
@@ -5967,13 +6028,18 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 }
                 None => {
                     let v = conversion_date_version(std::time::SystemTime::now());
-                    println!("convert: NOTE: no version found in the file name, X-AppImage-Version or AppStream; using {v}, from today's date (set one with --version)");
+                    println!("convert: NOTE: no version found in X-AppImage-Version, the file name or AppStream: the app is shown with \"Unknown version\" (set one with --version)");
                     v
                 }
             }
         }
     };
-    println!("convert: entry={entry} name={name} version={version}");
+    let shown = if panpak_core::made_form(&version) {
+        "unknown"
+    } else {
+        version.as_str()
+    };
+    println!("convert: entry={entry} name={name} version={shown}");
     let sk = parse_secret(secret)?;
     let key = format!(
         "ed25519:{}",
@@ -6613,15 +6679,14 @@ struct AppImageVersions {
 }
 
 impl AppImageVersions {
-    /// The version of the first source that says one, in a fixed order (PANPAK-FORMAT.md §7.9): the name of the file, which the author gives each release
-    /// and which the releases of `origin.update_info` share; `X-AppImage-Version=`, written by the build tool, sometimes a build counter (bauh 0.10.7
-    /// says 089, AppImageUpdate 255); the AppStream file, sometimes left behind (Krita 6.0.5 carries 5.3.5, MuseScore 4.7.8 4.6.5, Hydrogen 1.2.7
+    /// The version of the first source that says one, in a fixed order (PANPAK-FORMAT.md §7.9): `X-AppImage-Version=`, written by the build tool, sometimes a build counter (bauh 0.10.7
+    /// says 089, AppImageUpdate 255), which renaming the file does not change; the name of the file, which the author gives each release; the AppStream file, sometimes left behind (Krita 6.0.5 carries 5.3.5, MuseScore 4.7.8 4.6.5, Hydrogen 1.2.7
     /// 1.2.6). Only a version with a dot counts, which leaves the build counters out, and only one that `[app].version` takes (at most 64 bytes,
     /// §3.1). Returns the version and the name of its source.
     fn first(&self) -> Option<(String, &'static str)> {
         [
-            (&self.file_name, "the file name"),
             (&self.desktop, "X-AppImage-Version in the desktop file"),
+            (&self.file_name, "the file name"),
             (&self.appstream, "the AppStream file"),
         ]
         .into_iter()
@@ -8564,7 +8629,7 @@ fn remote_sbom(
         bytes.extend_from_slice(&raw);
     }
     let summary = panpak_core::sbom::check(&bytes, &man)?;
-    eprintln!("panpak: {} {} signed with the key {} (the key is not checked against any you trust); SBOM coverage {}; {downloaded} of {total} bytes downloaded", man.app.name, man.app.version, panpak_core::fingerprint(&key), summary.coverage);
+    eprintln!("panpak: {} {} signed with the key {} (the key is not checked against any you trust); SBOM coverage {}; {downloaded} of {total} bytes downloaded", man.app.name, panpak_core::version_label(&man), panpak_core::fingerprint(&key), summary.coverage);
     Ok((bytes, man, ft.root))
 }
 
@@ -9091,7 +9156,11 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         return json::print(Inspected {
             id: &man.app.id,
             name: json::third_party(&man.app.name),
-            version: json::third_party(&man.app.version),
+            version: if panpak_core::version_is_made(&man) {
+                String::new()
+            } else {
+                json::third_party(&man.app.version)
+            },
             key_fingerprint: &fp,
             app: if is_file {
                 None
@@ -9120,7 +9189,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             families: families::document(&families),
         });
     }
-    println!("{} {} ({})", man.app.name, man.app.version, man.app.id);
+    println!(
+        "{} {} ({})",
+        man.app.name,
+        panpak_core::version_label(&man),
+        man.app.id
+    );
     println!("signed with the key {fp}");
     println!("key: {key}");
     if let Some(why) = identity {
@@ -10519,7 +10593,12 @@ fn cmd_install(
                 .as_ref()
                 .context("the package has no [release]")?;
             was_protected = panpak_core::release::is_marked_protected(&appdir);
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            panpak_core::release::note_release(
+                &appdir,
+                rel.floor,
+                rel.revision,
+                panpak_core::version_said(&man),
+            )?;
             if panpak_core::release::sync_protected(
                 &appdir,
                 old.release.as_ref().map_or(0, |r| r.revision),
@@ -10574,7 +10653,12 @@ fn cmd_install(
                 .context("the package has no [release]")?;
             panpak_core::release::check_floor(&appdir, rel)
                 .map_err(|e| below(e, &below_warning))?;
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            panpak_core::release::note_release(
+                &appdir,
+                rel.floor,
+                rel.revision,
+                panpak_core::version_said(&man),
+            )?;
             // It names its data already, unless it is of an earlier panpak: then another package may have written some since it was stopped.
             if pinned_space.is_none() {
                 data = Some(choose_data(
@@ -10606,7 +10690,12 @@ fn cmd_install(
             if !same {
                 panpak_core::release::check_seen(&appdir, rel, allow)?;
             }
-            panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+            panpak_core::release::note_release(
+                &appdir,
+                rel.floor,
+                rel.revision,
+                panpak_core::version_said(&man),
+            )?;
             let mut nothing = man.clone();
             nothing.permissions = None;
             accept_new_permissions(
@@ -10625,7 +10714,12 @@ fn cmd_install(
         if rel.revision < panpak_core::owners::floor_without_app(&store, &man)? {
             return Err(below_warning());
         }
-        println!("app: {} {} ({})", man.app.id, man.app.name, man.app.version);
+        println!(
+            "app: {} {} ({})",
+            man.app.id,
+            man.app.name,
+            panpak_core::version_label(&man)
+        );
         // Who stands behind the key is asked of the domain before anything else is shown or done: the answer leads the prompt.
         let domain = confirm_domain(&store, &man, key);
         // The domain is the main text: on a line of its own, in the form that a browser shows for a name it does not trust to be read as written.
@@ -10682,7 +10776,7 @@ fn cmd_install(
             println!(
                 "WARNING: THIRD-PARTY CONVERTED package, not verified by the upstream author:"
             );
-            println!("  from: {} (version {})", o.converted_from, o.version);
+            println!("  from: {}", converted_from(&man, o));
             println!("  sha256: {}", o.sha256);
             println!("  signed by upstream: {}", o.signed_by_upstream);
         }
@@ -10866,7 +10960,12 @@ fn cmd_install(
             }
             st.forced_host = host_forced;
         })?;
-        panpak_core::release::note_release(&appdir, rel.floor, rel.revision, &man.app.version)?;
+        panpak_core::release::note_release(
+            &appdir,
+            rel.floor,
+            rel.revision,
+            panpak_core::version_said(&man),
+        )?;
     } else {
         panpak_core::trust::modify(&appdir, |st| {
             // Over another version the note is written when that one is replaced (`apply_staged`).
@@ -10942,7 +11041,8 @@ fn cmd_install(
             Ok(Applied::Skipped(why)) => {
                 println!(
                     "{} {} is staged and not applied yet: {why}",
-                    man.app.id, man.app.version
+                    man.app.id,
+                    panpak_core::version_label(&man)
                 );
                 warn_if_built_without_view(&man, &ft.root, &raw_index);
                 return Ok(launcher);
@@ -11560,7 +11660,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             ("need", st.needs_level.to_string()),
             ("have", st.needs_have.to_string()),
         ];
-        println!("NOTE {}", fill(&tr(m::DOCTOR_NEEDS_NEWER), &vals));
+        let said = if panpak_core::made_form(&st.needs_version) {
+            ""
+        } else {
+            &st.needs_version
+        };
+        println!(
+            "NOTE {}",
+            fill(&tr(m::for_version(m::DOCTOR_NEEDS_NEWER, said)), &vals)
+        );
         if details && st.needs_kind == "format" {
             println!("     {}", fill(&tr(m::DOCTOR_NEEDS_LEVELS), &vals));
         }
@@ -11774,7 +11882,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     &format!(
                         "verified package: {} {} (root {})",
                         man.app.id,
-                        man.app.version,
+                        panpak_core::version_label(&man),
                         &panpak_core::hex(&ft.root)[..16]
                     ),
                 );
@@ -12044,8 +12152,8 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     line(
                         true,
                         &format!(
-                            "provenance: converted from {} v{} (NOT verified by the author)",
-                            o.converted_from, o.version
+                            "provenance: converted from {} (NOT verified by the author)",
+                            converted_from(&man, o)
                         ),
                     );
                     line(true, &format!("original sha256: {}", o.sha256));
@@ -12525,7 +12633,7 @@ fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
     // Only what is a property of the machine: the display and the portals belong to the session, and an install over ssh, from a script or in the build of an image
     // has none (the start looks at them).
     let list = host::unmet(h, &host::Facts::detect(), host::Scope::Machine);
-    let app = format!("{} {}", man.app.name, man.app.version);
+    let app = format!("{} {}", man.app.name, panpak_core::version_label(man));
     if !list.is_empty() && !force {
         return Err(host::refusal(&app, &list, false));
     }
@@ -13943,7 +14051,12 @@ mod tests {
             }
             .first()
         };
-        // The name of the file first: bauh says 089 in X-AppImage-Version, a build counter; MuseScore's AppStream is behind (4.6.5).
+        // X-AppImage-Version first, also when the file has another name.
+        assert_eq!(
+            v(Some("99.0"), Some("6.0.5"), Some("5.3.5")),
+            Some(("6.0.5".into(), "X-AppImage-Version in the desktop file"))
+        );
+        // Then the name of the file: bauh says 089 in X-AppImage-Version, a build counter with no dot; MuseScore's AppStream is behind (4.6.5).
         assert_eq!(
             v(Some("0.10.7"), Some("089"), None),
             Some(("0.10.7".into(), "the file name"))
@@ -15363,6 +15476,11 @@ mod tests {
         assert_eq!(
             rollback_later(None, "<b>X</b>", "1.0"),
             "&lt;b&gt;X&lt;/b&gt; is open, so it cannot go back to version 1.0 now. Close it: Panpak asks again the next time you open it."
+        );
+        // A version that nobody knows is not a number, nor an empty place.
+        assert_eq!(
+            rollback_later(None, "X", ""),
+            "X is open, so it cannot go back to the previous version now. Close it: Panpak asks again the next time you open it."
         );
         let unknown = coded(ErrorCode::E2002, "XDG_RUNTIME_DIR is not set: cannot tell");
         let (_, b) = rollback_notice_in(None, &[], "A", "1", Err(&unknown));

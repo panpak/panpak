@@ -608,6 +608,39 @@ impl Permissions {
     }
 }
 
+/// Whether a version has the form that `convert` makes from the time when the AppImage says none (PANPAK-FORMAT.md §7.9: `0.YYYYMMDD.HHMMSS`).
+pub fn made_form(version: &str) -> bool {
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    let mut p = version.split('.');
+    p.next() == Some("0")
+        && p.next().is_some_and(|d| digits(d, 8))
+        && p.next().is_some_and(|t| digits(t, 6))
+        && p.next().is_none()
+}
+
+/// Whether `convert` made the version of this app. It is no version of the app: it is not shown, and nothing is compared with it.
+pub fn version_is_made(man: &Manifest) -> bool {
+    man.origin.is_some() && made_form(&man.app.version)
+}
+
+/// The version for a sentence: empty when `convert` made it, and then `messages::for_version` gives the sentence that has none.
+pub fn version_said(man: &Manifest) -> &str {
+    if version_is_made(man) {
+        ""
+    } else {
+        &man.app.version
+    }
+}
+
+/// The version as a label for the person: "Unknown version" when `convert` made it.
+pub fn version_label(man: &Manifest) -> String {
+    if version_is_made(man) {
+        i18n::tr(messages::FRONT_VERSION_UNKNOWN).into_owned()
+    } else {
+        man.app.version.clone()
+    }
+}
+
 /// A user folder the app asks for (PANPAK-FORMAT.md §3.1.4).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct XdgDir {
@@ -758,11 +791,28 @@ impl std::fmt::Display for NeedsNewer {
             ("name", clean(&self.name)),
             ("version", clean(&self.version)),
         ];
-        f.write_str(&i18n::fill(&i18n::tr(messages::NEEDS_NEWER_TITLE), &vals))
+        f.write_str(&i18n::fill(
+            &i18n::tr(messages::for_version(
+                messages::NEEDS_NEWER_TITLE,
+                self.said(),
+            )),
+            &vals,
+        ))
     }
 }
 
 impl std::error::Error for NeedsNewer {}
+
+impl NeedsNewer {
+    /// The version for a sentence (`version_said`); the manifest is not at hand here, so its form decides.
+    pub fn said(&self) -> &str {
+        if made_form(&self.version) {
+            ""
+        } else {
+            &self.version
+        }
+    }
+}
 
 /// The checks of what a reader must know (`check_format`, then `check_runtime`), with the error of a package that needs a newer panpak marked by
 /// `NeedsNewer`. Any other error is returned as it is.
@@ -2580,6 +2630,64 @@ pub fn verify_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_made_from_the_time_is_no_version() {
+        let toml = |origin: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n{origin}")).unwrap()
+        };
+        for (v, made) in [
+            ("0.20261223.073314", true),
+            ("0.2026122.073314", false),
+            ("0.20261223", false),
+            ("0.20261223.073314.1", false),
+            ("1.20261223.073314", false),
+            ("4.0.1", false),
+        ] {
+            // A package of an author may have any version: only `convert` makes one.
+            let mut m = toml("");
+            m.app.version = v.into();
+            assert!(!version_is_made(&m), "{v}");
+            let mut m = toml("[origin]\nconverted_from = \"a.AppImage\"\nsha256 = \"x\"\nversion = \"1\"\nsigned_by_upstream = false\n");
+            m.app.version = v.into();
+            assert_eq!(version_is_made(&m), made, "{v}");
+            assert_eq!(version_label(&m) == v, !made, "{v}");
+            assert_eq!(version_said(&m).is_empty(), made, "{v}");
+        }
+    }
+
+    /// A sentence that names a version of an app has another one for a version that is unknown, or is in the short list of those that put a label there.
+    #[test]
+    fn every_sentence_with_a_version_has_one_without() {
+        use crate::messages as m;
+        let label = [
+            m::FRONT_VERSION,
+            m::FRONT_VERSION_CURRENT,
+            m::UPDATE_ALL_UPDATED,
+            m::UPDATE_ALL_UP_TO_DATE,
+            m::UPDATE_ALL_PERMISSIONS_LINE,
+            // Without a version `allow-unsafe-versions` asks with `UNSAFE_ASK_SOME`.
+            m::UNSAFE_ASK,
+        ];
+        // The versions of glibc, Linux and Landlock (`HOST_*`, the families) are not those of an app.
+        let system = |t: &str| {
+            ["glibc", "Linux", "Landlock", "Wayland"]
+                .iter()
+                .any(|w| t.contains(w))
+        };
+        for t in m::ALL.iter().filter(|t| !system(t)) {
+            let named = |t: &str| {
+                ["{version}", "{old}", "{new}", "{installed}", "{now}"]
+                    .iter()
+                    .any(|k| t.contains(k))
+            };
+            assert!(
+                !named(m::for_version(t, "")) || label.contains(t),
+                "{t}: what does it say of an unknown version?"
+            );
+            assert_eq!(m::for_version(t, "1.0"), *t);
+        }
+    }
 
     #[test]
     fn pubkey_accepts_only_lowercase_hex() {

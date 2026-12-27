@@ -139,7 +139,7 @@ def main():
         assert 'convert: entry=bin/.panpak-run ' in p.stdout and 'set with --entry' not in p.stdout, f'without --entry the start is not the AppRun:\n{p.stdout}{p.stderr}'
         print('  the start is the AppRun; --entry chooses a file, and a link given to it is refused')
 
-        # The version (PANPAK-FORMAT.md §7.9): the first with a dot of the name of the file, X-AppImage-Version= (cut after the numbers) and the
+        # The version (PANPAK-FORMAT.md §7.9): the first with a dot of X-AppImage-Version= (cut after the numbers), the name of the file and the
         # AppStream file of the app, in this order, never Version= (the version of the Desktop Entry specification); none: made from the date of the
         # conversion.
         cases = iter(range(100))
@@ -173,8 +173,9 @@ def main():
         for desktop in ('Version=1.5\n', 'X-AppImage-Version=autoUpdateMode.glibc2.17\n'):
             v, said = converted_version(desktop)
             assert v is not None and dated.fullmatch(v), (desktop, v, said)
-            assert 'no version found in the file name, X-AppImage-Version or AppStream' in said and "from today's date" in said, said
-        print('  no version said: one made from the date of the conversion, and said')
+            assert 'no version found in X-AppImage-Version, the file name or AppStream' in said and 'version=unknown' in said, said
+            assert v.split('"')[1] not in said, f'the number that nobody wrote is shown: {said}'
+        print('  no version said: one made from the date of the conversion for the manifest, and "Unknown version" for the person')
         meta = '<component><id>app</id><releases><release version="{}"/></releases></component>'
         v, said = converted_version('X-AppImage-Version=1.5\n', metainfo=meta.format('2.0.1'))
         assert v == 'version = "1.5"' and 'convert: version 1.5 (from X-AppImage-Version in the desktop file)' in said, (v, said)
@@ -182,10 +183,10 @@ def main():
         assert v == 'version = "6.0.5"', (v, said)
         v, said = converted_version('', metainfo=meta.format('3.1'))
         assert v == 'version = "3.1"' and 'from the AppStream file' in said, (v, said)
-        # bauh 0.10.7: the build tool wrote X-AppImage-Version=089; the name of the file wins, and a version without a dot never counts.
+        # bauh 0.10.7: the build tool wrote X-AppImage-Version=089; a version without a dot never counts, so the name of the file is next.
         v, said = converted_version('X-AppImage-Version=089\n', name='bauh-0.10.7-x86_64.AppImage')
         assert v == 'version = "0.10.7"' and 'from the file name' in said, (v, said)
-        print('  the first of the file name, X-AppImage-Version= and AppStream, and convert names the source')
+        print('  the first of X-AppImage-Version=, the file name and AppStream, and convert names the source')
         # X11 and Wayland (PANPAK-FORMAT.md §7.9): every converted app gets x11 and the same preference for Wayland, whatever its plugins or its
         # program say; the toolkit chooses as it does outside Panpak.
         def qt_manifest(name, plugins, entry_sets, exec_args=''):

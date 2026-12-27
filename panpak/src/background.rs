@@ -87,7 +87,11 @@ pub fn notification_args(app_id: &str, name: &str, version: &str) -> Vec<panpak_
     use panpak_core::dbus::Value;
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
     let title = format!("{}: a security update is ready", clean(name));
-    let body = format!("Version {} is ready and is applied the next time {} is started. Close it and open it again to be protected now.", clean(version), clean(name));
+    let what = match clean(version) {
+        v if v.is_empty() => "The new version".to_string(),
+        v => format!("Version {v}"),
+    };
+    let body = format!("{what} is ready and is applied the next time {} is started. Close it and open it again to be protected now.", clean(name));
     let entry = |k: &str, v: String| {
         Value::Entry(
             Box::new(Value::str(k)),
@@ -131,6 +135,11 @@ pub fn needs_newer_args(
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+    let version = if panpak_core::made_form(version) {
+        ""
+    } else {
+        version
+    };
     let vals = vec![
         ("name", clean(name)),
         ("version", clean(version)),
@@ -148,8 +157,14 @@ pub fn needs_newer_args(
         Value::Array(
             "{sv}".into(),
             vec![
-                entry("title", fill(&tr(m::NEEDS_NEWER_TITLE), &vals)),
-                entry("body", fill(&tr(m::NEEDS_NEWER_BODY), &vals)),
+                entry(
+                    "title",
+                    fill(&tr(m::for_version(m::NEEDS_NEWER_TITLE, version)), &vals),
+                ),
+                entry(
+                    "body",
+                    fill(&tr(m::for_version(m::NEEDS_NEWER_BODY, installed)), &vals),
+                ),
             ],
         ),
     ]
@@ -175,7 +190,10 @@ pub fn installed_name_version(appdir: &Path) -> Option<(String, String)> {
     let rec = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
-    Some((clean(&o.manifest.app.name), clean(&o.manifest.app.version)))
+    Some((
+        clean(&o.manifest.app.name),
+        clean(panpak_core::version_said(&o.manifest)),
+    ))
 }
 
 fn copy_runs(app_id: &str) -> bool {
@@ -290,7 +308,11 @@ pub fn cmd_background(
             if let Ok(o) = panpak_core::record::open_verified(&staged) {
                 let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
                 if st.notified != root12 && copy_runs(app_id) {
-                    notify(app_id, &o.manifest.app.name, &o.manifest.app.version);
+                    notify(
+                        app_id,
+                        &o.manifest.app.name,
+                        panpak_core::version_said(&o.manifest),
+                    );
                     st.notified = root12;
                 }
             }

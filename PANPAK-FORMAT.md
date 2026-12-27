@@ -2572,19 +2572,19 @@ here, so that they can go together with `convert`:
   (`third_party/dwarfs/PANPAK-CHANGES.md`).
 - **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
   names in its output the one it took:
-  1. the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version
+  1. `X-AppImage-Version=` of the desktop file;
+  2. the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version
      (`Inkscape-1.4.4.AppImage` gives `1.4.4`);
-  2. `X-AppImage-Version=` of the desktop file;
   3. the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (at most 64 files of at most
      1 MiB are read) whose name, `<id>` or `<launchable type="desktop-id">` names the desktop file that `convert` chose; its highest `<release
      version=...>`.
   Each value is read as a version when it starts with a digit, or with `v` and a digit (the `v` is dropped), up to the first character that is
   neither a digit nor a dot, without dots at the end (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`), and only when it has a
-  dot and at most 64 bytes. The order, not the highest value: the name of the file is the one the author changes at each release, while an
+  dot and at most 64 bytes. The order, not the highest value: the desktop file does not change when the file is renamed, the name of the file is the one the author changes at each release, and an
   AppStream file was often left behind (Krita 6.0.5 carries the one of 5.3.5, MuseScore 4.7.8 the one of 4.6.5) and a desktop file can carry
-  an unrelated number (bauh 0.10.7 says `X-AppImage-Version=089`), 2026-12-19. When none of the three says a version, `convert` makes one from
+  an unrelated number with no dot (bauh 0.10.7 says `X-AppImage-Version=089`), 2026-12-19. On 34 AppImages this order and the name first gave the same versions (2026-12-23). When none of the three says a version, `convert` makes one from
   the time of the conversion, `0.YYYYMMDD.HHMMSS` in UTC, and says so: it grows at each conversion, and its form says that the version was
-  made, not declared; no field of the manifest says where the version came from. The version is the text that a person reads; what is newer
+  made, not declared: a client MUST NOT show it, and says "Unknown version"; no field of the manifest says where the version came from. The version is the text that a person reads; what is newer
   is decided by `[release].revision` (§3.1.10). `Version=` is the version of the Desktop Entry specification, never of the app, and is not
   read, and the program is never run to ask its version. A built package writes its version in `[app]` itself.
 - **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,

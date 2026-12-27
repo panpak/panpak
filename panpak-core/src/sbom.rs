@@ -164,7 +164,7 @@ pub fn make(input: &Input) -> (String, &'static str) {
         }
     }
     if let Some(o) = &man.origin {
-        components.push(obj(&[
+        let mut file = vec![
             ("bom-ref", js("converted-from")),
             ("hashes", hash_of("SHA-256", &o.sha256)),
             ("name", js(&o.converted_from)),
@@ -183,8 +183,12 @@ pub fn make(input: &Input) -> (String, &'static str) {
                 ]),
             ),
             ("type", js("file")),
-            ("version", js(&o.version)),
-        ]));
+        ];
+        // The number that `convert` made for an AppImage that says none is no version (PANPAK-FORMAT.md §7.9).
+        if !crate::made_form(&o.version) {
+            file.push(("version", js(&o.version)));
+        }
+        components.push(obj(&file));
     }
 
     // The libraries that the tree carries.
@@ -331,13 +335,17 @@ pub fn export(
     let text = std::str::from_utf8(bytes).context("the SBOM is not UTF-8")?;
     let head = "  \"metadata\": {\n    \"properties\": [";
     ensure!(text.starts_with(PREFIX) && text[PREFIX.len()..].starts_with(head), "this SBOM has a form that this panpak cannot complete: show the signed file with `panpak sbom` and complete it with the tool that reads it");
-    let app = obj(&[
+    let mut app = vec![
         ("bom-ref", js("app")),
         ("name", js(&manifest.app.name)),
         ("properties", properties(&[("id", &manifest.app.id)])),
         ("type", js("application")),
-        ("version", js(&manifest.app.version)),
-    ]);
+    ];
+    // An unknown version is left out: a scanner would look for the one that `convert` made.
+    if !crate::version_is_made(manifest) {
+        app.push(("version", js(&manifest.app.version)));
+    }
+    let app = obj(&app);
     let s = manifest
         .sbom
         .as_ref()

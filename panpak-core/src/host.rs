@@ -485,7 +485,7 @@ pub fn check_start(man: &crate::Manifest, f: &Facts, forced: bool) -> Result<()>
         return Ok(());
     }
     Err(refusal(
-        &format!("{} {}", man.app.name, man.app.version),
+        &format!("{} {}", man.app.name, crate::version_label(man)),
         &list,
         true,
     ))

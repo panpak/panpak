@@ -178,15 +178,25 @@ fn read_pkg(packages: &Dir, name: &OsStr) -> std::result::Result<PkgInfo, &'stat
     })?;
     let perms = panpak_core::permissions::items(&m);
     let revision = m.release.as_ref().map_or(0, |r| r.revision);
+    let version = panpak_core::version_said(&m).to_string();
     Ok(PkgInfo {
         id: m.app.id,
         name: m.app.name,
-        version: m.app.version,
+        version,
         root: panpak_core::hex(&ft.root),
         revision,
         perms,
         trust: m.trust,
     })
+}
+
+/// The name of a record (`<id>@<version>@<root>.rec`) for the person: without the version when `convert` made it.
+fn said_name(name: &str) -> String {
+    let parts: Vec<&str> = name.split('@').collect();
+    match parts[..] {
+        [id, v, root] if panpak_core::made_form(v) => format!("{id}@{root}"),
+        _ => name.to_string(),
+    }
 }
 
 fn package_names(packages: &Option<Dir>) -> Vec<String> {
@@ -585,22 +595,30 @@ pub fn cmd_list(json: bool) -> Result<()> {
                 status.push_str(&format!(" ({})", tr(m::MENU_HIDDEN_LIST)));
             }
             if let Some((v, waits)) = &f.pending {
+                // An unknown version is not named: "(update waits for you …)".
+                let v = if v.is_empty() {
+                    String::new()
+                } else {
+                    format!("{v} ")
+                };
                 if *waits {
                     status.push_str(&format!(
-                        " (update {v} waits for you: `panpak update --accept-new-permissions {}`)",
+                        " (update {v}waits for you: `panpak update --accept-new-permissions {}`)",
                         f.id
                     ));
                 } else {
-                    status.push_str(&format!(
-                        " (update {v} is ready: applied at the next start)"
-                    ));
+                    status.push_str(&format!(" (update {v}is ready: applied at the next start)"));
                 }
             }
             let data = f.data_bytes.unwrap_or(0) + f.cache_bytes.unwrap_or(0);
             [
                 clean(&f.id),
                 clean(f.name.as_deref().unwrap_or("-")),
-                clean(f.version.as_deref().unwrap_or("-")),
+                match f.version.as_deref() {
+                    None => "-".into(),
+                    Some("") => tr(m::FRONT_VERSION_UNKNOWN).into_owned(),
+                    Some(v) => clean(v),
+                },
                 if f.in_apps || !f.packages.is_empty() {
                     human(f.package_bytes + f.tree_bytes)
                 } else {
@@ -900,7 +918,7 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
         for n in &j.packages {
             match p.lstat(OsStr::new(n)) {
                 Ok(Some(st)) if st.kind != Kind::Dir => match p.unlink(OsStr::new(n)) {
-                    Ok(()) => out.push(format!("package {n}")),
+                    Ok(()) => out.push(format!("package {}", said_name(n))),
                     Err(e) => failures.push(format!("{n}: {e}")),
                 },
                 _ => {}
@@ -1605,6 +1623,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let ver = facts
         .version
         .as_deref()
+        .filter(|v| !v.is_empty())
         .map(|v| format!(" {}", clean(v)))
         .unwrap_or_default();
     println!("removed {id}{ver}: freed {}", human(freed));

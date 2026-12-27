@@ -341,7 +341,8 @@ pub fn note_release(
         crate::trust::modify(appdir, |s| {
             if floor > s.floor {
                 s.floor = floor;
-                s.floor_version = (floor == revision).then(|| one_line(version));
+                s.floor_version =
+                    (floor == revision && !version.is_empty()).then(|| one_line(version));
             }
             s.seen_revision = s.seen_revision.max(revision);
         })?;

@@ -973,6 +973,191 @@ fn a_conversion_keeps_where_the_author_publishes_the_updates_of_the_appimage() {
     );
 }
 
+/// `convert` makes a number when the AppImage says no version, because a package needs one: nobody is ever shown it, whatever the command.
+#[test]
+fn an_appimage_that_says_no_version_has_an_unknown_one_everywhere() {
+    let l = lab("no-version");
+    let path = |p: &Path| p.to_str().unwrap().to_string();
+    let mut said: Vec<(String, String)> = Vec::new();
+    let mut made: Vec<String> = Vec::new();
+    let mut packages: Vec<PathBuf> = Vec::new();
+    for n in 1..=2 {
+        let src = l.home.join("app.AppImage");
+        let app = Node::File("bin/app", format!("#!/bin/sh\nexit {n}\n").into_bytes());
+        fs::write(
+            &src,
+            appimage(vec![Node::File("app.desktop", desktop_file()), app]),
+        )
+        .unwrap();
+        let pkg = l.home.join(format!("{n}.panpak"));
+        let mut args = [
+            "convert",
+            &path(&src),
+            "--id",
+            ID,
+            "--stub",
+            &path(&l.stub),
+            "--secret-file",
+            &path(&l.key),
+            "-o",
+            &path(&pkg),
+        ]
+        .map(String::from)
+        .to_vec();
+        if let Some(first) = packages.first() {
+            args.extend(["--previous".to_string(), path(first)]);
+        }
+        let o = cli(
+            &l.home,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        assert!(o.status.success(), "{}", text(&o));
+        said.push(("convert".into(), text(&o)));
+        let manifest = l.manifest(&pkg);
+        made.push(
+            manifest
+                .split('"')
+                .find(|v| panpak_core::made_form(v))
+                .expect(&manifest)
+                .to_string(),
+        );
+        packages.push(pkg);
+        // The number has the second in it: the next conversion has another one.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+    assert_ne!(made[0], made[1]);
+    let (first, second) = (path(&packages[0]), path(&packages[1]));
+    let looks: &[&[&str]] = &[
+        &["list"],
+        &["list", "--json"],
+        &["inspect", ID],
+        &["inspect", "--json", ID],
+        &["verify", ID],
+        &["verify", "--json", ID],
+        &["doctor"],
+        &["doctor", "--details", ID],
+        &["doctor", "--details", &first],
+        &["sbom", "--export", ID],
+        &["protected", ID],
+        &["protected", "--json", ID],
+        &["data", ID],
+        &["starts", ID],
+    ];
+    let mut run = |args: &[&str]| said.push((args.join(" "), text(&cli(&l.home, args))));
+    run(&["inspect", &first]);
+    run(&["install", "--yes", "--trust-first-key", &first]);
+    looks.iter().for_each(|a| run(a));
+    run(&["install", "--yes", &first]);
+    run(&["install", "--yes", &second]);
+    looks.iter().for_each(|a| run(a));
+    // Older than the installed one: refused.
+    run(&["install", "--yes", &first]);
+    for args in [
+        &["update", ID][..],
+        &["update", "--all"],
+        &["apply", ID],
+        &["repair", ID],
+        &["allow-own-programs", "--yes", ID],
+        &["allow-unsafe-versions", "--yes", ID],
+        &["rollback", ID],
+        &["gc"],
+    ] {
+        run(args);
+    }
+    looks.iter().for_each(|a| run(a));
+    run(&["remove", "--yes", ID]);
+    run(&["data", ID]);
+    for (what, t) in &said {
+        assert!(
+            !made.iter().any(|m| t.contains(m)),
+            "{what} shows one of {made:?}:\n{t}"
+        );
+    }
+    for what in [
+        "convert",
+        "list",
+        "list --json",
+        "install --yes --trust-first-key",
+        "update --all",
+    ] {
+        let t: Vec<&String> = said
+            .iter()
+            .filter(|(w, _)| w == what || w.starts_with(&format!("{what} /")))
+            .map(|(_, t)| t)
+            .collect();
+        assert!(
+            !t.is_empty()
+                && t.iter().all(|t| t.contains(if what == "update --all" {
+                    "Converted"
+                } else {
+                    "Unknown version"
+                })),
+            "{what}: {t:?}"
+        );
+    }
+}
+
+/// The raw version of a manifest may be the number that `convert` made: the program takes it only where nobody reads it, or after the question whether it is made. A new
+/// use fails here until it is one of `version_said`, `version_label`, or is added below with its reason.
+#[test]
+fn the_raw_version_is_used_only_where_nobody_reads_it() {
+    let known = [
+        // The names of the records in the store, and the identity that a record is checked against.
+        "panpak_core::record::place(&packages, app_id, &man.app.version, &root_hex, &record)?;",
+        "panpak_core::record::check_identity(&pkg, &man.app.id, &man.app.version, &hex(&ft.root))?;",
+        "&pman_for_floor.app.version,",
+        "&man.app.version,",
+        // Said only when both versions are known (`known`, `for_version`).
+        "(\"old\", clean(&pman_for_floor.app.version)),",
+        "(\"now\", clean(&now.app.version)),",
+        "(\"new\", clean(&now.app.version)),",
+        "(\"old\", clean(&before.app.version)),",
+        // Behind `version_is_made`, or `made_form` where the text is used.
+        ".then(|| remove::clean(&man.app.version));",
+        ".then(|| man.app.version.clone());",
+        "json::third_party(&man.app.version)",
+        "app.push((\"version\", js(&manifest.app.version)));",
+        "version: new.manifest.app.version.clone(),",
+        "version: man.app.version.clone(),",
+        "man.origin.is_some() && made_form(&man.app.version)",
+        "&man.app.version",
+        "man.app.version.clone()",
+        // The check of the manifest, a version that is given, and the recipe of `panpak build`, which is not a conversion.
+        "version(\"app.version\", &man.app.version)?;",
+        "man.app.version = v.clone();",
+        "super::say(&format!(\"{} {} ({})\", r.app.name, r.app.version, r.app.id));",
+        "!self.app.name.is_empty() && !self.app.version.is_empty() && !self.app.entry.is_empty(),",
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut todo: Vec<PathBuf> = ["panpak/src", "panpak-core/src", "panpak-stub/src"]
+        .iter()
+        .map(|d| root.join(d))
+        .collect();
+    let mut seen = 0;
+    while let Some(p) = todo.pop() {
+        if p.is_dir() {
+            todo.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        let t = fs::read_to_string(&p).unwrap();
+        // The tests of a file are at its end.
+        let program = t.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        for line in program
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with("//") && l.contains(".app.version"))
+        {
+            seen += 1;
+            assert!(
+                known.contains(&line),
+                "{}: {line}\nuse version_said or version_label",
+                p.display()
+            );
+        }
+    }
+    assert!(seen > 10, "the sources were not read");
+}
+
 #[test]
 fn only_a_dir_icon_link_is_enough() {
     let l = lab("dir-icon");

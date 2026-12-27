@@ -168,7 +168,10 @@ fn updates(k: &Known, source: &str) -> Updates {
     let (state, text) = match (k.host, k.staged) {
         (_, Some((v, false))) => (
             "ready",
-            fill(&tr(m::FRONT_UPDATE_READY), &[("version", v.to_string())]),
+            fill(
+                &tr(m::for_version(m::FRONT_UPDATE_READY, v)),
+                &[("version", v.to_string())],
+            ),
         ),
         (_, Some((_, true))) => ("waits_for_you", tr(m::FRONT_UPDATE_ASKS).into_owned()),
         (None, None) if k.converted => ("none", tr(m::FRONT_UPDATES_BY_HAND).into_owned()),
@@ -220,8 +223,12 @@ fn previous(store: &Path, appdir: &Path, id: &str, installed: u64) -> Option<Pre
     let version = third_party(&back.version);
     let vals = [("version", version.clone())];
     Some(Previous {
-        text: fill(&tr(m::FRONT_PREVIOUS), &vals),
-        action: action(fill(&tr(m::FRONT_GO_BACK), &vals), "rollback", id),
+        text: fill(&tr(m::for_version(m::FRONT_PREVIOUS, &version)), &vals),
+        action: action(
+            fill(&tr(m::for_version(m::FRONT_GO_BACK, &version)), &vals),
+            "rollback",
+            id,
+        ),
         version,
     })
 }
@@ -253,7 +260,7 @@ fn waiting(
     if let Some(v) = staged_asks {
         out.push(Waiting {
             kind: "new_permissions",
-            text: named(m::FRONT_NEW_PERMISSIONS, v),
+            text: named(m::for_version(m::FRONT_NEW_PERMISSIONS, v), v),
             actions: vec![action(tr(m::FRONT_SEE).into_owned(), "update", id)],
         });
     } else if protected_ready {
@@ -277,7 +284,13 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         .map(|o| o.manifest);
     let bg = panpak_core::bgstate::read(&appdir);
     let name = third_party(f.name.as_deref().unwrap_or(&f.id));
-    let version = third_party(f.version.as_deref().unwrap_or_default());
+    // A version that `convert` made from the time says nothing to the person, and is never shown.
+    let unknown = man.as_ref().is_some_and(panpak_core::version_is_made);
+    let version = if unknown {
+        String::new()
+    } else {
+        third_party(f.version.as_deref().unwrap_or_default())
+    };
     let gone = f.status() == "data-only";
     // By the rule of protected mode: a staged version that is still below the floor does not end it, and would be refused.
     let ends_mode = f.protected.is_some()
@@ -345,7 +358,9 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         lines.extend(update_line(up.state));
     }
     let vals = [("version", version.clone())];
-    let version_text = if version.is_empty() {
+    let version_text = if unknown {
+        tr(m::FRONT_VERSION_UNKNOWN).into_owned()
+    } else if version.is_empty() {
         String::new()
     } else {
         fill(

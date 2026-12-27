@@ -3978,7 +3978,8 @@ fn real_main() -> Result<()> {
         start_host_check(&man, false)?;
         eprintln!(
             "panpak: {} {} — key fingerprint: {fp}",
-            man.app.id, man.app.version
+            man.app.id,
+            panpak_core::version_label(&man)
         );
     }
     stage("package checked");

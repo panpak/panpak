@@ -610,7 +610,8 @@ fn owner_of_package(space: &str, man: &Manifest, package: &str) -> Result<Owner>
     st.recovery = Some(t.recovery.clone());
     if let Some(r) = &man.release {
         (st.floor, st.seen_revision) = (r.floor, r.revision);
-        st.floor_version = (r.floor > 0 && r.floor == r.revision).then(|| man.app.version.clone());
+        st.floor_version = (r.floor > 0 && r.floor == r.revision && !crate::version_is_made(man))
+            .then(|| man.app.version.clone());
     }
     Owner::of_installed(space, &st, man, package).context("the package has no key")
 }
@@ -874,7 +875,8 @@ fn said_by(man: &crate::Manifest) -> trust::State {
     }
     if let Some(r) = &man.release {
         (s.floor, s.seen_revision) = (r.floor, r.revision);
-        s.floor_version = (r.floor > 0 && r.floor == r.revision).then(|| man.app.version.clone());
+        s.floor_version = (r.floor > 0 && r.floor == r.revision && !crate::version_is_made(man))
+            .then(|| man.app.version.clone());
     }
     s
 }

@@ -305,6 +305,61 @@ pub const DOMAIN_KEY_HIDDEN: &str =
 
 // Kept versions: the question after two failed starts, and the line of `panpak rollback` (PANPAK-FORMAT.md 6.10).
 pub const NO_START_TITLE: &str = "{name} doesn't start";
+/// The sentence for a version: `text`, or the one without a version when it is unknown (empty: `version_said`).
+pub fn for_version(text: &'static str, version: &str) -> &'static str {
+    if !version.is_empty() {
+        return text;
+    }
+    match text {
+        ROLLBACK_INSTEAD => ROLLBACK_INSTEAD_UNKNOWN,
+        NEEDS_NEWER_TITLE => NEEDS_NEWER_TITLE_UNKNOWN,
+        NEEDS_NEWER_BODY => NEEDS_NEWER_BODY_UNKNOWN,
+        DOCTOR_NEEDS_NEWER => DOCTOR_NEEDS_NEWER_UNKNOWN,
+        FRONT_UPDATE_READY => FRONT_UPDATE_READY_UNKNOWN,
+        FRONT_NEW_PERMISSIONS => FRONT_NEW_PERMISSIONS_UNKNOWN,
+        UPDATE_ALL_READY => UPDATE_ALL_READY_UNKNOWN,
+        UPDATE_ALL_NEEDS_OK => UPDATE_ALL_NEEDS_OK_UNKNOWN,
+        UPDATE_ALL_NEEDS_NEWER => UPDATE_ALL_NEEDS_NEWER_UNKNOWN,
+        NO_START_BODY => NO_START_BODY_UNKNOWN,
+        NO_START_GO_BACK => NO_START_GO_BACK_UNKNOWN,
+        ROLLBACK_DONE => ROLLBACK_DONE_UNKNOWN,
+        ROLLBACK_FAILED => ROLLBACK_FAILED_UNKNOWN,
+        ROLLED_BACK => ROLLED_BACK_UNKNOWN,
+        ROLLBACK_RUNNING => ROLLBACK_RUNNING_UNKNOWN,
+        ROLLBACK_LATER => ROLLBACK_LATER_UNKNOWN,
+        ROLLBACK_KEY_CHANGED => ROLLBACK_KEY_CHANGED_UNKNOWN,
+        FRONT_PREVIOUS => FRONT_PREVIOUS_UNKNOWN,
+        FRONT_GO_BACK => FRONT_GO_BACK_UNKNOWN,
+        _ => text,
+    }
+}
+// The same sentences where one of the two versions is unknown (an AppImage that says none): the number that `convert` makes from the time is never shown.
+pub const ROLLBACK_INSTEAD_UNKNOWN: &str = "The last version of {name} that worked is damaged or missing: going back to the previous one instead.";
+pub const NEEDS_NEWER_TITLE_UNKNOWN: &str = "The new version of {name} needs a newer Panpak";
+pub const NEEDS_NEWER_BODY_UNKNOWN: &str =
+    "{name} keeps working. To get the new version, update Panpak: {how}.";
+pub const DOCTOR_NEEDS_NEWER_UNKNOWN: &str =
+    "{name}: a new version is available but needs a newer Panpak. Update Panpak: {how}.";
+pub const FRONT_UPDATE_READY_UNKNOWN: &str =
+    "The new version starts the next time you open the app";
+pub const FRONT_NEW_PERMISSIONS_UNKNOWN: &str =
+    "The new version of {name} asks for new permissions";
+pub const UPDATE_ALL_READY_UNKNOWN: &str =
+    "{name}: the new version is ready; it starts the next time you open {name}";
+pub const UPDATE_ALL_NEEDS_OK_UNKNOWN: &str =
+    "{name}: not updated: the new version asks for new permissions";
+pub const UPDATE_ALL_NEEDS_NEWER_UNKNOWN: &str =
+    "{name}: not updated: the new version needs a newer Panpak";
+pub const NO_START_BODY_UNKNOWN: &str = "After the update it failed to start twice. You can go back to the previous version, which worked.\nYour documents stay as they are.";
+pub const NO_START_GO_BACK_UNKNOWN: &str = "Go back to the previous version";
+pub const ROLLBACK_DONE_UNKNOWN: &str =
+    "{name} is back to the previous version. Your documents stay as they are.";
+pub const ROLLBACK_FAILED_UNKNOWN: &str =
+    "{name} could not go back to the previous version: {reason}";
+pub const ROLLED_BACK_UNKNOWN: &str = "Back to the previous version of {name}. Your documents are not touched; settings changed by the newer version may not work in this one.";
+pub const ROLLBACK_RUNNING_UNKNOWN: &str = "{name} cannot go back to the previous version while it is open: close all its windows and background processes, and try again.";
+pub const ROLLBACK_LATER_UNKNOWN: &str = "{name} is open, so it cannot go back to the previous version now. Close it: Panpak asks again the next time you open it.";
+pub const ROLLBACK_KEY_CHANGED_UNKNOWN: &str = "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays.";
 /// An install over an app whose installed version cannot be read: nobody knows what it could do, so every permission is asked.
 pub const REPAIR_ASKS: &str =
     "The installed version is damaged and cannot be read. This package asks for:";
@@ -449,6 +504,10 @@ pub const FRONT_PROTECTED_UPDATE: &str =
     "An update that takes {name} out of protected mode is ready";
 pub const FRONT_UNPROTECTED_ALLOWED: &str = "Without protection: allowed on {date}";
 pub const FRONT_UNPROTECTED_NEVER: &str = "Without protection: never";
+pub const FRONT_VERSION_UNKNOWN: &str = "Unknown version";
+pub const FRONT_PREVIOUS_UNKNOWN: &str =
+    "If the new version gives you trouble, you can go back to the previous one.";
+pub const FRONT_GO_BACK_UNKNOWN: &str = "Go back to the previous one";
 pub const FRONT_CANNOT_HERE: &str =
     "This holds for this computer, where all of Panpak's protections are active.";
 pub const FRONT_CANNOT_LESS: &str =
@@ -783,6 +842,23 @@ pub const ALL: &[&str] = &[
     DOMAIN_PRIVACY,
     DOMAIN_KEY_HIDDEN,
     NO_START_TITLE,
+    ROLLBACK_INSTEAD_UNKNOWN,
+    NEEDS_NEWER_TITLE_UNKNOWN,
+    NEEDS_NEWER_BODY_UNKNOWN,
+    DOCTOR_NEEDS_NEWER_UNKNOWN,
+    FRONT_UPDATE_READY_UNKNOWN,
+    FRONT_NEW_PERMISSIONS_UNKNOWN,
+    UPDATE_ALL_READY_UNKNOWN,
+    UPDATE_ALL_NEEDS_OK_UNKNOWN,
+    UPDATE_ALL_NEEDS_NEWER_UNKNOWN,
+    NO_START_BODY_UNKNOWN,
+    NO_START_GO_BACK_UNKNOWN,
+    ROLLBACK_DONE_UNKNOWN,
+    ROLLBACK_FAILED_UNKNOWN,
+    ROLLED_BACK_UNKNOWN,
+    ROLLBACK_RUNNING_UNKNOWN,
+    ROLLBACK_LATER_UNKNOWN,
+    ROLLBACK_KEY_CHANGED_UNKNOWN,
     REPAIR_ASKS,
     REPAIR_NO,
     NO_START_BODY,
@@ -979,6 +1055,9 @@ pub const ALL: &[&str] = &[
     FRONT_PROTECTED_UPDATE,
     FRONT_UNPROTECTED_ALLOWED,
     FRONT_UNPROTECTED_NEVER,
+    FRONT_VERSION_UNKNOWN,
+    FRONT_PREVIOUS_UNKNOWN,
+    FRONT_GO_BACK_UNKNOWN,
     FRONT_CANNOT_HERE,
     FRONT_CANNOT_LESS,
 ];

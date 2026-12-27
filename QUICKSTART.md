@@ -237,7 +237,7 @@ limits), `distro-matrix.md` (multi-distro tests).
 panpak convert Etcher.AppImage --id io.example.app --stub ./target/x86_64-unknown-linux-musl/release/panpak-stub -o app.panpak
 # the key is the personal one of ~/.config/panpak/secret.key, made before with `panpak key new` (--secret-file uses another)
 # the chunks are compressed at zstd level 3, to be quick; `--level 19` makes the package as small as `pack` does, for a conversion that you publish
-# the version is the first that the AppImage says (the file name, X-AppImage-Version=, its AppStream file); none: one made from the date; or give it: --version 4.0.1
+# the version is the first that the AppImage says (X-AppImage-Version=, the file name, its AppStream file); none: "Unknown version"; or give it: --version 4.0.1
 ```
 
 The manifest declares `[origin]` (file, version, SHA-256, never signed

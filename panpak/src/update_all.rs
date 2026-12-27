@@ -102,6 +102,15 @@ fn one_line(s: &str) -> String {
         .collect()
 }
 
+/// A version for "old → new": "Unknown version" when it is empty (`panpak_core::version_said`).
+fn label(version: &str) -> String {
+    if version.is_empty() {
+        tr(m::FRONT_VERSION_UNKNOWN).into_owned()
+    } else {
+        one_line(version)
+    }
+}
+
 /// `panpak update --all [--stage] ...`: the options are those of `update`, for every app; `--accept-new-permissions` is refused before (main.rs).
 /// The exit status is 1 when the update of an app failed, 0 otherwise (an app that waits for the person is not a failure).
 pub(crate) fn cmd_update_all(
@@ -163,8 +172,8 @@ pub(crate) fn cmd_update_all(
                             &tr(m::UPDATE_ALL_UPDATED),
                             &[
                                 ("name", name.clone()),
-                                ("old", one_line(&old)),
-                                ("new", one_line(&new))
+                                ("old", label(&old)),
+                                ("new", label(&new))
                             ]
                         )
                     );
@@ -174,7 +183,7 @@ pub(crate) fn cmd_update_all(
                     println!(
                         "{}",
                         fill(
-                            &tr(m::UPDATE_ALL_READY),
+                            &tr(m::for_version(m::UPDATE_ALL_READY, &new)),
                             &[("name", name.clone()), ("new", one_line(&new))]
                         )
                     );
@@ -185,15 +194,15 @@ pub(crate) fn cmd_update_all(
                     println!(
                         "{}",
                         fill(
-                            &tr(m::UPDATE_ALL_NEEDS_OK),
+                            &tr(m::for_version(m::UPDATE_ALL_NEEDS_OK, &new)),
                             &[("name", name.clone()), ("new", new.clone())]
                         )
                     );
                     Line::NeedsOk {
                         name: name.clone(),
                         id: id.clone(),
-                        old,
-                        new,
+                        old: label(&old),
+                        new: label(&new),
                     }
                 }
                 Err(e) => match panpak_core::needs_newer(&e) {
@@ -201,7 +210,7 @@ pub(crate) fn cmd_update_all(
                         println!(
                             "{}",
                             fill(
-                                &tr(m::UPDATE_ALL_NEEDS_NEWER),
+                                &tr(m::for_version(m::UPDATE_ALL_NEEDS_NEWER, n.said())),
                                 &[("name", name.clone()), ("new", one_line(&n.version))]
                             )
                         );

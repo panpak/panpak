@@ -37,6 +37,9 @@ msgstr ""
 msgid "After the start, part of {name} was moved into another systemd unit ({unit}) and Panpak did not move it back: {reason}. So the memory of that part is counted separately."
 msgstr ""
 
+msgid "After the update it failed to start twice. You can go back to the previous version, which worked.\nYour documents stay as they are."
+msgstr ""
+
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
@@ -62,6 +65,9 @@ msgid "Attention"
 msgstr ""
 
 msgid "Automatic, from {host}"
+msgstr ""
+
+msgid "Back to the previous version of {name}. Your documents are not touched; settings changed by the newer version may not work in this one."
 msgstr ""
 
 msgid "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one."
@@ -101,6 +107,9 @@ msgid "Can use the network without limits."
 msgstr ""
 
 msgid "Cancel"
+msgstr ""
+
+msgid "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays."
 msgstr ""
 
 msgid "Cannot go back to version {old} of {name}: the author has changed the key that signs the app. Version {now} stays installed."
@@ -175,6 +184,12 @@ msgstr ""
 msgid "Get the package for this architecture from the author."
 msgstr ""
 
+msgid "Go back to the previous one"
+msgstr ""
+
+msgid "Go back to the previous version"
+msgstr ""
+
 msgid "Go back to {old}"
 msgstr ""
 
@@ -188,6 +203,9 @@ msgid "High risk"
 msgstr ""
 
 msgid "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
+msgstr ""
+
+msgid "If the new version gives you trouble, you can go back to the previous one."
 msgstr ""
 
 msgid "If the new version gives you trouble, you can go back to {version}."
@@ -610,6 +628,9 @@ msgstr ""
 msgid "The key is not shown because {domain} confirms it (--show-key shows it)."
 msgstr ""
 
+msgid "The last version of {name} that worked is damaged or missing: going back to the previous one instead."
+msgstr ""
+
 msgid "The last version of {name} that worked is damaged or missing: going back to version {old} instead."
 msgstr ""
 
@@ -626,6 +647,15 @@ msgid "The new package is confirmed by {domain}."
 msgstr ""
 
 msgid "The new version asks for new permissions"
+msgstr ""
+
+msgid "The new version of {name} asks for new permissions"
+msgstr ""
+
+msgid "The new version of {name} needs a newer Panpak"
+msgstr ""
+
+msgid "The new version starts the next time you open the app"
 msgstr ""
 
 msgid "The notes are damaged."
@@ -794,6 +824,9 @@ msgid "Turn the internet off again…"
 msgstr ""
 
 msgid "Turn the internet on"
+msgstr ""
+
+msgid "Unknown version"
 msgstr ""
 
 msgid "Up to date"
@@ -1270,6 +1303,9 @@ msgstr ""
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
 msgstr ""
 
+msgid "{name} cannot go back to the previous version while it is open: close all its windows and background processes, and try again."
+msgstr ""
+
 msgid "{name} cannot go back to version {old} while it is open: close all its windows and background processes, and try again."
 msgstr ""
 
@@ -1315,6 +1351,9 @@ msgstr ""
 msgid "{name} could not be put right: {reason}"
 msgstr ""
 
+msgid "{name} could not go back to the previous version: {reason}"
+msgstr ""
+
 msgid "{name} could not go back to version {old}: {reason}"
 msgstr ""
 
@@ -1342,6 +1381,9 @@ msgstr ""
 msgid "{name} doesn't start"
 msgstr ""
 
+msgid "{name} is back to the previous version. Your documents stay as they are."
+msgstr ""
+
 msgid "{name} is back to version {old}. Your documents stay as they are."
 msgstr ""
 
@@ -1366,6 +1408,9 @@ msgstr ""
 msgid "{name} is not in protected mode: there is nothing to turn back on."
 msgstr ""
 
+msgid "{name} is open, so it cannot go back to the previous version now. Close it: Panpak asks again the next time you open it."
+msgstr ""
+
 msgid "{name} is open, so it cannot go back to version {old} now. Close it: Panpak asks again the next time you open it."
 msgstr ""
 
@@ -1379,6 +1424,9 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} keeps working. To get the new version, update Panpak: {how}."
 msgstr ""
 
 msgid "{name} needs a permission to protect its web pages"
@@ -1426,6 +1474,9 @@ msgstr ""
 msgid "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}"
 msgstr ""
 
+msgid "{name}: a new version is available but needs a newer Panpak. Update Panpak: {how}."
+msgstr ""
+
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."
 msgstr ""
 
@@ -1438,6 +1489,12 @@ msgstr ""
 msgid "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again."
 msgstr ""
 
+msgid "{name}: not updated: the new version asks for new permissions"
+msgstr ""
+
+msgid "{name}: not updated: the new version needs a newer Panpak"
+msgstr ""
+
 msgid "{name}: not updated: version {new} asks for new permissions"
 msgstr ""
 
@@ -1448,6 +1505,9 @@ msgid "{name}: the author changed their signing key in the regular way. You do n
 msgstr ""
 
 msgid "{name}: the author took control of the app back after losing their key, or after it was stolen. Versions signed with the old key are no longer accepted. You do not need to do anything."
+msgstr ""
+
+msgid "{name}: the new version is ready; it starts the next time you open {name}"
 msgstr ""
 
 msgid "{name}: the record of the start script ({path}) could not be removed: {why}"

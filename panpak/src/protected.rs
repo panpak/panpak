@@ -331,7 +331,11 @@ impl Status {
             internet_back_on: self.internet_back_on,
             reach: self.reach.name(),
             update: self.update.as_ref().map(|u| UpdateDocument {
-                version: clean(&u.version),
+                version: if panpak_core::made_form(&u.version) {
+                    String::new()
+                } else {
+                    clean(&u.version)
+                },
                 new_permissions: u
                     .new_permissions
                     .iter()
