@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Where the image of an AppImage is (PANPAK-FORMAT.md §7.9, "The image of the AppImage"). An AppImage of type 2 is an ELF program, the runtime, followed by the image of
 //! the files: the image starts where the ELF ends, after its table of section headers, as the runtime itself computes it
-//! (`e_shoff + e_shnum * e_shentsize`). `panpak convert` reads the image there and only there, so a string in the runtime that looks like an
+//! (`e_shoff + e_shnum * e_shentsize`). `panpak convert` looks for the image there, so a string in the runtime that looks like an
 //! image is never taken. The image is a squashfs 4 (most AppImages) or a DwarFS (some made with uruntime). The file is untrusted input:
 //! nothing here runs it.
 //!
@@ -100,8 +100,8 @@ pub fn squashfs_superblock_ok(b: &[u8]) -> bool {
         && inodes < 100_000_000
 }
 
-/// The image of the AppImage whose first bytes are `head` (at least the runtime and `HEAD_AFTER` bytes after it), and `len` the size of
-/// the file.
+/// The image of the AppImage whose first bytes are `head` (the runtime and what follows it: `HEAD_AFTER` bytes tell the kind of image, `SLOT` and a few more
+/// whether it is only a description), and `len` the size of the file.
 pub fn image_of(head: &[u8], len: u64) -> Result<Image, NoImage> {
     let end = runtime_end(head).ok_or(NoImage::NotElf)?;
     if end.checked_add(HEAD_AFTER as u64).is_none_or(|e| e > len) {
@@ -113,20 +113,20 @@ pub fn image_of(head: &[u8], len: u64) -> Result<Image, NoImage> {
         .ok_or(NoImage::PastHead(end))?;
     let b = &head[at..at + HEAD_AFTER];
     if squashfs_superblock_ok(b) {
-        // The bytes that the squashfs says it takes. Electron's builder puts a list of about a thousandth of that after it.
+        // The bytes that the squashfs says it takes.
         let used = u64::from_le_bytes(b[40..48].try_into().expect("8 bytes"));
-        let after = (len - end).saturating_sub(used);
-        if after <= used.max(SLOT) {
-            return Ok(Image::Squashfs(end));
-        }
         let slot = &head[at..head.len().min(at + SLOT as usize)];
         let rest = usize::try_from(used).ok().and_then(|n| slot.get(n..));
         let app = head.get(at + SLOT as usize..).unwrap_or_default();
         if used >= HEAD_AFTER as u64
-            && app.starts_with(b"DWARFS\x02")
             && rest.is_some_and(|r| r.iter().all(|b| *b == 0))
+            && app.starts_with(b"DWARFS\x02")
         {
-            Ok(Image::Dwarfs(end + SLOT))
+            return Ok(Image::Dwarfs(end + SLOT));
+        }
+        // Else it is the only image. What may follow is small: Electron's builder puts a list of about a thousandth of the image after it.
+        if (len - end).saturating_sub(used) <= used.max(SLOT) {
+            Ok(Image::Squashfs(end))
         } else {
             Err(NoImage::Two(end))
         }
@@ -257,6 +257,10 @@ mod tests {
                 file(used, None, dwarfs, large),
                 Ok(Image::Dwarfs(392 + SLOT))
             );
+        }
+        // Also an app that is smaller than its description, or ends where it was read.
+        for used in [100_000, SLOT] {
+            assert_eq!(file(used, None, dwarfs, 0), Ok(Image::Dwarfs(392 + SLOT)));
         }
         // Another form is refused: something between the two, no size, another place for the second image, or data that is no image.
         for f in [

@@ -8,6 +8,9 @@
 - **How to update Panpak** is said right for each way it was installed: "run git pull and then ./build.sh" only after a `./build.sh` that installs, in a checkout of git; a release says "follow the instructions at panpak.org/update". `panpak version --json` has the line, `how_to_update`.
 - **`convert` no longer makes an empty app from some new AppImages.** Those made with uruntime 0.8 (the Alacritty of pkgforge) have a small image with the icon and a script that says "not the real payload" in front of the
   one of the app: `convert` took the first and said nothing. It now takes the one that the AppImage itself starts, refuses a file where the two cannot be told apart, and stops when an AppImage has no program to start.
+- **`convert` no longer makes an empty app from some new AppImages.** Those made with quick-sharun and a recent uruntime (the Alacritty of pkgforge) have a small image, with the icon and a script that says "This is not the
+  real AppImage payload", in front of the one of the app: `convert` took the first. It now takes the one that the AppImage itself starts, refuses a file where the two cannot be told apart, and stops when every file beside a
+  start script only describes an app.
 - **For the person Panpak is one program.** Texts that spoke of "this copy of Panpak", of the Panpak "that the background updates use" and of "the view" now say what happened and what to do; `panpak doctor` still names the missing file, and tells two builds of
   the same version apart by their date.
   The sentence of `host = "always"` no longer promises a question at the first start, which this version does not ask: "This version of Panpak does not give it yet." In the JSON the highest level of a permission is `very-high` (it was

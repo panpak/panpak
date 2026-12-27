@@ -5669,7 +5669,11 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             off
         }
         panpak_core::appimage::Image::Dwarfs(off) => {
-            println!("convert: DwarFS image at the end of the runtime, offset {off}");
+            if panpak_core::appimage::runtime_end(&probe) == Some(off) {
+                println!("convert: DwarFS image at the end of the runtime, offset {off}");
+            } else {
+                println!("convert: DwarFS image at offset {off}; the small image before it only describes the app");
+            }
             off
         }
     };

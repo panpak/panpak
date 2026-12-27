@@ -47,6 +47,17 @@ def run(args, env, ok=True):
     return p
 
 
+def whole(tree):
+    """The tree has what mkdwarfs was given."""
+    for rel, (mode, sha) in FILES.items():
+        f = tree / rel
+        assert hashlib.sha256(f.read_bytes()).hexdigest() == sha, rel
+        assert f.stat().st_mode & 0o111 == mode & 0o111, f'{rel}: {oct(f.stat().st_mode)}'
+    for rel, target in LINKS.items():
+        assert os.readlink(tree / rel) == target, rel
+    assert (tree / 'usr/share/empty-folder').is_dir()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='panpak-convert-dwarfs-', dir=disk_dir()) as tmp:
         tmp = Path(tmp)
@@ -68,14 +79,30 @@ def main():
         trees = [t for t in (tmp / 'data' / 'panpak' / 'trees').iterdir() if t.is_dir()]
         assert len(trees) == 1, trees
         tree = trees[0]
-        for rel, (mode, sha) in FILES.items():
-            f = tree / rel
-            assert hashlib.sha256(f.read_bytes()).hexdigest() == sha, rel
-            assert f.stat().st_mode & 0o111 == mode & 0o111, f'{rel}: {oct(f.stat().st_mode)}'
-        for rel, target in LINKS.items():
-            assert os.readlink(tree / rel) == target, rel
-        assert (tree / 'usr/share/empty-folder').is_dir()
+        whole(tree)
         print(f'  installed tree: {len(FILES)} files with their content and modes, {len(LINKS)} links, the empty folder')
+
+        # The same image as uruntime lays it out with a description: a small squashfs in a slot of 128 KiB after the runtime, then the app. What is installed is the same.
+        data, slot = SEED.read_bytes(), bytearray(128 << 10)
+        slot[:4], slot[4:8], slot[12:16] = b'hsqs', (3).to_bytes(4, 'little'), (1 << 17).to_bytes(4, 'little')
+        slot[22:24], slot[28:30], slot[40:48] = (17).to_bytes(2, 'little'), (4).to_bytes(2, 'little'), (3745).to_bytes(8, 'little')
+        slot[96:3745] = b'x' * (3745 - 96)
+        two, pkg2 = tmp / 'two' / app.name, tmp / 'two.panpak'
+        two.parent.mkdir()
+        two.write_bytes(data[:64] + slot + data[64:])
+        convert = [BIN / 'panpak', 'convert', two, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', pkg2]
+        p = run(convert, env)
+        assert f'convert: DwarFS image at offset {64 + (128 << 10)}; the small image before it only describes the app' in p.stdout, p.stdout
+        run([BIN / 'panpak', 'install', '--yes', pkg2], env)
+        for t in (t for t in tree.parent.iterdir() if t.is_dir()):
+            whole(t)
+        # In another form it is refused, and nothing is made.
+        pkg2.unlink()
+        slot[5000] = 1
+        two.write_bytes(data[:64] + slot + data[64:] + bytes(1 << 20))
+        p = run(convert, env, ok=False)
+        assert p.returncode not in (0, 101) and 'cannot tell which one is the app' in p.stderr and not pkg2.exists(), p.stdout + p.stderr
+        print('  an image after a description of the app: the same files; in another form: refused')
 
         # The image cut in its middle: an error of convert that names the image, never a panic (exit code 101).
         cut = tmp / 'Cut-1.0-x86_64.AppImage'

@@ -1702,4 +1702,22 @@ fn an_appimage_with_nothing_to_start_makes_no_package() {
     // An app that is one script can say so.
     let (o, pkg) = l.convert(&img, &["--entry", "AppRun"]);
     assert!(o.status.success() && pkg.exists(), "{}", text(&o));
+    // With the AppStream file it is the same; one more file of any other kind, or an AppRun that is a program, is an app.
+    let script = b"#!/bin/sh\nexit 1\n".to_vec();
+    let mut elf = b"\x7fELF\x02\x01\x01".to_vec();
+    elf.resize(64, 0);
+    for (start, more, made) in [
+        (&script, Some("usr/share/metainfo/app.xml"), false),
+        (&script, Some("app.py"), true),
+        (&elf, None, true),
+    ] {
+        let mut n = vec![
+            Node::File("AppRun", start.clone()),
+            Node::File("app.desktop", desktop_file()),
+        ];
+        n.extend(more.map(|m| Node::File(m, b"x".to_vec())));
+        let (o, _) = l.convert(&appimage(n), &[]);
+        let refused = text(&o).contains("has no program to start");
+        assert_eq!(refused, !made, "{more:?}: {}", text(&o));
+    }
 }
