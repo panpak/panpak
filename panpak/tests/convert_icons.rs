@@ -1101,45 +1101,47 @@ fn an_appimage_that_says_no_version_has_an_unknown_one_everywhere() {
 /// use fails here until it is one of `version_said`, `version_label`, or is added below with its reason.
 #[test]
 fn the_raw_version_is_used_only_where_nobody_reads_it() {
-    let known = [
+    // The file, the line, and how many times it is there.
+    let known: &[(&str, &str, usize)] = &[
         // The names of the records in the store, and the identity that a record is checked against.
-        "panpak_core::record::place(&packages, app_id, &man.app.version, &root_hex, &record)?;",
-        "panpak_core::record::check_identity(&pkg, &man.app.id, &man.app.version, &hex(&ft.root))?;",
-        "&pman_for_floor.app.version,",
-        "&man.app.version,",
+        ("panpak-stub/src/main.rs", "panpak_core::record::check_identity(&pkg, &man.app.id, &man.app.version, &hex(&ft.root))?;", 1),
+        ("panpak/src/main.rs", "&man.app.version,", 2),
+        ("panpak/src/main.rs", "&pman_for_floor.app.version,", 1),
+        ("panpak/src/main.rs", "panpak_core::record::place(&packages, app_id, &man.app.version, &root_hex, &record)?;", 1),
         // Said only when both versions are known (`known`, `for_version`).
-        "(\"old\", clean(&pman_for_floor.app.version)),",
-        "(\"now\", clean(&now.app.version)),",
-        "(\"new\", clean(&now.app.version)),",
-        "(\"old\", clean(&before.app.version)),",
+        ("panpak/src/main.rs", "(\"new\", clean(&now.app.version)),", 1),
+        ("panpak/src/main.rs", "(\"now\", clean(&now.app.version)),", 1),
+        ("panpak/src/main.rs", "(\"old\", clean(&before.app.version)),", 1),
+        ("panpak/src/main.rs", "(\"old\", clean(&pman_for_floor.app.version)),", 1),
         // Behind `version_is_made`, or `made_form` where the text is used.
-        ".then(|| remove::clean(&man.app.version));",
-        ".then(|| man.app.version.clone());",
-        "json::third_party(&man.app.version)",
-        "app.push((\"version\", js(&manifest.app.version)));",
-        "version: new.manifest.app.version.clone(),",
-        "version: man.app.version.clone(),",
-        "man.origin.is_some() && made_form(&man.app.version)",
-        "&man.app.version",
-        "man.app.version.clone()",
+        ("panpak-core/src/lib.rs", "&man.app.version", 1),
+        ("panpak-core/src/lib.rs", "man.app.version.clone()", 1),
+        ("panpak-core/src/lib.rs", "man.origin.is_some() && made_form(&man.app.version)", 1),
+        ("panpak-core/src/lib.rs", "version: man.app.version.clone(),", 1),
+        ("panpak-core/src/owners.rs", ".then(|| man.app.version.clone());", 2),
+        ("panpak-core/src/sbom.rs", "app.push((\"version\", js(&manifest.app.version)));", 1),
+        ("panpak/src/main.rs", ".then(|| remove::clean(&man.app.version));", 1),
+        ("panpak/src/main.rs", "json::third_party(&man.app.version)", 1),
+        ("panpak/src/protected.rs", "version: new.manifest.app.version.clone(),", 1),
         // The check of the manifest, a version that is given, and the recipe of `panpak build`, which is not a conversion.
-        "version(\"app.version\", &man.app.version)?;",
-        "man.app.version = v.clone();",
-        "super::say(&format!(\"{} {} ({})\", r.app.name, r.app.version, r.app.id));",
-        "!self.app.name.is_empty() && !self.app.version.is_empty() && !self.app.entry.is_empty(),",
+        ("panpak-core/src/validate.rs", "version(\"app.version\", &man.app.version)?;", 1),
+        ("panpak/src/main.rs", "man.app.version = v.clone();", 1),
+        ("panpak/src/source/build.rs", "super::say(&format!(\"{} {} ({})\", r.app.name, r.app.version, r.app.id));", 1),
+        ("panpak/src/source/recipe.rs", "!self.app.name.is_empty() && !self.app.version.is_empty() && !self.app.entry.is_empty(),", 1),
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut todo: Vec<PathBuf> = ["panpak/src", "panpak-core/src", "panpak-stub/src"]
         .iter()
         .map(|d| root.join(d))
         .collect();
-    let mut seen = 0;
+    let mut found: std::collections::BTreeMap<(String, String), usize> = Default::default();
     while let Some(p) = todo.pop() {
         if p.is_dir() {
             todo.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
             continue;
         }
         let t = fs::read_to_string(&p).unwrap();
+        let file = p.strip_prefix(root).unwrap().to_str().unwrap().to_string();
         // The tests of a file are at its end.
         let program = t.split("\n#[cfg(test)]\nmod tests").next().unwrap();
         for line in program
@@ -1147,15 +1149,14 @@ fn the_raw_version_is_used_only_where_nobody_reads_it() {
             .map(str::trim)
             .filter(|l| !l.starts_with("//") && l.contains(".app.version"))
         {
-            seen += 1;
-            assert!(
-                known.contains(&line),
-                "{}: {line}\nuse version_said or version_label",
-                p.display()
-            );
+            *found.entry((file.clone(), line.to_string())).or_default() += 1;
         }
     }
-    assert!(seen > 10, "the sources were not read");
+    let listed: std::collections::BTreeMap<(String, String), usize> = known
+        .iter()
+        .map(|(f, l, n)| ((f.to_string(), l.to_string()), *n))
+        .collect();
+    assert_eq!(found, listed, "a new use of the raw version: take version_said or version_label, or add it here with its reason");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 - **The version of a converted app** is read from `X-AppImage-Version=` first, then the name of the file, then AppStream: a version that the
   author wrote inside the AppImage does not change when the file is renamed. An AppImage that says no version is "Unknown version" on the command line, in the notices and in the JSON, also in `update --all` and in `convert` itself, and the sentences
-  that name a version have one without it ("the previous version", "the new version"): the number that `convert` makes from the time, because a package needs one, is not shown any more.
+  that name a version have one without it ("the previous version", "the new version"); the software list of a new conversion leaves it out, and so does `panpak sbom --export`: the number that `convert` makes from the time, because a package needs one, is not shown any more.
 - Closing the window "{app} doesn't start" changes nothing: the question stays, and comes back at the next start. It started the app again, as "Try again" does.
 - The answer "Go back" to "{app} doesn't start" is no longer lost when the last open copy of the app ends at the very moment that Panpak looks at it: the version stayed, and the question came back at the next start.
 - **No window of Panpak opens on a yes, and only a chosen answer is one.** Enter on "Remove {app}?", on an update that asks for new permissions, or on "Turn the internet back on" was a yes, because `zenity` and `kdialog` open on their

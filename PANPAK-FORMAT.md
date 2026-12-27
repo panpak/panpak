@@ -2077,7 +2077,7 @@ What the document holds depends on `[sbom].coverage`:
 - **`build`**: the package was made by `panpak build` (it has `[provenance]`, §3.1.7). The components are the source (`vcs` or `distribution` reference, with the commit
   or the SHA-256 that the recipe pins), the build image, each dependency taken from the build image (its package and version), and the libraries of the tree.
 - **`best-effort`**: the package was made by `pack` or `convert` from files, and the document says only what the files show: the libraries that the tree carries (an ELF
-  file with a SONAME: its name, its path and its BLAKE3 hash) and, for a conversion, the file it was made from (name, version, SHA-256). It lists no version of a library
+  file with a SONAME: its name, its path and its BLAKE3 hash) and, for a conversion, the file it was made from (name, SHA-256, and the version unless `convert` made it, §7.9). It lists no version of a library
   that nothing signed names, and it is not a statement that nothing else is in the package.
 
 A Writer MUST give the same bytes for the same input: no time, no random serial number, no name or version of the app (the tree is addressed by its content, so the same
@@ -2091,7 +2091,7 @@ over HTTPS it reads the footer, the manifest, the signature block and the index,
 manifest names. That check shows that the document is whole and was signed by whoever holds that key: it does not make the key trusted, and the command says so.
 
 **The document for a scanner.** The file of the package has no identity, no serial number and no time, so that it is the same bytes for the same files. A scanner usually wants
-them, so `panpak sbom --export` writes the complete document: the same components, and `metadata.component` (the name, the version, and the id as the property `panpak:id`) taken
+them, so `panpak sbom --export` writes the complete document: the same components, and `metadata.component` (the name, the version unless `convert` made it, and the id as the property `panpak:id`) taken
 from the signed manifest, a `serialNumber` that is a function of the root of the tree and of `[sbom].hash` (the same package, the same number), and `metadata.timestamp` (the
 time of the export, or `SOURCE_DATE_EPOCH` when it is set, so that an export can be reproduced). The export reads only the manifest and the SBOM (a range request for a URL), is
 made at the time and never stored, and refuses a signed document that is not of the form that `pack` writes. This is the way to give the SBOM of a package to a scanner.

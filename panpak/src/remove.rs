@@ -919,7 +919,7 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
             match p.lstat(OsStr::new(n)) {
                 Ok(Some(st)) if st.kind != Kind::Dir => match p.unlink(OsStr::new(n)) {
                     Ok(()) => out.push(format!("package {}", said_name(n))),
-                    Err(e) => failures.push(format!("{n}: {e}")),
+                    Err(e) => failures.push(format!("{}: {e}", said_name(n))),
                 },
                 _ => {}
             }
