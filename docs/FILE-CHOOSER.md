@@ -100,14 +100,14 @@ file is chosen. The user does, in a window of the desktop. The chain:
    dialog cannot be pointed at a folder that the user did not give the app. The folder is resolved on the thread of the dialog, not on the thread that
    reads the requests of the router: a mount that does not answer holds that dialog, and no other dialog of the copy starts until it ends; it never
    holds the opening of addresses.
-   *Limits, by kind of value:* a path 4096 bytes with its NUL; the name of a file to save (`files`) 255 bytes, and at most 64 of them; a text 512 bytes; a
+   *Limits, by kind of value:* a path 4096 bytes with its NUL; the name of a file to save (`files`) 255 bytes, and at most 1024 of them; a text 512 bytes; a
    list (the filters, the types of one filter, the answers of one choice) 1024 entries, the choices 64; the whole call 32 KiB. Measured on 2026-12-26 on the bus of a GNOME desktop with the Flatpaks of Flathub (Krita with the dialog of the desktop turned on, as on KDE): Krita 95
    types in one filter, Okular 74, Gwenview 61 filters, the largest call 4.4 KB; LibreOffice, counted in its registry, 218 filters, 184 types in one, a call of
    18 KB. An option over its limit, or of another type, is left out (`current_filter` goes with `filters`), the dialog opens without it, and a line in the log says which and why
-   (`panpak: file dialog: filters left out: a list of more than 1024`). A call that is too large, a name in `files` that is not a file name, and more than 64 names
+   (`panpak: file dialog: filters left out: a list of more than 1024`). A call that is too large, a name in `files` that is not a file name, and more than 1024 names
    are refused, with a line in the log and a notification; the app is told that the dialog was cancelled. For a call that is too large the router sends the actor a
    word in its place, so that the log and the limit on the dialogs of a minute are the same as for any other (a call that cannot be read at all, as one of more than 1 MiB or with one
-   text of more than 64 KiB, is answered with an error, as before). An answer that does not fit its frame goes without the filter
+   text of more than 64 KiB, is answered with an error, as before). A long answer goes in several frames (PANPAK-FORMAT.md §9.7), so up to 4096 files can be chosen at once; with more, or when one of them is gone, none is given, and a notification says why. A document stays with the app until the app is removed, as before; when the portal fails half way, the files shared until then stay shared, though the app is told "cancelled". What else is in an answer, when it does not fit a frame of its own, goes without the filter
    that was in use, and when that is not enough the app is told "cancelled": never a success without a choice that the person made. A line says which.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
@@ -222,7 +222,7 @@ What happens, in one batch before the app starts (one call, so the cost does not
 | Argument | Sharing | The app receives |
 |---|---|---|
 | existing file | `AddFull` with the fd opened as in section 4; `read`, and `write` when the user can write the file | `/run/user/<uid>/doc/<id>/<name>` (or `file://` of it) |
-| several files | one `AddFull` with all fds (at most 64; more are refused with a message) | one path each, same order |
+| several files | `AddFull` with 16 fds at a time, up to 4096 files (the first 4096 are given, and a notification says how many were left out) | one path each, same order |
 | folder | `AddFull` with the export-directory flag, `read` and `write` when writable | `/run/user/<uid>/doc/<id>/<folder name>` |
 | file that does not exist, folder exists | `AddNamedFull` (as SaveFile): the app creates the file on its first write, as `gnome-text-editor new.txt` does | document path of the new name |
 | file that does not exist, folder does not | not shared; the argument is dropped with a message | nothing |
@@ -437,7 +437,7 @@ two small files.
 8. A refused link, and a file that cannot be shared, also show a notification of the desktop with the message; the line goes to standard error too.
 9. **Files given at the start.** An argument is a file when it names something that exists, is written as a `file:` address, or is a path (has a `/`) that does not exist in a
    folder that does (a new file). A bare word that does not exist (`new.txt`, `org.example.App`, `1.2.3`) is left to the app: it could be anything. So
-   `gnome-text-editor ./new.txt` makes a new file and `gnome-text-editor new.txt` does not. More than 64 files: the rest is dropped with a line. The menu entry that `install`
+   `gnome-text-editor ./new.txt` makes a new file and `gnome-text-editor new.txt` does not. More than 4096 files: the rest is dropped with a line and a notification. The menu entry that `install`
    writes has `%U` and the `MimeType` of the original `.desktop` file (`desktop.mime_types`, copied by `convert` and `build`), so a file manager offers the app under "Open with" for those types; the desktop, not the package, chooses the default.
 10. The table of permissions has the rows `files-chosen`, `launch-files` and `files-dropped` (since the drags, §11) for every app, shown where this system has the document portal's folder.
 11. `panpak doctor` says whether the dialog is served on this system. `panpak pack` prints a note for a GTK or Qt app that asks for a user folder with `rw`. The Text Editor recipe

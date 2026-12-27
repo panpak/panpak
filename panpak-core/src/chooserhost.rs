@@ -4,7 +4,7 @@
 
 use crate::dbus::{Connection, Message, Value};
 use crate::docshare::{self, Docs, Refused};
-use crate::filechooser::{self, Call, Method, MAX_FILES};
+use crate::filechooser::{self, Call, Method};
 use crate::{droprule, i18n, messages as m};
 use anyhow::{bail, Context, Result};
 use std::{path::PathBuf, time::Duration};
@@ -232,6 +232,8 @@ pub fn run(ctx: &HostCtx, call: &Call) -> Outcome {
 
 fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
     let mut conn = Connection::session(CALL_TIMEOUT).context("cannot reach the session bus")?;
+    // The answer can name more files than are given (`MAX_AT_ONCE`): it is read, so that the person can be told.
+    conn.allow_long_lists();
     let owner = owner_of(&mut conn, PORTAL).context("the desktop portal is not running")?;
     let version = version_of_chooser(&mut conn).context("the portal has no file chooser")?;
     if call.method == Method::SaveFiles && version < 4 {
@@ -290,8 +292,15 @@ fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
     if uris.is_empty() {
         return Ok(ended(1, "the dialog gave no files"));
     }
-    if uris.len() > MAX_FILES {
-        bail!("the dialog gave {} files: at most {MAX_FILES}", uris.len());
+    if uris.len() > MAX_AT_ONCE {
+        return Err(not_received(
+            ctx,
+            m::DROP_WHY_TOO_MANY,
+            format!(
+                "the dialog gave {} files: at most {MAX_AT_ONCE}",
+                uris.len()
+            ),
+        ));
     }
     let paths: Vec<PathBuf> = uris
         .iter()
@@ -324,9 +333,26 @@ fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
         };
         match call.method {
             Method::OpenFile => {
+                docshare::ensure_descriptors(to_share.len());
                 let items: Vec<docshare::Opened> = to_share
                     .iter()
-                    .map(|&i| docshare::open_existing(&paths[i], &link_roots))
+                    .map(|&i| {
+                        docshare::open_existing(&paths[i], &link_roots).map_err(|e| {
+                            if e.is::<Refused>() {
+                                return e; // it says why
+                            }
+                            let gone = e
+                                .chain()
+                                .filter_map(|c| c.downcast_ref::<std::io::Error>())
+                                .any(|i| i.kind() == std::io::ErrorKind::NotFound);
+                            let why = if gone {
+                                m::DROP_WHY_GONE
+                            } else {
+                                m::DROP_WHY_OPEN
+                            };
+                            not_received(ctx, why, format!("{e:#}"))
+                        })
+                    })
                     .collect::<Result<_>>()?;
                 let ids = docs.share_existing(&items, call.writable)?;
                 for ((&i, it), id) in to_share.iter().zip(&items).zip(&ids) {
@@ -354,10 +380,8 @@ fn run_inner(ctx: &HostCtx, call: &Call) -> Result<Outcome> {
 
 const FILE_TRANSFER: &str = "org.freedesktop.portal.FileTransfer";
 const DOCS_PATH: &str = "/org/freedesktop/portal/documents";
-/// The most files of one drag: far above what a person drags, only against abuse.
-pub const MAX_DROP_FILES: usize = 4096;
-/// Descriptors in one call of the document portal: GTK sends 16, to stay below the limit of the bus for one message.
-const FDS_PER_CALL: usize = 16;
+/// The most files given at once, by a dialog, by a drag or at a start: far above what a person chooses, only against abuse.
+pub const MAX_AT_ONCE: usize = 4096;
 
 /// What became of a drag.
 #[derive(Debug)]
@@ -412,7 +436,7 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             }
         })?;
     let paths: Vec<PathBuf> = match r.body.first() {
-        Some(Value::Array(_, items)) if items.len() <= MAX_DROP_FILES => items
+        Some(Value::Array(_, items)) if items.len() <= MAX_AT_ONCE => items
             .iter()
             .map(|v| match v {
                 Value::Str(p) if p.starts_with('/') && !p.contains('\0') => Ok(PathBuf::from(p)),
@@ -423,10 +447,7 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             return Err(not_received(
                 ctx,
                 m::DROP_WHY_TOO_MANY,
-                format!(
-                    "the drag has {} files: at most {MAX_DROP_FILES}",
-                    items.len()
-                ),
+                format!("the drag has {} files: at most {MAX_AT_ONCE}", items.len()),
             ));
         }
         _ => bail!("RetrieveFiles: unexpected reply"),
@@ -451,7 +472,7 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
         // Every file is opened and checked before any is shared: a drag that is refused gives nothing, not the files before the refused one. Each
         // object is shared through the descriptor that was checked, so nothing is looked up again.
-        ensure_descriptors(to_share.len());
+        docshare::ensure_descriptors(to_share.len());
         let mut items: Vec<docshare::Opened> = Vec::with_capacity(to_share.len());
         for &i in &to_share {
             items.push(open_dropped(ctx, &rules, &paths[i])?);
@@ -463,45 +484,19 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
                 format!("the document portal has version {dv}: folders need 4"),
             ));
         }
-        // A few at a time: the descriptors of one call stay below the limit of the bus.
-        for (part, opened) in to_share
-            .chunks(FDS_PER_CALL)
-            .zip(items.chunks(FDS_PER_CALL))
-        {
-            let mut docs = Docs {
-                conn: &mut conn,
-                version: dv,
-                app_id: &ctx.app_id,
-            };
-            let ids = docs
-                .share_dropped(opened)
-                .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
-            for ((&i, it), id) in part.iter().zip(opened).zip(&ids) {
-                out[i] = filechooser::document_uri(&ctx.runtime_dir, id, &it.name);
-            }
+        let mut docs = Docs {
+            conn: &mut conn,
+            version: dv,
+            app_id: &ctx.app_id,
+        };
+        let ids = docs
+            .share_dropped(&items)
+            .map_err(|e| not_received(ctx, m::DROP_WHY_PORTAL, format!("{e:#}")))?;
+        for ((&i, it), id) in to_share.iter().zip(&items).zip(&ids) {
+            out[i] = filechooser::document_uri(&ctx.runtime_dir, id, &it.name);
         }
     }
     Ok(out)
-}
-
-/// Room for `n` more descriptors: the soft limit of this process is raised towards its hard limit when it is lower than what a drag of `n`
-/// files holds open at once (an O_PATH descriptor for each, while all are checked). Best effort: when it cannot be raised, an open fails with
-/// an error and nothing of the drag is given.
-fn ensure_descriptors(n: usize) {
-    let mut lim = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: getrlimit writes into the struct given.
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
-        return;
-    }
-    let want = (n as libc::rlim_t).saturating_add(256);
-    if lim.rlim_cur < want {
-        lim.rlim_cur = want.min(lim.rlim_max);
-        // SAFETY: setrlimit reads the struct given; a soft limit at most the hard one is always allowed.
-        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lim) };
-    }
 }
 
 /// A drag that gave nothing for a reason that is not the destination: the user is told why; `detail` goes to the log.

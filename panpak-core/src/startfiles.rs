@@ -2,9 +2,10 @@
 //! Files given to an app at its start (a double click, "Open with", the command line): the outer stub shares them through the document portal before the app
 //! runs and puts the document paths in their place (docs/FILE-CHOOSER.md, section 3.9). Nothing is done, and no bus is touched, when no argument is a file.
 
+use crate::chooserhost::MAX_AT_ONCE;
 use crate::dbus::Connection;
 use crate::docshare::{self, Docs, Opened, Refused};
-use crate::filechooser::{self, MAX_FILES};
+use crate::filechooser;
 use anyhow::Result;
 use std::{
     os::fd::OwnedFd,
@@ -115,6 +116,28 @@ pub fn share(
     want_write: bool,
     connect: impl FnOnce() -> Result<Connection>,
 ) -> Shared {
+    // The app starts from this process: its own limit of descriptors stays as it was.
+    let _room = docshare::Room::new(args.len().min(MAX_AT_ONCE));
+    share_in(
+        args,
+        cwd,
+        app_id,
+        runtime_dir,
+        writable_roots,
+        want_write,
+        connect,
+    )
+}
+
+fn share_in(
+    args: &[String],
+    cwd: &Path,
+    app_id: &str,
+    runtime_dir: &str,
+    writable_roots: &[PathBuf],
+    want_write: bool,
+    connect: impl FnOnce() -> Result<Connection>,
+) -> Shared {
     let mut dropped = Vec::new();
     let mut items: Vec<Item> = Vec::new();
     let mut opened: Vec<Opened> = Vec::new();
@@ -132,8 +155,7 @@ pub fn share(
             continue;
         }
         files += 1;
-        if files > MAX_FILES {
-            dropped.push(format!("{a}: more than {MAX_FILES} files at once"));
+        if files > MAX_AT_ONCE {
             continue;
         }
         // Under a folder the app can write: it gets the real path, nothing is shared (see `docshare::under_roots`).
@@ -194,6 +216,13 @@ pub fn share(
             },
             Arg::Other => unreachable!(),
         }
+    }
+    if files > MAX_AT_ONCE {
+        // One line: a name for each would hide everything else.
+        dropped.push(format!(
+            "{} of {files} files were left out: an app is given at most {MAX_AT_ONCE} at once",
+            files - MAX_AT_ONCE
+        ));
     }
     if let Some(why) = portal_error {
         dropped.push(why);

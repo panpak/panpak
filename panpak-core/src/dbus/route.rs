@@ -428,7 +428,8 @@ pub struct Router<F> {
     names: HashMap<String, VecDeque<Owner>>,
     opens: HashMap<u64, (ClientId, u32, String)>,
     /// File dialogs waiting for the user: the connection, and the handle the app was given.
-    choosers: HashMap<u64, (ClientId, String)>,
+    /// With the addresses that came so far (`PART`).
+    choosers: HashMap<u64, (ClientId, String, Vec<String>)>,
     /// `RetrieveFiles` calls waiting for the actor: the connection, the call to answer, and the paths of the parts that came.
     retrievals: HashMap<u64, (ClientId, Message, Vec<Value>)>,
     /// Calls to a closed portal interface that wait for the answer to `Register`.
@@ -870,6 +871,7 @@ impl<F> Router<F> {
         }
         self.opens.retain(|_, (id, _, _)| *id != c);
         self.retrievals.retain(|_, (id, _, _)| *id != c);
+        self.choosers.retain(|_, (id, _, _)| *id != c);
         self.held.remove(&c);
         outs
     }
@@ -1939,7 +1941,7 @@ impl<F> Router<F> {
         }
         let t = self.next_token;
         self.next_token += 1;
-        self.choosers.insert(t, (c, handle));
+        self.choosers.insert(t, (c, handle, Vec::new()));
         if let Some(cl) = self.clients.get_mut(&c) {
             cl.choosing = true;
         }
@@ -2041,7 +2043,7 @@ impl<F> Router<F> {
         let more = code == crate::filechooser::PART;
         let full = match (paths, self.retrievals.get_mut(&token)) {
             (Some(p), Some((_, _, got)))
-                if got.len() + p.len() <= crate::chooserhost::MAX_DROP_FILES =>
+                if got.len() + p.len() <= crate::chooserhost::MAX_AT_ONCE =>
             {
                 got.extend(p);
                 if more {
@@ -2123,7 +2125,7 @@ impl<F> Router<F> {
         let Some(t) = self
             .choosers
             .iter()
-            .find(|(_, (cl, h))| *cl == c && h == path)
+            .find(|(_, (cl, h, _))| *cl == c && h == path)
             .map(|(t, _)| *t)
         else {
             return false;
@@ -2149,7 +2151,7 @@ impl<F> Router<F> {
         }
         let t = self.next_token;
         self.next_token += 1;
-        self.choosers.insert(t, (c, handle));
+        self.choosers.insert(t, (c, handle, Vec::new()));
         outs.push(Out::Choose {
             client: c,
             token: t,
@@ -2166,20 +2168,34 @@ impl<F> Router<F> {
             return self.retrieve_done(token, code, dict);
         }
         let mut outs = Vec::new();
-        let Some((c, handle)) = self.choosers.remove(&token) else {
+        let answer = dict
+            .as_ref()
+            .filter(|d| crate::filechooser::check_result_dict(d).is_some())
+            .and_then(crate::filechooser::read_result_dict);
+        if code == crate::filechooser::PART {
+            if let (Some((uris, _)), Some((_, _, got))) = (&answer, self.choosers.get_mut(&token)) {
+                if got.len() + uris.len() <= crate::chooserhost::MAX_AT_ONCE {
+                    got.extend(uris.iter().cloned());
+                    return outs;
+                }
+            }
+        }
+        let Some((c, handle, mut uris)) = self.choosers.remove(&token) else {
             return outs;
         };
+        // The last part has the other keys of the answer.
+        let answer = answer.and_then(|(last, rest)| {
+            uris.extend(last);
+            (uris.len() <= crate::chooserhost::MAX_AT_ONCE)
+                .then(|| crate::filechooser::result_dict(&uris, &rest))
+        });
         let Some(cl) = self.clients.get_mut(&c) else {
             return outs;
         };
         cl.choosing = false;
-        let dict = match (
-            code,
-            dict.as_ref()
-                .and_then(crate::filechooser::check_result_dict),
-        ) {
+        let dict = match (code, answer) {
             (0, Some(d)) => d,
-            (0, None) => {
+            (0 | crate::filechooser::PART, _) => {
                 outs.push(Out::Log(
                     "the actor gave a file dialog answer that is not valid".into(),
                 ));
@@ -3971,6 +3987,49 @@ mod tests {
     }
 
     #[test]
+    fn the_files_of_a_dialog_come_in_parts_and_have_a_ceiling() {
+        let filter = (
+            "current_filter".to_string(),
+            Value::Struct(vec![Value::str("All"), Value::Array("(us)".into(), vec![])]),
+        );
+        let part = |from: usize, n: usize, last: bool| {
+            let uris: Vec<_> = (from..from + n)
+                .map(|i| format!("file:///run/user/1000/doc/d{i}/f{i}"))
+                .collect();
+            let rest = if last { vec![filter.clone()] } else { vec![] };
+            crate::filechooser::result_dict(&uris, &rest)
+        };
+        let more = crate::filechooser::PART;
+        for n in [65usize, 100, 1000, 4096, 4097] {
+            let mut r = R::new(config());
+            let c = connect(&mut r, 5);
+            let (t, _) = choose_of(chooser_call(&mut r, c, 50, "OpenFile", "a1")).unwrap();
+            let (mut at, mut got) = (0, Vec::new());
+            while n - at > 64 {
+                got.extend(apps(&r.choose_done(t, more, Some(part(at, 64, false))), c));
+                at += 64;
+            }
+            assert!(got.is_empty(), "{n}: a part is no answer");
+            got.extend(apps(&r.choose_done(t, 0, Some(part(at, n - at, true))), c));
+            assert_eq!(got.len(), 1, "{n}");
+            if n > crate::chooserhost::MAX_AT_ONCE {
+                assert_eq!(got[0].body[0], Value::U32(1), "{n}");
+                continue;
+            }
+            assert_eq!(got[0].body, vec![Value::U32(0), part(0, n, true)], "{n}");
+            // The next dialog of the app is served.
+            assert!(choose_of(chooser_call(&mut r, c, 51, "OpenFile", "a2")).is_some());
+        }
+        // A part that is not valid ends the dialog, and what comes after it is dropped.
+        let mut r = R::new(config());
+        let c = connect(&mut r, 5);
+        let (t, _) = choose_of(chooser_call(&mut r, c, 50, "OpenFile", "a1")).unwrap();
+        let got = apps(&r.choose_done(t, more, Some(part(0, 65, false))), c);
+        assert_eq!(got[0].body[0], Value::U32(1));
+        assert!(apps(&r.choose_done(t, 0, Some(part(0, 1, true))), c).is_empty());
+    }
+
+    #[test]
     fn a_closed_request_is_not_answered_and_a_closed_waiting_request_leaves_the_queue() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
@@ -4719,7 +4778,7 @@ mod tests {
         let outs = r.from_app(c, msg(retrieve_call(81, DOCUMENTS, "RetrieveFiles", "k")));
         let t = retrieves(&outs)[0].0;
         let mut seen = Vec::new();
-        for k in 0..crate::chooserhost::MAX_DROP_FILES / 64 + 1 {
+        for k in 0..crate::chooserhost::MAX_AT_ONCE / 64 + 1 {
             seen.extend(apps(
                 &r.choose_done(t, crate::filechooser::PART, Some(part(64, k * 64))),
                 c,

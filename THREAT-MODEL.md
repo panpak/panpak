@@ -1150,8 +1150,8 @@ Status of the project: pre-beta.
   it reaches the document portal only through the router, which serves `RetrieveFiles` alone, one drag at a time and 20 a minute for each
   copy of the app; the methods that name or add documents (`List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull`) get
   `ServiceUnknown` from the proxy (measured, privbus-G.txt). It still sees outputs of the generator: the keys of the drags made onto it
-  and of files copied while it is in front (above), and the identifier in the path of every document it is given, up to 4096 in one drag
-  and one for each choice in the file dialog. So collecting outputs is in its reach; whether that is enough to guess another app's key,
+  and of files copied while it is in front (above), and the identifier in the path of every document it is given, up to 4096 in one drag,
+  one dialog or one start. So collecting outputs is in its reach; whether that is enough to guess another app's key,
   and to win the race for it with 20 tries a minute, is not measured (deduced from the upstream code). A file it takes that way still passes
   the rule of the destination below. A Flatpak app calls the portal directly, with no such limit, and a program of the host can too.
   Links and the rule of the destination: the rule of the dialog for links does not hold for a drag. GTK 4 opens a dragged file following

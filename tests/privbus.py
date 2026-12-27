@@ -28,6 +28,7 @@ import signal
 import socket
 import os
 import pwd
+import resource
 from pathlib import Path
 import shutil
 import tempfile
@@ -254,6 +255,9 @@ elif mode == "dialog":
     if answers and answers[0][0] == 0:
         uri = answers[0][1]["uris"][0]
         res["uri"] = uri
+        res["count"] = len(answers[0][1]["uris"])
+        if res["count"] > 1:
+            res["last"] = open(answers[0][1]["uris"][-1][len("file://"):]).read()[:200]
         local = uri[len("file://"):]
         res["in_doc_folder"] = local.startswith(os.environ["XDG_RUNTIME_DIR"] + "/doc/")
         try:
@@ -305,6 +309,8 @@ elif mode == "args":
     # Files given at the start: the stub shares them with the portal and puts the document paths in their place.
     args = sys.argv[4:]
     res["argv"] = args
+    import resource
+    res["nofile"] = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
     try:
         res["first"] = open(args[0]).read() if args else None
         if len(args) > 1:
@@ -851,6 +857,39 @@ def scenario_dialog(lab):
     argv = json.loads(report.read_text())['argv']
     need(len(argv) == 1 and argv[0].startswith(doc) and argv[0].endswith('/a.txt'), f'D: the argument of a start with one file: {argv}')
     need('may read' not in p.stderr and 'read access' not in p.stderr, f'D: the old rule of the host path was added and announced: {p.stderr[-300:]}')
+    # More files than one part of an answer holds, in a dialog and at a start: all of them, in order, and the limit of descriptors of the app is not touched.
+    many = lab.home / 'Many'
+    many.mkdir()
+    files = [many / f'f{i:04}.txt' for i in range(4097)]
+    for i, f in enumerate(files):
+        f.write_text(f'file {i}\n')
+    for n in (65, 100, 1000):
+        answer.write_text('\n'.join(map(uri, files[:n])) + '\n')
+        t0 = time.monotonic()
+        r = lab.run(app, 'dialog', 'OpenFile', 0, 'h:' + str(files[0]), '', timeout=120)
+        print(f'D   {n} files chosen at once: {time.monotonic() - t0:.2f} s for the start of the app and the dialog')
+        need((r.get('count'), r.get('content'), r.get('last')) == (n, 'file 0\n', f'file {n - 1}\n'), f'D: {n} files in a dialog: {str(r)[:600]}; the runtime said: {lab.last_out[-600:]}')
+        report.unlink()
+        p = subprocess.run([str(store / 'bin/panpak-stub'), 'run', str(store / 'apps' / app / 'current'), 'args', '-', '0', *map(str, files[:n])], env=lab.env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        got = json.loads(report.read_text())
+        argv = got['argv']
+        need(len(argv) == n and argv[0].endswith('/f0000.txt') and argv[-1].endswith(f'/f{n - 1:04}.txt') and all(a.startswith(doc) for a in argv), f'D: {n} files at a start: {len(argv)}; {p.stderr[-400:]}')
+        need(got['nofile'] == resource.getrlimit(resource.RLIMIT_NOFILE)[0], f'D: the app has another limit of descriptors: {got["nofile"]}')
+    # More than the ceiling: a dialog gives nothing and a start gives the first ones, and both say it.
+    answer.write_text('\n'.join(map(uri, files)) + '\n')
+    r = lab.run(app, 'dialog', 'OpenFile', 0, 'h:' + str(files[0]), '', timeout=120)
+    need(r['answers'] == [[1, ['uris']]] and 'more than 4096' in lab.last_out, f'D: 4097 files in a dialog: {str(r)[:300]}; {lab.last_out[-400:]}')
+    report.unlink()
+    p = subprocess.run([str(store / 'bin/panpak-stub'), 'run', str(store / 'apps' / app / 'current'), 'args', '-', '0', *map(str, files)], env=lab.env, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    argv = json.loads(report.read_text())['argv']
+    need(len(argv) == 4096 and argv[-1].endswith('/f4095.txt') and '1 of 4097 files were left out' in p.stderr, f'D: 4097 files at a start: {len(argv)}; {p.stderr[-400:]}')
+    # The portal now holds more than 4096 documents for the app: a dialog still gives a file, a file that is gone is told, and the removal below takes them all back.
+    answer.write_text(uri(docs / 'a.txt') + '\n')
+    r = lab.run(app, 'dialog', 'OpenFile', 0, 'h:' + str(docs / 'a.txt'), '', timeout=120)
+    need(r.get('content') == 'hello from the host\n', f'D: a dialog of an app with thousands of documents: {str(r)[:300]}; {lab.last_out[-400:]}')
+    answer.write_text(uri(docs / 'a.txt') + '\n' + uri(docs / 'gone.txt') + '\n')
+    r = lab.run(app, 'dialog', 'OpenFile', 0, 'h:' + str(docs / 'a.txt'), '', timeout=120)
+    need(r['answers'] == [[1, ['uris']]] and 'no longer exists' in lab.last_out, f'D: a chosen file that is gone: {str(r)[:300]}; {lab.last_out[-400:]}')
     # With the portal, `--write-rename` is not used (the portal gives the file with the user's rights and lets the app save by replacing it): the stub says so, and the
     # folder of the file is not opened (no warning of a grant on the folder).
     p = subprocess.run([str(store / 'bin/panpak-stub'), 'run', str(store / 'apps' / app / 'current'), '--panpak-open', str(docs / 'a.txt'), '--panpak-open-rename', 'args', '-', '0', str(docs / 'a.txt')],

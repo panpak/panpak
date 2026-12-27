@@ -9,7 +9,7 @@ use anyhow::{bail, ensure, Context, Result};
 use std::path::PathBuf;
 
 pub const IFACE: &str = "org.freedesktop.portal.FileChooser";
-/// Files in one answer.
+/// Files in one frame of an answer: a longer answer comes in parts (`PART`).
 pub const MAX_FILES: usize = 64;
 /// The largest call of the app that is passed to the actor (a frame carries it). LibreOffice with a filter for every format makes one of 18 KB; a long
 /// folder and a long current filter fit beside it.
@@ -280,8 +280,8 @@ pub fn parse_call_with(
                     continue;
                 };
                 ensure!(
-                    names.len() <= MAX_FILES,
-                    "more than {MAX_FILES} files at once"
+                    names.len() <= MAX_LIST,
+                    "more than {MAX_LIST} files at once"
                 );
                 let list: Option<Vec<Vec<u8>>> = names
                     .iter()
@@ -443,6 +443,13 @@ pub fn without_filter(dict: &Value) -> Value {
 
 /// A dictionary as the router wants it from the actor: only the keys above, with the right types, and at most `MAX_FILES` addresses.
 pub fn check_result_dict(v: &Value) -> Option<Value> {
+    let (uris, portal) = read_result_dict(v)?;
+    (uris.len() <= MAX_FILES).then(|| result_dict(&uris, &portal))
+}
+
+/// The addresses of `result_dict`, and the other keys.
+#[allow(clippy::type_complexity)]
+pub fn read_result_dict(v: &Value) -> Option<(Vec<String>, Vec<(String, Value)>)> {
     let Value::Array(sig, entries) = v else {
         return None;
     };
@@ -457,7 +464,7 @@ pub fn check_result_dict(v: &Value) -> Option<Value> {
             return None;
         };
         match (k.as_str(), &**inner) {
-            ("uris", Value::Array(_, items)) if items.len() <= MAX_FILES => {
+            ("uris", Value::Array(_, items)) => {
                 for i in items {
                     let Value::Str(s) = i else { return None };
                     uris.push(s.clone());
@@ -467,7 +474,7 @@ pub fn check_result_dict(v: &Value) -> Option<Value> {
             _ => return None,
         }
     }
-    Some(result_dict(&uris, &portal))
+    Some((uris, portal))
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -482,7 +489,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 // ---- The frames ------------------------------------------------------------------------------------------------------
 
-/// The code of an answer frame that carries a part of the files of a drag; more frames follow, the last one with the code 0.
+/// The code of an answer frame that carries a part of the files of a dialog or of a drag; more frames follow, the last one with the code 0.
 pub const PART: u32 = 3;
 
 /// The payload of a request frame: the token of the router (4 bytes) and the call of the app, as it came.
@@ -818,7 +825,7 @@ mod tests {
                 assert_eq!(c.opts.len(), 1, "the portal gets the names");
             }
         }
-        for (n, ok) in [(63, true), (64, true), (65, false), (1025, false)] {
+        for (n, ok) in [(64, true), (65, true), (1024, true), (1025, false)] {
             assert_eq!(call(vec![bytes(b"a\0"); n]).is_ok(), ok, "{n} files");
         }
     }

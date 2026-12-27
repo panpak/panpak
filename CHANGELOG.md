@@ -8,6 +8,8 @@
   first button. Now Enter is "Cancel" or "Not now" everywhere, and the answer is the word that the person chose, never the exit status of the tool. On KDE the question is a list with "Cancel" chosen. The questions about the system
   permission and about an app that is no longer in the menu have a new first answer, "Cancel" and "Not now" (docs/DIALOGS.md).
 - A question of the terminal in Italian takes `s`, `si` and `sì` as a yes, and shows `[s/N]`. It took only `y`.
+- **More than 64 files at once.** A dialog with more than 64 files chosen (100 photos) gave the app none of them, and a start with more than 64 files left out the rest. Both now take the road of a drag: up to 4096 files, 16
+  descriptors for each call of the document portal, an answer in parts. Above that a notification says what happened (docs/FILE-CHOOSER.md §3).
 - **`panpak allow-own-programs <id>`**: a person can let a converted app start the programs that it downloads or makes (extensions with a program of their own, what is built in an editor), without converting it again. It is off at
   first, an update keeps it, `--undo` takes it back, and protected mode wins (PANPAK-FORMAT.md §3.1.8). The line of the log about such a program names the command. For a front end: `own_programs` in docs/JSON.md.
 - **The file dialog keeps the folder and the formats that an app asks for.** One limit of 64 held for every list in the call, and a path is a list of

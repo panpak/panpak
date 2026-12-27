@@ -474,6 +474,54 @@ pub fn documents_version(conn: &mut Connection) -> Result<u32> {
     }
 }
 
+/// Descriptors in one call of the document portal: GTK sends 16, to stay below the limit of the bus for one message.
+const FDS_PER_CALL: usize = 16;
+
+/// Room for `n` more descriptors: the soft limit of this process is raised towards its hard limit when it is lower than what `n`
+/// files hold open at once (an O_PATH descriptor for each, while all are checked). Best effort: when it cannot be raised, an open fails with
+/// an error and nothing is given.
+pub fn ensure_descriptors(n: usize) {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes into the struct given.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
+        return;
+    }
+    let want = (n as libc::rlim_t).saturating_add(256);
+    if lim.rlim_cur < want {
+        lim.rlim_cur = want.min(lim.rlim_max);
+        // SAFETY: setrlimit reads the struct given; a soft limit at most the hard one is always allowed.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lim) };
+    }
+}
+
+/// `ensure_descriptors` until it is dropped: then the soft limit is what it was.
+pub struct Room(Option<libc::rlimit>);
+
+impl Room {
+    pub fn new(n: usize) -> Room {
+        let mut was = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: getrlimit writes into the struct given.
+        let known = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut was) } == 0;
+        ensure_descriptors(n);
+        Room(known.then_some(was))
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        if let Some(was) = self.0 {
+            // SAFETY: setrlimit reads the struct given; the soft limit goes back to a lower or the same value.
+            unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &was) };
+        }
+    }
+}
+
 /// The calls to the document portal for one app.
 pub struct Docs<'a> {
     pub conn: &'a mut Connection,
@@ -527,28 +575,31 @@ impl Docs<'_> {
                     continue;
                 }
                 let flags = base | if dir { EXPORT_DIRECTORY } else { 0 };
-                let fds: Vec<RawFd> = group.iter().map(|&i| items[i].fd.as_raw_fd()).collect();
-                let args = vec![
-                    Value::Array("h".into(), (0..fds.len() as u32).map(Value::Fd).collect()),
-                    Value::U32(flags),
-                    Value::str(self.app_id),
-                    permissions(write),
-                ];
-                let r = self
-                    .conn
-                    .call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "AddFull", args, fds)
-                    .context("AddFull")?;
-                let Some(Value::Array(_, got)) = r.body.first() else {
-                    bail!("AddFull: unexpected reply")
-                };
-                ensure!(
-                    got.len() == group.len(),
-                    "AddFull gave {} ids for {} files",
-                    got.len(),
-                    group.len()
-                );
-                for (k, &i) in group.iter().enumerate() {
-                    ids[i] = doc_id(got.get(k))?;
+                // A few at a time: the descriptors of one call stay below the limit of the bus.
+                for group in group.chunks(FDS_PER_CALL) {
+                    let fds: Vec<RawFd> = group.iter().map(|&i| items[i].fd.as_raw_fd()).collect();
+                    let args = vec![
+                        Value::Array("h".into(), (0..fds.len() as u32).map(Value::Fd).collect()),
+                        Value::U32(flags),
+                        Value::str(self.app_id),
+                        permissions(write),
+                    ];
+                    let r = self
+                        .conn
+                        .call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "AddFull", args, fds)
+                        .context("AddFull")?;
+                    let Some(Value::Array(_, got)) = r.body.first() else {
+                        bail!("AddFull: unexpected reply")
+                    };
+                    ensure!(
+                        got.len() == group.len(),
+                        "AddFull gave {} ids for {} files",
+                        got.len(),
+                        group.len()
+                    );
+                    for (k, &i) in group.iter().enumerate() {
+                        ids[i] = doc_id(got.get(k))?;
+                    }
                 }
             }
         }
@@ -590,9 +641,10 @@ impl Docs<'_> {
     }
 }
 
-/// The documents the portal holds for an app: their ids.
-pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>> {
-    let r = conn.call(
+/// The answer to `List`: a document stays with an app until it is removed, and one dialog can give thousands, so the list can be long.
+fn list(conn: &mut Connection, app_id: &str) -> Result<Vec<Value>> {
+    conn.allow_long_lists();
+    let mut r = conn.call(
         DOCUMENTS,
         DOCS_PATH,
         DOCUMENTS,
@@ -600,11 +652,16 @@ pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>
         vec![Value::str(app_id)],
         vec![],
     )?;
-    let Some(Value::Array(_, entries)) = r.body.first() else {
-        bail!("List: unexpected reply")
-    };
+    match r.body.pop() {
+        Some(Value::Array(_, entries)) if r.body.is_empty() => Ok(entries),
+        _ => bail!("List: unexpected reply"),
+    }
+}
+
+/// The documents the portal holds for an app: their ids.
+pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>> {
     let mut ids = Vec::new();
-    for e in entries {
+    for e in &list(conn, app_id)? {
         if let Value::Entry(k, _) = e {
             ids.push(doc_id(Some(k))?);
         }
@@ -616,19 +673,8 @@ pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>
 /// them may be its doing, as in the folders of its own sandbox. Read from the portal each time (`List` for the paths, the permission store for the rights), because
 /// a grant outlives the session and a new one can come at any time. An error is an error: with no answer, the caller must not follow links.
 pub fn granted_dirs(conn: &mut Connection, app_id: &str) -> Result<Vec<PathBuf>> {
-    let r = conn.call(
-        DOCUMENTS,
-        DOCS_PATH,
-        DOCUMENTS,
-        "List",
-        vec![Value::str(app_id)],
-        vec![],
-    )?;
-    let Some(Value::Array(_, entries)) = r.body.first() else {
-        bail!("List: unexpected reply")
-    };
     let mut out = Vec::new();
-    for e in entries {
+    for e in &list(conn, app_id)? {
         let Value::Entry(k, v) = e else { continue };
         let (Value::Str(id), Value::Array(_, bytes)) = (&**k, &**v) else {
             continue;

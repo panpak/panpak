@@ -3439,11 +3439,11 @@ most 32 KiB; the actor parses it again and keeps only the options it knows, each
 answered `unsupported` until it is defined; every kind other than 1, 2 and 4 is `unsupported`, and so is a kind 2 or 4 whose payload has no token. A response frame
 is `"PKRS"`, the version, a status byte (0 done, 1 refused, 2 failed, 3 unsupported, 4 file dialog), a 16-bit length (at most 256, and at most
 60000 for status 4) and printable ASCII text. Kind 4 is "the files of a drag": the payload is a token of the router and the key of the transfer;
-the answer is the one of a file dialog, in several frames when the files do not fit one: each frame but the last has the code 3 and a part of
-the addresses (at most 64), the last has the code 0, and the router answers the app only after it. The actor serves one drag of a copy at a
+the answer is the one of a file dialog. An answer of either kind comes in several frames when the files do not fit one: each frame but the last has the code 3 and a part of
+the addresses (at most 64), the last has the code 0 and what else is in the answer, and the router answers the app only after it, with at most 4096 files. The actor serves one drag of a copy at a
 time and at most 20 a minute, apart from the file dialogs. The actor answers each request of kind 1 with one response, in order. The answer to a file dialog is
 status 4, sent when the user has chosen (so out of order), and its text is `<token> <code> [<hex>]`: the token of the request, the code of the
-`Response` (0 done, 1 the user closed the dialog, 2 anything else; the router tells the app 1 with `uris` = an empty list for every code but 0) and, for code 0, the `a{sv}` of the answer in D-Bus encoding as hexadecimal
+`Response` (0 done, 1 the user closed the dialog, 2 anything else; the router tells the app 1 with `uris` = an empty list for every code but 0) and, for code 0 and code 3, the `a{sv}` of the answer in D-Bus encoding as hexadecimal
 digits (the document addresses, and `choices` and `current_filter` when the portal gave them). The router checks the dictionary again. No frame carries a descriptor.
 
 ### 9.8 System calls (seccomp) [NORMATIVE for the policy; the program is INFORMATIVE]

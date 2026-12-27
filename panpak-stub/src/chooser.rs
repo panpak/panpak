@@ -169,7 +169,7 @@ impl Actor {
                     // The copy is free again before the answer is written: the router may send the dialog that waits as soon as it reads the answer.
                     drop(permit);
                     match outcome {
-                        Outcome::Done(dict) => write_answer(&writer, token, 0, Some(&dict)),
+                        Outcome::Done(dict) => write_parts(&writer, token, &dict),
                         Outcome::Ended { code, log, user } => {
                             if code != 1 {
                                 eprintln!("panpak: file dialog: {log}");
@@ -222,7 +222,9 @@ impl Actor {
                     let outcome = chooserhost::retrieve(&ctx, &key);
                     drop(permit);
                     match outcome {
-                        chooserhost::Dropped::Files(uris) => write_parts(&writer, token, &uris),
+                        chooserhost::Dropped::Files(uris) => {
+                            write_parts(&writer, token, &filechooser::result_dict(&uris, &[]))
+                        }
                         chooserhost::Dropped::Ended { log, user } => {
                             eprintln!("panpak: drag: {log}");
                             // The app gets its answer first: a toolkit waits for it only a few seconds (Qt, 5), and a notification may take longer.
@@ -245,41 +247,55 @@ impl Actor {
     }
 }
 
-/// The files of a drag, in frames of at most `MAX_FILES` addresses that each fit a frame: every frame but the last has the code `PART`, the last 0.
-fn write_parts(writer: &Writer, token: u32, uris: &[String]) {
-    let fits = |group: &[String], code: u32| {
+/// The files of a dialog or of a drag, in frames of at most `MAX_FILES` addresses that each fit a frame: every frame but the last has the code `PART`, the last 0 and
+/// what else is in the answer. When one address does not fit a frame alone nothing is given.
+fn write_parts(writer: &Writer, token: u32, dict: &Value) {
+    let Some((uris, rest)) = filechooser::read_result_dict(dict) else {
+        return write_answer(writer, token, 2, None);
+    };
+    let part = |group: &[String]| {
+        let d = filechooser::result_dict(group, &[]);
         frames::encode_chooser_response(&filechooser::response_text(
             token,
-            code,
-            Some(&filechooser::result_dict(group, &[])),
+            filechooser::PART,
+            Some(&d),
         ))
         .ok()
     };
-    let mut frames_out: Vec<Vec<u8>> = Vec::new();
-    let mut group: Vec<String> = Vec::new();
-    for u in uris {
-        group.push(u.clone());
-        if group.len() > filechooser::MAX_FILES || fits(&group, filechooser::PART).is_none() {
-            let last = group.pop().unwrap_or_default();
-            match fits(&group, filechooser::PART) {
-                Some(f) if !group.is_empty() => frames_out.push(f),
-                // One address that does not fit a frame alone: the drag is not given.
-                _ => return write_answer(writer, token, 2, None),
-            }
-            group = vec![last];
+    let last = |group: &[String]| {
+        let d = filechooser::result_dict(group, &rest);
+        frames::encode_chooser_response(&filechooser::response_text(token, 0, Some(&d))).is_ok()
+    };
+    if uris.iter().any(|u| part(std::slice::from_ref(u)).is_none()) {
+        eprintln!("panpak: the address of a file is too long: no file is given");
+        return write_answer(writer, token, 2, None);
+    }
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    let mut group: &[String] = &[];
+    let mut from = 0;
+    for to in 1..=uris.len() {
+        if to - from > filechooser::MAX_FILES || part(&uris[from..to]).is_none() {
+            parts.extend(part(group));
+            from = to - 1;
+        }
+        group = &uris[from..to];
+    }
+    // The rest of the answer does not fit beside the last files: it goes in a frame of its own.
+    if !group.is_empty() && !last(group) {
+        if let Some(f) = part(group) {
+            parts.push(f);
+            group = &[];
         }
     }
-    match fits(&group, 0) {
-        Some(f) => frames_out.push(f),
-        None => return write_answer(writer, token, 2, None),
-    }
     if let Ok(mut w) = writer.lock() {
-        for f in frames_out {
+        for f in parts {
             if w.write_all(&f).is_err() {
                 return;
             }
         }
     }
+    let end = filechooser::result_dict(group, &rest);
+    write_answer(writer, token, 0, Some(&end));
 }
 
 /// Answer a request that cannot be served: ended, with a line on standard error.
@@ -353,6 +369,7 @@ mod tests {
     }
 
     /// Run one request and read the frame that comes back.
+    /// The answer to a call, with its parts put together.
     fn ask(actor: &Actor, token: u32, raw: &[u8]) -> (u32, u32, Option<Value>) {
         let (a, mut b) = UnixStream::pair().unwrap();
         b.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -362,10 +379,22 @@ mod tests {
         );
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
+        let mut before: Vec<String> = Vec::new();
         loop {
-            if let Ok(Some((r, _))) = frames::parse_response(&buf) {
+            while let Ok(Some((r, used))) = frames::parse_response(&buf) {
+                buf.drain(..used);
                 assert_eq!(r.status, frames::Status::Chooser);
-                return filechooser::parse_response_text(&r.text).expect("a valid answer");
+                let (t, code, dict) =
+                    filechooser::parse_response_text(&r.text).expect("a valid answer");
+                let Some((uris, rest)) = dict.as_ref().and_then(filechooser::read_result_dict)
+                else {
+                    return (t, code, dict);
+                };
+                before.extend(uris);
+                if code != filechooser::PART {
+                    return (t, code, Some(filechooser::result_dict(&before, &rest)));
+                }
+                assert!(rest.is_empty());
             }
             let n = b.read(&mut chunk).unwrap();
             assert!(n > 0, "the actor closed without an answer");
@@ -464,10 +493,11 @@ mod tests {
     fn the_files_of_a_drag_go_in_parts_that_each_fit_a_frame() {
         let uri =
             |i: usize, len: usize| format!("file:///run/user/1000/doc/d{i}/{}", "n".repeat(len));
+        let files = |v: Vec<String>| filechooser::result_dict(&v, &[]);
         // 130 short addresses: parts of 64, the last with the code 0.
         let (a, b) = UnixStream::pair().unwrap();
         let w: Writer = Arc::new(Mutex::new(a));
-        write_parts(&w, 9, &(0..130).map(|i| uri(i, 8)).collect::<Vec<_>>());
+        write_parts(&w, 9, &files((0..130).map(|i| uri(i, 8)).collect()));
         drop(w);
         assert_eq!(
             read_all(b),
@@ -480,7 +510,7 @@ mod tests {
         // Long addresses: a part ends before the frame would be too large, so it has fewer than 64.
         let (a, b) = UnixStream::pair().unwrap();
         let w: Writer = Arc::new(Mutex::new(a));
-        write_parts(&w, 9, &(0..64).map(|i| uri(i, 1500)).collect::<Vec<_>>());
+        write_parts(&w, 9, &files((0..64).map(|i| uri(i, 1500)).collect()));
         drop(w);
         let got = read_all(b);
         assert!(
@@ -492,7 +522,7 @@ mod tests {
         // One address that cannot fit a frame alone: the drag ends, with no part before it.
         let (a, b) = UnixStream::pair().unwrap();
         let w: Writer = Arc::new(Mutex::new(a));
-        write_parts(&w, 9, &[uri(0, 8), uri(1, 40000)]);
+        write_parts(&w, 9, &files(vec![uri(0, 8), uri(1, 40000)]));
         drop(w);
         assert_eq!(read_all(b), vec![(9, 2, 0)]);
     }
@@ -539,36 +569,33 @@ mod tests {
         );
     }
 
-    /// The files and the choices of the person before the filter that was in use; a success never lacks a choice that was made.
+    /// Every file, with the filter and the choices of the person, in as many frames as it takes. A file whose address does not fit a frame ends the dialog.
     #[test]
-    fn an_answer_that_is_too_long_goes_without_the_filter_or_ends() {
+    fn a_long_answer_goes_in_parts_and_loses_nothing() {
         let types = vec![Value::Struct(vec![Value::U32(0), Value::str("*.kra")]); 100];
         let filter = Value::Struct(vec![Value::str("All"), Value::Array("(us)".into(), types)]);
         let choice = Value::Struct(vec![Value::str("encoding"), Value::str("utf-8")]);
         let choices = Value::Array("(ss)".into(), vec![choice]);
-        let answer = move |len: usize, filter_too: bool| {
-            let uris: Vec<_> = (0..64)
+        let answer = move |n: usize, len: usize| {
+            let uris: Vec<_> = (0..n)
                 .map(|i| format!("file:///run/user/1000/doc/{i:02}/{}", "n".repeat(len)))
                 .collect();
-            let mut more = vec![("choices".to_string(), choices.clone())];
-            if filter_too {
-                more.push(("current_filter".into(), filter.clone()));
-            }
+            let more = [
+                ("choices".to_string(), choices.clone()),
+                ("current_filter".into(), filter.clone()),
+            ];
             filechooser::result_dict(&uris, &more)
         };
         let raw = call_bytes("OpenFile", vec![]);
-        // Everything fits; the filter does not; the files do not.
-        for (len, code, filter_too) in [(200, 0, true), (410, 0, false), (800, 2, false)] {
-            let (full, less) = (answer(len, true), answer(len, false));
-            let actor = Actor::with_runner(ctx(), move |_, _| Outcome::Done(full.clone()));
-            let got = ask(&actor, 7, &raw);
-            let want = match (code, filter_too) {
-                (0, true) => Some(answer(len, true)),
-                (0, false) => Some(less),
-                _ => None,
-            };
-            assert!(got == (7, code, want), "{len}: code {}", got.1);
+        for (n, len) in [(1, 8), (64, 200), (64, 410), (64, 800), (65, 8), (1000, 40)] {
+            let full = answer(n, len);
+            let give = full.clone();
+            let actor = Actor::with_runner(ctx(), move |_, _| Outcome::Done(give.clone()));
+            assert!(ask(&actor, 7, &raw) == (7, 0, Some(full)), "{n} of {len}");
         }
+        let full = answer(2, 40000);
+        let actor = Actor::with_runner(ctx(), move |_, _| Outcome::Done(full.clone()));
+        assert_eq!(ask(&actor, 7, &raw), (7, 2, None));
     }
 
     #[test]
