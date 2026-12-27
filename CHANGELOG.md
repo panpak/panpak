@@ -6,8 +6,6 @@
   changes nothing. When there is no `panpak`, when it is too old, or when it does not answer in 15 seconds, a page says so and what to do. Everything it shows comes from `panpak … --json` (docs/JSON.md).
 - `panpak icon --json <id>` gives `type` and `data`, and has a picture for every app of the store: its PNG, or the initial that the menu shows (`image/svg+xml`, made by Panpak at that moment, never read from a file). The fields `icon` and `bytes` of an app are gone: counting the files of an app could take longer than a front end waits.
 - **How to update Panpak** is said right for each way it was installed: "run git pull and then ./build.sh" only after a `./build.sh` that installs, in a checkout of git; a release says "follow the instructions at panpak.org/update". `panpak version --json` has the line, `how_to_update`.
-- **`convert` no longer makes an empty app from some new AppImages.** Those made with uruntime 0.8 (the Alacritty of pkgforge) have a small image with the icon and a script that says "not the real payload" in front of the
-  one of the app: `convert` took the first and said nothing. It now takes the one that the AppImage itself starts, refuses a file where the two cannot be told apart, and stops when an AppImage has no program to start.
 - **`convert` no longer makes an empty app from some new AppImages.** Those made with quick-sharun and a recent uruntime (the Alacritty of pkgforge) have a small image, with the icon and a script that says "This is not the
   real AppImage payload", in front of the one of the app: `convert` took the first. It now takes the one that the AppImage itself starts, refuses a file where the two cannot be told apart, and stops when every file beside a
   start script only describes an app.
