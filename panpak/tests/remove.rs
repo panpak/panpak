@@ -977,18 +977,28 @@ fn a_data_folder_that_is_a_link_is_reported_and_left_for_the_user() {
 
 // --- the menu action "Uninstall" and `remove --ask`
 
-/// A folder with fake tools: each records its arguments in `<name>.args` and exits with the given status.
+/// Stand-ins for the tools of the desktop, which write their arguments to `<name>.args`. The number is the button that is pressed in a window (its word is printed, as the real
+/// ones do), or a status with nothing printed: from 10 on it is the status plus 10.
 fn fake_tools(home: &Path, tools: &[(&str, i32)]) -> PathBuf {
     let dir = home.join("fake-tools");
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-    for (name, status) in tools {
+    for (name, press) in tools {
         let p = dir.join(name);
+        let args = dir.join(format!("{name}.args"));
+        let end = match (*name, *press) {
+            (_, n) if n >= 10 => format!("exit {}", n - 10),
+            ("zenity", n) => format!(
+                "n=0; for a in \"$@\"; do case \"$a\" in --extra-button=*) [ $n = {n} ] && echo \"${{a#--extra-button=}}\"; n=$((n+1));; esac; done; exit 1"
+            ),
+            ("kdialog", n) => format!("echo choice-{n}"),
+            _ => "exit 0".to_string(),
+        };
         fs::write(
             &p,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit {status}\n",
-                dir.join(format!("{name}.args")).display()
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n{end}\n",
+                args.display()
             ),
         )
         .unwrap();
@@ -1009,9 +1019,15 @@ macro_rules! only_with_fake_tools {
 }
 
 fn ask(e: &Env, tools: &Path, id: &str) -> Output {
+    ask_on("GNOME", e, tools, id)
+}
+
+/// A display of another host is taken as one that can be reached, so a window can be asked for.
+fn ask_on(desktop: &str, e: &Env, tools: &Path, id: &str) -> Output {
     cmd(&e.home, &["remove", "--ask", id])
         .env("PANPAK_TEST_TOOLS_DIR", tools)
-        .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .env("XDG_CURRENT_DESKTOP", desktop)
+        .env("DISPLAY", "away:0")
         .output()
         .unwrap()
 }
@@ -1086,7 +1102,7 @@ fn ask_with_the_answer_no_removes_nothing() {
     let e = env("ask-no");
     e.install(A, "1", "a");
     e.fake_data(A);
-    let tools = fake_tools(&e.home, &[("zenity", 1), ("notify-send", 0)]);
+    let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(o.status.success(), "{}", text(&o));
     assert!(
@@ -1099,7 +1115,7 @@ fn ask_with_the_answer_no_removes_nothing() {
     let q = fs::read_to_string(tools.join("zenity.args")).unwrap();
     assert!(
         q.contains("--question")
-            && q.contains("--default-cancel")
+            && q.contains("--switch")
             && q.contains(&format!("Remove App {A}?")),
         "{q}"
     );
@@ -1131,7 +1147,7 @@ fn ask_with_the_answer_yes_removes_the_app_keeps_the_data_and_notifies() {
     let e = env("ask-yes");
     e.install(A, "1", "a");
     e.fake_data(A);
-    let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
+    let tools = fake_tools(&e.home, &[("zenity", 1), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(o.status.success(), "{}", text(&o));
     assert!(
@@ -1150,29 +1166,41 @@ fn ask_with_the_answer_yes_removes_the_app_keeps_the_data_and_notifies() {
         )),
         "{n}"
     );
-    // KDE gets kdialog first. It opens on its first button, which is "Cancel" (0, what Enter gives); 2 is a closed window; the second one, "Remove", is 1.
-    for (status, stays) in [(0, true), (2, true), (1, false)] {
-        let e = env(&format!("ask-kde-{status}"));
-        e.install(A, "1", "a");
-        let tools = fake_tools(&e.home, &[("zenity", 0), ("kdialog", status)]);
-        let o = cmd(&e.home, &["remove", "--ask", A])
-            .env("PANPAK_TEST_TOOLS_DIR", &tools)
-            .env("XDG_CURRENT_DESKTOP", "KDE")
-            .output()
-            .unwrap();
-        assert!(
-            o.status.success() && e.launcher(A).exists() == stays,
-            "{status}: {}",
-            text(&o)
-        );
-        assert!(!tools.join("zenity.args").exists());
-        let q = fs::read_to_string(tools.join("kdialog.args")).unwrap();
-        let after = |k: &str| q.split_once(k).map(|(_, r)| r.trim_start().to_string());
-        assert!(
-            after("--yes-label").unwrap().starts_with("Cancel")
-                && after("--no-label").unwrap().starts_with("Remove"),
-            "{q}"
-        );
+    // Only the word of the button is a yes. A status is not, whatever it is: `kdialog` ends with 1 also when the desktop goes away under it.
+    for (desktop, tool, other) in [("GNOME", "zenity", "kdialog"), ("KDE", "kdialog", "zenity")] {
+        for (answer, stays) in [
+            (0, true),
+            (1, false),
+            (2, true),
+            (10, true),
+            (11, true),
+            (12, true),
+        ] {
+            let e = env(&format!("ask-{tool}-{answer}"));
+            e.install(A, "1", "a");
+            let tools = fake_tools(&e.home, &[(tool, answer), (other, 1)]);
+            let o = ask_on(desktop, &e, &tools, A);
+            assert!(
+                o.status.success() && e.launcher(A).exists() == stays,
+                "{tool} {answer}: {}",
+                text(&o)
+            );
+            assert!(!tools.join(format!("{other}.args")).exists());
+            let q = fs::read_to_string(tools.join(format!("{tool}.args"))).unwrap();
+            let (cancel, remove) = (
+                q.find("Cancel").unwrap(),
+                q.rfind(&format!("Remove App {A}")),
+            );
+            assert!(cancel < remove.unwrap() || tool == "kdialog", "{q}");
+            if tool == "kdialog" {
+                assert!(
+                    q.ends_with(&format!(
+                        "choice-0\nCancel\nchoice-1\nRemove App {A}\n--default\nCancel\n"
+                    )),
+                    "{q}"
+                );
+            }
+        }
     }
 }
 
@@ -1193,10 +1221,11 @@ fn the_dialog_and_the_notification_speak_the_language_of_the_system() {
     let e = env("ask-it");
     e.install(A, "1", "a");
     e.fake_data(A);
-    let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
+    let tools = fake_tools(&e.home, &[("zenity", 1), ("notify-send", 0)]);
     let o = cmd(&e.home, &["remove", "--ask", A])
         .env("PANPAK_TEST_TOOLS_DIR", &tools)
         .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .env("DISPLAY", "away:0")
         .env("LC_ALL", "it_IT.UTF-8")
         .output()
         .unwrap();
@@ -1206,8 +1235,7 @@ fn the_dialog_and_the_notification_speak_the_language_of_the_system() {
     assert!(
         q.contains(&ask)
             && q.contains(&italian(m::REMOVE_WHAT))
-            && q.contains(&italian(m::REMOVE_TITLE))
-            && q.contains(&italian(m::REMOVE_OK_LABEL)),
+            && q.contains(&italian(m::REMOVE_OK_LABEL).replace("{name}", &format!("App {A}"))),
         "{q}"
     );
     assert!(
@@ -1239,7 +1267,7 @@ fn ask_with_a_running_copy_or_a_wrong_id_removes_nothing_and_says_why() {
         unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
         0
     );
-    let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
+    let tools = fake_tools(&e.home, &[("zenity", 1), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(
         !o.status.success() && text(&o).contains("PANPAK-E2002"),

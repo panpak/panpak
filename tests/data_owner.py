@@ -82,12 +82,12 @@ class Lab:
     def cli(self, *args, ok=True):
         return self.run(BIN / 'panpak', *args, ok=ok)
 
-    def answer(self, word, *args):
+    def answer(self, word, *args, language='C'):
         """`panpak` at a terminal, with the answer of a person: the status and what was printed."""
         ours, theirs = os.openpty()
         try:
             os.write(ours, word.encode() + b'\n')
-            p = subprocess.run([str(BIN / 'panpak'), *args], env=self.env, stdin=theirs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+            p = subprocess.run([str(BIN / 'panpak'), *args], env=dict(self.env, LC_ALL=language), stdin=theirs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
         finally:
             os.close(ours)
             os.close(theirs)
@@ -212,7 +212,12 @@ def cannot_be_used(lab, a1, b1, good):
             status, out = lab.answer('n', *args)
             assert status != 0 and out.count('[y/N]') == 1 and not (lab.app / 'current').exists(), (what, out)
             assert ('update Panpak first' in out) == ('newer' in what) and 'may no longer know it' in out and (str(lab.data) in out) is not own and ('from scratch' in out) is not own, (what, out)
-            status, out = lab.answer('y', *args)
+            # The letters after the question and the word of a yes are those of the language of the question; a word of another language is a no.
+            status, out = lab.answer('s', *args)
+            assert status != 0 and not (lab.app / 'current').exists(), (what, out)
+            word, language = ('y', 'C') if what.startswith('damaged') else ('Sì', 'it_IT.UTF-8')
+            status, out = lab.answer(word, *args, language=language)
+            assert out.count('[y/N]' if language == 'C' else '[s/N]') == 1, (what, out)
             assert status == 0 and (f'{label} finds: \n' in lab.start().stdout) is not own, (what, out)
             if own:
                 lab.cli('remove', '--yes', ID)

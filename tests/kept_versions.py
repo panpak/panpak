@@ -56,12 +56,13 @@ def main():
         runtime.mkdir(mode=0o700)
         fake = tmp / 'fakebin'
         fake_programs.folder(fake)
-        # The window: a stand-in for zenity that says yes and leaves a trace of what it was asked.
-        (fake / 'zenity').write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp}/asked.txt\nexit 0\n')
+        # The window: a stand-in for zenity that presses the last button, the yes, and leaves a trace of what it was asked.
+        (fake / 'zenity').write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp}/asked.txt\n' + 'for a in "$@"; do case "$a" in --extra-button=*) l="${a#*=}";; esac; done\necho "$l"\nexit 1\n')
         (fake / 'zenity').chmod(0o755)
         env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / '.local/share'), XDG_CACHE_HOME=str(home / '.cache'), XDG_CONFIG_HOME=str(home / '.config'),
                    XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_QUICK_SECS='0.3', PANPAK_NO_BACKGROUND='1', PANPAK_TEST_TOOLS_DIR=str(fake))
         env.pop('WAYLAND_DISPLAY', None)
+        env['DISPLAY'] = 'away:0'   # a display of another host is taken as one that can be reached: a window can be asked for
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
         (tmp / 'secret.key').chmod(0o600)
         tree = tmp / 'tree'

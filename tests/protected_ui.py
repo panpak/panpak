@@ -110,7 +110,8 @@ class Lab:
         self.tools = fake_programs.folder(tmp / 'tools')
         self.zlog, self.nlog, self.answer = tmp / 'zenity.log', tmp / 'notify.log', tmp / 'zenity.answer'
         self.zenity = self.tools / 'zenity'
-        self.zenity.write_text(f'#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> {self.zlog}\necho >> {self.zlog}\nexit $(cat {self.answer} 2>/dev/null || echo 0)\n')
+        self.zenity.write_text(f'#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> {self.zlog}\necho >> {self.zlog}\n[ "$(cat {self.answer} 2>/dev/null || echo 0)" = 0 ] || exit 1\n'
+                               'for a in "$@"; do case "$a" in --extra-button=*) l="${a#*=}";; esac; done\necho "$l"\nexit 1\n')
         self.zenity.chmod(0o755)
         (self.tools / 'notify-send').write_text(f'#!/bin/sh\necho "$@" >> {self.nlog}\n')
         (self.tools / 'notify-send').chmod(0o755)
@@ -118,7 +119,7 @@ class Lab:
         self.opened = tmp / 'opened.txt'
         fake_programs.program(self.tools / 'xdg-open', f'#!/bin/sh\necho "$1" >> {self.opened}\n')
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(tmp), 'XDG_DATA_HOME': str(tmp / 'data'), 'XDG_CACHE_HOME': str(tmp / 'cache'), 'XDG_CONFIG_HOME': str(tmp / 'config'),
-                    'XDG_RUNTIME_DIR': self.runtime, 'LC_ALL': 'C', 'PANPAK_TEST_REAL_HOME': str(tmp), 'PANPAK_TEST_TOOLS_DIR': str(self.tools), 'PANPAK_NO_BACKGROUND': '1'}
+                    'XDG_RUNTIME_DIR': self.runtime, 'DISPLAY': 'away:0', 'LC_ALL': 'C', 'PANPAK_TEST_REAL_HOME': str(tmp), 'PANPAK_TEST_TOOLS_DIR': str(self.tools), 'PANPAK_NO_BACKGROUND': '1'}
         out = self.cli('keygen', '-o', str(tmp / 'secret.key')).stdout
         self.pub = next(l.split()[-1] for l in out.splitlines() if l.startswith('key:'))
         s = socket.socket()
@@ -282,7 +283,7 @@ def main_inner(lab, tmp):
     click.write_text('')
     wait_for(lambda: len(lab.zenity_calls()) >= 1, 'the window of the permissions')
     z = lab.zenity_calls()[0]
-    assert '--question' in z and 'Update Prui' in z and 'asks for more than the version you have' in z and '--ok-label Update' in z and '--cancel-label Not now' in z, z
+    assert '--question' in z and 'Update Prui' in z and 'asks for more than the version you have' in z and z.rstrip().endswith('--extra-button=Not now --extra-button=Update'), z
     time.sleep(1.5)
     assert 'v1' in lab.current_version() and (lab.appdir / 'pending').exists(), 'No: nothing changed'
     assert lab.state()['update']['accepted'] is False
@@ -330,7 +331,7 @@ def main_inner(lab, tmp):
     lab.answer.write_text('1')
     lab.cli('allow-internet', '--ask', ID)
     z = lab.zenity_calls()[-1]
-    assert 'Turn the internet back on for Prui?' in z and 'can be used against you' in z and '--ok-label Turn the internet on' in z, z
+    assert 'Turn the internet back on for Prui?' in z and 'can be used against you' in z and '--extra-button=Not now --extra-button=Turn the internet on' in z, z
     assert not (lab.appdir / 'protected-net').exists(), 'No changes nothing'
     lab.answer.write_text('0')
     lab.cli('allow-internet', '--ask', ID)

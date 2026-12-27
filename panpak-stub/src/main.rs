@@ -4744,7 +4744,7 @@ fn without_view_consent(
     eprint!("{} ", tr(m::NO_VIEW_ASK_PROMPT));
     let mut line = String::new();
     let yes = std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0)
-        && panpak_core::outside::is_yes(&line);
+        && panpak_core::i18n::is_yes(&line, true);
     if !yes {
         return Err(coded(
             ErrorCode::E2011,

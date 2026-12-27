@@ -529,7 +529,7 @@ fn is_tty(fd: i32) -> bool {
     unsafe { libc::isatty(fd) == 1 }
 }
 
-/// A question with one key (no Enter): `default` on Enter. Yes is `y`, `Y`, `s`, `S` (`s` is the Italian yes); anything else that is a letter is no.
+/// A question with one key (no Enter), in the language of the person: `default` on Enter. Yes is a word of one letter of `i18n::is_yes`; any other key is no.
 /// The terminal is put in raw mode for the one key and restored. `None` when the terminal cannot be read.
 fn ask_key(question: &str, default: bool) -> Option<bool> {
     use std::io::{Read, Write};
@@ -555,12 +555,12 @@ fn ask_key(question: &str, default: bool) -> Option<bool> {
     let answer = match got {
         Ok(1) => match b[0] {
             b'\n' | b'\r' => default,
-            b'y' | b'Y' | b's' | b'S' => true,
-            _ => false,
+            k => panpak_core::i18n::is_yes(&char::from(k).to_string(), true),
         },
         _ => return None,
     };
-    eprintln!("{}", if answer { "y" } else { "n" });
+    let yes = tr(m::YES_WORDS).chars().next();
+    eprintln!("{}", if answer { yes.unwrap_or('y') } else { 'n' });
     Some(answer)
 }
 
@@ -829,7 +829,13 @@ fn update_with_windows(st: &Status) {
             tr("If you do not accept, you stay on the current version.")
         ));
         let title = fill(&tr(m::UPDATE_DIALOG_TITLE), &[("name", st.name.clone())]);
-        match dialog::ask(&title, &text, &tr(m::UPDATE_DIALOG_OK), &tr(m::NOT_NOW)) {
+        match dialog::ask(
+            &st.app_id,
+            &title,
+            &text,
+            &tr(m::UPDATE_DIALOG_OK),
+            &tr(m::NOT_NOW),
+        ) {
             Answer::Yes => {}
             // No button in time: the update stays staged, and the question comes back with the next notice.
             Answer::No | Answer::Unanswered => return,
@@ -943,7 +949,7 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
             )
         };
         let text = if text.is_empty() { title.clone() } else { text };
-        match dialog::ask(&title, &text, &ok, &tr(m::NOT_NOW)) {
+        match dialog::ask(app_id, &title, &text, &ok, &tr(m::NOT_NOW)) {
             Answer::Yes => {
                 set_internet(app_id, !on_now)?;
                 tell(

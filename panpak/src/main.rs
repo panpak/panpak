@@ -2620,6 +2620,7 @@ fn cmd_rollback_ask(app_id: &str, reason: Option<panpak_core::starts::Reason>) -
         None => fill(&tr(m::NO_START_BODY), &vals),
     };
     let answer = crate::dialog::ask(
+        app_id,
         &fill(&tr(m::NO_START_TITLE), &vals),
         &body,
         &fill(&tr(m::NO_START_GO_BACK), &vals),
@@ -7604,6 +7605,7 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<i32> {
     use crate::dialog::Choice;
     Ok(
         match crate::dialog::ask_choice(
+            app_id,
             &name,
             &text,
             &tr(m::REMOVE_CANCEL_LABEL),
@@ -7637,6 +7639,7 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
         let what = with(m::INCOMPLETE_COPY_START);
         eprintln!("panpak: {what}");
         let choice = crate::dialog::ask_choice_in_short(
+            app_id,
             &name,
             &format!("{what}\n\n{}", with(m::INCOMPLETE_COPY_WITHOUT)),
             (&with(m::NOT_STARTED_TITLE), &tr(m::INCOMPLETE_COPY)),
@@ -7655,6 +7658,7 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
         with(m::OWN_SANDBOX_PERMISSION_BELOW)
     );
     let choice = crate::dialog::ask_which(
+        app_id,
         &with(m::OWN_SANDBOX_PERMISSION_TITLE),
         &text,
         &tr(m::REMOVE_CANCEL_LABEL),
@@ -7715,6 +7719,7 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     // Only a button that was pressed is an answer. A closed window, an ignored or expired notification and a tool that fails write nothing: the app starts with the portals
     // closed, the mark keeps the question from coming at every start, and `doctor` and `inspect` still say it.
     let hide = match crate::dialog::ask_which(
+        app_id,
         &fill(&tr(m::IDENTITY_TITLE), &vals),
         &fill(&tr(m::IDENTITY_BODY), &vals),
         &tr(m::NOT_NOW),
@@ -8350,13 +8355,20 @@ fn cmd_desktop_integration(install: bool) -> Result<()> {
     Ok(())
 }
 
-/// `panpak install`: verify, TOFU+pin, copy package, launcher on the installed runtime.
-fn tofu_confirmation(input: &str) -> bool {
-    matches!(input.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+/// A yes or no question on the terminal, "no" by default: the letters after it and the words of a yes are those of its language. `own`: `question` is a text of the catalog, in
+/// the language of the person.
+fn asked_yes(question: &str, own: bool) -> Result<bool> {
+    use panpak_core::{i18n, messages::YES_NO};
+    let letters = if own { i18n::tr(YES_NO) } else { YES_NO.into() };
+    print!("{question} {letters} ");
+    std::io::stdout().flush()?;
+    let mut ans = String::new();
+    std::io::stdin().read_line(&mut ans)?;
+    Ok(i18n::is_yes(&ans, own))
 }
 
-/// Ask a yes/no question on the terminal. Without a terminal the caller needs `--yes`.
-fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Result<()> {
+/// Ask a yes/no question on the terminal (`asked_yes`). Without a terminal the caller needs `--yes`.
+fn confirm(question: &str, own: bool, yes: bool, cancelled: ErrorCode, what: &str) -> Result<()> {
     if yes {
         return Ok(());
     }
@@ -8365,12 +8377,8 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
         ErrorCode::E5004,
         "non-interactive stdin: pass --yes after checking the {what}"
     );
-    print!("{question} [y/N] ");
-    std::io::stdout().flush()?;
-    let mut ans = String::new();
-    std::io::stdin().read_line(&mut ans)?;
     ensure_code!(
-        tofu_confirmation(&ans),
+        asked_yes(question, own)?,
         cancelled,
         "{what} not accepted: cancelled"
     );
@@ -9304,6 +9312,7 @@ fn accept_new_permissions(
     );
     confirm(
         &tr("Accept them?"),
+        true,
         false,
         ErrorCode::E1003,
         "new permissions",
@@ -9451,11 +9460,7 @@ fn choose_data(
         });
     }
     let question = fill(&tr(m::DATA_ASK), &[("id", id.clone()), ("size", size)]);
-    print!("{question} [y/N] ");
-    std::io::stdout().flush()?;
-    let mut ans = String::new();
-    std::io::stdin().read_line(&mut ans)?;
-    Ok(if tofu_confirmation(&ans) {
+    Ok(if asked_yes(&question, true)? {
         DataChoice::Given(h.space.clone())
     } else {
         scratch(true)
@@ -9507,6 +9512,7 @@ fn ask_in_trouble(
             &tr(m::NOTES_QUESTION),
             &[("app", app), ("id", man.app.id.clone())],
         ),
+        true,
         false,
         ErrorCode::E1003,
         "install",
@@ -9675,7 +9681,13 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
         // What it means is said to a script too.
         println!("{question}");
     }
-    confirm(&question, yes, ErrorCode::E1003, "removal of the warning")?;
+    confirm(
+        &question,
+        true,
+        yes,
+        ErrorCode::E1003,
+        "removal of the warning",
+    )?;
     if pinned.is_some() {
         trust::modify(&appdir, |s| s.waived_floor = s.floor)?;
     }
@@ -9742,7 +9754,7 @@ fn cmd_allow_own_programs(app_id: &str, undo: bool, yes: bool) -> Result<()> {
         // What it means is said to a script too.
         println!("{question}");
     }
-    confirm(&question, yes, ErrorCode::E1003, "the permission")?;
+    confirm(&question, true, yes, ErrorCode::E1003, "the permission")?;
     choose(&appdir, OWN_PROGRAMS, true)?;
     println!(
         "{}",
@@ -9871,6 +9883,7 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     // `--yes` answers for data whose owner is known, never for these.
     confirm(
         "Delete them?",
+        false,
         opt.yes && unsure.is_none(),
         ErrorCode::E1003,
         "deletion",
@@ -9957,6 +9970,7 @@ fn cmd_data_choice(pkg: &Path) -> Result<i32> {
     } else {
         // The first button is the default. Never a notification: it would hold the start until it is answered, or for minutes.
         crate::dialog::ask_choice_in_a_window(
+            &man.app.id,
             &app,
             &text,
             &tr(m::DATA_CHOICE_SCRATCH),
@@ -10685,13 +10699,8 @@ fn cmd_install(
                     ErrorCode::E5004,
                     "non-interactive stdin: pass --yes (the domain confirms the key)"
                 );
-                print!("Install this app? [y/N] ");
-                use std::io::Write;
-                std::io::stdout().flush()?;
-                let mut ans = String::new();
-                std::io::stdin().read_line(&mut ans)?;
                 ensure_code!(
-                    tofu_confirmation(&ans),
+                    asked_yes("Install this app?", false)?,
                     ErrorCode::E1003,
                     "installation cancelled"
                 );
@@ -10707,13 +10716,8 @@ fn cmd_install(
                 ErrorCode::E5004,
                 "non-interactive stdin: pass --expect-key <key> (the key the author published) or --trust-first-key"
             );
-            print!("Install and trust this key? [y/N] ");
-            use std::io::Write;
-            std::io::stdout().flush()?;
-            let mut ans = String::new();
-            std::io::stdin().read_line(&mut ans)?;
             ensure_code!(
-                tofu_confirmation(&ans),
+                asked_yes("Install and trust this key?", false)?,
                 ErrorCode::E1003,
                 "installation cancelled: key not trusted"
             );
@@ -15301,17 +15305,6 @@ mod tests {
         assert_eq!(generic_code(Some("update")), ErrorCode::E4000);
         assert_eq!(generic_code(None), ErrorCode::E5000);
         assert_eq!(generic_code(Some("nonsense")), ErrorCode::E5000);
-    }
-
-    #[test]
-    fn tofu_confirmation_accepts_only_y_or_yes() {
-        assert!(tofu_confirmation("y"));
-        assert!(tofu_confirmation("Y"));
-        assert!(tofu_confirmation("yes"));
-        assert!(tofu_confirmation(" YES\n"));
-        assert!(!tofu_confirmation(""));
-        assert!(!tofu_confirmation("s"));
-        assert!(!tofu_confirmation("yess"));
     }
 
     #[test]

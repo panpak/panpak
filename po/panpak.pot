@@ -490,10 +490,7 @@ msgstr ""
 msgid "Reduced isolation:"
 msgstr ""
 
-msgid "Remove"
-msgstr ""
-
-msgid "Remove an app"
+msgid "Remove {name}"
 msgstr ""
 
 msgid "Remove {name}?"
@@ -925,6 +922,9 @@ msgstr ""
 msgid "Your settings and data are kept ({size}). If you install the app again, they are still there."
 msgstr ""
 
+msgid "[y/N]"
+msgstr ""
+
 msgid "a session bus and xdg-dbus-proxy (the filtered bus)"
 msgstr ""
 
@@ -1187,6 +1187,9 @@ msgid "update --all takes no app id: to update one app, run panpak update <app-i
 msgstr ""
 
 msgid "with your system's software updates"
+msgstr ""
+
+msgid "y yes"
 msgstr ""
 
 msgid "{app} cannot be installed on this system: the system is too old for it. Panpak supports it on Ubuntu 24.04, Linux Mint 22, Debian 13 and equivalent systems, or newer."

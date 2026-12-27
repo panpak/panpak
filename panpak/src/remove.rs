@@ -1360,6 +1360,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         println!("The data of {id} stays: it is not certain that it is of this app ({why}). To see it: panpak data {id}");
         confirm(
             "Remove the app and leave the data?",
+            false,
             yes,
             ErrorCode::E1003,
             "removal",
@@ -1380,6 +1381,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
         confirm(
             "Delete them together with the app?",
+            false,
             yes,
             ErrorCode::E1003,
             "deletion",
@@ -1776,12 +1778,8 @@ pub fn cmd_remove_ask(id: &str) -> Result<()> {
         tr(m::REMOVE_WHAT),
         kept_text
     );
-    match crate::dialog::ask(
-        &tr(m::REMOVE_TITLE),
-        &text,
-        &tr(m::REMOVE_OK_LABEL),
-        &tr(m::REMOVE_CANCEL_LABEL),
-    ) {
+    let remove = i18n::fill(&tr(m::REMOVE_OK_LABEL), &[("name", name.clone())]);
+    match crate::dialog::ask(id, &remove, &text, &remove, &tr(m::REMOVE_CANCEL_LABEL)) {
         crate::dialog::Answer::NoTool => {
             tell_terminal();
             return Err(coded(ErrorCode::E5004, format!("no dialog tool to ask for a confirmation: nothing was removed; run `{how}` in a terminal")));

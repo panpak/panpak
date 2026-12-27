@@ -98,6 +98,21 @@ fn find<'a>(cat: &'a Catalog, id: &str) -> Option<&'a (&'static str, &'static st
 }
 
 /// The translation of a message, or the message itself.
+/// Whether an answer typed at the terminal is a yes: `y` or `yes`, and with `own` (the question was in the language of the person) the words of that language. Anything else,
+/// the empty line included, is no.
+pub fn is_yes(answer: &str, own: bool) -> bool {
+    is_yes_in(current().filter(|_| own), answer)
+}
+
+fn is_yes_in(cat: Option<&Catalog>, answer: &str) -> bool {
+    let a = answer.trim().to_lowercase();
+    a == "y"
+        || a == "yes"
+        || tr_in(cat, crate::messages::YES_WORDS)
+            .split(' ')
+            .any(|w| w == a)
+}
+
 pub fn tr(id: &'static str) -> Cow<'static, str> {
     tr_in(current(), id)
 }
@@ -159,6 +174,23 @@ mod tests {
         simple_plural: true,
         entries: &[("a", "A", ""), ("b {n}", "B1", "B2")],
     }];
+
+    #[test]
+    fn a_yes_is_a_word_of_the_language_of_the_question() {
+        let it = catalogs().iter().find(|c| c.name == "it");
+        assert!(it.is_some());
+        for (cat, yes, no) in [
+            (None, "y Y yes YES", "s si sì yess n no ye"),
+            (it, "y Yes s S si Si sì SÌ", "n no sii oui sis ok 1"),
+        ] {
+            for w in yes.split(' ') {
+                assert!(is_yes_in(cat, &format!(" {w}\n")), "{w}");
+            }
+            for w in no.split(' ').chain(["", "\n", "s i"]) {
+                assert!(!is_yes_in(cat, w), "{w}");
+            }
+        }
+    }
 
     #[test]
     fn picks_by_list_and_prefix() {

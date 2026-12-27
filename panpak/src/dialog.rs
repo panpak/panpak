@@ -484,61 +484,79 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
     text.split('\n').map(f).collect::<Vec<_>>().join("\n")
 }
 
-/// Ask `text` (plain text; line breaks are kept) with a window titled `title`, with the two buttons `ok` and `cancel`. Nothing the caller passes is read as
-/// markup. The window opens on `cancel`: Enter is never a yes.
-pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
+/// Ask `text` (plain text; line breaks are kept) about the installed app `id`, with a window titled `title` and the two buttons `ok` and `cancel`. Nothing the caller passes
+/// is read as markup. The window opens on `cancel`, and only `ok` itself is a yes (`window`).
+pub fn ask(id: &str, title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
+    match window(id, title, text, &[cancel, ok]) {
+        Some(Some(1)) => Answer::Yes,
+        Some(_) => Answer::No,
+        None => ask_by_notification(title, text, ok, cancel),
+    }
+}
+
+/// A question in a window about the installed app `id`: which of `buttons` the person chose. The window opens on the first one, which has to be the answer that changes nothing.
+/// The choice is a word that the tool prints. Everything else is `Some(None)`, no choice: a closed window, an exit status (`kdialog` ends with 1 also when the desktop goes
+/// away under it), a tool that fails. `None`: no window tool, or no display.
+fn window(id: &str, title: &str, text: &str, buttons: &[&str]) -> Option<Option<usize>> {
+    if !display_reachable() {
+        return None;
+    }
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
-    let order: [&str; 2] = if kde {
-        ["kdialog", "zenity"]
-    } else {
-        ["zenity", "kdialog"]
-    };
-    let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else {
-        return ask_by_notification(title, text, ok, cancel);
-    };
-    let mut cmd = Command::new(&path);
+    let mut tools = ["zenity", "kdialog"];
+    if kde {
+        tools.reverse();
+    }
+    let (tool, path) = tools.iter().find_map(|t| find_tool(t).map(|p| (*t, p)))?;
+    let labels: Vec<String> = buttons
+        .iter()
+        .map(|b| clean(b).trim().to_string())
+        .collect();
+    // Two answers that read the same, or an empty one, are no way to know what was chosen.
+    let distinct =
+        (0..labels.len()).all(|i| !labels[i].is_empty() && !labels[..i].contains(&labels[i]));
+    if !distinct {
+        return Some(None);
+    }
+    let mut cmd = Command::new(path);
     if tool == "zenity" {
-        cmd.args([
-            "--question",
-            "--default-cancel",
-            "--no-markup",
-            "--title",
-            title,
-            "--text",
-            &lines(text, clean),
-            "--ok-label",
-            ok,
-            "--cancel-label",
-            cancel,
-            "--width",
-            "460",
-        ]);
+        // Extra buttons only: no OK and no Cancel of the tool. Enter presses the first one.
+        cmd.args(["--question", "--switch", "--no-markup", "--width=460"])
+            .arg(format!("--title={title}"))
+            .arg(format!("--text={}", lines(text, clean)))
+            .args(labels.iter().map(|l| format!("--extra-button={l}")));
     } else {
-        // `kdialog` always opens on its first button and has no option for it, so the first button is `cancel`. The other one ends it with 1; a closed window ends it
-        // with 2 (`Kdialog::run` and `KMessageBox`, read in the sources).
-        cmd.args([
-            "--title",
-            title,
-            "--warningyesno",
-            &lines(text, markup_safe).replace('\n', "<br>"),
-            "--yes-label",
-            cancel,
-            "--no-label",
-            ok,
-        ]);
+        // A list: `kdialog` tells its buttons only by an exit status.
+        if let Some(icon) = icon_of(id) {
+            cmd.arg("--icon").arg(icon);
+        }
+        cmd.args(["--geometry", "460x260", "--title", title, "--menu"])
+            .arg(lines(text, markup_safe).replace('\n', "<br>"));
+        for (n, l) in labels.iter().enumerate() {
+            cmd.args([&format!("choice-{n}"), l]);
+        }
+        cmd.args(["--default", &labels[0]]);
     }
-    let yes = if tool == "zenity" { 0 } else { 1 };
-    if cmd
+    let out = cmd
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.code() == Some(yes))
-    {
-        Answer::Yes
-    } else {
-        Answer::No
-    }
+        .output();
+    let said = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    Some(said.ok().and_then(|s| {
+        labels.iter().enumerate().position(|(n, l)| {
+            s == if tool == "zenity" {
+                l.clone()
+            } else {
+                format!("choice-{n}")
+            }
+        })
+    }))
+}
+
+/// The icon of the installed app, as its entry in the menu names it.
+fn icon_of(id: &str) -> Option<std::path::PathBuf> {
+    let icon = panpak_core::desktop::icon_link(&crate::store_dir().ok()?, id);
+    icon.exists().then_some(icon)
 }
 
 /// What a question of two buttons got when only a button that was pressed counts.
@@ -584,89 +602,58 @@ fn display_reachable() -> bool {
     }
 }
 
-/// A question whose answers change files (`panpak identity-lost`): the answer is a button that was pressed, and nothing else. `zenity` shows the two buttons as extra
-/// buttons (no OK and no Cancel), and the label of the one that was pressed is its output, so a closed window, a tool that fails and a status of 1 for "no display" all give
-/// no output; without a window tool or a display the question is a notification with two buttons, and an ignored or expired notification is no answer.
-/// Enter presses the first button, so `first` is the answer that changes nothing (`ask_which` is for two answers that both do something).
-pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice {
-    ask_choice_in_short(title, text, (title, text), first, second)
+/// A question whose answers change files: the answer is one that was chosen, and nothing else (`window`); without a window tool or a display the question is a notification
+/// with two buttons, and an ignored or expired notification is no answer. `first` is the answer that changes nothing (`ask_which` is for two answers that both do something).
+pub fn ask_choice(id: &str, title: &str, text: &str, first: &str, second: &str) -> Choice {
+    ask_choice_in_short(id, title, text, (title, text), first, second)
 }
 
-/// `ask_choice` for two answers that both do something: the window has `leave` before them, which is no answer and is what Enter presses. The notification has the two
-/// answers only: nothing is chosen there before a press.
-pub fn ask_which(title: &str, text: &str, leave: &str, first: &str, second: &str) -> Choice {
-    in_a_window(title, text, Some(leave), first, second)
-        .unwrap_or_else(|| choice_from_answer(ask_by_notification(title, text, first, second)))
+/// `ask_choice` for two answers that both do something: the window has `leave` before them, which is no answer. The notification has the two answers only: nothing is chosen
+/// there before a press.
+pub fn ask_which(
+    id: &str,
+    title: &str,
+    text: &str,
+    leave: &str,
+    first: &str,
+    second: &str,
+) -> Choice {
+    match window(id, title, text, &[leave, first, second]) {
+        Some(c) => choice(c.and_then(|n| n.checked_sub(1))),
+        None => choice_from_answer(ask_by_notification(title, text, first, second)),
+    }
 }
 
 /// `ask_choice` with other words, a title and a text, for the notification: it shows less than a window.
 pub fn ask_choice_in_short(
+    id: &str,
     title: &str,
     text: &str,
     short: (&str, &str),
     first: &str,
     second: &str,
 ) -> Choice {
-    in_a_window(title, text, None, first, second)
-        .unwrap_or_else(|| choice_from_answer(ask_by_notification(short.0, short.1, first, second)))
+    match window(id, title, text, &[first, second]) {
+        Some(c) => choice(c),
+        None => choice_from_answer(ask_by_notification(short.0, short.1, first, second)),
+    }
 }
 
 /// `ask_choice`, and no answer where no window can be shown: for a question that something waits for.
-pub fn ask_choice_in_a_window(title: &str, text: &str, first: &str, second: &str) -> Choice {
-    in_a_window(title, text, None, first, second).unwrap_or(Choice::NotShown)
-}
-
-/// The question in a window; `None` with no window tool or no display. `leave`: a button before the two answers, which is none of them.
-fn in_a_window(
+pub fn ask_choice_in_a_window(
+    id: &str,
     title: &str,
     text: &str,
-    leave: Option<&str>,
     first: &str,
     second: &str,
-) -> Option<Choice> {
-    // A button that reads as an answer and is none would make Enter an answer.
-    if leave.is_some_and(|l| l == first || l == second) {
-        return Some(Choice::Nothing);
-    }
-    if display_reachable() {
-        if let Some(zenity) = find_tool("zenity") {
-            let out = Command::new(zenity)
-                .args([
-                    "--question".to_string(),
-                    "--switch".into(),
-                    "--no-markup".into(),
-                    format!("--title={title}"),
-                    format!("--text={}", lines(text, clean)),
-                    "--width=460".into(),
-                ])
-                .args(
-                    leave
-                        .into_iter()
-                        .chain([first, second])
-                        .map(|b| format!("--extra-button={b}")),
-                )
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .output();
-            return Some(match out {
-                Ok(o) => choice_from_output(&String::from_utf8_lossy(&o.stdout), first, second),
-                Err(_) => Choice::Nothing,
-            });
-        }
-    }
-    None
+) -> Choice {
+    window(id, title, text, &[first, second]).map_or(Choice::NotShown, choice)
 }
 
-/// The label that `zenity` prints for an extra button is the choice; anything else (no output) is none.
-fn choice_from_output(out: &str, first: &str, second: &str) -> Choice {
-    // Two labels that cannot be told apart, or an empty one (a closed window prints nothing), are no way to know which button was pressed.
-    if first.trim().is_empty() || second.trim().is_empty() || first.trim() == second.trim() {
-        return Choice::Nothing;
-    }
-    match out.trim() {
-        l if l == first => Choice::First,
-        l if l == second => Choice::Second,
+fn choice(chosen: Option<usize>) -> Choice {
+    match chosen {
+        Some(0) => Choice::First,
+        Some(1) => Choice::Second,
         _ => Choice::Nothing,
     }
 }
@@ -688,42 +675,21 @@ mod tests {
 
     #[test]
     fn only_a_pressed_button_is_a_choice() {
-        // zenity prints the label of the extra button that was pressed; a closed window, a tool that fails and a status of 1 print nothing.
+        // The words of the tools are tested with stand-ins of them (tests/remove.rs, tests/menu_hide.py).
         assert_eq!(
-            choice_from_output(
-                "Yes, keep it hidden\n",
-                "Yes, keep it hidden",
-                "No, put it back in the menu"
-            ),
-            Choice::First
-        );
-        assert_eq!(
-            choice_from_output(
-                "No, put it back in the menu\n",
-                "Yes, keep it hidden",
-                "No, put it back in the menu"
-            ),
-            Choice::Second
-        );
-        for none in [
-            "",
-            "\n",
-            "  ",
-            "something else\n",
-            "Yes, keep it hidden and more",
-        ] {
-            assert_eq!(
-                choice_from_output(none, "Yes, keep it hidden", "No, put it back in the menu"),
+            [
+                choice(Some(0)),
+                choice(Some(1)),
+                choice(Some(2)),
+                choice(None)
+            ],
+            [
+                Choice::First,
+                Choice::Second,
                 Choice::Nothing,
-                "{none:?}"
-            );
-        }
-        // Labels that cannot be told apart are no answer either.
-        assert_eq!(
-            choice_from_output("Same\n", "Same", "Same"),
-            Choice::Nothing
+                Choice::Nothing
+            ]
         );
-        assert_eq!(choice_from_output("", "", "No"), Choice::Nothing);
         // A notification: the two buttons are answers; ignored, dismissed, expired (all `Unanswered`) and no way to show it are not.
         assert_eq!(choice_from_answer(Answer::Yes), Choice::First);
         assert_eq!(choice_from_answer(Answer::No), Choice::Second);

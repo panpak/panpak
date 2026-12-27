@@ -59,14 +59,6 @@ pub fn deny(appdir: &Path) -> Result<bool> {
     }
 }
 
-/// Only these answers mean yes, in English and in Italian; anything else, the empty line included, is no.
-pub fn is_yes(answer: &str) -> bool {
-    matches!(
-        answer.trim().to_lowercase().as_str(),
-        "y" | "yes" | "s" | "si" | "sì"
-    )
-}
-
 /// The local date of a time (seconds since 1970), as `YYYY-MM-DD`.
 pub fn local_date(secs: u64) -> String {
     // The type of `t` comes from `localtime_r` (64 bits on the targets of Panpak); naming the alias of libc is deprecated on musl.
@@ -106,16 +98,5 @@ mod tests {
         std::fs::write(d.join("target"), "1\n").unwrap();
         std::os::unix::fs::symlink(d.join("target"), d.join(FILE)).unwrap();
         assert!(!is_allowed(&d) && allowed_at(&d).is_none());
-    }
-
-    #[test]
-    fn only_a_clear_yes_is_yes() {
-        for y in ["y", "yes", "Y", "YES", "s", "si", "Sì", "  yes\n"] {
-            assert!(is_yes(y), "{y:?}");
-        }
-        for n in ["", "\n", "n", "no", "ye", "yess", "ok", "y es", "1"] {
-            assert!(!is_yes(n), "{n:?}");
-        }
-        assert_eq!(local_date(0).len(), 10);
     }
 }

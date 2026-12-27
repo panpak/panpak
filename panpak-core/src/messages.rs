@@ -2,13 +2,13 @@
 //! The messages that a person reads in a window or a notification: `panpak remove` (the menu action "Uninstall") and protected mode. The ids are the English sentences; a catalog
 //! `po/<language>.po` translates them (see `i18n`). A message with a `{name}` takes the value with `i18n::fill`.
 
-pub const REMOVE_TITLE: &str = "Remove an app";
 pub const REMOVE_ASK: &str = "Remove {name}?";
 pub const REMOVE_WHAT: &str = "The app and its launcher are removed.";
 pub const REMOVE_KEPT: &str =
     "Your settings and data are kept ({size}). If you install the app again, they are still there.";
 pub const REMOVE_NO_DATA: &str = "It has no settings or data.";
-pub const REMOVE_OK_LABEL: &str = "Remove";
+/// The title of that window and its button.
+pub const REMOVE_OK_LABEL: &str = "Remove {name}";
 pub const REMOVE_CANCEL_LABEL: &str = "Cancel";
 pub const REMOVED_TITLE: &str = "Panpak: app removed";
 pub const REMOVED: &str = "{name} was removed.";
@@ -200,6 +200,10 @@ pub const ASK_INTERNET_OFF: &str = "Turn the internet off again for {name}? [y/N
 pub const UPDATE_DIALOG_TITLE: &str = "Update {name}";
 pub const UPDATE_DIALOG_OK: &str = "Update";
 pub const NOT_NOW: &str = "Not now";
+/// The letters after a question of the terminal whose text is in the language of the person; the capital one is what Enter means.
+pub const YES_NO: &str = "[y/N]";
+/// The answers that are a yes there, small letters, one letter first; `y` and `yes` are always one (`i18n::is_yes`).
+pub const YES_WORDS: &str = "y yes";
 pub const INTERNET_DIALOG_TITLE: &str = "Turn the internet back on for {name}?";
 pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time.";
 pub const INTERNET_ON_LABEL: &str = "Turn the internet on";
@@ -592,7 +596,6 @@ pub const ALL: &[&str] = &[
     RUNTIME_DIR_HOW,
     SOCKET_PATHS_TOO_LONG,
     SOCKET_PATHS_HOW,
-    REMOVE_TITLE,
     REMOVE_ASK,
     REMOVE_WHAT,
     REMOVE_KEPT,
@@ -697,6 +700,8 @@ pub const ALL: &[&str] = &[
     UPDATE_DIALOG_TITLE,
     UPDATE_DIALOG_OK,
     NOT_NOW,
+    YES_NO,
+    YES_WORDS,
     INTERNET_DIALOG_TITLE,
     INTERNET_RISK,
     INTERNET_ON_LABEL,

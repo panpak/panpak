@@ -203,11 +203,8 @@ msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella personale"
 msgid "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files"
 msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella personale, un posto di password, chiavi o file di avvio"
 
-msgid "Remove"
-msgstr "Rimuovi"
-
-msgid "Remove an app"
-msgstr "Rimuovi un'app"
+msgid "Remove {name}"
+msgstr "Rimuovi {name}"
 
 msgid "Remove {name}?"
 msgstr "Rimuovere {name}?"
@@ -558,6 +555,12 @@ msgstr "Riattivare internet per {name}? [s/N]"
 
 msgid "Turn the internet off again for {name}? [y/N]"
 msgstr "Disattivare di nuovo internet per {name}? [s/N]"
+
+msgid "[y/N]"
+msgstr "[s/N]"
+
+msgid "y yes"
+msgstr "s si sì"
 
 msgid "Update {name}"
 msgstr "Aggiorna {name}"
