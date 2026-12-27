@@ -176,6 +176,13 @@ impl Connection {
         Ok(c)
     }
 
+    /// Longer lists in the answers, for one that lists what a person has gathered over years.
+    pub fn allow_long_lists(&mut self) {
+        self.lim.max_array_elems = 1 << 17;
+        self.lim.max_array_bytes = 1 << 23;
+        self.lim.max_message = 1 << 24;
+    }
+
     /// The user's session bus: `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus`.
     pub fn session(timeout: Duration) -> Result<Connection> {
         let path = Self::session_path()?;

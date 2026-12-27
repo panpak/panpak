@@ -6,6 +6,9 @@
   bytes: a folder to start in, a file or a name of more than 63 bytes was left out in silence, and so were all the filters of an app with more than 64 types in one
   (Krita has 95, Okular 74). Now a path may have 4096 bytes, a name 255, a list 1024 entries and the call 32 KiB, and the log says what was left out
   (docs/FILE-CHOOSER.md §3). `tests/privbus.py` starts a dialog in a folder with a long path.
+- **What the desktop allowed to an app goes from every table of the permission store** before its name or its data go to another owner. The tables were a list
+  written by hand, without the one where GNOME keeps who may take the shortcuts of the desktop, and `usb` and `input-capture`. Now they are the ones on the disk,
+  and Panpak looks again afterwards: when something is left, the data are not given and the name is not used again (`tests/second_owner_portal.py`).
 - The texts and the documents no longer say that an app cannot run what it downloads. Without `exec_written` the direct start of a file that the app wrote is refused; the loader of the system and the interpreters still run it, with the
   limits of the app. Nothing changes in what an app can do.
 - **`panpak repair` empties the cache of the app**, as PANPAK-FORMAT.md §6.9 says. It never did: it took its own lock for an open copy of the app, so what the app had made from the damaged files stayed.
