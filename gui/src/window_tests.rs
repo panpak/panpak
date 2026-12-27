@@ -149,10 +149,17 @@ fn every_page() {
     again.emit_clicked();
     ui.wait("the details", || ui.button("Copy the details").is_some());
 
+    // An error of panpak, in its words as they are: a title is not markup.
+    let mut said = example("error-not-installed");
+    said["error"]["text"] = json!("The app's <b>list</b> & more");
+    let version = example("version");
+    ui.panpak.program = fake.says(&[("version", version.clone()), ("list", said)]);
+    ui.load();
+    ui.wait_for("The app's <b>list</b> & more");
+
     // No app: a sentence, and no button that does nothing.
     let mut empty = example("list");
     empty["data"]["apps"] = json!([]);
-    let version = example("version");
     ui.panpak.program = fake.says(&[("version", version.clone()), ("list", empty)]);
     ui.load();
     ui.wait_for("No apps yet");

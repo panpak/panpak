@@ -214,7 +214,7 @@ impl Ui {
         self.first.append(
             &adw::StatusPage::builder()
                 .icon_name("dialog-warning-symbolic")
-                .title(glib::markup_escape_text(title))
+                .title(title)
                 .child(&below)
                 .vexpand(true)
                 .build(),
