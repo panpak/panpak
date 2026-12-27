@@ -221,7 +221,7 @@ def own_programs(lab):
         assert p.returncode == 0 and p.stdout.split() == [want] * 3, (want, p.stdout, p.stderr)
         # The list of the permissions says the same.
         if start.parent.name == 'bin':
-            shown = 'Run programs that it downloads' in lab.cli('inspect', ID).stdout
+            shown = 'Downloaded programs. It can run programs that it downloads.' in lab.cli('inspect', ID).stdout
             assert shown == (state() in ('on', 'package')), (want, shown)
 
     # An app that is not converted: only its author asks for the permission.
@@ -397,7 +397,7 @@ def main():
     # and from /dev/shm and were refused, while the program of the system ran. With `exec_written` the same programs run.
     p = lab.install('[permissions]\nexec_written = true\n')
     assert p.returncode == 0, p.stdout + p.stderr
-    assert 'Run programs that it downloads' in p.stdout, p.stdout
+    assert 'Downloaded programs. It can run programs that it downloads.' in p.stdout, p.stdout
     rc, rep, err = lab.run()
     assert rc == 0, err
     expect(rep, exec_data='ok', exec_cache='ok', exec_tmp='ok', exec_tmpdir='ok', exec_shm='ok', exec_system='ok')
@@ -460,7 +460,7 @@ def main():
         '[[permissions.home_paths]]\npath = "Missing/Dir"\naccess = "rw"\n'
         '[[permissions.home_paths]]\npath = "Absent"\naccess = "ro"\n')
     assert p.returncode == 0, p.stdout + p.stderr
-    for want in ('Read, change and delete Notes in your home folder', 'Read Docs in your home folder', 'Read, change and delete Missing/Dir in your home folder', 'Read Absent in your home folder'):
+    for want in ('It can read, change and delete Notes.', 'It can read Docs.', 'It can read, change and delete Missing/Dir.', 'It can read Absent.'):
         assert want in p.stdout, (want, p.stdout)
     rc, rep, err = lab.run('tail')
     assert rc == 0, err
@@ -496,7 +496,7 @@ def main():
 
     # 5b. A package that asks for the bus socket gets a plain warning at install.
     p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/bus"]\n')
-    assert p.returncode == 0 and 'Use the message bus of your whole desktop' in p.stdout, p.stdout
+    assert p.returncode == 0 and 'Desktop services. It can talk to every service of your session.' in p.stdout, p.stdout
     lab.install('')
     print('bus warning: ok')
 
@@ -569,10 +569,10 @@ def main():
             p = lab.cli(*update, *extra, ID, check=False)
             assert p.returncode != 0 and 'PANPAK-E5004' in p.stderr, (extra, p.stdout + p.stderr)
             assert '--accept-new-permissions' in p.stderr and '--yes does not accept' in p.stderr, p.stderr
-            assert 'asks for more than the version you have' in p.stdout and 'on the ports 2658' in p.stdout and 'Read, change and delete Notes in your home folder' in p.stdout and 'you stay on the current version' in p.stdout, p.stdout
+            assert 'asks for more than the version you have' in p.stdout and 'on the ports 2658' in p.stdout and 'It can read, change and delete Notes.' in p.stdout and 'you stay on the current version' in p.stdout, p.stdout
             assert current.readlink() == before, 'update was published without an explicit yes'
         p = lab.cli(*update, '--accept-new-permissions', ID)
-        assert current.readlink() != before and 'Read, change and delete Notes in your home folder' in p.stdout, p.stdout
+        assert current.readlink() != before and 'It can read, change and delete Notes.' in p.stdout, p.stdout
         before = current.readlink()
         shutil.copy(lab.pack(more, url), serve / 'remote.panpak')
         p = lab.cli(*update, ID)
@@ -583,7 +583,7 @@ def main():
         before = current.readlink()
         for extra in ([], ['--yes']):
             p = lab.cli('install', *extra, '--runtime', lab.stub, pkg2, check=False)
-            assert p.returncode != 0 and 'PANPAK-E5004' in p.stderr and 'Read Docs in your home folder' in p.stdout, (extra, p.stdout + p.stderr)
+            assert p.returncode != 0 and 'PANPAK-E5004' in p.stderr and 'It can read Docs.' in p.stdout, (extra, p.stdout + p.stderr)
             assert current.readlink() == before, 'install replaced the app without an explicit yes'
         p = lab.cli('install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub, pkg2)
         assert current.readlink() != before

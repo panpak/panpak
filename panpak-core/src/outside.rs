@@ -59,23 +59,25 @@ pub fn deny(appdir: &Path) -> Result<bool> {
     }
 }
 
-/// The local date of a time (seconds since 1970), as `YYYY-MM-DD`.
+/// The local date of a time (seconds since 1970), as the language of the person writes it; empty when it cannot be told.
 pub fn local_date(secs: u64) -> String {
     // The type of `t` comes from `localtime_r` (64 bits on the targets of Panpak); naming the alias of libc is deprecated on musl.
     let Ok(t) = secs.try_into() else {
-        return "?".to_string();
+        return String::new();
     };
     // SAFETY: a plain C struct of integers; localtime_r writes only into it.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: both pointers are valid for the call.
     if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return "?".to_string();
+        return String::new();
     }
-    format!(
-        "{:04}-{:02}-{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday
+    crate::i18n::fill(
+        &crate::i18n::tr(crate::messages::DATE),
+        &[
+            ("year", format!("{:04}", tm.tm_year + 1900)),
+            ("month", format!("{:02}", tm.tm_mon + 1)),
+            ("day", format!("{:02}", tm.tm_mday)),
+        ],
     )
 }
 

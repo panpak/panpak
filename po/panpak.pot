@@ -28,6 +28,48 @@ msgstr ""
 msgid "A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it."
 msgstr ""
 
+msgid "About X11"
+msgstr ""
+
+msgid "About desktop services"
+msgstr ""
+
+msgid "About devices"
+msgstr ""
+
+msgid "About downloaded programs"
+msgstr ""
+
+msgid "About incoming connections"
+msgstr ""
+
+msgid "About network files and drives"
+msgstr ""
+
+msgid "About passwords and keys"
+msgstr ""
+
+msgid "About session sound and video"
+msgstr ""
+
+msgid "About the camera"
+msgstr ""
+
+msgid "About the local service"
+msgstr ""
+
+msgid "About the microphone"
+msgstr ""
+
+msgid "About the network"
+msgstr ""
+
+msgid "About web page protection"
+msgstr ""
+
+msgid "About your home folder"
+msgstr ""
+
 msgid "Accept connections from the network on the ports {subject}"
 msgstr ""
 
@@ -58,13 +100,13 @@ msgstr ""
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr ""
 
-msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
+msgid "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start."
 msgstr ""
 
 msgid "Attention"
 msgstr ""
 
-msgid "Automatic, from {host}"
+msgid "Automatic"
 msgstr ""
 
 msgid "Back to the previous version of {name}. Your documents are not touched; settings changed by the newer version may not work in this one."
@@ -92,6 +134,9 @@ msgid "C library: the system's ({have}); the app asks {needs} and carries {carri
 msgstr ""
 
 msgid "C library: {why}"
+msgstr ""
+
+msgid "Camera"
 msgstr ""
 
 msgid "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files."
@@ -133,16 +178,22 @@ msgstr ""
 msgid "Converted with an earlier Panpak. Convert it again to have web page protection, if the app uses it. Your data stays; permissions that you chose yourself must be given again."
 msgstr ""
 
+msgid "Desktop services"
+msgstr ""
+
+msgid "Devices"
+msgstr ""
+
 msgid "Do not run Panpak with sudo: it installs apps for your account only. Run the same command without sudo."
 msgstr ""
 
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
 msgstr ""
 
-msgid "Does not start"
+msgid "Documents"
 msgstr ""
 
-msgid "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor"
+msgid "Does not start"
 msgstr ""
 
 msgid "Done: {name} is back in the menu."
@@ -151,7 +202,10 @@ msgstr ""
 msgid "Done: {name} stays hidden. To put it back in the menu: panpak show {id}"
 msgstr ""
 
-msgid "Download the new version yourself from the same site"
+msgid "Downloaded programs"
+msgstr ""
+
+msgid "Downloads"
 msgstr ""
 
 msgid "Enchant: the app's copy: {reason}"
@@ -164,9 +218,6 @@ msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
 msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
-msgstr ""
-
-msgid "Full isolation"
 msgstr ""
 
 msgid "Full protection on this computer."
@@ -226,6 +277,9 @@ msgstr ""
 msgid "In protected mode: no internet"
 msgstr ""
 
+msgid "Incoming connections"
+msgstr ""
+
 msgid "Install it only if you trust the place where you got the file."
 msgstr ""
 
@@ -244,13 +298,49 @@ msgstr ""
 msgid "It belongs to another account."
 msgstr ""
 
+msgid "It can also open without it: you allowed it on {date}"
+msgstr ""
+
+msgid "It can connect to other computers, also on the internet, on the ports {subject}."
+msgstr ""
+
 msgid "It can connect to this Unix socket, and so to the program that listens on it."
 msgstr ""
 
 msgid "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address."
 msgstr ""
 
+msgid "It can reach network locations, shared folders and connected drives, and through them read and change all your files."
+msgstr ""
+
+msgid "It can read everything in it."
+msgstr ""
+
+msgid "It can read {subject}, a place of passwords, keys or startup files."
+msgstr ""
+
+msgid "It can read {subject}."
+msgstr ""
+
+msgid "It can read, change and delete everything in it."
+msgstr ""
+
+msgid "It can read, change and delete {subject}, a place of passwords, keys or startup files."
+msgstr ""
+
+msgid "It can read, change and delete {subject}."
+msgstr ""
+
+msgid "It can run programs that it downloads."
+msgstr ""
+
+msgid "It can see and control other apps of this kind, and read what you copy at any time."
+msgstr ""
+
 msgid "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
+msgstr ""
+
+msgid "It can see and record every sound and video stream, cameras and shared screens included, without asking."
 msgstr ""
 
 msgid "It can show an icon and a menu there, and it sees which icons are there."
@@ -259,7 +349,22 @@ msgstr ""
 msgid "It can show messages in the notification area of your desktop, also while it works in the background."
 msgstr ""
 
-msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it."
+msgid "It can talk to every service of your session, also to start programs and to read what other apps publish."
+msgstr ""
+
+msgid "It can talk to every service of your session."
+msgstr ""
+
+msgid "It can talk to {subject}."
+msgstr ""
+
+msgid "It can use the camera without asking each time."
+msgstr ""
+
+msgid "It can use the microphone, hear other apps and make the sound system load other components."
+msgstr ""
+
+msgid "It can use the microphone, hear other apps and stop their sound."
 msgstr ""
 
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it."
@@ -295,6 +400,15 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
+msgid "It is told when any device is plugged in or removed. It needs this for: {subject}."
+msgstr ""
+
+msgid "It is your own folder, not a copy."
+msgstr ""
+
+msgid "It is your own folder, not a copy. The app cannot change it."
+msgstr ""
+
 msgid "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr ""
 
@@ -319,16 +433,31 @@ msgstr ""
 msgid "Landlock ABI {version} or newer"
 msgstr ""
 
+msgid "Limited"
+msgstr ""
+
 msgid "Linux {version}"
 msgstr ""
 
 msgid "Linux {version} or newer"
 msgstr ""
 
+msgid "Local service"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
 msgid "Manual update"
 msgstr ""
 
-msgid "No isolation:"
+msgid "Music"
+msgstr ""
+
+msgid "Network"
+msgstr ""
+
+msgid "Network files and drives"
 msgstr ""
 
 msgid "No, put it back in the menu"
@@ -340,16 +469,13 @@ msgstr ""
 msgid "Normal"
 msgstr ""
 
-msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
+msgid "Not available on this computer"
 msgstr ""
 
 msgid "Not checked yet: Panpak checks after you open the app"
 msgstr ""
 
 msgid "Not confirmed: {why}. The key of the package is the only proof of who made it."
-msgstr ""
-
-msgid "Not isolated"
 msgstr ""
 
 msgid "Not now"
@@ -370,6 +496,18 @@ msgstr ""
 msgid "Nothing was installed. To answer, run the install at a terminal, without --yes."
 msgstr ""
 
+msgid "Off, by your choice"
+msgstr ""
+
+msgid "Old-style windows (X11)"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "On this computer it can also reach some services of your session."
+msgstr ""
+
 msgid "On this computer some protections are not active, so the list is shorter."
 msgstr ""
 
@@ -379,16 +517,22 @@ msgstr ""
 msgid "On this system it will run without isolation, like the AppImage it comes from."
 msgstr ""
 
-msgid "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start."
+msgid "On this system it will run without isolation, like the AppImage it comes from. Panpak will ask you at its first start."
 msgstr ""
 
 msgid "Open and save the files you choose in the file window of your desktop"
+msgstr ""
+
+msgid "Open the files you choose"
 msgstr ""
 
 msgid "Open the files you start it with"
 msgstr ""
 
 msgid "Open the links that start with {subject}:"
+msgstr ""
+
+msgid "Other computers can connect to the app on the ports {subject}."
 msgstr ""
 
 msgid "Other computers can connect to this app on these TCP ports."
@@ -427,7 +571,13 @@ msgstr ""
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
+msgid "Panpak does not know what {subject} allows."
+msgstr ""
+
 msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
+msgstr ""
+
+msgid "Panpak will ask you before opening it without protection."
 msgstr ""
 
 msgid "Panpak will download the fixed version as soon as it can, and the mode will end by itself."
@@ -451,7 +601,16 @@ msgstr ""
 msgid "Panpak: the app was not removed"
 msgstr ""
 
-msgid "Partial isolation:"
+msgid "Part of your home folder"
+msgstr ""
+
+msgid "Partial on this computer"
+msgstr ""
+
+msgid "Passwords and keys"
+msgstr ""
+
+msgid "Pictures"
 msgstr ""
 
 msgid "Play sound and use the microphone"
@@ -464,6 +623,9 @@ msgid "Programs that the app writes into its own folders (downloaded, unpacked o
 msgstr ""
 
 msgid "Protection is not complete on this computer."
+msgstr ""
+
+msgid "Protection: {state}"
 msgstr ""
 
 msgid "Published by:"
@@ -481,6 +643,9 @@ msgstr ""
 msgid "Read the files in your {subject} folder"
 msgstr ""
 
+msgid "Read the files in {folders}"
+msgstr ""
+
 msgid "Read the files of your home folder, except keys"
 msgstr ""
 
@@ -496,16 +661,16 @@ msgstr ""
 msgid "Read, change and delete the files in your {subject} folder"
 msgstr ""
 
-msgid "Read, change and delete the files of your home folder, except keys and start-up files"
+msgid "Read, change and delete the files in {folders}"
+msgstr ""
+
+msgid "Read, change and delete the files of your home folder, except keys and startup files"
 msgstr ""
 
 msgid "Read, change and delete {subject} in your home folder"
 msgstr ""
 
 msgid "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files"
-msgstr ""
-
-msgid "Reduced isolation:"
 msgstr ""
 
 msgid "Remove {name}"
@@ -529,13 +694,22 @@ msgstr ""
 msgid "See the programs you run, with their commands, and end them"
 msgstr ""
 
+msgid "Session sound and video"
+msgstr ""
+
 msgid "Show details"
+msgstr ""
+
+msgid "Show its windows and use the graphics card"
 msgstr ""
 
 msgid "Show notifications"
 msgstr ""
 
 msgid "Signature of the file: {key}"
+msgstr ""
+
+msgid "Since {date}"
 msgstr ""
 
 msgid "Some of Panpak's protections are not active."
@@ -545,6 +719,9 @@ msgid "Some pages of the app have only a part of it, or do not have it."
 msgstr ""
 
 msgid "Something in it belongs to another account."
+msgstr ""
+
+msgid "Sound and microphone"
 msgstr ""
 
 msgid "Start from scratch"
@@ -562,16 +739,13 @@ msgstr ""
 msgid "The app and its launcher are removed."
 msgstr ""
 
-msgid "The app can read and change the files in {folders}."
-msgstr ""
-
-msgid "The app can read the files in {folders}."
-msgstr ""
-
 msgid "The app closed right after starting (error code {code})."
 msgstr ""
 
 msgid "The app crashed while starting."
+msgstr ""
+
+msgid "The app does not open"
 msgstr ""
 
 msgid "The app turned its own sandbox off: its web pages have only Panpak's protection."
@@ -610,12 +784,6 @@ msgstr ""
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr ""
 
-msgid "The folder is the one of your user-dirs.dirs, not a copy."
-msgstr ""
-
-msgid "The folder is the one of your user-dirs.dirs. The app cannot change it."
-msgstr ""
-
 msgid "The installed version is damaged and cannot be read. This package asks for:"
 msgstr ""
 
@@ -623,6 +791,9 @@ msgid "The internet is back on for {name}, until you update."
 msgstr ""
 
 msgid "The internet is off again for {name}."
+msgstr ""
+
+msgid "The kernel of this system is older than Linux 6.12 and lacks a protection that keeps the app away from some services of your session"
 msgstr ""
 
 msgid "The key is not shown because {domain} confirms it (--show-key shows it)."
@@ -733,9 +904,6 @@ msgstr ""
 msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
 msgstr ""
 
-msgid "This app does not update itself: ask the author for the new version"
-msgstr ""
-
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
@@ -769,6 +937,39 @@ msgstr ""
 msgid "This update asks for more than the version you have:"
 msgstr ""
 
+msgid "This way it can start programs outside the protection."
+msgstr ""
+
+msgid "This way it might start programs outside the protection."
+msgstr ""
+
+msgid "Through {subject} it can ask to install software on this computer."
+msgstr ""
+
+msgid "Through {subject} it can control the services of your session."
+msgstr ""
+
+msgid "Through {subject} it can control your desktop and the other apps."
+msgstr ""
+
+msgid "Through {subject} it can make and control virtual machines, which reach the files of this computer."
+msgstr ""
+
+msgid "Through {subject} it can manage the printers of this computer."
+msgstr ""
+
+msgid "Through {subject} it can run commands in the programs you have open."
+msgstr ""
+
+msgid "Through {subject} it can run other programs, often with administrator rights."
+msgstr ""
+
+msgid "Through {subject} it can type and click as if it were you, in every app."
+msgstr ""
+
+msgid "Through {subject} it can use your keys to connect, sign and open encrypted files."
+msgstr ""
+
 msgid "To allow this account: {command}"
 msgstr ""
 
@@ -782,6 +983,12 @@ msgid "To fix this, close and reopen {name}."
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
+msgstr ""
+
+msgid "To learn why: panpak doctor"
+msgstr ""
+
+msgid "To protect the pages it opens, it uses parts of the system that Panpak keeps closed to other apps: a flaw in them would be easier to exploit."
 msgstr ""
 
 msgid "To put it right, copy this command into a terminal, then try again:"
@@ -859,6 +1066,9 @@ msgstr ""
 msgid "Use a kernel with that Landlock ABI (Linux 5.13 has ABI 1, 6.7 has 4, 6.12 has 6)."
 msgstr ""
 
+msgid "Use the internet"
+msgstr ""
+
 msgid "Use the message bus of your whole desktop"
 msgstr ""
 
@@ -884,6 +1094,12 @@ msgid "Version {version} starts the next time you open the app"
 msgstr ""
 
 msgid "Version {version}, up to date"
+msgstr ""
+
+msgid "Very high risk"
+msgstr ""
+
+msgid "Videos"
 msgstr ""
 
 msgid "Wayland: the app's copy: {reason}"
@@ -922,6 +1138,9 @@ msgstr ""
 msgid "Web page protection: only in part"
 msgstr ""
 
+msgid "Web pages"
+msgstr ""
+
 msgid "What it can do:"
 msgstr ""
 
@@ -937,12 +1156,6 @@ msgstr ""
 msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
 msgstr ""
 
-msgid "Without protection: allowed on {date}"
-msgstr ""
-
-msgid "Without protection: never"
-msgstr ""
-
 msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
 msgstr ""
 
@@ -953,6 +1166,9 @@ msgid "You started it without its own sandbox. The question comes back at the ne
 msgstr ""
 
 msgid "Your settings and data are kept ({size}). If you install the app again, they are still there."
+msgstr ""
+
+msgid "Your whole home folder"
 msgstr ""
 
 msgid "[y/N]"
@@ -1009,34 +1225,7 @@ msgstr ""
 msgid "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)"
 msgstr ""
 
-msgid "it asks to run with full access to the computer, like a normally installed program"
-msgstr ""
-
-msgid "it can see and control other X11 apps and read what you copy"
-msgstr ""
-
-msgid "it can see and record every sound and video stream of your session"
-msgstr ""
-
-msgid "it can talk to every service of your desktop"
-msgstr ""
-
-msgid "it can use your SSH keys"
-msgstr ""
-
 msgid "it has everything the app needs"
-msgstr ""
-
-msgid "it reaches passwords, keys or startup files"
-msgstr ""
-
-msgid "it reaches your files through the file services of your system"
-msgstr ""
-
-msgid "it reaches your whole home folder"
-msgstr ""
-
-msgid "it sees the programs you run and can end them"
 msgstr ""
 
 msgid "needs {need}; found {have}. {todo}"
@@ -1061,9 +1250,6 @@ msgid "no such portal in this session"
 msgstr ""
 
 msgid "none"
-msgstr ""
-
-msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr ""
 
 msgid "one of the files was moved while it was being passed"
@@ -1142,9 +1328,6 @@ msgid "the file of {domain} is too large"
 msgstr ""
 
 msgid "the isolated view is missing"
-msgstr ""
-
-msgid "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session"
 msgstr ""
 
 msgid "the package names no domain"
@@ -1274,6 +1457,9 @@ msgid "{domain} says otherwise: it lists the key of this package as replaced. Wh
 msgstr ""
 
 msgid "{domain} sent the request to another address"
+msgstr ""
+
+msgid "{first} and {last}"
 msgstr ""
 
 msgid "{link} is a link that leads to {target}."
@@ -1552,3 +1738,6 @@ msgid "{n} permission"
 msgid_plural "{n} permissions"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "{year}-{month}-{day}"
+msgstr ""

@@ -556,8 +556,7 @@ def front_end_says(lab, allowed):
     d = json.loads(masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout)['data']
     perms = d['permissions']
     assert perms['can'][0]['id'] == 'no-view' and perms['can'][0]['level']['key'] == 'not-isolated', perms
-    assert perms['isolation']['key'] == 'none' and perms['cannot'] == [] and perms['note'] == '', perms
-    assert d['app']['unprotected']['allowed'] is allowed, d['app']
+    assert perms['protection']['key'] == ('off' if allowed else 'asks') and perms['cannot'] == [] and perms['note'] == '', perms
 
 
 def main():
@@ -722,7 +721,7 @@ def main():
         assert 'it cannot start on this computer yet' in p.stderr, p.stderr
         assert 'session bus: not filtered (no isolated view)' in p.stdout, p.stdout
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID)
-        assert "Does not start on this system: it needs Panpak's protection" in i.stdout, i.stdout
+        assert 'Protection: Not available on this computer\n  The app does not open' in i.stdout, i.stdout
         p, rep = run_report(lab, [], mask=True)
         assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
         print('no bubblewrap: a package made here does not start (PANPAK-E2009)')
@@ -733,9 +732,9 @@ def main():
         assert 'WARNING' not in installed and 'it cannot start on this computer yet' not in p.stderr, p.stdout + p.stderr
         front_end_says(lab, allowed=False)
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
-        assert 'No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer' in i, i
+        assert 'Protection: Not available on this computer\n  Panpak will ask you before opening it' in i, i
         assert 'Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.' in i, i
-        assert 'like the AppImage it comes from. You will be asked at its first start.' in i, i
+        assert 'like the AppImage it comes from. Panpak will ask you at its first start.' in i, i
         assert 'What it cannot do:' not in i, i
         assert 'isolation layers: Landlock abstract-socket scope (V6)' in installed or 'Landlock path sockets' in installed, installed
         assert 'NOTE: no isolated view: bubblewrap (bwrap) is not installed as a system program, or cannot be run' in installed, installed
@@ -761,7 +760,7 @@ def main():
         # Once allowed, the row no longer says that the question will come.
         front_end_says(lab, allowed=True)
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
-        assert 'like the AppImage it comes from.' in i and 'You will be asked' not in i, i
+        assert 'like the AppImage it comes from.' in i and 'Panpak will ask you at' not in i, i
         assert 'NOTE local sockets: not filtered (no isolated view)' in d.stdout, d.stdout
         net_got.clear()
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=True)
@@ -850,9 +849,9 @@ def main():
         assert p.returncode == 0, p.stdout + p.stderr
         assert 'it cannot start on this computer yet' in p.stderr, p.stderr
         i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
-        assert "Does not start on this system: it needs Panpak's protection" in i and 'You will be asked' not in i, i
+        assert 'Protection: Not available on this computer\n  The app does not open' in i and 'Panpak will ask you at' not in i, i
         j = masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout
-        assert json.loads(j)['data']['permissions']['isolation']['key'] == 'unavailable', j
+        assert json.loads(j)['data']['permissions']['protection']['key'] == 'does_not_open', j
         d = masked(lab, BIN_PANPAK(), 'doctor').stdout
         assert 'Dirs cannot start: it needs Panpak' in d and 'to be asked at its first start' not in d, d
         q = lab.cli('allow', app_dirs.ID, check=False)
@@ -890,15 +889,15 @@ def main():
         no_systemd = fake.without(Path(lab.runtime) / 'systemd/private')
         no_systemd.__enter__()
         p = lab.install('[permissions]\naudio = true\n')
-        assert 'Play sound and use the microphone' in p.stdout, p.stdout
+        assert 'Sound and microphone.' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_pipewire='absent', sock_pulse='ok', sock_bus='absent', sock_wayland='ok',
                   env_PULSE_SERVER=f'unix:{lab.runtime}/pulse/native')
             print('audio with the permission, the PulseAudio socket only: ok')
         p = lab.install('[permissions]\naudio = true\nsockets_allow = ["$XDG_RUNTIME_DIR/pipewire-0"]\n')
-        assert 'Use the sound and video system of your session directly' in p.stdout and 'High risk' in p.stdout, p.stdout
-        assert 'Talk to the local service' not in p.stdout, p.stdout
+        assert 'Session sound and video.' in p.stdout and 'High risk' in p.stdout, p.stdout
+        assert 'Local service.' not in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
@@ -957,7 +956,7 @@ def main():
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'
                         '[[permissions.home_paths]]\npath = "Docs"\naccess = "ro"\n')
-        assert 'Read, change and delete Notes in your home folder' in p.stdout and 'Read Docs in your home folder' in p.stdout, p.stdout
+        assert 'It can read, change and delete Notes.' in p.stdout and 'It can read Docs.' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, read_notes='ok', write_notes='ok', read_docs_ro='ok', write_docs_ro='err30', sock_ssh_cm='absent',
@@ -969,7 +968,7 @@ def main():
         # 4. A listed bus socket is the one thing from the session that appears.
         p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/bus"]\n')
         # The whole bus weighs as running outside the isolation (PANPAK-FORMAT.md §3.1.14).
-        assert 'Use the message bus of your whole desktop' in p.stdout and 'Not isolated' in p.stdout, p.stdout
+        assert 'Desktop services. It can talk to every service of your session. This way it can start programs outside the protection.' in p.stdout and 'Very high risk' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_bus='ok', sock_pipewire='absent', sock_ssh_agent='absent', sock_systemd_private='absent')
@@ -992,8 +991,7 @@ def main():
             p = lab.install('[permissions]\nx11 = true\n')
             # The scope of abstract sockets stays on when the system's libxcb reads DISPLAY as a path (libxcb 1.16 and later, PANPAK-FORMAT.md §9).
             reads_path = libxcb_reads_path()
-            assert 'WARNING X11' in p.stdout, p.stdout
-            assert ('Abstract-socket isolation will be disabled' in p.stdout) != reads_path, (reads_path, p.stdout)
+            assert 'Old-style windows (X11).' in p.stdout and 'WARNING X11' not in p.stdout, p.stdout
             assert ('abstract Unix sockets stay open' in p.stdout) != reads_path, (reads_path, p.stdout)
             _, rep = run_report(lab, [], mask=False)
             check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present', read_xauthority='ok',

@@ -111,8 +111,6 @@ pub struct App {
     pub lines: Vec<Keyed>,
     pub updates: Updates,
     pub previous: Option<Previous>,
-    /// For an app that can run without the protection of Panpak on this computer: whether the person allowed it.
-    pub unprotected: Option<Unprotected>,
     /// Whether the app may start the programs that it wrote: `off` or `on` (the choice of the person, for a converted app), `package` (it asks for it).
     pub own_programs: Option<&'static str>,
     pub waiting: Vec<Waiting>,
@@ -139,16 +137,9 @@ pub struct Previous {
     pub action: Action,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Unprotected {
-    pub allowed: bool,
-    pub text: String,
-}
-
 /// What an app does for its updates, from what the store knows. Pure, for the tests.
 #[derive(Clone, Copy)]
 struct Known<'a> {
-    converted: bool,
     host: Option<&'a str>,
     checks_on: bool,
     checked: bool,
@@ -174,11 +165,10 @@ fn updates(k: &Known, source: &str) -> Updates {
             ),
         ),
         (_, Some((_, true))) => ("waits_for_you", tr(m::FRONT_UPDATE_ASKS).into_owned()),
-        (None, None) if k.converted => ("none", tr(m::FRONT_UPDATES_BY_HAND).into_owned()),
-        (None, None) => ("none", tr(m::FRONT_UPDATES_NEVER).into_owned()),
+        (None, None) => ("none", tr(m::FRONT_UPDATES_BY_HAND).into_owned()),
         (Some(_), None) if !k.checks_on => ("off", tr(m::FRONT_UPDATES_OFF).into_owned()),
         (Some(_), None) if !k.checked => ("not_checked", tr(m::FRONT_UPDATES_NOT_YET).into_owned()),
-        (Some(h), None) => (
+        (Some(_), None) => (
             if k.needs_newer {
                 "needs_newer_panpak"
             } else if k.failing || k.protected || !k.readable {
@@ -188,7 +178,7 @@ fn updates(k: &Known, source: &str) -> Updates {
             } else {
                 "current"
             },
-            fill(&tr(m::FRONT_UPDATES_BY_ITSELF), &[("host", h.to_string())]),
+            tr(m::FRONT_UPDATES_BY_ITSELF).into_owned(),
         ),
     };
     Updates {
@@ -274,18 +264,18 @@ fn waiting(
 }
 
 /// The document of an installed app; `None` when no version of it is installed (only its data are there, or its folder is damaged).
-fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
+fn app(f: &remove::Facts, checks_on: bool) -> App {
     let store = store_dir().unwrap_or_default();
     let appdir = store.join("apps").join(&f.id);
     let current = panpak_core::durable::resolve_link(&appdir.join("current")).ok();
-    let man = current
+    let opened = current
         .as_ref()
-        .and_then(|c| panpak_core::record::open_verified(c).ok())
-        .map(|o| o.manifest);
+        .and_then(|c| panpak_core::record::open_verified(c).ok());
+    let man = opened.as_ref().map(|o| &o.manifest);
     let bg = panpak_core::bgstate::read(&appdir);
     let name = third_party(f.name.as_deref().unwrap_or(&f.id));
     // A version that `convert` made from the time says nothing to the person, and is never shown.
-    let unknown = man.as_ref().is_some_and(panpak_core::version_is_made);
+    let unknown = man.is_some_and(panpak_core::version_is_made);
     let version = if unknown {
         String::new()
     } else {
@@ -305,16 +295,14 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         .filter(|_| man.is_some() && (f.protected.is_none() || ends_mode))
         .map(|(v, waits)| (third_party(v), *waits && !f.pending_accepted));
     let installed = man
-        .as_ref()
         .and_then(|m| m.release.as_ref())
         .map_or(0, |r| r.revision);
     let trust = panpak_core::trust::read_known(&appdir).ok().flatten();
     let seen = trust.as_ref().map_or(0, |t| t.seen_revision);
-    let converted = man.as_ref().is_some_and(|m| m.origin.is_some());
+    let converted = man.is_some_and(|m| m.origin.is_some());
     let host = f.updates_host.as_deref().map(third_party);
     let mut up = updates(
         &Known {
-            converted,
             host: host.as_deref(),
             checks_on,
             checked: bg.last_check > 0,
@@ -372,21 +360,6 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
             &vals,
         )
     };
-    let may_without = man
-        .as_ref()
-        .is_some_and(panpak_core::outside::may_start_without_view);
-    // The file alone is the consent, also when its date cannot be read.
-    let allowed = panpak_core::outside::is_allowed(&appdir);
-    let unprotected = (may_without && (allowed || !enf.view)).then(|| Unprotected {
-        allowed,
-        text: if allowed {
-            let date = panpak_core::outside::allowed_at(&appdir)
-                .map_or("?".to_string(), panpak_core::outside::local_date);
-            fill(&tr(m::FRONT_UNPROTECTED_ALLOWED), &[("date", date)])
-        } else {
-            tr(m::FRONT_UNPROTECTED_NEVER).into_owned()
-        },
-    });
     let own_programs = man.as_ref().and_then(|x| {
         let asked = (x.permissions.as_ref()).is_some_and(|p| p.exec_written == Some(true));
         let on = panpak_core::release::is_chosen(&appdir, panpak_core::release::OWN_PROGRAMS);
@@ -413,13 +386,12 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         version,
         version_text,
         icon: fs::metadata(dsk::icon_link(&store, &f.id)).is_ok_and(|m| m.is_file()),
-        window: man.as_ref().is_some_and(panpak_core::release::is_graphical),
+        window: man.is_some_and(panpak_core::release::is_graphical),
         status: f.status(),
         problems: f.problems.iter().map(|p| own_text(p)).collect(),
         lines,
         updates: up,
         previous: back,
-        unprotected,
         own_programs,
         bytes: f.sized.then_some(Bytes {
             package: f.package_bytes,
@@ -447,7 +419,7 @@ pub fn list(facts: &[remove::Facts]) -> Result<()> {
     }
     let enf = perms::Enforced::detect();
     let checks_on = panpak_core::config::load().updates;
-    let mut apps: Vec<App> = facts.iter().map(|f| app(f, enf, checks_on)).collect();
+    let mut apps: Vec<App> = facts.iter().map(|f| app(f, checks_on)).collect();
     apps.sort_by_cached_key(|a| (a.name.to_lowercase(), a.id.clone()));
     let n = apps.iter().filter(|a| a.status != "data-only").count() as u64;
     json::print(List {
@@ -468,14 +440,18 @@ pub struct Row {
     level: Keyed,
     icon: &'static str,
     subjects: Vec<String>,
+    /// A name in few words, for a row that asks for attention; else empty.
+    title: String,
     text: String,
+    /// The long explanation, and the words of the link that opens it.
     detail: String,
+    more: String,
 }
 
 #[derive(Serialize)]
 pub struct Permissions {
-    /// How well this system isolates the app, in a sentence.
-    isolation: Keyed,
+    /// The protection of the app on this computer: the row "Protection".
+    protection: panpak_core::protection::State,
     can: Vec<Row>,
     cannot: Vec<String>,
     /// What the list of what the app cannot do is true for.
@@ -486,23 +462,30 @@ pub fn permissions(
     man: &Manifest,
     items: &[perms::Item],
     enf: perms::Enforced,
-    isolation: Keyed,
+    protection: panpak_core::protection::State,
 ) -> Permissions {
     let lang = panpak_core::i18n::current();
     let cannot = perms::cannot(lang, man, enf);
     Permissions {
-        isolation,
-        can: items
-            .iter()
-            .map(|i| Row {
-                id: i.id,
-                level: keyed(i.level.key(), i.level.word(lang)),
-                icon: i.icon,
-                subjects: i.subjects.iter().map(|s| third_party(s)).collect(),
-                text: own_text(&i.text),
-                detail: own_text(&i.detail),
-            })
-            .collect(),
+        protection,
+        can: perms::short_rows(
+            lang,
+            items,
+            panpak_core::release::is_graphical(man),
+            perms::sound_of(man, enf),
+        )
+        .iter()
+        .map(|i| Row {
+            id: i.id,
+            level: keyed(i.level.key(), i.level.word(lang)),
+            icon: i.icon,
+            subjects: i.subjects.iter().map(|s| third_party(s)).collect(),
+            title: i.title.clone(),
+            text: own_text(&i.text),
+            detail: own_text(&i.detail),
+            more: i.more.clone(),
+        })
+        .collect(),
         note: if cannot.is_empty() {
             String::new()
         } else {
@@ -519,9 +502,8 @@ pub fn permissions(
 
 /// The installed app `id`, for `panpak inspect --json <id>`.
 pub fn one(id: &str) -> Result<Option<App>> {
-    let enf = perms::Enforced::detect();
     let checks_on = panpak_core::config::load().updates;
-    Ok(remove::facts_of(id)?.map(|f| app(&f, enf, checks_on)))
+    Ok(remove::facts_of(id)?.map(|f| app(&f, checks_on)))
 }
 
 /// `panpak icon --json <id>`: the picture of an app, with the check that every icon passes before it reaches a program of the desktop (`panpak_icon::check`). The
@@ -633,7 +615,6 @@ mod tests {
     #[test]
     fn what_an_app_does_for_its_updates() {
         let k = Known {
-            converted: false,
             host: Some("example.org"),
             checks_on: true,
             checked: true,

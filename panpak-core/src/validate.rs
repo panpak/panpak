@@ -269,6 +269,9 @@ pub fn validate_app_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The longest entry of `sockets_allow`: the path of a Unix socket has at most 107 bytes, once its variable is replaced.
+const MAX_SOCKET_LEN: usize = 256;
+
 /// Characters that must never reach a terminal, a file name or a .desktop file:
 /// controls (C0, DEL, C1), line and paragraph separators, bidirectional controls.
 pub(crate) fn is_unsafe_char(c: char) -> bool {
@@ -679,10 +682,14 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
             }
         }
         for s in p.sockets_allow.iter().flatten() {
-            if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
+            // The path is put into the sentences that the person reads: nothing in it may look like a sentence, or change the order of the words around it.
+            if s.is_empty()
+                || s.len() > MAX_SOCKET_LEN
+                || !s.bytes().all(|b| (0x21..=0x7e).contains(&b))
+            {
                 return Err(bad_field(
                     "permissions.sockets_allow",
-                    "empty, too long or with control characters",
+                    "empty, longer than 256 bytes, or not printable ASCII without spaces",
                 ));
             }
         }
@@ -1107,6 +1114,35 @@ mod tests {
         with(&format!(
             "[permissions]\n[[permissions.home_paths]]\npath={path:?}\naccess={access:?}\n"
         ))
+    }
+
+    /// The path of a socket is shown in the middle of a sentence of Panpak: it cannot hold another sentence, nor turn the words around.
+    #[test]
+    fn a_socket_path_cannot_look_like_a_sentence() {
+        let with = |s: &str| {
+            let mut m: Manifest = toml::from_str("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\n").unwrap();
+            m.permissions.as_mut().unwrap().sockets_allow = Some(vec![s.to_string()]);
+            validate_manifest(&m)
+        };
+        for good in ["$XDG_RUNTIME_DIR/bus", "/run/docker.sock"] {
+            assert!(with(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "",
+            "/run/x allows. It is harmless",
+            "/run/x\u{202e}y",
+            "/run/x\u{2066}y",
+            "/run/x\ty",
+            "/run/x\u{a0}y",
+            // It looks like a space, and is a letter for Unicode.
+            "/run/x\u{2800}allows.",
+            "/run/x\u{61c}y",
+            "/run/caf\u{e9}/s",
+            &format!("/run/{}", "x".repeat(252)),
+        ] {
+            let e = with(bad).unwrap_err().to_string();
+            assert!(e.contains("sockets_allow"), "{bad:?}: {e}");
+        }
     }
 
     #[test]

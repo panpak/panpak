@@ -51,7 +51,6 @@ read that as "too old".
   app is updated.
 - `previous`: the version that `rollback` would bring back, by the rules of `rollback`, but not whether the app is open now (then `rollback` is refused, `PANPAK-E2002`); `null` when it would refuse, when it would not bring an earlier
   version, or while the app changes its key.
-- `unprotected`: only for an app that can run without the protection of Panpak on this computer.
 - `own_programs`: whether the app may start the programs that it wrote (PANPAK-FORMAT.md §3.1.8): `"off"` or `"on"` for a converted app (the choice of the person, `panpak allow-own-programs`), `"package"` when
   the package asks for it, `null` for an app that is not converted and does not ask. A choice holds from the next start; in protected mode (`protected` is not `null`), after the update.
 - `waiting`: what needs an answer of the person, with the `actions` that there are.
@@ -63,8 +62,13 @@ pass them as separate arguments, never through a shell. An action whose command 
 
 ### Permissions
 
-`permissions` of `inspect`: `isolation` (how well this computer isolates the app: a `key` and a sentence), `can` (rows, the most serious first), `cannot`, and `note`, which says what `cannot` holds for; it is empty when
-`cannot` is. For an app that runs without isolation on this computer the first row says so.
+`permissions` of `inspect`, for an installed app and for a file:
+
+- `protection`: the protection of the app on this computer. `text` is the state and `note` a line below it, empty when there is nothing more to say. `key`: `on` (`note` says so when the person allowed the
+  app to open without it where a computer has none), `limited` (a permission can get around the protection), `partial`, `off`, `asks`, `does_not_open`. The worst that holds.
+- `can`: rows, each with `title` (a name in few words; empty for a normal row), `text`, `detail` (the long explanation) and `more` (the words of the link that opens it). First the normal ones, then the warnings; among the warnings first those that say why the protection is `limited`. An app with X11 always has the row `x11`. For an app that opens without
+  the protection on this computer the first row says so.
+- `cannot`, and `note`, which says what `cannot` holds for; it is empty when `cannot` is.
 
 ## What a front end can count on
 

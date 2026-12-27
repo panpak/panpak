@@ -1,0 +1,259 @@
+{
+  "data": {
+    "app": null,
+    "families": {
+      "enchant": null,
+      "glib": null,
+      "glibc": {
+        "asks": null,
+        "carried": null,
+        "side": null,
+        "system": "2.41"
+      },
+      "wayland": null
+    },
+    "id": "org.example.contract",
+    "identity_problem": null,
+    "key_fingerprint": "0000000000000000",
+    "menu_hidden": false,
+    "modules_not_available": [],
+    "name": "Contract",
+    "permissions": {
+      "can": [
+        {
+          "detail": "",
+          "icon": "folder-symbolic",
+          "id": "folder-write",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [
+            "Documents",
+            "Music"
+          ],
+          "text": "Read, change and delete the files in Documents and Music",
+          "title": ""
+        },
+        {
+          "detail": "",
+          "icon": "folder-symbolic",
+          "id": "folder-read",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [
+            "Videos"
+          ],
+          "text": "Read the files in Videos",
+          "title": ""
+        },
+        {
+          "detail": "",
+          "icon": "web-browser-symbolic",
+          "id": "network-any",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Use the internet",
+          "title": ""
+        },
+        {
+          "detail": "",
+          "icon": "video-display-symbolic",
+          "id": "windows",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Show its windows and use the graphics card",
+          "title": ""
+        },
+        {
+          "detail": "",
+          "icon": "printer-symbolic",
+          "id": "printing",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Print on the printers set up on this computer",
+          "title": ""
+        },
+        {
+          "detail": "It can show messages in the notification area of your desktop, also while it works in the background.",
+          "icon": "preferences-system-notifications-symbolic",
+          "id": "notifications",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Show notifications",
+          "title": ""
+        },
+        {
+          "detail": "It can show an icon and a menu there, and it sees which icons are there.",
+          "icon": "view-pin-symbolic",
+          "id": "tray",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Put an icon in the notification area",
+          "title": ""
+        },
+        {
+          "detail": "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it.",
+          "icon": "multimedia-player-symbolic",
+          "id": "media-keys",
+          "level": {
+            "key": "normal",
+            "text": "Normal"
+          },
+          "more": "",
+          "subjects": [],
+          "text": "Be controlled by the media keys",
+          "title": ""
+        },
+        {
+          "detail": "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it.",
+          "icon": "audio-input-microphone-symbolic",
+          "id": "audio",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About the microphone",
+          "subjects": [],
+          "text": "It can use the microphone, hear other apps and make the sound system load other components. This way it can start programs outside the protection.",
+          "title": "Sound and microphone"
+        },
+        {
+          "detail": "It can connect to this Unix socket, and so to the program that listens on it.",
+          "icon": "network-server-symbolic",
+          "id": "socket",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About the local service",
+          "subjects": [
+            "/run/some/service"
+          ],
+          "text": "Panpak does not know what /run/some/service allows. This way it might start programs outside the protection.",
+          "title": "Local service"
+        },
+        {
+          "detail": "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches.",
+          "icon": "folder-remote-symbolic",
+          "id": "gvfs",
+          "level": {
+            "key": "high",
+            "text": "High risk"
+          },
+          "more": "About network files and drives",
+          "subjects": [],
+          "text": "It can reach network locations, shared folders and connected drives, and through them read and change all your files. This way it might start programs outside the protection.",
+          "title": "Network files and drives"
+        },
+        {
+          "detail": "A place in your home folder that belongs to you, not to the app, is open to it for reading and writing.",
+          "icon": "user-home-symbolic",
+          "id": "home-path-write",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About your home folder",
+          "subjects": [
+            "Notes"
+          ],
+          "text": "It can read, change and delete Notes.",
+          "title": "Part of your home folder"
+        },
+        {
+          "detail": "It receives the notices that the system sends about devices that come and go, with their names and numbers.",
+          "icon": "input-gaming-symbolic",
+          "id": "devices",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About devices",
+          "subjects": [
+            "game pads",
+            "cameras"
+          ],
+          "text": "It is told when any device is plugged in or removed. It needs this for: game pads, cameras.",
+          "title": "Devices"
+        },
+        {
+          "detail": "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps.",
+          "icon": "camera-web-symbolic",
+          "id": "camera",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About the camera",
+          "subjects": [],
+          "text": "It can use the camera without asking each time.",
+          "title": "Camera"
+        },
+        {
+          "detail": "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run.",
+          "icon": "system-run-symbolic",
+          "id": "exec-written",
+          "level": {
+            "key": "attention",
+            "text": "Attention"
+          },
+          "more": "About downloaded programs",
+          "subjects": [],
+          "text": "It can run programs that it downloads.",
+          "title": "Downloaded programs"
+        },
+        {
+          "detail": "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows.",
+          "icon": "dialog-warning-symbolic",
+          "id": "x11",
+          "level": {
+            "key": "high",
+            "text": "High risk"
+          },
+          "more": "About X11",
+          "subjects": [],
+          "text": "It can see and control other apps of this kind, and read what you copy at any time.",
+          "title": "Old-style windows (X11)"
+        }
+      ],
+      "cannot": [],
+      "note": "",
+      "protection": {
+        "key": "limited",
+        "note": "",
+        "text": "Limited"
+      }
+    },
+    "programs_not_working": [],
+    "sbom_coverage": "best-effort",
+    "version": "1.0"
+  },
+  "lang": "en",
+  "panpak": "0.0.0",
+  "panpak_json": 1
+}

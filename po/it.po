@@ -12,10 +12,10 @@ msgid "A file you open with this app (Open with, a double click, the command lin
 msgstr "Un file che apri con questa app (Apri con, un doppio clic, la riga di comando) le viene dato, e solo quel file."
 
 msgid "A place in your home folder that belongs to you, not to the app, is open to it for reading and writing."
-msgstr "Un posto della tua cartella personale che è tuo, non dell'app, è aperto all'app in lettura e scrittura."
+msgstr "Un posto della tua cartella Home che è tuo, non dell'app, è aperto all'app in lettura e scrittura."
 
 msgid "A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it."
-msgstr "Un posto della tua cartella personale che è tuo, non dell'app, è aperto all'app in lettura. L'app non può modificarlo."
+msgstr "Un posto della tua cartella Home che è tuo, non dell'app, è aperto all'app in lettura. L'app non può modificarlo."
 
 msgid "Accept connections from the network on the ports {subject}"
 msgstr "Accettare connessioni dalla rete sulle porte {subject}"
@@ -41,9 +41,6 @@ msgstr "Annulla"
 msgid "Connect to the network on the ports {subject}"
 msgstr "Connettersi alla rete sulle porte {subject}"
 
-msgid "Full isolation"
-msgstr "Isolamento completo"
-
 msgid "Get the files you drag onto it"
 msgstr "Ricevere i file che trascini su di essa"
 
@@ -68,8 +65,8 @@ msgstr "Vi può mostrare un'icona e un menu, e vede quali icone ci sono."
 msgid "It can show messages in the notification area of your desktop, also while it works in the background."
 msgstr "Può mostrare messaggi nell'area di notifica del tuo desktop, anche mentre lavora in secondo piano."
 
-msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it."
-msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano. Panpak non la isola più."
+msgid "It can talk to every service of your session, also to start programs and to read what other apps publish."
+msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano."
 
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps."
 msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Può anche interrompere il suono delle altre app."
@@ -137,27 +134,6 @@ msgstr "Panpak: non è stato rimosso nulla"
 msgid "Panpak: the app was not removed"
 msgstr "Panpak: l'app non è stata rimossa"
 
-msgid "Partial isolation:"
-msgstr "Isolamento parziale:"
-
-msgid "Reduced isolation:"
-msgstr "Isolamento ridotto:"
-
-msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
-msgstr "su questo sistema Panpak non può tenere le sue app in uno spazio separato dal resto del computer"
-
-msgid "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session"
-msgstr "al kernel di questo sistema (più vecchio di Linux 6.12) manca una protezione che tiene l'app lontana da alcuni servizi della tua sessione"
-
-msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
-msgstr "Non disponibile su questo sistema: manca una protezione indispensabile a Panpak, quindi qui le app non si avviano. Per sapere perché: panpak doctor"
-
-msgid "The app can read and change the files in {folders}."
-msgstr "L'app può leggere e modificare i file in {folders}."
-
-msgid "The app can read the files in {folders}."
-msgstr "L'app può leggere i file in {folders}."
-
 msgid "Play sound and use the microphone"
 msgstr "Riprodurre l'audio e usare il microfono"
 
@@ -180,28 +156,28 @@ msgid "Put an icon in the notification area"
 msgstr "Mettere un'icona nell'area di notifica"
 
 msgid "Read everything in your home folder"
-msgstr "Leggere tutto nella tua cartella personale"
+msgstr "Leggere tutto nella tua cartella Home"
 
 msgid "Read the files in your {subject} folder"
 msgstr "Leggere i file nella tua cartella {subject}"
 
 msgid "Read {subject} in your home folder"
-msgstr "Leggere {subject} nella tua cartella personale"
+msgstr "Leggere {subject} nella tua cartella Home"
 
 msgid "Read {subject} in your home folder, a place of passwords, keys or startup files"
-msgstr "Leggere {subject} nella tua cartella personale, un posto di password, chiavi o file di avvio"
+msgstr "Leggere {subject} nella tua cartella Home, un posto di password, chiavi o file di avvio"
 
 msgid "Read, change and delete everything in your home folder"
-msgstr "Leggere, modificare ed eliminare tutto nella tua cartella personale"
+msgstr "Leggere, modificare ed eliminare tutto nella tua cartella Home"
 
 msgid "Read, change and delete the files in your {subject} folder"
 msgstr "Leggere, modificare ed eliminare i file nella tua cartella {subject}"
 
 msgid "Read, change and delete {subject} in your home folder"
-msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella personale"
+msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella Home"
 
 msgid "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files"
-msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella personale, un posto di password, chiavi o file di avvio"
+msgstr "Leggere, modificare ed eliminare {subject} nella tua cartella Home, un posto di password, chiavi o file di avvio"
 
 msgid "Remove {name}"
 msgstr "Rimuovi {name}"
@@ -221,11 +197,11 @@ msgstr "Parlare con il servizio locale {subject}"
 msgid "The app and its launcher are removed."
 msgstr "L'app e il suo avviatore vengono rimossi."
 
-msgid "The folder is the one of your user-dirs.dirs, not a copy."
-msgstr "La cartella è quella indicata nel tuo user-dirs.dirs, non una copia."
+msgid "It is your own folder, not a copy."
+msgstr "È la tua cartella, non una copia."
 
-msgid "The folder is the one of your user-dirs.dirs. The app cannot change it."
-msgstr "La cartella è quella indicata nel tuo user-dirs.dirs. L'app non può modificarla."
+msgid "It is your own folder, not a copy. The app cannot change it."
+msgstr "È la tua cartella, non una copia. L'app non può modificarla."
 
 msgid "The links of this kind, in your browser or in other apps, are given to this app."
 msgstr "I link di questo tipo, nel browser o in altre app, vengono dati a questa app."
@@ -234,10 +210,10 @@ msgid "The shell of your desktop and the media keys of your keyboard can play, p
 msgstr "La shell del tuo desktop e i tasti multimediali della tastiera possono avviare, mettere in pausa e saltare brani al suo interno."
 
 msgid "The whole home folder is open to it for reading: your documents, settings and everything other programs keep there."
-msgstr "L'intera cartella personale è aperta all'app in lettura: i tuoi documenti, le impostazioni e tutto ciò che gli altri programmi vi tengono."
+msgstr "Tutta la cartella Home è aperta all'app in lettura: i tuoi documenti, le impostazioni e tutto ciò che gli altri programmi vi tengono."
 
 msgid "The whole home folder is open to it, with your documents, settings and everything other programs keep there."
-msgstr "L'intera cartella personale è aperta all'app, con i tuoi documenti, le impostazioni e tutto ciò che gli altri programmi vi tengono."
+msgstr "Tutta la cartella Home è aperta all'app, con i tuoi documenti, le impostazioni e tutto ciò che gli altri programmi vi tengono."
 
 msgid "There is no dialog tool (zenity or kdialog) to ask you. To remove {name}, run in a terminal: {command}"
 msgstr "Manca lo strumento per le finestre di dialogo (zenity o kdialog). Per rimuovere {name}, esegui in un terminale: {command}"
@@ -277,9 +253,6 @@ msgstr "Le tue impostazioni e i tuoi dati restano ({size}). Se installi di nuovo
 
 msgid "in its source folder, run git pull and then ./build.sh"
 msgstr "nella cartella dei sorgenti, git pull e poi ./build.sh"
-
-msgid "it can talk to every service of your desktop"
-msgstr "può parlare con ogni servizio del tuo desktop"
 
 msgid "Use the sound and video system of your session directly"
 msgstr "Usare direttamente il sistema audio e video della sessione"
@@ -324,7 +297,7 @@ msgid "{name} cannot receive {place}: it is in a folder of programs that your sy
 msgstr "{name} non può ricevere {place}: è in una cartella di programmi che il sistema esegue."
 
 msgid "{name} cannot receive your whole home folder, or a folder that contains it."
-msgstr "{name} non può ricevere l'intera cartella home, né una cartella che la contiene."
+msgstr "{name} non può ricevere l'intera cartella Home, né una cartella che la contiene."
 
 msgid "{name} cannot receive your whole {folder} folder. Drag or paste only the files or folders it needs, or give it the folder from the app with Open or Choose Folder."
 msgstr "{name} non può ricevere l'intera cartella {folder}. Trascina o incolla solo i file o le cartelle che le servono, oppure dalle la cartella dall'app con Apri o Scegli cartella."
@@ -348,7 +321,7 @@ msgid "{name} did not receive the files: {reason}."
 msgstr "{name} non ha ricevuto i file: {reason}."
 
 msgid "Panpak cannot find your home folder"
-msgstr "Panpak non trova la tua cartella home"
+msgstr "Panpak non trova la tua cartella Home"
 
 msgid "Panpak cannot find your user name"
 msgstr "Panpak non trova il tuo nome utente"
@@ -463,18 +436,6 @@ msgstr "Per farlo, l'app deve creare spazi separati per utenti, processi e conne
 
 msgid "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
 msgstr "Può vedere e registrare ogni flusso audio e video della sessione, comprese le fotocamere e gli schermi che altre app condividono, senza chiedere."
-
-msgid "it can see and record every sound and video stream of your session"
-msgstr "può vedere e registrare ogni flusso audio e video della sessione"
-
-msgid "it can see and control other X11 apps and read what you copy"
-msgstr "può vedere e comandare le altre app X11 e leggere ciò che copi"
-
-msgid "it reaches passwords, keys or startup files"
-msgstr "raggiunge password, chiavi o file di avvio"
-
-msgid "it reaches your whole home folder"
-msgstr "raggiunge l'intera tua cartella personale"
 
 msgid "none"
 msgstr "nessuno"
@@ -700,9 +661,6 @@ msgstr "serve {need}; trovato {have}. {todo}"
 msgid "a {arch} machine"
 msgstr "una macchina {arch}"
 
-msgid "a {arch} machine"
-msgstr "una macchina {arch}"
-
 msgid "Get the package for this architecture from the author."
 msgstr "Chiedi all'autore il pacchetto per questa architettura."
 
@@ -735,9 +693,6 @@ msgstr "nessun Landlock"
 
 msgid "Use a kernel with that Landlock ABI (Linux 5.13 has ABI 1, 6.7 has 4, 6.12 has 6)."
 msgstr "Usa un kernel con quell'ABI di Landlock (Linux 5.13 ha l'ABI 1, 6.7 il 4, 6.12 il 6)."
-
-msgid "the display server {names}"
-msgstr "il server grafico {names}"
 
 msgid "the display server {names}"
 msgstr "il server grafico {names}"
@@ -906,9 +861,6 @@ msgstr "Può accedere a posizioni di rete, cartelle condivise e unità collegate
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr "I servizi di file del tuo sistema (GVfs) aprono per l'app posizioni di rete, cartelle condivise e unità, fuori dal suo isolamento: ciò che raggiungono loro, lo raggiunge l'app."
-
-msgid "it reaches your files through the file services of your system"
-msgstr "raggiunge i tuoi file tramite i servizi di file del sistema"
 
 msgid "{name} is no longer in the menu"
 msgstr "{name} non è più nel menu"
@@ -1148,47 +1100,32 @@ msgid "update --all does not go on when an author's new key does not match their
 msgstr "update --all non va avanti quando la chiave nuova di un autore non corrisponde al suo dominio: per farlo per una sola app, usa panpak update --despite-domain-mismatch <app-id>"
 
 # Outside the isolation (PANPAK-FORMAT.md §3.1.14)
-msgid "Not isolated"
-msgstr "Non isolata"
+msgid "Very high risk"
+msgstr "Rischio molto alto"
 
-msgid "No isolation:"
-msgstr "Nessun isolamento:"
+msgid "Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start."
+msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Panpak te lo chiederà al primo avvio."
 
-msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
-msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Te lo chiederà al primo avvio."
-
-msgid "it asks to run with full access to the computer, like a normally installed program"
-msgstr "chiede di funzionare con pieno accesso al computer, come un programma installato normalmente"
-
-msgid "Read, change and delete the files of your home folder, except keys and start-up files"
-msgstr "Legge, cambia e cancella i file della tua home, tranne le chiavi e i file di avvio"
+msgid "Read, change and delete the files of your home folder, except keys and startup files"
+msgstr "Legge, cambia e cancella i file della tua cartella Home, tranne le chiavi e i file di avvio"
 
 msgid "Read the files of your home folder, except keys"
-msgstr "Legge i file della tua home, tranne le chiavi"
+msgstr "Legge i file della tua cartella Home, tranne le chiavi"
 
 msgid "See the programs you run, with their commands, and end them"
 msgstr "Vede i programmi che usi, con i loro comandi, e può terminarli"
 
-msgid "it sees the programs you run and can end them"
-msgstr "vede i programmi che usi e può terminarli"
-
 msgid "Use your SSH keys to connect to servers, without reading them"
 msgstr "Usa le tue chiavi SSH per collegarsi ai server, senza poterle leggere"
-
-msgid "it can use your SSH keys"
-msgstr "può usare le tue chiavi SSH"
 
 msgid "Read the disks you connect and the shared folders of the system"
 msgstr "Legge i dischi che colleghi e le cartelle condivise del sistema"
 
-msgid "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor"
-msgstr "Non parte su questo sistema: le serve la protezione di Panpak, che qui manca. Per sapere come averla: panpak doctor"
-
 msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
-msgstr "Panpak limita comunque l'accesso diretto alla tua cartella home, ma l'app può raggiungere altri programmi del computer."
+msgstr "Panpak limita comunque l'accesso diretto alla tua cartella Home, ma l'app può raggiungere altri programmi del computer."
 
-msgid "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start."
-msgstr "Su questo sistema funzionerà senza isolamento, come l'AppImage da cui viene. Te lo chiederà al primo avvio."
+msgid "On this system it will run without isolation, like the AppImage it comes from. Panpak will ask you at its first start."
+msgstr "Su questo sistema funzionerà senza isolamento, come l'AppImage da cui viene. Panpak te lo chiederà al primo avvio."
 
 msgid "On this system it will run without isolation, like the AppImage it comes from."
 msgstr "Su questo sistema funzionerà senza isolamento, come l'AppImage da cui viene."
@@ -1316,14 +1253,14 @@ msgstr "Tutte le protezioni di Panpak sono attive."
 msgid "An update that takes {name} out of protected mode is ready"
 msgstr "È pronto un aggiornamento che fa uscire {name} dalla modalità protetta"
 
-msgid "Automatic, from {host}"
-msgstr "Automatici, da {host}"
+msgid "Automatic"
+msgstr "Automatici"
 
 msgid "Does not start"
 msgstr "Non si avvia"
 
-msgid "Download the new version yourself from the same site"
-msgstr "Scarica tu la nuova versione dallo stesso sito"
+msgid "Manual"
+msgstr "Manuali"
 
 msgid "Full protection on this computer."
 msgstr "Protezione completa su questo computer."
@@ -1361,9 +1298,6 @@ msgstr "Controllo spento"
 msgid "The new version asks for new permissions"
 msgstr "La nuova versione chiede nuovi permessi"
 
-msgid "This app does not update itself: ask the author for the new version"
-msgstr "Questa app non si aggiorna da sola: chiedi all'autore la nuova versione"
-
 msgid "This holds for this computer, where all of Panpak's protections are active."
 msgstr "Vale per questo computer, dove tutte le protezioni di Panpak sono attive."
 
@@ -1385,17 +1319,289 @@ msgstr "La {version} parte la prossima volta che apri l'app"
 msgid "Version {version}, up to date"
 msgstr "Versione {version}, aggiornata"
 
-msgid "Without protection: allowed on {date}"
-msgstr "Senza protezione: consentito il {date}"
-
-msgid "Without protection: never"
-msgstr "Senza protezione: mai"
-
 msgid "{n} app"
 msgid_plural "{n} apps"
 msgstr[0] "{n} app"
 msgstr[1] "{n} app"
 
+msgid "{first} and {last}"
+msgstr "{first} e {last}"
+
+msgid "Read, change and delete the files in {folders}"
+msgstr "Leggere, modificare ed eliminare i file in {folders}"
+
+msgid "Read the files in {folders}"
+msgstr "Leggere i file in {folders}"
+
+msgid "Use the internet"
+msgstr "Usare internet"
+
+msgid "Show its windows and use the graphics card"
+msgstr "Mostrare le sue finestre e usare la scheda grafica"
+
+msgid "Open the files you choose"
+msgstr "Aprire i file che scegli tu"
+
+msgid "Sound and microphone"
+msgstr "Suoni e microfono"
+
+msgid "It can use the microphone, hear other apps and stop their sound."
+msgstr "Può usare il microfono, sentire le altre app e interromperne il suono."
+
+msgid "Old-style windows (X11)"
+msgstr "Finestre di vecchio tipo (X11)"
+
+msgid "It can see and control other apps of this kind, and read what you copy at any time."
+msgstr "Può vedere e comandare le altre app di questo tipo, e leggere ciò che copi in qualsiasi momento."
+
+msgid "Documents"
+msgstr "Documenti"
+
+msgid "Downloads"
+msgstr "Scaricati"
+
+msgid "Music"
+msgstr "Musica"
+
+msgid "Pictures"
+msgstr "Immagini"
+
+msgid "Videos"
+msgstr "Video"
+
+msgid "About the microphone"
+msgstr "Informazioni sul microfono"
+
+msgid "About X11"
+msgstr "Informazioni su X11"
+
+msgid "Downloaded programs"
+msgstr "Programmi scaricati"
+
+msgid "It can run programs that it downloads."
+msgstr "Può eseguire programmi che scarica."
+
+msgid "About downloaded programs"
+msgstr "Informazioni sui programmi scaricati"
+
+msgid "Network"
+msgstr "Rete"
+
+msgid "It can connect to other computers, also on the internet, on the ports {subject}."
+msgstr "Può collegarsi ad altri computer, anche su internet, sulle porte {subject}."
+
+msgid "About the network"
+msgstr "Informazioni sulla rete"
+
+msgid "Incoming connections"
+msgstr "Connessioni in arrivo"
+
+msgid "Other computers can connect to the app on the ports {subject}."
+msgstr "Altri computer possono collegarsi all'app sulle porte {subject}."
+
+msgid "About incoming connections"
+msgstr "Informazioni sulle connessioni in arrivo"
+
+msgid "Camera"
+msgstr "Fotocamera"
+
+msgid "It can use the camera without asking each time."
+msgstr "Può usarla senza chiedere ogni volta."
+
+msgid "About the camera"
+msgstr "Informazioni sulla fotocamera"
+
+msgid "Devices"
+msgstr "Dispositivi"
+
+msgid "It is told when any device is plugged in or removed. It needs this for: {subject}."
+msgstr "Viene avvisata quando colleghi o scolleghi un dispositivo qualsiasi. Le serve per: {subject}."
+
+msgid "About devices"
+msgstr "Informazioni sui dispositivi"
+
+msgid "Web pages"
+msgstr "Pagine web"
+
+msgid "To protect the pages it opens, it uses parts of the system that Panpak keeps closed to other apps: a flaw in them would be easier to exploit."
+msgstr "Per proteggere le pagine che apre, usa parti del sistema che Panpak tiene chiuse alle altre app: un difetto in quelle parti sarebbe più facile da sfruttare."
+
+msgid "About web page protection"
+msgstr "Informazioni sulla protezione delle pagine web"
+
+msgid "Local service"
+msgstr "Servizio locale"
+
+msgid "Panpak does not know what {subject} allows."
+msgstr "Panpak non sa che cosa permette {subject}."
+
+msgid "About the local service"
+msgstr "Informazioni sul servizio locale"
+
+msgid "Network files and drives"
+msgstr "File di rete e dischi"
+
+msgid "It can reach network locations, shared folders and connected drives, and through them read and change all your files."
+msgstr "Può raggiungere percorsi di rete, cartelle condivise e dischi collegati, e da lì leggere e modificare tutti i tuoi file."
+
+msgid "About network files and drives"
+msgstr "Informazioni su file di rete e dischi"
+
+msgid "Part of your home folder"
+msgstr "Parte della cartella Home"
+
+msgid "It can read, change and delete {subject}."
+msgstr "Può leggere, modificare ed eliminare {subject}."
+
+msgid "About your home folder"
+msgstr "Informazioni sulla cartella Home"
+
+msgid "It can read {subject}."
+msgstr "Può leggere {subject}."
+
+msgid "Passwords and keys"
+msgstr "Password e chiavi"
+
+msgid "It can read, change and delete {subject}, a place of passwords, keys or startup files."
+msgstr "Può leggere, modificare ed eliminare {subject}, dove ci sono password, chiavi o file di avvio."
+
+msgid "It can read {subject}, a place of passwords, keys or startup files."
+msgstr "Può leggere {subject}, dove ci sono password, chiavi o file di avvio."
+
+msgid "About passwords and keys"
+msgstr "Informazioni su password e chiavi"
+
+msgid "Your whole home folder"
+msgstr "Tutta la cartella Home"
+
+msgid "It can read, change and delete everything in it."
+msgstr "Può leggere, modificare ed eliminare tutto ciò che contiene."
+
+msgid "It can read everything in it."
+msgstr "Può leggere tutto ciò che contiene."
+
+msgid "Session sound and video"
+msgstr "Audio e video della sessione"
+
+msgid "It can see and record every sound and video stream, cameras and shared screens included, without asking."
+msgstr "Può vedere e registrare ogni flusso audio e video, comprese fotocamere e schermi condivisi, senza chiedere."
+
+msgid "About session sound and video"
+msgstr "Informazioni su audio e video della sessione"
+
+msgid "Desktop services"
+msgstr "Servizi del desktop"
+
+msgid "About desktop services"
+msgstr "Informazioni sui servizi del desktop"
+
+msgid "Unknown version"
+msgstr "Versione sconosciuta"
+
+msgid "If the new version gives you trouble, you can go back to the previous one."
+msgstr "Se la nuova versione ti dà problemi, puoi tornare alla precedente."
+
+msgid "Go back to the previous one"
+msgstr "Torna alla precedente"
+
+msgid "Not available on this computer"
+msgstr "Non disponibile su questo computer"
+
+msgid "The app does not open"
+msgstr "L'app non si apre"
+
+msgid "Panpak will ask you before opening it without protection."
+msgstr "Panpak te lo chiederà prima di aprirla senza protezione."
+
+msgid "Off, by your choice"
+msgstr "Spenta, per tua scelta"
+
+msgid "Since {date}"
+msgstr "Dal {date}"
+
+msgid "Partial on this computer"
+msgstr "Parziale su questo computer"
+
+msgid "On"
+msgstr "Attiva"
+
+msgid "It can also open without it: you allowed it on {date}"
+msgstr "Può aprirsi anche senza: lo hai consentito il {date}"
+
+msgid "Through {subject} it can make and control virtual machines, which reach the files of this computer."
+msgstr "Con {subject} può creare e comandare macchine virtuali, che raggiungono i file di questo computer."
+
+msgid "Through {subject} it can type and click as if it were you, in every app."
+msgstr "Con {subject} può scrivere e cliccare al posto tuo in ogni app."
+
+msgid "Through {subject} it can run commands in the programs you have open."
+msgstr "Con {subject} può eseguire comandi nei programmi che hai aperti."
+
+msgid "Through {subject} it can control your desktop and the other apps."
+msgstr "Con {subject} può comandare il desktop e le altre app."
+
+msgid "Through {subject} it can ask to install software on this computer."
+msgstr "Con {subject} può chiedere di installare programmi su questo computer."
+
+msgid "Through {subject} it can use your keys to connect, sign and open encrypted files."
+msgstr "Con {subject} può usare le tue chiavi per collegarsi, firmare e aprire file cifrati."
+
+msgid "Through {subject} it can manage the printers of this computer."
+msgstr "Con {subject} può amministrare le stampanti di questo computer."
+
+msgid "It can talk to {subject}."
+msgstr "Può parlare con {subject}."
+
+msgid "Limited"
+msgstr "Limitata"
+
+msgid "Protection: {state}"
+msgstr "Protezione: {state}"
+
+msgid "To learn why: panpak doctor"
+msgstr "Per sapere perché: panpak doctor"
+
+msgid "The kernel of this system is older than Linux 6.12 and lacks a protection that keeps the app away from some services of your session"
+msgstr "Il kernel di questo sistema è più vecchio di Linux 6.12 e gli manca una protezione che tiene l'app lontana da alcuni servizi della tua sessione"
+
+msgid "This way it can start programs outside the protection."
+msgstr "Così può avviare programmi fuori dalla protezione."
+
+msgid "This way it might start programs outside the protection."
+msgstr "Così potrebbe avviare programmi fuori dalla protezione."
+
+msgid "Through {subject} it can run other programs, often with administrator rights."
+msgstr "Con {subject} può avviare altri programmi, spesso con i poteri dell'amministratore."
+
+msgid "Through {subject} it can control the services of your session."
+msgstr "Con {subject} può comandare i servizi della tua sessione."
+
+msgid "It can talk to every service of your session."
+msgstr "Può parlare con tutti i servizi della tua sessione."
+
+msgid "It can use the microphone, hear other apps and make the sound system load other components."
+msgstr "Può usare il microfono, sentire le altre app e far caricare altri componenti al sistema audio."
+
+msgid "On this computer it can also reach some services of your session."
+msgstr "Su questo computer può raggiungere anche alcuni servizi della tua sessione."
+
+msgid "After the update it failed to start twice. You can go back to the previous version, which worked.\nYour documents stay as they are."
+msgstr "Dopo l'aggiornamento non si è avviata per due volte. Puoi tornare alla versione precedente, che funzionava.\nI tuoi documenti restano come sono."
+
+msgid "Go back to the previous version"
+msgstr "Torna alla versione precedente"
+
+msgid "{name} is back to the previous version. Your documents stay as they are."
+msgstr "{name} è tornata alla versione precedente. I tuoi documenti restano come sono."
+
+msgid "{name} could not go back to the previous version: {reason}"
+msgstr "{name} non è potuta tornare alla versione precedente: {reason}"
+
+msgid "Back to the previous version of {name}. Your documents are not touched; settings changed by the newer version may not work in this one."
+msgstr "Tornato alla versione precedente di {name}. I tuoi documenti non sono toccati; le impostazioni cambiate dalla versione più recente potrebbero non funzionare in questa."
+
+msgid "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays."
+msgstr "Non si può tornare alla versione precedente di {name}: l'autore ha cambiato la chiave con cui firma l'app. Resta installata la versione che hai."
 msgid "The installed version is damaged and cannot be read. This package asks for:"
 msgstr "La versione installata è danneggiata e non si può leggere. Questo pacchetto chiede:"
 
@@ -1500,39 +1706,11 @@ msgstr "Qualcosa al suo interno appartiene a un altro account."
 
 msgid "Do not run Panpak with sudo: it installs apps for your account only. Run the same command without sudo."
 msgstr "Non avviare Panpak con sudo: installa le app solo per il tuo account. Ripeti lo stesso comando senza sudo."
-
-msgid "After the update it failed to start twice. You can go back to the previous version, which worked.\nYour documents stay as they are."
-msgstr "Dopo l'aggiornamento non si è avviata per due volte. Puoi tornare alla versione precedente, che funzionava.\nI tuoi documenti restano come sono."
-
-msgid "Go back to the previous version"
-msgstr "Torna alla versione precedente"
-
-msgid "{name} is back to the previous version. Your documents stay as they are."
-msgstr "{name} è tornata alla versione precedente. I tuoi documenti restano come sono."
-
-msgid "{name} could not go back to the previous version: {reason}"
-msgstr "{name} non è potuta tornare alla versione precedente: {reason}"
-
-msgid "Back to the previous version of {name}. Your documents are not touched; settings changed by the newer version may not work in this one."
-msgstr "Tornato alla versione precedente di {name}. I tuoi documenti non sono toccati; le impostazioni cambiate dalla versione più recente potrebbero non funzionare in questa."
-
 msgid "{name} cannot go back to the previous version while it is open: close all its windows and background processes, and try again."
 msgstr "{name} non può tornare alla versione precedente mentre è aperta: chiudi tutte le sue finestre e i processi in secondo piano, poi riprova."
 
 msgid "{name} is open, so it cannot go back to the previous version now. Close it: Panpak asks again the next time you open it."
 msgstr "{name} è aperta, quindi ora non può tornare alla versione precedente. Chiudila: Panpak te lo chiederà di nuovo alla prossima apertura."
-
-msgid "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays."
-msgstr "Non si può tornare alla versione precedente di {name}: l'autore ha cambiato la chiave con cui firma l'app. Resta installata la versione che hai."
-
-msgid "Unknown version"
-msgstr "Versione sconosciuta"
-
-msgid "If the new version gives you trouble, you can go back to the previous one."
-msgstr "Se la nuova versione ti dà problemi, puoi tornare alla precedente."
-
-msgid "Go back to the previous one"
-msgstr "Torna alla precedente"
 
 msgid "The last version of {name} that worked is damaged or missing: going back to the previous one instead."
 msgstr "L'ultima versione di {name} che funzionava è danneggiata o manca: si torna invece alla precedente."
@@ -1560,3 +1738,6 @@ msgstr "{name}: non aggiornata: la nuova versione richiede un Panpak più recent
 
 msgid "{name} keeps working. To get the new version, update Panpak: {how}."
 msgstr "{name} continua a funzionare. Per avere la nuova versione, aggiorna Panpak: {how}."
+
+msgid "{year}-{month}-{day}"
+msgstr "{day}/{month}/{year}"

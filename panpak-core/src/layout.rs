@@ -460,7 +460,7 @@ pub fn fonts_conf(real_config: &Path, real_data: &Path, home: &Path) -> String {
 /// reach the display by its path, and a
 /// kernel below Landlock V6 has no scope. The isolated view cannot hide them (they live in the
 /// network namespace, which the app shares). Without the view nothing is printed: the level of the app says it all (PANPAK-FORMAT.md §9.2).
-pub const ABSTRACT_SOCKETS_WARNING: &str = "WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated";
+pub const ABSTRACT_SOCKETS_WARNING: &str = "WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets)";
 
 /// How well an app is kept away from the local Unix sockets (D-Bus, ssh-agent, gpg-agent,
 /// Wayland and the like). One place decides it, from the kernel, the isolated view and the
@@ -470,7 +470,7 @@ pub enum SocketIsolation {
     /// In the isolated view, path sockets are denied unless the policy lists them, and abstract sockets are blocked by the Landlock scope.
     Isolated,
     /// No isolated view: nothing is promised about local sockets, whatever the Landlock version (PANPAK-FORMAT.md §9.2). Only a package
-    /// converted from an AppImage starts like that, as Not isolated, after the person allowed it.
+    /// converted from an AppImage starts like that, as Very high risk, after the person allowed it.
     NoView,
     /// The manifest lists a D-Bus socket.
     ManifestAllowsBus,

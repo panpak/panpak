@@ -76,6 +76,11 @@ impl Lab {
     }
 
     fn package(&self, version: &str, revision: u32) -> PathBuf {
+        let few = "[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n";
+        self.package_asking(version, revision, few)
+    }
+
+    fn package_asking(&self, version: &str, revision: u32, permissions: &str) -> PathBuf {
         let tree = self.home.join(format!("tree-{version}"));
         fs::create_dir_all(tree.join("bin")).unwrap();
         fs::write(tree.join("bin/app"), "#!/bin/sh\nexit 0\n").unwrap();
@@ -88,7 +93,7 @@ impl Lab {
             fs::write(&key, format!("{}\n", "29".repeat(32))).unwrap();
             let _ = Command::new("chmod").arg("600").arg(&key).status();
         }
-        fs::write(tree.join("panpak.toml"), format!("[app]\nid = \"{ID}\"\nname = \"Contract\"\nversion = \"{version}\"\nentry = \"bin/app\"\n[release]\nrevision = {revision}\n[update]\nurl = \"https://example.org/contract.panpak\"\n[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n")).unwrap();
+        fs::write(tree.join("panpak.toml"), format!("[app]\nid = \"{ID}\"\nname = \"Contract\"\nversion = \"{version}\"\nentry = \"bin/app\"\n[release]\nrevision = {revision}\n[update]\nurl = \"https://example.org/contract.panpak\"\n{permissions}")).unwrap();
         let out = self.home.join(format!("{version}.panpak"));
         let stub = Path::new(env!("CARGO_BIN_EXE_panpak")).with_file_name("panpak-stub");
         assert!(
@@ -182,6 +187,11 @@ fn fixed(v: &mut Value) {
                     "bytes" | "files" if v.is_u64() => *v = json!(1),
                     // The library of the computer that runs the test.
                     "system" if v.is_string() => *v = json!("2.41"),
+                    // An older libxcb adds a sentence to the explanation of X11.
+                    "detail" => {
+                        let open = format!(" {}", panpak_core::permissions::X11_SOCKETS_OPEN);
+                        *v = json!(v.as_str().unwrap().replace(&open, ""));
+                    }
                     _ => fixed(v),
                 }
             }
@@ -312,6 +322,41 @@ fn one_document_whatever_happens() {
         l.doc("C", &["inspect", "--json", ID, "--"])["data"]["id"],
         ID
     );
+}
+
+/// A package that asks for a lot: the app is tested against this document, so that no permission is left out of its page.
+#[test]
+fn every_permission_of_a_package_is_in_the_document() {
+    let l = Lab::new("asks");
+    let ask = "[permissions]\nx11 = true\nnetwork = true\naudio = true\nnotifications = true\ntray = true\nmpris = true\ndevices = [\"gamepad\", \"camera\"]\nexec_written = true\ngvfs = true\nprinting = true\nsockets_allow = [\"/run/some/service\"]\n[[permissions.xdg_dirs]]\nname = \"documents\"\naccess = \"rw\"\n[[permissions.xdg_dirs]]\nname = \"music\"\naccess = \"rw\"\n[[permissions.xdg_dirs]]\nname = \"videos\"\naccess = \"ro\"\n[[permissions.home_paths]]\npath = \"Notes\"\naccess = \"rw\"\n";
+    let pkg = l.package_asking("1.0", 1, ask);
+    let d = l.doc("C", &["inspect", "--json", "--", pkg.to_str().unwrap()]);
+    let rows = d["data"]["permissions"]["can"].as_array().unwrap();
+    let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    for id in [
+        "x11",
+        "network-any",
+        "audio",
+        "notifications",
+        "tray",
+        "media-keys",
+        "devices",
+        "camera",
+        "exec-written",
+        "gvfs",
+        "printing",
+        "socket",
+        "folder-write",
+        "folder-read",
+        "home-path-write",
+    ] {
+        assert!(ids.contains(&id), "{id} is not in {ids:?}");
+    }
+    if l.doc("C", &["list", "--json"])["data"]["protection"]["key"] == "full" {
+        is_example("inspect-permissions", d);
+    } else {
+        skip::here("this computer has not every protection: the documents of an app differ");
+    }
 }
 
 fn keys(lines: &Value) -> Vec<&str> {

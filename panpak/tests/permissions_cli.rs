@@ -178,11 +178,6 @@ enum System {
     AppsDoNotStart,
 }
 
-/// Without the view a package that is not converted from an AppImage does not start (the packages of these tests are made here).
-const NO_VIEW_DOES_NOT_START: &str = "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor";
-const FEWER_REASON: &str = "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session";
-const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
-
 /// The Landlock ABI that `doctor` reports: the line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a
 /// newer kernel would add.
 fn landlock_abi(doctor: &str) -> Option<u32> {
@@ -215,79 +210,73 @@ impl Lab {
     }
 }
 
-/// The first line that this machine shows for a package whose permissions alone give `perms` (as on a machine with every layer).
-fn first_line(sys: System, perms: &str) -> String {
-    let why = match sys {
-        System::All => return perms.to_string(),
-        System::AppsDoNotStart => return NOT_AVAILABLE.to_string(),
-        System::NoView => return NO_VIEW_DOES_NOT_START.to_string(),
-        System::FewerProtections => FEWER_REASON,
+/// The first line that this machine shows for a package that is `state` ("On", "Limited") on a machine with every layer.
+fn first_line(sys: System, state: &str) -> String {
+    let here = match sys {
+        System::All => state,
+        System::AppsDoNotStart | System::NoView => "Not available on this computer",
+        System::FewerProtections if state == "On" => "Partial on this computer",
+        System::FewerProtections => state,
     };
-    match perms {
-        "Full isolation" => format!("Reduced isolation: {why}"),
-        p => match p.strip_prefix("Partial isolation: ") {
-            Some(rest) => format!("Reduced isolation: {why}; {rest}"),
-            None => format!("Reduced isolation: {why}. {p}"),
-        },
-    }
+    format!("Protection: {here}\n")
 }
 
 const RICH: &str = "[permissions]\nx11 = true\nnetwork = true\nnetwork_allow_tcp = [443]\nnotifications = true\n[[permissions.home_paths]]\npath = \"Notes\"\naccess = \"ro\"\n";
 
 const NOTES_RW: &str = "[permissions]\n[[permissions.home_paths]]\npath = \"Notes\"\naccess = \"rw\"\n[[permissions.xdg_dirs]]\nname = \"documents\"\naccess = \"rw\"\n";
 
+/// `inspect` and `install` say the same, in the language of the person: the state, and under it the warning that says why.
 #[test]
-fn an_app_that_can_change_a_folder_of_yours_is_never_full_isolation_and_the_first_line_names_the_folders(
-) {
+fn an_app_that_gets_around_the_protection_is_limited_with_the_reason_under_it() {
+    let sys = Lab::new("limited").system();
+    for (name, asks, why) in [
+        ("docker", "sockets_allow = [\"/run/docker.sock\"]", "Local service. Through /run/docker.sock it can run other programs, often with administrator rights. This way it can start programs outside the protection."),
+        ("bus", "sockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]", "Desktop services. It can talk to every service of your session. This way it can start programs outside the protection."),
+        ("home", "home = \"rw\"", "except keys and startup files. This way it might start programs outside the protection."),
+    ] {
+        let l = Lab::new(&format!("limited-{name}"));
+        let pkg = l.package(name, &format!("[permissions]\nx11 = true\n{asks}\n"));
+        let pkg = pkg.to_str().unwrap();
+        for args in [&["inspect", pkg][..], &["install", "--yes", "--trust-first-key", "--accept-new-permissions", pkg]] {
+            let t = text(&l.cli("C", args));
+            assert!(t.contains(&first_line(sys, "Limited")), "{sys:?} {name}: {t}");
+            assert!(!t.contains("Protection: On"), "{t}");
+            // The reason comes before the warning of X11, which is there too.
+            let (reason, x11) = (t.find(why), t.find("Old-style windows (X11). It can see and control other apps of this kind"));
+            assert!(reason.is_some() && x11.is_some() && reason < x11, "{name}: {t}");
+        }
+    }
+    let l = Lab::new("limited-italian");
+    let pkg = l.package(
+        "italian",
+        "[permissions]\nsockets_allow = [\"/run/docker.sock\"]\n",
+    );
+    let t = text(&l.cli("it_IT.UTF-8", &["inspect", pkg.to_str().unwrap()]));
+    assert!(
+        t.contains("può avviare programmi fuori dalla protezione."),
+        "{t}"
+    );
+    if matches!(sys, System::All) {
+        assert!(t.contains("Protezione: Limitata\n"), "{t}");
+    }
+}
+
+#[test]
+fn the_folders_that_an_app_can_change_are_in_the_list_before_anything_is_asked() {
     let l = Lab::new("folders");
     let pkg = l.package("notes", NOTES_RW);
-    let sys = l.system();
-    for t in [
-        text(&l.cli("C", &["inspect", pkg.to_str().unwrap()])),
-        text(&l.cli(
-            "C",
-            &[
-                "install",
-                "--yes",
-                "--trust-first-key",
-                pkg.to_str().unwrap(),
-            ],
-        )),
+    let pkg = pkg.to_str().unwrap();
+    for args in [
+        &["inspect", pkg][..],
+        &["install", "--yes", "--trust-first-key", pkg],
     ] {
-        let first = t
-            .lines()
-            .find(|l| {
-                l.contains("isolation:")
-                    || l.starts_with("The app can")
-                    || l.starts_with("Not available")
-            })
-            .unwrap_or("");
-        assert!(!t.contains("Full isolation"), "{t}");
-        let want = first_line(sys, "The app can read and change the files in ");
+        let t = text(&l.cli("C", args));
         assert!(
-            first.starts_with(&want)
-                && (sys == System::AppsDoNotStart
-                    || first.contains("Notes") && first.contains("documents")),
-            "{first:?} in {t}"
-        );
-        // The same two folders are in the list, before anything is asked.
-        assert!(
-            t.contains("Read, change and delete Notes in your home folder")
-                && t.contains("in your documents folder"),
+            t.contains("Part of your home folder. It can read, change and delete Notes.")
+                && t.contains("in your Documents folder"),
             "{t}"
         );
     }
-    let it_out = text(&l.cli("it_IT.UTF-8", &["inspect", pkg.to_str().unwrap()]));
-    let (msgid, full) = (
-        "The app can read and change the files in {folders}.",
-        self::it("Full isolation"),
-    );
-    let translated = self::it(msgid);
-    let start = translated.split("{folders}").next().unwrap();
-    assert!(
-        translated != msgid && it_out.contains(start) && !it_out.contains(&full),
-        "{it_out}"
-    );
 }
 
 #[test]
@@ -304,7 +293,11 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             pkg.to_str().unwrap(),
         ],
     ));
-    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can see and control other X11 apps and read what you copy. The app can read the files in Notes."))), "{sys:?}: {t}");
+    // X11 does not make it "Limited": its warning is there.
+    assert!(
+        t.contains(&first_line(sys, "On")) && t.contains("Old-style windows (X11)."),
+        "{sys:?}: {t}"
+    );
     assert!(
         t.contains("[!!] High risk") && t.contains("[!] Attention") && t.contains("[ ] Normal"),
         "{t}"
@@ -318,7 +311,7 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
     let plain = l.package("plain", "");
     let t = text(&l.cli("C", &["inspect", plain.to_str().unwrap()]));
     assert!(
-        t.contains(&format!("{}\n", first_line(sys, "Full isolation")))
+        t.contains(&first_line(sys, "On"))
             && t.contains("It asks for nothing beyond its own private folders."),
         "{sys:?}: {t}"
     );
@@ -341,10 +334,9 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     let it_out = text(&l.cli("it_IT.UTF-8", &["inspect", pkg.to_str().unwrap()]));
     let sys = l.system();
     let label = match sys {
-        System::All => "Partial isolation:",
-        System::AppsDoNotStart => NOT_AVAILABLE,
-        System::NoView => NO_VIEW_DOES_NOT_START,
-        System::FewerProtections => "Reduced isolation:",
+        System::All => "On",
+        System::AppsDoNotStart | System::NoView => "Not available on this computer",
+        System::FewerProtections => "Partial on this computer",
     };
     let (partial, high, cannot) = (
         self::it(label),
@@ -352,7 +344,9 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
         self::it("What it cannot do:"),
     );
     assert!(
-        partial != label && it_out.contains(&partial) && it_out.contains(&format!("[!!] {high}")),
+        partial != label
+            && it_out.contains(&format!("Protezione: {partial}\n"))
+            && it_out.contains(&format!("[!!] {high}")),
         "{it_out}"
     );
     let plain = l.package("plain", "");
@@ -373,9 +367,10 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
         "a UTF-8 locale gets the symbols: {it_out}"
     );
     let xx = text(&l.cli("xx_YY.UTF-8", &["inspect", pkg.to_str().unwrap()]));
-    assert!(xx.contains(label) && xx.contains("[!!] High risk"), "{xx}");
+    let label = first_line(sys, "On");
+    assert!(xx.contains(&label) && xx.contains("[!!] High risk"), "{xx}");
     let c = text(&l.cli("C", &["inspect", pkg.to_str().unwrap()]));
-    assert!(c.contains(label), "{c}");
+    assert!(c.contains(&label), "{c}");
 }
 
 #[test]
@@ -396,13 +391,13 @@ fn list_and_inspect_give_ids_and_levels_in_json() {
         .success());
     let j = text(&l.cli("it_IT.UTF-8", &["inspect", "--json", "org.example.perm"]));
     let word = match l.system() {
-        System::All => "partial",
-        System::AppsDoNotStart => "unavailable",
-        _ => "reduced",
+        System::All => "on",
+        System::AppsDoNotStart | System::NoView => "does_not_open",
+        System::FewerProtections => "partial",
     };
     let doc: serde_json::Value = serde_json::from_str(&j).unwrap();
     let perms = &doc["data"]["permissions"];
-    assert_eq!(perms["isolation"]["key"], word, "{j}");
+    assert_eq!(perms["protection"]["key"], word, "{j}");
     let row = |id: &str| {
         let rows = perms["can"].as_array().unwrap();
         rows.iter().find(|r| r["id"] == id).unwrap().clone()
@@ -456,7 +451,7 @@ fn an_update_lists_only_what_is_new_and_says_the_current_version_stays() {
         "{t}"
     );
     assert!(
-        t.contains("Play sound and use the microphone") && t.contains("ports 8080"),
+        t.contains("Sound and microphone. It can use the microphone") && t.contains("ports 8080"),
         "{t}"
     );
     assert!(
@@ -489,14 +484,17 @@ fn the_table_is_printed_for_the_readme() {
     let l = Lab::new("table");
     let md = text(&l.cli("it_IT.UTF-8", &["permissions", "--markdown"]));
     assert!(
-        md.starts_with("| Level |") && md.contains("See and control other X11 apps"),
+        md.starts_with("| Level |")
+            && md.contains(
+                "**Old-style windows (X11).** It can see and control other apps of this kind"
+            ),
         "the README table is in English whatever the locale: {md}"
     );
     let plain = text(&l.cli("C", &["permissions"]));
     assert!(
         plain.contains("desktop-bus")
             && plain.contains("High risk")
-            && plain.contains("Not isolated"),
+            && plain.contains("Very high risk"),
         "{plain}"
     );
     // The sentences start in one column, after the longest word of a level.

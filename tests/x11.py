@@ -51,7 +51,7 @@ def main():
                 run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file',
                      tmp / 'secret.key', '-o', tmp / 'x.panpak'], env)
                 result = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', tmp / 'x.panpak'], env)
-                assert ('WARNING X11' in result.stdout) == x11
+                assert ('Old-style windows (X11).' in result.stdout) == x11, result.stdout
                 result = run([BIN / 'panpak-stub', 'run', tmp / 'x.panpak'], env, ok=x11)
                 if x11:
                     assert 'number of screens' in result.stdout

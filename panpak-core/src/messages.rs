@@ -57,7 +57,7 @@ pub const PROTECTED_BODY: &str = "The author of {name} reported a serious proble
 pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
 pub const PROTECTED_LINE_NET: &str =
     "{name} is in protected mode: you turned the internet back on.";
-// An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Not isolated) can
+// An app that runs without isolation (a converted package without the isolated view, PANPAK-FORMAT.md 7.9, or a permission of the level Very high risk) can
 // reach other programs of the computer: protected mode still takes the network and the direct start of written programs away from the app itself, but no text says that the
 // internet or the files are out of its reach (THREAT-MODEL.md KL-4, "Protected mode"). An app that does not start on this system: only what the author said.
 pub const PROTECTED_REPORTED: &str =
@@ -489,12 +489,10 @@ pub const FRONT_VERSION: &str = "Version {version}";
 pub const FRONT_VERSION_CURRENT: &str = "Version {version}, up to date";
 pub const FRONT_UPDATE_READY: &str = "Version {version} starts the next time you open the app";
 pub const FRONT_UPDATE_ASKS: &str = "The new version asks for new permissions";
-pub const FRONT_UPDATES_BY_HAND: &str = "Download the new version yourself from the same site";
-pub const FRONT_UPDATES_NEVER: &str =
-    "This app does not update itself: ask the author for the new version";
+pub const FRONT_UPDATES_BY_HAND: &str = "Manual";
 pub const FRONT_UPDATES_OFF: &str = "The checks are off";
 pub const FRONT_UPDATES_NOT_YET: &str = "Not checked yet: Panpak checks after you open the app";
-pub const FRONT_UPDATES_BY_ITSELF: &str = "Automatic, from {host}";
+pub const FRONT_UPDATES_BY_ITSELF: &str = "Automatic";
 pub const FRONT_PREVIOUS: &str =
     "If the new version gives you trouble, you can go back to {version}.";
 pub const FRONT_GO_BACK: &str = "Go back to {version}";
@@ -502,12 +500,27 @@ pub const FRONT_NEW_PERMISSIONS: &str = "Version {version} of {name} asks for ne
 pub const FRONT_SEE: &str = "See";
 pub const FRONT_PROTECTED_UPDATE: &str =
     "An update that takes {name} out of protected mode is ready";
-pub const FRONT_UNPROTECTED_ALLOWED: &str = "Without protection: allowed on {date}";
-pub const FRONT_UNPROTECTED_NEVER: &str = "Without protection: never";
 pub const FRONT_VERSION_UNKNOWN: &str = "Unknown version";
 pub const FRONT_PREVIOUS_UNKNOWN: &str =
     "If the new version gives you trouble, you can go back to the previous one.";
 pub const FRONT_GO_BACK_UNKNOWN: &str = "Go back to the previous one";
+// The row "Protection" of an app, the worst state first, and the line below it.
+pub const PROTECTION_NOT_HERE: &str = "Not available on this computer";
+pub const PROTECTION_DOES_NOT_OPEN: &str = "The app does not open";
+pub const PROTECTION_WILL_ASK: &str = "Panpak will ask you before opening it without protection.";
+pub const PROTECTION_OFF: &str = "Off, by your choice";
+pub const PROTECTION_OFF_SINCE: &str = "Since {date}";
+pub const PROTECTION_LIMITED: &str = "Limited";
+pub const PROTECTION_PARTIAL: &str = "Partial on this computer";
+pub const PROTECTION_ON: &str = "On";
+pub const PROTECTION_ON_ALLOWED: &str = "It can also open without it: you allowed it on {date}";
+/// The line of the command line: the word of the row, then the state.
+pub const PROTECTION_LINE: &str = "Protection: {state}";
+/// How a date is written in the language of the person.
+pub const DATE: &str = "{year}-{month}-{day}";
+pub const PROTECTION_WHY: &str = "To learn why: panpak doctor";
+pub const PROTECTION_OLD_KERNEL: &str =
+    "The kernel of this system is older than Linux 6.12 and lacks a protection that keeps the app away from some services of your session";
 pub const FRONT_CANNOT_HERE: &str =
     "This holds for this computer, where all of Panpak's protections are active.";
 pub const FRONT_CANNOT_LESS: &str =
@@ -1044,7 +1057,6 @@ pub const ALL: &[&str] = &[
     FRONT_UPDATE_READY,
     FRONT_UPDATE_ASKS,
     FRONT_UPDATES_BY_HAND,
-    FRONT_UPDATES_NEVER,
     FRONT_UPDATES_OFF,
     FRONT_UPDATES_NOT_YET,
     FRONT_UPDATES_BY_ITSELF,
@@ -1053,11 +1065,22 @@ pub const ALL: &[&str] = &[
     FRONT_NEW_PERMISSIONS,
     FRONT_SEE,
     FRONT_PROTECTED_UPDATE,
-    FRONT_UNPROTECTED_ALLOWED,
-    FRONT_UNPROTECTED_NEVER,
     FRONT_VERSION_UNKNOWN,
     FRONT_PREVIOUS_UNKNOWN,
     FRONT_GO_BACK_UNKNOWN,
+    PROTECTION_NOT_HERE,
+    PROTECTION_DOES_NOT_OPEN,
+    PROTECTION_WILL_ASK,
+    PROTECTION_OFF,
+    PROTECTION_OFF_SINCE,
+    PROTECTION_LIMITED,
+    PROTECTION_PARTIAL,
+    PROTECTION_ON,
+    PROTECTION_ON_ALLOWED,
+    PROTECTION_LINE,
+    DATE,
+    PROTECTION_WHY,
+    PROTECTION_OLD_KERNEL,
     FRONT_CANNOT_HERE,
     FRONT_CANNOT_LESS,
 ];

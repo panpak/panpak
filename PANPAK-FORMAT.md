@@ -346,7 +346,7 @@ no control character and no NUL.
 | `origin.sha256` | 64 lowercase hexadecimal digits |
 | `origin.update_info` | See §3.1.15 |
 | `update.url` | At most 2048 bytes, no byte %x00-20 or %x7F |
-| `permissions.sockets_allow` | Each item: 1 to 4096 bytes, no control character |
+| `permissions.sockets_allow` | Each item: 1 to 256 bytes of printable ASCII without spaces (%x21-7E) |
 | `permissions.home_paths` | At most 32 items, see §3.1.2 |
 | `permissions.xdg_dirs` | At most 5 items, each `name` once, see §3.1.4 |
 | `desktop.schemes` | At most 8 items, see §3.1.4 |
@@ -502,8 +502,8 @@ widget reach the player through it (§9.5). The app never owns a name on the hos
 **`permissions.gvfs`** (boolean, default false; a critical field). The app may use the file services of the system (GVfs): network locations (`sftp://`, `smb://`, `https://` through GIO), shared folders and
 connected drives. The runtime lets the app's calls to the names `org.gtk.vfs` and `org.gtk.vfs.*` through to the session bus of the host, as `--talk-name=org.gtk.vfs.*` does for Flatpak (calls, replies and
 signals; the app owns none of those names), and opens the folder of the sockets that the daemon makes for the mounts (`$XDG_RUNTIME_DIR/gvfsd`) for reading and writing, after making it (mode 0700, owned by the user) when it is not there yet: the daemon starts on request, and an app that is the first to use GVfs in the session would otherwise find no folder to open, and the mounts with sockets of their own (`sftp://`, `smb://`) would fail (the daemon accepts a folder that exists; a link, a file or a folder of another user in that place is not opened); the FUSE tree `$XDG_RUNTIME_DIR/gvfs` (the mounts of the session as paths of files, made by `gvfsd-fuse`) is opened too, for reading and writing, as Flatpak does with `--filesystem=xdg-run/gvfs`: it is put in the isolated view (§9.2) as a bind mount and gets a Landlock rule. The runtime MUST NOT make it. It MUST open it only when it is the mount point of a FUSE file system that the user mounted, read from `/proc/self/mountinfo` (the fields `user_id=` and the type `fuse*`; the last line for the path counts), and MUST NOT `stat` or resolve (`canonicalize`) it in the process that starts the app (an open with `O_PATH`, which the rule of Landlock needs, does not wait and is allowed; measured in `docs/COMPATIBILITY.md`), because the stat of the root of a stuck FUSE mount waits for its daemon and cannot be ended (this includes the folders that are resolved to share the files given on the command line: the root of a FUSE mount is not among them). It MUST find out that the mount answers with a `stat` made by a child process that it does not wait for longer than half a second; a mount that does not answer (a stuck daemon, or a dead one whose mount was left behind and says "Transport endpoint is not connected") is left out, the app starts without it, and the runtime says so on standard error; a link, a file, a plain folder or a mount of another user in that place is not opened. The tree is opened at the start of the app: **an app that starts when `gvfsd-fuse` has not mounted it has no FUSE paths until its next start**. A daemon that stops answering **between** that check and the `stat` that bubblewrap makes for the bind (a window of a few milliseconds) can still delay the start of the app (the same limit as Flatpak's `xdg-run/gvfs`; `docs/COMPATIBILITY.md`). Without the permission those names, the folder of the sockets and the FUSE tree stay closed (§9.5). It weighs as the whole home folder: through GVfs the app can read and change any file that the user can, also
-outside its sandbox (`file://`), so `install` and `update` MUST show it as a high risk, with the sentence "Can access network locations, shared folders and connected drives through your system's file services. This lets it
-read and modify any of your files.", MUST count it as a new permission when an update adds it, and MUST NOT tell the person that the app cannot see their personal files. A system without GVfs gives the app nothing
+outside its sandbox (`file://`), so `install` and `update` MUST show it as a high risk, with the sentence "It can reach network locations, shared folders and connected drives, and through them read and change
+all your files. This way it might start programs outside the protection.", MUST count it as a new permission when an update adds it, and MUST NOT tell the person that the app cannot see their personal files. A system without GVfs gives the app nothing
 more and nothing less than before; `panpak doctor` says whether GVfs is installed. An app without the permission (and without a session bus of its own in `sockets_allow`, which is not filtered) cannot reach GVfs, so in the view the runtime MUST set `GIO_USE_VFS=local` for it (§9.1), unless `[launch]` `env` sets the name: GIO then uses the local files only and its GVfs module does not open the session bus in every process of the app for a conversation that the proxy refuses (measured in `docs/COMPATIBILITY.md`). Local files and the trash of the private data folder (`g_file_trash`) work with it, and so do the answers of the file chooser of the portal; an app with the permission does not get the variable.
 
 **`permissions.printing`** (boolean, default false; a critical field). The app may print on the printers that are set up on this computer (the queues of
@@ -580,8 +580,8 @@ at the level High risk (§9.2, THREAT-MODEL.md KL-30).
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
 gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (the native socket of PipeWire,
 which also gives the cameras, is a permission of its own, §9.2): `install` and `update` MUST show it
-as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "Can access the camera without
-requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
+as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "It can use the camera
+without asking each time." under the name "Camera", and MUST count it as new when an update adds it. The microphone stays with
 `audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
 runtime policy, not a new meaning (§2.1). Access to the device files of another kind is added only with a category of its own and an app of
 the harness that uses it (`input` and `usb` are reserved for that).
@@ -697,7 +697,7 @@ dependencies that were taken from the build image instead of being built from th
 
 ### 3.1.8 Programs the app writes [NORMATIVE]
 
-**`permissions.exec_written`** (boolean, default false). By default the runtime grants no right to execute on anything the app can write: its private home (§9.1), its cache, `/tmp`, `/var/tmp`, its `/dev/shm`, the folders granted by `xdg_dirs` and `home_paths`, and the parent folder of a file opened with write and rename. A program that the app wrote there (a downloaded updater, a plugin binary, a unpacked helper, a build result) is refused by `execve` with `EACCES`, whatever its mode bits say. The tree of the app, the system folders and the read-only places keep their right to execute. With `exec_written = true` the rights of those folders include execute. Install shows it, at the level Attention, as "Run programs that it downloads".
+**`permissions.exec_written`** (boolean, default false). By default the runtime grants no right to execute on anything the app can write: its private home (§9.1), its cache, `/tmp`, `/var/tmp`, its `/dev/shm`, the folders granted by `xdg_dirs` and `home_paths`, and the parent folder of a file opened with write and rename. A program that the app wrote there (a downloaded updater, a plugin binary, a unpacked helper, a build result) is refused by `execve` with `EACCES`, whatever its mode bits say. The tree of the app, the system folders and the read-only places keep their right to execute. With `exec_written = true` the rights of those folders include execute. Install shows it, at the level Attention, as "Downloaded programs": "It can run programs that it downloads."
 
 Limits, stated here so that nobody reads more in the rule than it gives:
 
@@ -815,7 +815,7 @@ it is started (the launcher, `panpak open`, the record of the store or the packa
   window that explains the risk;
 - **the texts say only what the mode keeps away from that app on this system.** An app that runs without isolation can reach other programs of the
   computer, which have the internet and the files (THREAT-MODEL.md KL-4): a package converted from an AppImage without the isolated view (§7.9), and,
-  in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
+  in the view, an app with a permission of the level Very high risk (§3.1.14; the whole session bus is one). The client still takes away what is listed
   above, but for such an app no text says that it is kept off the internet: the texts say that it runs without
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
   window of the risk says the same. In the view, the texts say that the app is kept off the internet
@@ -917,8 +917,8 @@ A Reader MUST refuse a package whose `inner_sandbox` is not a string of 1 to 32 
 refuse with "update panpak" a value that it does not implement. A new value comes only with a version of this specification that lists its
 shapes (§9.10) and a test for each shape; a value never opens more than its shapes.
 
-`install` and `update` MUST show it at the level Attention with the sentence "Can protect the web pages it opens, isolating them from the
-rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
+`install` and `update` MUST show it at the level Attention with the sentence "To protect the pages it opens, it uses parts of the system that Panpak
+keeps closed to other apps: a flaw in them would be easier to exploit." under the name "Web pages", `inspect` with the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
 
@@ -946,9 +946,9 @@ refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malf
 that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
 with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
 
-`install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program. You will be asked at its first start.", the first line of the summary begins with "No
-isolation" (where apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
+`install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
+computer, like a normally installed program. Panpak will ask you at its first start.", the first line of `install`, and of an `update` that adds it, says "Protection: Limited" (where
+apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
 because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
 
@@ -958,7 +958,7 @@ read-only, and the places of passwords and keys hidden. The list of these places
 
 **`permissions.home`** (`"ro"` or `"rw"`; absent means none; a critical field). The app sees the wide view: with `"rw"` it reads, changes and
 deletes the files of the home folder, with `"ro"` it reads them. Any other value is a malformed field. `install` and `update` MUST show
-`"rw"` at the level High risk with the sentence "Read, change and delete the files of your home folder, except keys and start-up files", and
+`"rw"` at the level High risk with the sentence "Read, change and delete the files of your home folder, except keys and startup files", and
 `"ro"` at the level High risk with "Read the files of your home folder, except keys". Going from `"rw"` to `"ro"` is not new.
 
 **`permissions.processes`** (boolean, default false; a critical field). The app sees the programs of the person, with their command lines,
@@ -2653,8 +2653,8 @@ here, so that they can go together with `convert`:
   one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and does not go on without it (`inner_sandbox_else`, §3.1.13), and one with programs under `/t` (below). The programs under `/t` are
   counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
   shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
-  isolation, like the AppImage it comes from. You will be asked at its first start." (without the last sentence once the person allowed it) at the level Not isolated, the first line "No isolation:
-  on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
+  isolation, like the AppImage it comes from. Panpak will ask you at its first start." (without the last sentence once the person allowed it) at the level Very high risk, the first lines "Protection: Not
+  available on this computer" and "Panpak will ask you before opening it without protection." (once the person allowed it, "Off, by your choice" and the date), and under them "Panpak still limits direct
   access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
   sentence says what the app cannot do. At a start with no consent, the runtime asks on the terminal, with No as the default answer: it
   first throws away what was typed, and only a whole line that says yes (`y`, `yes`, `s`, `si`, `sì`) is a yes. A yes is kept for the
@@ -2888,7 +2888,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` that does not go on without it or with programs
    under `/t`, which it refuses as above (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
    `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
-   isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
+   isolated view)". The state "Partial on this computer" is only for the view on a kernel below Landlock V6, and the line under it says what is
    missing.
 
 **Mount points.** Bubblewrap makes the mount point of each mount of the view, and follows a symbolic link that it finds on the way. A runtime MUST make every
@@ -3019,14 +3019,15 @@ on its own and gets no rule of its own (the grant gives it).
 Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
 socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once. Only
 `audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
-cannot do say what that socket allows. An update that goes from `audio = true` to such an entry alone MUST count it as new.
+cannot do say what that socket allows. An update that goes from `audio = true` to such an entry alone MUST count it as new. An entry `/tmp/.X11-unix/X<number>` is shown with the
+row of `x11`, once; an update that goes from it to `x11 = true` MUST count that as new.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
 it (one that uses libpipewire or JACK directly) names it in `sockets_allow`, as an app of Flatpak names `xdg-run/pipewire-0`. An entry of
 `sockets_allow` whose file name starts with `pipewire-` is such a socket (`pipewire-0`, `pipewire-0-manager`, or another name with that
-start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "Use the
-sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
+start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "It can see
+and record every sound and video stream, cameras and shared screens included, without asking." under the name "Session sound and video", once however many such entries there are, and not as a plain local service; an update
 that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
 not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off when the system's libxcb, or a copy of

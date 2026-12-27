@@ -61,6 +61,8 @@ pub struct Update {
     pub record: PathBuf,
     /// The permissions it asks for that the installed version does not have, as text in the language of the person.
     pub new_permissions: Vec<String>,
+    /// The line "Protection: Limited", when the update makes the app so.
+    pub limited: Option<String>,
     /// The person already accepted them (a copy of the app was running): the next start applies it.
     pub accepted: bool,
 }
@@ -120,7 +122,7 @@ pub enum Reach {
     /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`), a document portal that may serve it, or
     /// (for one start) a file that the app may change: it may reach programs on this computer that can reach the internet. The app itself has no internet, but no text says that the internet is out of its reach.
     Partial,
-    /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
+    /// The app runs without isolation (a converted package without the view, or a permission of the level Very high risk): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
     NotIsolated,
     /// The app does not start on this system (no view, and not a package that starts without it).
@@ -194,7 +196,7 @@ const KEEPS_IN: &[&str] = &[
 ];
 
 /// The rows that may reach programs on this computer that can reach the internet, which protected mode does not cut. Not used to decide (a row missing from
-/// `KEEPS_IN` already counts): a test checks that every row of the table is in one of the two lists, or of the level Not isolated, so that a new row
+/// `KEEPS_IN` already counts): a test checks that every row of the table is in one of the two lists, or of the level Very high risk, so that a new row
 /// gets a decision. X11 (the app can type in the windows of other programs, a terminal too), the file services (network locations), a local service,
 /// the services of sound and video and the camera, printing (some printers are on the network), the notifications and the tray (the desktop may open
 /// an address of the app on a click), the media keys, a write to a folder of the person or to a path of the home (the list of the places that start
@@ -422,14 +424,18 @@ fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Updat
         return None;
     }
     let (lang, style) = (panpak_core::i18n::current(), super::perm_style());
-    let new_permissions = panpak_core::permissions::added(installed, &new.manifest)
-        .iter()
-        .map(|a| panpak_core::permissions::render_item(lang, style, a))
-        .collect();
+    let (limited, new_permissions) = panpak_core::permissions::render_added(
+        lang,
+        style,
+        installed,
+        &new.manifest,
+        panpak_core::permissions::Enforced::detect(),
+    );
     Some(Update {
         version: new.manifest.app.version.clone(),
         record: staged,
         new_permissions,
+        limited,
         accepted: panpak_core::pending::read_state(appdir).is_some_and(|s| s.accepted),
     })
 }
@@ -586,7 +592,7 @@ fn ask_in_terminal(st: &Status) -> bool {
                 "{}",
                 tr("This update asks for more than the version you have:")
             );
-            for p in &u.new_permissions {
+            for p in u.limited.iter().chain(&u.new_permissions) {
                 eprintln!("  {p}");
             }
             eprintln!(
@@ -825,7 +831,7 @@ fn update_with_windows(st: &Status) {
             "{}\n",
             tr("This update asks for more than the version you have:")
         );
-        for p in &u.new_permissions {
+        for p in u.limited.iter().chain(&u.new_permissions) {
             text.push_str(&format!("\n  {p}"));
         }
         text.push_str(&format!(
@@ -1326,7 +1332,7 @@ mod tests {
         assert_eq!(back_on.line(), x(m::PROTECTED_LINE_NET));
         assert_eq!(doctor_text(&back_on), xd(m::PROTECTED_DOCTOR_NET));
         assert_eq!(list_text(Reach::Kept, true), tr(m::PROTECTED_LIST_NET));
-        // Not isolated (without the view, or a permission of that level): every text says that protected mode keeps nothing away.
+        // Very high risk (without the view, or a permission of that level): every text says that protected mode keeps nothing away.
         for back in [false, true] {
             let ni = Status {
                 reach: Reach::NotIsolated,
@@ -1444,6 +1450,7 @@ mod tests {
             record: PathBuf::new(),
             version: "2".into(),
             new_permissions: vec!["a \"b\"".into()],
+            limited: None,
             accepted: false,
         });
         st.internet_back_on = true;

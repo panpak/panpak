@@ -87,7 +87,7 @@ with the operation group, an extended value tag, and in a collection (read as li
 (`fuzz_print`).
 
 The cupsd behind the router is the socket named by `CUPS_SERVER` when that is a path, else `/run/cups/cups.sock`. A manifest that lists the
-socket of cupsd in `sockets_allow` gets that socket and no filter: the row "Talk to the local service" says so at install.
+socket of cupsd in `sockets_allow` gets that socket and no filter: the row "Local service" says at install that the app can manage the printers.
 
 ## What the app cannot do
 

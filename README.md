@@ -180,48 +180,46 @@ limit and its consequence, in [THREAT-MODEL.md](THREAT-MODEL.md).
 ## What an app can ask for
 
 `install` and `update` show what a package asks for before anything is installed, in the language of the user (English and Italian for now), and `panpak inspect <package or app id>` shows it
-again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Not isolated). The first line of the summary
-says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
-"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. When the app asks to run
-with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
-system keeps: with the isolated view and a kernel below Landlock V6, it is "Reduced isolation" with what is missing first (never "Full isolation";
-"No isolation" stays as it is); without the isolated view only an app converted from an AppImage starts, after you allow it, and its line is "No isolation"
-with the reason of the system, while every other app says that it does not start there; without Landlock or the seccomp filter, where apps do not
-start, it says so and points to `panpak doctor`. The technical lines below the list name the layers. The list also says what the app cannot do
-(nothing for an app of the level Not isolated, which includes every app that starts without the isolated view). Only what the sandbox keeps is listed; the table
+again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Very high risk). The first line of `install` and `inspect` is the
+protection of the app on this computer (`update` says it when the new version makes the app "Limited"): "On", also for an app with X11, whose warning says what X11 lets it do; "Limited" for an app with a permission that can get around the protection of Panpak
+(the services of the desktop, writing in the whole home folder or where programs are started from, Docker and similar services, the agents of your keys, a local service that Panpak does not know, the file services of the
+system, the sound of the session where Panpak cannot close it; the full list is in THREAT-MODEL.md §2.2), with the warning that says why right under it; "Partial on this
+computer" with a kernel below Landlock V6; "Off, by your choice" for an app converted from an AppImage that you allowed to open where the isolated view is missing; "Not available on this computer"
+where the app does not open, or not before you allow it. When more than one holds, the worst is said. The technical lines below the list name the layers. The list also says what the app cannot do
+(nothing for an app that is "Limited" or that opens without the isolated view). Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 
 <!-- permissions:start -->
 | Level | What the app may do | What it means |
 |---|---|---|
-| \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
-| \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it. |
-| \[!!\] High risk | See and control other X11 apps, what you type in them, and what you copy (X11) | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
-| \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
-| \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
-| \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
-| \[!!\] High risk | Read, change and delete the files of your home folder, except keys and start-up files |  |
+| \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. Panpak will ask you at its first start. |  |
+| \[!!!\] Very high risk | **Desktop services.** It can talk to every service of your session. | It can talk to every service of your session, also to start programs and to read what other apps publish. |
+| \[!!\] High risk | **Old-style windows (X11).** It can see and control other apps of this kind, and read what you copy at any time. | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
+| \[!!\] High risk | **Session sound and video.** It can see and record every sound and video stream, cameras and shared screens included, without asking. | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
+| \[!!\] High risk | **Your whole home folder.** It can read, change and delete everything in it. | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
+| \[!!\] High risk | **Your whole home folder.** It can read everything in it. | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
+| \[!!\] High risk | Read, change and delete the files of your home folder, except keys and startup files |  |
 | \[!!\] High risk | Read the files of your home folder, except keys |  |
-| \[!!\] High risk | Read, change and delete *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account. |
-| \[!!\] High risk | Read *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. The app can read them. |
+| \[!!\] High risk | **Passwords and keys.** It can read, change and delete *x*, a place of passwords, keys or startup files. | This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account. |
+| \[!!\] High risk | **Passwords and keys.** It can read *x*, a place of passwords, keys or startup files. | This place holds passwords, keys, browser data or files that run at login. The app can read them. |
 | \[!!\] High risk | See the programs you run, with their commands, and end them |  |
 | \[!!\] High risk | Use your SSH keys to connect to servers, without reading them |  |
-| \[!\] Attention | Connect to the network on the ports *x* | It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address. |
-| \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
+| \[!\] Attention | **Network.** It can connect to other computers, also on the internet, on the ports *x*. | It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address. |
+| \[!\] Attention | **Incoming connections.** Other computers can connect to the app on the ports *x*. | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
 | \[!\] Attention | Use the network | Can use the network without limits. |
-| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it. |
-| \[!\] Attention | Read, change and delete the files in your *x* folder | The folder is the one of your user-dirs.dirs, not a copy. |
-| \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
-| \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
-| \[!\] Attention | Read *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
+| \[!\] Attention | **Sound and microphone.** It can use the microphone, hear other apps and stop their sound. | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it. |
+| \[!\] Attention | Read, change and delete the files in your *x* folder | It is your own folder, not a copy. |
+| \[!\] Attention | Read the files in your *x* folder | It is your own folder, not a copy. The app cannot change it. |
+| \[!\] Attention | **Part of your home folder.** It can read, change and delete *x*. | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
+| \[!\] Attention | **Part of your home folder.** It can read *x*. | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
 | \[!\] Attention | Read the disks you connect and the shared folders of the system |  |
-| \[!\] Attention | Talk to the local service *x* | It can connect to this Unix socket, and so to the program that listens on it. |
-| \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches. |
-| \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. |
-| \[!\] Attention | Can access the camera without requiring additional confirmation each time it is used. | If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps. |
-| \[!\] Attention | Can protect the web pages it opens, isolating them from the rest of the app and of the computer. | To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled. |
-| \[!\] Attention | Run programs that it downloads | Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. |
+| \[!\] Attention | **Local service.** Panpak does not know what *x* allows. | It can connect to this Unix socket, and so to the program that listens on it. |
+| \[!!\] High risk | **Network files and drives.** It can reach network locations, shared folders and connected drives, and through them read and change all your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches. |
+| \[!\] Attention | **Devices.** It is told when any device is plugged in or removed. It needs this for: *x*. | It receives the notices that the system sends about devices that come and go, with their names and numbers. |
+| \[!\] Attention | **Camera.** It can use the camera without asking each time. | If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps. |
+| \[!\] Attention | **Web pages.** To protect the pages it opens, it uses parts of the system that Panpak keeps closed to other apps: a flaw in them would be easier to exploit. | To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled. |
+| \[!\] Attention | **Downloaded programs.** It can run programs that it downloads. | Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. |
 | \[ \] Normal | Open and save the files you choose in the file window of your desktop | When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed. |
 | \[ \] Normal | Open the files you start it with | A file you open with this app (Open with, a double click, the command line) is given to it, and only that file. |
 | \[ \] Normal | Get the files you drag onto it | A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it. |

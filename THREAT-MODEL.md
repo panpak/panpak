@@ -130,7 +130,7 @@ file names or file content outside the store.
 | `install` overwrites a launcher or `.desktop` file of another program | A file is replaced only if it carries Panpak's marker for the same app (`# X-Panpak-App-Id:` in the launcher, `X-Panpak-App-Id=` in the `.desktop` file) or is one written by an older panpak. The check runs before the store is touched. Test: `foreign_files_are_not_overwritten` |
 | `panpak convert` copies strings from an untrusted AppImage (names, versions, file names, and the `.upd_info` section of its runtime into `origin.update_info`) into `panpak.toml` or into a shell wrapper, so a quote or a newline adds a `[permissions]` section or shell code; or a hostile section header makes the reading slow or large | The strings go through the TOML serializer and are single-quoted for the shell. Test: `convert_strings_cannot_add_keys_or_sections`. The update information follows the rules of PANPAK-FORMAT.md §3.1.15 (printable ASCII, at most 1024 bytes, an https address whose host is a name whose last label starts with a letter (never an IP address, in any form), plain names) or is left out, and `convert`, `pack` and `resign` never sign a text out of those rules; a Reader that meets one ignores the field (it does not refuse the package) and `inspect` and `doctor` say so without showing the text; the section is found by comparing ten bytes per header, at most 4096 headers, and read up to 1025 bytes (tests in `panpak-core/src/updinfo.rs`). It is the AppImage author's text, not verified, carried under the converter's signature: it gives no trust and nothing follows it; an updater that follows it later MUST treat it as untrusted input |
 | `panpak convert --permissions <file>` reads a file that the converter gives and adds its `[permissions]` to the manifest, so a conversion can ask for any permission; `--wm-class`, `--update-url` and `--update-info` carry one value each into the manifest | The converter is trusted for what it declares, as an author is, and the permissions are shown at install as for any package (an update that asks for more waits for the user). Only `[permissions]` tables are read (another table is refused), each value goes through the checks of `pack`, `--wm-class` must be a plain window class and `--update-url` an https address. Tests: `the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_nothing_else`, `the_wm_class_option_sets_the_window_class_that_the_desktop_groups_by`, `a_conversion_can_name_where_it_is_updated_from_and_follow_an_earlier_one` (`convert_icons.rs`) |
-| `panpak convert` without `--permissions` gives a conversion default permissions (PANPAK-FORMAT.md §7.9): the five personal folders read and write, the internet, sound, notifications, printing and `x11`, the same for every conversion, with Wayland preferred for Qt and SDL; nothing of the tree is read to choose them. `inner_sandbox = "chromium"` is the exception: the names of the files, the desktop file and the code of an Electron app decide it | The defaults are narrower than the AppImage they replace, which saw the whole home, every socket and the X server: no hidden folder, no other folder of the home, nothing at the level Not isolated. Known limits come with them: with `audio` the app can stop the sound of other apps, and make the sound server load modules outside the sandbox where Panpak cannot start its own (PulseAudio, no `pw-config`, or no user systemd) (KL-30), the five folders are open to the rest of the session too (KL-14), and `x11` lets the app watch and control the other X11 apps and read what is copied in any app (KL-1). They are written into the signed manifest like any declared permission, `install` and `inspect` show them before anything runs (the X11 row at High risk), and an update that adds one waits for the person. The signs of a web engine are chosen by the author of the AppImage: an app that imitates them gets the shapes of the browsers of Panpak (§9.10 of the specification), only in the isolated view, and nothing more. Tests: `the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_nothing_else`, `the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11` (`convert_icons.rs`), `doctor_names_the_x11_permission`, `a_conversion_keeps_the_sandbox_of_the_apps_that_use_it` (`convert_icons.rs`), the tests of `webengine.rs` |
+| `panpak convert` without `--permissions` gives a conversion default permissions (PANPAK-FORMAT.md §7.9): the five personal folders read and write, the internet, sound, notifications, printing and `x11`, the same for every conversion, with Wayland preferred for Qt and SDL; nothing of the tree is read to choose them. `inner_sandbox = "chromium"` is the exception: the names of the files, the desktop file and the code of an Electron app decide it | The defaults are narrower than the AppImage they replace, which saw the whole home, every socket and the X server: no hidden folder, no other folder of the home, nothing at the level Very high risk. Known limits come with them: with `audio` the app can stop the sound of other apps, and make the sound server load modules outside the sandbox where Panpak cannot start its own (PulseAudio, no `pw-config`, or no user systemd) (KL-30), the five folders are open to the rest of the session too (KL-14), and `x11` lets the app watch and control the other X11 apps and read what is copied in any app (KL-1). They are written into the signed manifest like any declared permission, `install` and `inspect` show them before anything runs (the X11 row at High risk), and an update that adds one waits for the person. The signs of a web engine are chosen by the author of the AppImage: an app that imitates them gets the shapes of the browsers of Panpak (§9.10 of the specification), only in the isolated view, and nothing more. Tests: `the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_nothing_else`, `the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11` (`convert_icons.rs`), `doctor_names_the_x11_permission`, `a_conversion_keeps_the_sandbox_of_the_apps_that_use_it` (`convert_icons.rs`), the tests of `webengine.rs` |
 | The start script of a converted app sets one variable to a path of the system (`GIO_MODULE_DIR=/usr/lib/gio/modules`), and the record of its environment (PANPAK-FORMAT.md §7.5) is taken without it | The variable is left out, never taken: the program gets the value it was started with, as if the script had not set it, and each start says on standard error which variable was left out. A path outside the tree in `PATH`, `XDG_DATA_DIRS`, `APPDIR` or `G_RESOURCE_OVERLAYS` still refuses the whole record. Tests: `one_value_with_a_path_outside_the_tree_is_left_out_alone_and_named`, `a_value_that_breaks_another_rule_still_refuses_the_whole_record_and_names_it`, `tests/env_record.py` |
 | A converted tree carries an old glibc (world B) and the runtime gives it the glibc of the system instead (PANPAK-FORMAT.md §7.9): a program could end with a loader and a libc of two builds | Only when the system's glibc is not older than the tree's, defines every glibc version that the entry and the other libraries of the tree ask, and no executable file of the tree names an interpreter of the tree (`/t/...`, as GIMP 3.2's; or a relative path that leads to a file from the root of the tree, or holds `..`); every member of the family and every library of the tree that asks `GLIBC_PRIVATE` are left out together. A file that cannot be read, or a bound passed (8192 files read, 200 000 entries seen, 4096 version needs in one file; counts, never a time, so a slow disk does not change the result), keeps world B, and `doctor` names the bound. The version reader runs in the outer stub, before the sandbox, so each of its loops is bounded (`MAX_VERSION_NEEDS`, test `a_file_with_more_version_needs_than_the_cap_is_not_read`). Not covered: a start script that runs the tree's loader by its path, an app that changes to a folder of its tree holding a loader at the relative path its programs name, and the programs of the tree outside its library inventory; with a glibc that does not suit them they may fail to start, and the sandbox is the same. It changes which signed files run, not what the sandbox allows. Test: `a_converted_tree_leaves_its_glibc_out_only_when_the_system_one_is_enough` (the program under `/t`, `GLIBC_PRIVATE`, each bound keeps the tree's glibc and is named) |
 | `panpak convert --append <path>=<file>` changes a file of the program in the tree (adds text at its end), so the converter decides a setting for everyone who installs the conversion | The converter is trusted for what it signs, as for the files that it takes from the AppImage; the option can only add at most 4 KiB of text to a regular file that the AppImage already has, with no link on the way and a path that stays inside the tree (never a new file, never a link, never a folder), and the report of the conversion says that it was done and why. The change is in the signed index like any file. Tests: `the_append_option_adds_a_setting_at_the_end_of_a_file_of_the_app_and_nothing_else` (`convert_icons.rs`) and `append_to_tree_file_adds_the_text_keeps_the_mode_and_follows_no_link` |
@@ -194,19 +194,19 @@ a fixed place in the home folder. The manifest validation refuses broad
 folders and a list of places that run code at login or hold credentials. The
 list is incomplete by nature: a path outside it is not thereby harmless, and
 `install` lists the access (Attention for a plain folder, High risk for the whole home and for places with passwords, keys or startup files),
-and the first line of its summary names the plain folders that the app can change, after "Partial isolation" when a permission is High risk,
 so the user can judge.
-The summary also says what the system keeps. Without the isolated view only a package converted from an AppImage starts, after the person allowed
-it (KL-4): its line is "No isolation" with the reason of the system, a row at the level Not isolated says that it will run without isolation, and the
+The first line says the protection of the app here, by one decision (`panpak_core::protection`) that the window and the `protection` field of `inspect --json` use too. It is
+"Limited" for an app with a permission that can get around the protection, by the list of `panpak_core::leaves`: the bus of the whole desktop, `host = "always"`, writing in the whole
+home, in a place of passwords, keys or startup files or in another one that starts programs, a service such as Docker or the systemd of the user, an agent of the keys (one of SSH loads a library of the system for whoever talks to it), a service or a hidden place of the home that Panpak does not know, GVfs, the
+native socket of PipeWire, and sound where the sound server can still load modules (KL-30). The warning of that permission says why and comes first. X11 is not in that list: nearly
+every converted app has it, so the line says "On" and what X11 opens is said only by its warning ("Old-style windows (X11)"), which is always shown; "On" is therefore not
+a promise that an app with X11 cannot act through the other X11 windows (KL-1). With the view on a kernel below Landlock V6 the line is
+"Partial on this computer", with what is missing. Without the isolated view only a package converted from an AppImage starts, after the person allowed it (KL-4): the line is "Off, by
+your choice" with the date, or "Not available on this computer" with the note that Panpak will ask, a row at the level Very high risk says that it will run without isolation, and the
 line under it says only what was measured ("Panpak still limits direct access to your home folder, but the app can reach other programs on this
-computer."); every other package says that it does not start there. With the view on a kernel below Landlock V6 the line is "Reduced isolation", with
-what is missing before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The
-`isolation.key` of `inspect --json` gives the same cases of the system (`none` for a converted app without the view, `unavailable` where the app
-does not start, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the person, which the `permissions` field lists. A
-permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the whole desktop) makes the line "No
-isolation" and the field `none` on every system where apps start, and the list of what the app cannot do is empty: such an app can leave what the
-system keeps. Where apps do not start the line is "Not available" and the field `unavailable`, as for every app. Without the view the list of
-what the app cannot do is empty for every app, and the technical lines say what Panpak does there, not what the kernel blocks ("session bus: not
+computer."); for every other package, and for every package without Landlock or the seccomp filter, it says that the app does not open. When more than one holds the worst is said.
+For an app that is "Limited", and without the view for every app, the list of
+what the app cannot do is empty, and the technical lines say what Panpak does there, not what the kernel blocks ("session bus: not
 filtered (no isolated view)").
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
@@ -493,7 +493,7 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   warm (Ryzen 7 7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
   A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.
 - **Not covered.** The programs of Panpak itself (`panpak` and the stubs of the runtimes in `~/.local/share/panpak`) belong to the user and
-  are not checked: an app that can write there can already change Panpak, and only an app at the level Not isolated, or with the whole
+  are not checked: an app that can write there can already change Panpak, and only an app at the level Very high risk, or with the whole
   home, can (KL-18). The programs of the system run with what the user's files tell them: `xdg-open` and the portals choose the program
   that opens a link from the `.desktop` files and `mimeapps.list` of the user, so an app that can write `~/.local/share/applications` or
   `~/.config` (the hidden folders of the home, or the whole home) can choose what opens the next link outside the sandbox.
@@ -569,8 +569,8 @@ connections held open. Where the scope stays on, the app does not reach them.
   would start a unit outside the sandbox. `sockets_allow` cannot change this
   below V9 (the stub refuses it there). On V9 the default is the opposite: a
   path socket is denied unless `sockets_allow` lists it, except, without the view, in the shared /tmp (KL-4). A package that lists
-  a bus socket makes `install` and `update` list "Use the message bus of your whole
-  desktop" at the level Not isolated, the highest, and the summary says "No isolation" ("Not available" where apps do not start; §2.2): through the
+  a bus socket makes `install` and `update` list "Desktop services. It can talk to every service of your
+  session." at the level Very high risk, the highest, and the first line (of `update`, when that is new) says "Limited" ("Not available on this computer" where apps do not start; §2.2): through the
   bus an app can start programs outside its view. An app that does not list a bus
   socket gets no bus, or, in the isolated view with a systemd user manager and
   `xdg-dbus-proxy`, the filtered bus below.
@@ -677,7 +677,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   which layers are active. `panpak doctor` and `install` show them ("isolation layers:
   ..."; without the view `doctor` says only that the local sockets are not filtered, KL-4); in the view `install`, `update` and `inspect` print a warning about abstract sockets when X11 access (or a kernel below
   Landlock V6) leaves them open. Without the view the level says it, the same on every kernel: only a converted app starts there,
-  at the level Not isolated (KL-4), and `doctor` says "local sockets: not filtered (no isolated view)".
+  at the level Very high risk (KL-4), and `doctor` says "local sockets: not filtered (no isolated view)".
 
 - **Layers against local sockets.** Each layer works without the others, and the stub uses
   every layer the machine offers:
@@ -687,7 +687,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   | Isolated view (bubblewrap) | `bwrap` of the system that works (user namespaces allowed) | path sockets anywhere: the view holds only `/usr`, `/etc`, `/sys`, `/dev`, `/proc`, the Nix and Guix stores and the folders the app is granted, so the app sees only the sockets the policy names | abstract sockets (the network namespace is shared); a socket inside a folder the app is granted (the user's own choice) or inside `/usr`, `/etc` or `/dev` (root-owned system folders that hold none on the systems tested) |
   | Landlock V9 (Linux 7.1) | kernel | `connect()` to any path socket that the policy does not name, outside the folders the app may write | without the view, the sockets of the shared /tmp (the X server in /tmp/.X11-unix, the session manager in /tmp/.ICE-unix) |
   | Landlock V6 scope | kernel 6.12 | abstract Unix sockets and signals outside the sandbox (off with `x11 = true`) | |
-  | none | | | everything: only a converted app starts here, at the level Not isolated (KL-4) |
+  | none | | | everything: only a converted app starts here, at the level Very high risk (KL-4) |
 
   The policy is the same for the two path layers: the sockets in `sockets_allow`, plus the
   sockets every app gets (the Wayland compositor, the journal, with the network the resolver of
@@ -1047,7 +1047,8 @@ Status of the project: pre-beta.
   manager refuses it without the cookie, §3). The sign can be missing from a libxcb that reads the path (a compiler that writes the
   comparison inline): then the scope stays off, the side of before. Every converted app has `x11` (PANPAK-FORMAT.md §7.9). In practice: use
   Wayland where possible and do not grant `x11` to an app you do not trust. `install` and
-  every start print a warning, and `doctor <app>` says it too. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
+  every start print a warning, `doctor <app>` says it too, and the explanation of X11 in the window and in `inspect` adds, where the scope is off for the app, that it can also reach some local
+  services of the session. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
 - **KL-2 Copies of an app without X11 do not see each other's System V IPC.** Each copy has
   its own IPC namespace, so a single-instance guard that uses System V semaphores or
   shared memory does not find the other copy. In practice: such an app may open a second
@@ -1063,7 +1064,7 @@ Status of the project: pre-beta.
   off, or AppArmor blocks it (Ubuntu 24.04 as installed, where the bubblewrap profile is off), the view is not used. Then a package that is
   not converted (built, or packed by hand) and an app with `inner_sandbox` do not start (`PANPAK-E2009`), except a converted app that goes on without its own sandbox (`PANPAK-FORMAT.md` §3.1.13). A package converted from an
   AppImage starts, as the AppImage would, only after the person allowed it (a question on the terminal with No as the default, or `panpak
-  allow`; `PANPAK-FORMAT.md` §7.9): it is shown at the level Not isolated with "No isolation", the list of what it cannot do is empty, and
+  allow`; `PANPAK-FORMAT.md` §7.9): it is shown at the level Very high risk, the first line says "Off, by your choice", the list of what it cannot do is empty, and
   the technical lines say that the bus and the local sockets are not filtered. `doctor` says why the view is missing, that the local
   sockets are not filtered, and which converted apps are allowed. A converted browser (`inner_sandbox` without a value of `inner_sandbox_else` that lets it go on, §3.1.13) or an app with programs under `/t`
   (`PANPAK-FORMAT.md` §7.4) does not start either, and cannot be allowed. The barrier is the consent, not `[origin]`: `pack` refuses `[origin]`, but a signer with
@@ -1529,7 +1530,7 @@ Status of the project: pre-beta.
   The explanation of `audio` that `inspect` shows follows what the app gets there (`install` shows the rows without their explanations): with the socket of the session it says
   that the app can also change the volume and the output of other apps and make the sound system add components that run outside the
   protection of Panpak and use the network for it; with the server of Panpak, that it can stop the sound of other apps. The list of what an app cannot do never says "It cannot control your other apps or the services of your
-  desktop." for an app with `audio`, and keeps "It cannot use the internet or the network." only where the app gets the server of Panpak: pipewire-pulse,
+  desktop." for an app with `audio`, and is there only where the app gets the server of Panpak (elsewhere the app is "Limited", §2.2): pipewire-pulse,
   `pw-config`, and the bus of the user's systemd, seen when `install` or `inspect` runs (a start whose server is not ready has no sound, as above). `panpak doctor` names the sound server of the
   session (a process `pipewire-pulse` or `pulseaudio` of the user in its own mount namespace, so not one in the view, or `pipewire-pulse.socket` listening in the user's systemd, which it
   asks without starting anything): an OK line where the apps have the server of Panpak; a NOTE where the apps have the socket of the session (PulseAudio, no user
@@ -1583,7 +1584,7 @@ Status of the project: pre-beta.
   an app shows only its own). The programs of the person outside the sandbox can write the system's `/dev/shm`, and the path is known: they
   can connect to the single-instance sockets of an app in the view, or put their own there, and they reach the `/dev/shm` of the apps in
   the view the same way. An app that is not isolated (a converted app without the view that the person allowed, or an app with a
-  permission of the level Not isolated, KL-4) is such a program. The sandbox keeps the computer safe from the app, not the app from
+  permission of the level Very high risk, KL-4) is such a program. The sandbox keeps the computer safe from the app, not the app from
   the person's own programs: "not isolated" means as a program installed normally, and Flatpak is the same (its `/tmp` of an app is a
   folder of the host that the person's programs can write). It is memory without a cap of its own, as the `/dev/shm` of the app
   already was: an app can fill the system's `/dev/shm` (half of the memory by default), and what a copy that was killed left stays in
@@ -1611,10 +1612,9 @@ Status of the project: pre-beta.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
-  home and for places with passwords, keys or startup files), and the first line of its summary names the plain folders that the app can change, after
-  "Partial isolation" when a permission is High risk; with the view below Landlock V6 it begins with "Reduced isolation", with a
-  permission of the level Not isolated, or for a converted app without the view, "No isolation", and where apps do not start it says
-  "Not available". See §2.2.
+  home and for places with passwords, keys or startup files), and the first line says "Limited" when the app
+  can write in the whole home, in a place that starts programs, or in a hidden place that Panpak does not know. Another visible folder of the home that
+  holds programs (one with a name of its own, or the desktop folder in another language) is not known as such, and the line stays "On". See §2.2.
 
 **Network**
 

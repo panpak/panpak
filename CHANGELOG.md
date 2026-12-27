@@ -87,6 +87,18 @@
 - **`panpak convert` keeps the web page sandbox of more apps.** It knows a web engine from its own files, so a browser without `chrome-sandbox` starts, and an app with an engine inside (ONLYOFFICE) is no longer taken for a browser
   and closed after 20 seconds. Electron apps whose code uses the sandbox, and apps with the web engine of Qt, get `inner_sandbox` too; where it cannot come on they start as before. A converted browser that turns its
   own sandbox off is closed and the person is asked. The new key `permissions.inner_sandbox_else` says which rule an app follows; an older Panpak refuses such a package and asks to be updated.
+- **The permissions in plainer words.** The highest level is "Very high risk" ("Not isolated" sat next to "Protection: Limited"). Docker and similar services: "it can run other programs, often with administrator rights". The agents
+  of the keys: "it can use your keys to connect, sign and open encrypted files" (it said "without reading them", which nobody had checked). Dates are written as the language of the person writes them. `install` no longer
+  prints the line "WARNING X11": the warning of X11 in the list says the same.
+- **An entry of `sockets_allow` is at most 256 bytes of printable ASCII, without spaces** (it could be 4096 bytes and hold a sentence): the path is put into what the person reads, and could look like the words of Panpak. The path of a Unix socket has at most 107 bytes.
+- In the JSON a warning has a `title`, and `updates.text` of an app that updates itself says "Automatic", without the address, which is in `updates.host`; for every app that does not, "Manual".
+- **One line for the protection of an app**, the same in the window, in `install` and `inspect`, and in the JSON (`permissions.protection`, in the place of `permissions.isolation`): "On", "Limited", "Partial on
+  this computer", "Off, by your choice" or "Not available on this computer". It replaces "Full isolation", "Partial isolation: ...", "Reduced isolation: ..." and "No isolation: ...", which named the folders and the reasons
+  too: the folders are in the list, and the reason is in the warning of the permission, right under the line, with the same words as in the window. "Limited" is only for a permission that can get around
+  the protection; a package that asks for the Docker socket said "Full isolation" before. X11 does not make an app "Limited": its warning is always shown, also when the app
+  asks for the socket of the X server in `sockets_allow`. An update that asks for more says "Protection: Limited" when that is new, and shows the new permissions with the same words.
+  An app that is "Limited" has no list of what it cannot do any more (one with the Docker socket was told "It cannot see your documents"). The technical line on the abstract
+  sockets no longer says "this app is only partially isolated"; what it means for an app with X11 is in the explanation of X11. An update that goes from the sound server of Panpak to the sound socket of the session (`audio = true` to `pulse/native` in `sockets_allow`) is asked now: it was applied without a question.
 - **`panpak install-runtime` refuses a release of Panpak older than the installed one** (`PANPAK-E4001`), says both versions and installs nothing of it. An older release has a good signature too, so whoever
   serves the files could bring back a corrected fault. `--allow-downgrade` installs it.
 - The DwarFS reader of `panpak convert` no longer goes past the lowest field id that a made-up image can give (found by the fuzz; a shipped build was not affected).

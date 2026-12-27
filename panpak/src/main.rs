@@ -902,7 +902,7 @@ fn cmd_update(
             print_isolation(&man, x11);
         }
         if !stage_only {
-            accept_new_permissions(&added, yes, accept_new, "update")?;
+            accept_new_permissions(&old_man, &man, yes, accept_new, "update")?;
         }
         // The groups of translations: those of the installed tree and those of the person now (PANPAK-FORMAT.md §7.8).
         let old_langs = tree_langs(&old_tree);
@@ -1354,7 +1354,7 @@ fn apply_staged(
             &mut read_from_store_tree(store.join("trees").join(&new_root)),
         );
         print_isolation(man, x11);
-        accept_new_permissions(&added, yes, accept_new, "update")?;
+        accept_new_permissions(old_man, man, yes, accept_new, "update")?;
         // A copy may be running (below): the yes is kept with the versions it was given for.
         panpak_core::pending::accept(&appdir)?;
     }
@@ -6455,6 +6455,12 @@ fn x11_sign(
     })
 }
 
+/// Whether X11 opens for the app the abstract sockets that Panpak closes to the others here: a kernel that can close them, and a libxcb that cannot do without them.
+fn x11_opens_sockets(x11: Option<panpak_core::xcbpath::Sign>) -> bool {
+    x11.is_some_and(|s| !s.reads_path())
+        && panpak_core::detect_abi().is_ok_and(|a| a >= landlock::ABI::V6)
+}
+
 /// `x11_sign` from the system's sign. A copy that `read` cannot give (the files of the version are not here yet) or that is larger than
 /// `xcbpath::MAX_SIZE` counts as unreadable, and an index that could not be read (`entries` is `None`) as a copy without the sign: a line never
 /// says that the scope stays on without having read every copy.
@@ -8476,10 +8482,14 @@ fn perm_style() -> panpak_core::permissions::Style {
 
 /// Whether the installed app of this id has the consent to start without the isolated view (`panpak allow`, or a yes at a start): the
 /// consent holds through updates, so `inspect <id>`, `install` and `update` of a package of the same id show it; `inspect` of a package file
-/// does not, as the stub keeps the consent only for a start of the installed app.
-fn allowed_outside(app_id: &str) -> bool {
-    panpak_core::validate_app_id(app_id).is_ok()
-        && store_dir().is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(app_id)))
+/// does not, as the stub keeps the consent only for a start of the installed app. Gives its date; empty when that cannot be read, because the file alone is the consent.
+fn allowed_outside(app_id: &str) -> Option<String> {
+    panpak_core::validate_app_id(app_id).ok()?;
+    let appdir = store_dir().ok()?.join("apps").join(app_id);
+    panpak_core::outside::is_allowed(&appdir).then(|| {
+        panpak_core::outside::allowed_at(&appdir)
+            .map_or(String::new(), panpak_core::outside::local_date)
+    })
 }
 
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
@@ -8493,9 +8503,13 @@ fn print_permissions(
         perm_style(),
         man,
         panpak_core::permissions::Enforced::detect(),
-        panpak_core::permissions::documents_available(),
-        under_t,
-        allowed_outside(&man.app.id),
+        panpak_core::permissions::Shown {
+            documents: panpak_core::permissions::documents_available(),
+            starts: panpak_core::outside::starts_without_view(man, under_t),
+            allowed: allowed_outside(&man.app.id).as_deref(),
+            x11_sockets_open: x11_opens_sockets(x11),
+            explain: false,
+        },
     ) {
         println!("{l}");
     }
@@ -9098,6 +9112,28 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let mut items = perms::items_with(lang, &man, perms::documents_available());
     perms::set_audio_detail(lang, &mut items, enf, &man);
     let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
+    let starts = panpak_core::outside::starts_without_view(&man, under_t);
+    // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
+    let allowed = allowed_outside(&man.app.id).filter(|_| !is_file);
+    let raw = opened.raw_index.clone();
+    let x11 = {
+        let entries = panpak_core::parse_index(&opened.raw_index)
+            .map(|(_, e)| e)
+            .ok();
+        if opened.is_record {
+            let tree = store_dir()?
+                .join("trees")
+                .join(panpak_core::hex(&opened.footer.root));
+            x11_sign(&man, entries.as_deref(), &mut read_from_store_tree(tree))
+        } else {
+            x11_sign(
+                &man,
+                entries.as_deref(),
+                &mut read_from_package(&mut opened.file, &raw),
+            )
+        }
+    };
+    perms::set_x11_detail(lang, &mut items, x11_opens_sockets(x11));
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden =
         !is_file && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
@@ -9144,15 +9180,8 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             identity_problem: Option<&'static str>,
             families: families::Document<'a>,
         }
-        let starts = panpak_core::outside::starts_without_view(&man, under_t);
-        let isolation = frontend::keyed(
-            perms::isolation_word(&items, enf, starts),
-            json::own_text(&perms::summary(lang, &items, enf, starts)),
-        );
-        let allowed = !is_file
-            && store_dir()
-                .is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(&man.app.id)));
-        perms::add_no_view_row(lang, &mut items, enf, starts, allowed);
+        let protection = panpak_core::protection::of(lang, &man, enf, starts, allowed.as_deref());
+        perms::add_no_view_row(lang, &mut items, enf, starts, allowed.is_some());
         return json::print(Inspected {
             id: &man.app.id,
             name: json::third_party(&man.app.name),
@@ -9167,7 +9196,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             } else {
                 frontend::one(&man.app.id)?
             },
-            permissions: frontend::permissions(&man, &items, enf, isolation),
+            permissions: frontend::permissions(&man, &items, enf, protection),
             modules_not_available: unavailable
                 .iter()
                 .map(|u| json::third_party(&u.lib))
@@ -9279,42 +9308,18 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         style,
         &man,
         enf,
-        perms::documents_available(),
-        under_t,
-        // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
-        !is_file && allowed_outside(&man.app.id),
+        perms::Shown {
+            documents: perms::documents_available(),
+            starts,
+            allowed: allowed.as_deref(),
+            x11_sockets_open: x11_opens_sockets(x11),
+            explain: true,
+        },
     );
-    let mut shown = items.iter();
     for l in &lines {
         println!("{l}");
-        // The sentence of each permission is followed by what it means.
-        if l.starts_with("  ") && !l.starts_with("  - ") {
-            if let Some(it) = shown.next() {
-                if !it.detail.is_empty() {
-                    println!("        {}", it.detail);
-                }
-            }
-        }
     }
     println!();
-    let raw = opened.raw_index.clone();
-    let x11 = {
-        let entries = panpak_core::parse_index(&opened.raw_index)
-            .map(|(_, e)| e)
-            .ok();
-        if opened.is_record {
-            let tree = store_dir()?
-                .join("trees")
-                .join(panpak_core::hex(&opened.footer.root));
-            x11_sign(&man, entries.as_deref(), &mut read_from_store_tree(tree))
-        } else {
-            x11_sign(
-                &man,
-                entries.as_deref(),
-                &mut read_from_package(&mut opened.file, &raw),
-            )
-        }
-    };
     print_isolation(&man, x11);
     if !not_working.is_empty() {
         println!();
@@ -9341,16 +9346,17 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
 /// New permissions are never accepted by `--yes` (that flag is for the key of a new app).
 /// They need an answer at a terminal, or `--accept-new-permissions`.
 fn accept_new_permissions(
-    added: &[panpak_core::permissions::Item],
+    old: &panpak_core::Manifest,
+    new: &panpak_core::Manifest,
     yes: bool,
     accept: bool,
     what: &str,
 ) -> Result<()> {
-    use panpak_core::i18n::tr;
-    if added.is_empty() {
+    use panpak_core::{i18n::tr, permissions as perms};
+    if perms::added(old, new).is_empty() {
         return Ok(());
     }
-    let (lang, style) = (panpak_core::i18n::current(), perm_style());
+    let lang = panpak_core::i18n::current();
     println!(
         "{}",
         tr(match what {
@@ -9359,11 +9365,12 @@ fn accept_new_permissions(
             _ => "This package asks for more than the version you have:",
         })
     );
-    for a in added {
-        println!(
-            "  {}",
-            panpak_core::permissions::render_item(lang, style, a)
-        );
+    let (line, rows) = perms::render_added(lang, perm_style(), old, new, perms::Enforced::detect());
+    if let Some(l) = line {
+        println!("{l}");
+    }
+    for r in rows {
+        println!("  {r}");
     }
     println!(
         "{}",
@@ -10438,7 +10445,6 @@ fn cmd_install(
             .map(|r| panpak_core::unknown_manifest_keys_in(&r.man_b))
             .unwrap_or_default(),
     });
-    // Read once: the line below and the isolation lines say the same.
     let x11 = {
         let entries = panpak_core::parse_index(&raw_index).map(|(_, e)| e).ok();
         match file.as_mut() {
@@ -10454,12 +10460,6 @@ fn cmd_install(
             ),
         }
     };
-    if let Some(sign) = x11 {
-        println!(
-            "WARNING X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time.{}",
-            if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
-        );
-    }
     // Never install/run a stub different from the signed one.
     panpak_core::check_glibc_family(&man, &idx_entries)?;
     let stub_len = idx_chunks
@@ -10642,9 +10642,8 @@ fn cmd_install(
                     rel.revision
                 ));
             }
-            let added = panpak_core::permissions::added(old, &man);
-            accept_new_permissions(&added, yes, accept_new, "package")?;
-            accepted = !added.is_empty();
+            accept_new_permissions(old, &man, yes, accept_new, "package")?;
+            accepted = !panpak_core::permissions::added(old, &man).is_empty();
         } else if link.symlink_metadata().is_err() {
             // An install that stopped after it pinned the key: a first install, but the floor that was seen holds.
             let rel = man
@@ -10698,12 +10697,7 @@ fn cmd_install(
             )?;
             let mut nothing = man.clone();
             nothing.permissions = None;
-            accept_new_permissions(
-                &panpak_core::permissions::added(&nothing, &man),
-                yes,
-                accept_new,
-                "repair",
-            )?;
+            accept_new_permissions(&nothing, &man, yes, accept_new, "repair")?;
         }
     } else {
         // What the author said of the versions of this app holds after a removal too, and nobody is asked anything for a version that does not enter.
@@ -11577,8 +11571,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     messages as m, outside,
                 };
                 let text = if outside::is_allowed(&appdir) {
-                    let date = outside::allowed_at(&appdir)
-                        .map_or_else(|| "?".to_string(), outside::local_date);
+                    let date =
+                        outside::allowed_at(&appdir).map_or_else(String::new, outside::local_date);
+                    let date = if date.is_empty() { "?".into() } else { date };
                     fill(
                         &tr(m::DOCTOR_NO_VIEW_ALLOWED),
                         &[("name", name), ("date", date), ("id", id.clone())],
@@ -14978,6 +14973,39 @@ mod tests {
         assert_eq!(read("out.so"), None);
         assert_eq!(read("big.so").map(|b| b.len() as u64), Some(MAX_SIZE + 1));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// What the window that converts an AppImage will show comes from here: a conversion with nothing declared is protected, and says what X11 lets it do.
+    #[test]
+    fn a_normal_conversion_is_protected_and_has_the_warning_of_x11() {
+        use panpak_core::permissions as perms;
+        let man: panpak_core::Manifest = toml::from_str(&format!(
+            "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n{CONVERTED_DEFAULT_PERMISSIONS}[update]\nkey = \"ed25519:{}\"\n",
+            "0".repeat(64)
+        ))
+        .unwrap();
+        let enf = perms::Enforced {
+            view: true,
+            abi: Some(landlock::ABI::V9),
+            seccomp: true,
+            sound: panpak_core::soundserver::Sound::Contained,
+        };
+        assert_eq!(
+            panpak_core::protection::of(None, &man, enf, true, None).key,
+            "on"
+        );
+        for sound in [
+            panpak_core::soundserver::Sound::Contained,
+            panpak_core::soundserver::Sound::Session,
+        ] {
+            let enf = perms::Enforced { sound, ..enf };
+            let mut items = perms::items_in(None, &man);
+            perms::set_audio_detail(None, &mut items, enf, &man);
+            let rows = perms::short_rows(None, &items, true, perms::sound_of(&man, enf));
+            let x11 = rows.iter().find(|r| r.id == "x11").unwrap();
+            assert!(x11.level > perms::Level::Normal);
+            assert_eq!(x11.text, "It can see and control other apps of this kind, and read what you copy at any time.");
+        }
     }
 
     #[test]

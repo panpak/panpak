@@ -18,7 +18,6 @@
       "problems": [],
       "protected": null,
       "status": "ok",
-      "unprotected": null,
       "updates": {
         "host": "example.org",
         "ready": null,
@@ -59,10 +58,12 @@
             "key": "attention",
             "text": "Attention"
           },
+          "more": "About the network",
           "subjects": [
             "443"
           ],
-          "text": "Connect to the network on the ports 443"
+          "text": "It can connect to other computers, also on the internet, on the ports 443.",
+          "title": "Network"
         },
         {
           "detail": "",
@@ -72,8 +73,10 @@
             "key": "attention",
             "text": "Attention"
           },
+          "more": "",
           "subjects": [],
-          "text": "Other network traffic, such as UDP, is not limited."
+          "text": "Other network traffic, such as UDP, is not limited.",
+          "title": ""
         }
       ],
       "cannot": [
@@ -83,11 +86,12 @@
         "It cannot record sound.",
         "It cannot read your passwords, keys or the saved logins of other programs."
       ],
-      "isolation": {
-        "key": "full",
-        "text": "Full isolation"
-      },
-      "note": "This holds for this computer, where all of Panpak's protections are active."
+      "note": "This holds for this computer, where all of Panpak's protections are active.",
+      "protection": {
+        "key": "on",
+        "note": "",
+        "text": "On"
+      }
     },
     "programs_not_working": [],
     "sbom_coverage": "best-effort",
