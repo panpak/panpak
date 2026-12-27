@@ -704,8 +704,13 @@ Limits, stated here so that nobody reads more in the rule than it gives:
 - It is a rule of Landlock, which has no right for `mmap(PROT_EXEC)`: an app can still map a file it wrote as executable code (a plug-in loaded with `dlopen`, a JIT cache on disk), and it can run code from memory. The rule stops a program being started from a written file; it does not stop code from being loaded from one. The seccomp filter does not police `mmap` either.
 - The loader of the system is a program of the system: `/lib64/ld-linux-x86-64.so.2 ./program` loads a written program that uses shared libraries, and it runs. A program that runs past the rule in one of these ways has the same limits as the app: the rule is not a boundary.
 - An interpreter is not a program written by the app: `sh script`, `python file.py` and `node app.js` read the written file as data and run. The rule is about the file that `execve` opens.
-- Landlock tells nobody when it refuses an `execve`. When the app ends with an error after it wrote a program file in its private folders, the outer stub writes one line in the log that names the file and the permission (a hint, not a proof; the outer stub exists only when the app runs in the isolated view). `panpak trace` (step 13t) is to name the refusal itself.
+- Landlock tells nobody when it refuses an `execve`. When the app ends with an error after it wrote a program file in its private folders, the outer stub writes one line in the log that names the file and who can allow it: the author (`exec_written`), or for a converted app the person, with the command (a hint, not a proof; the outer stub exists only when the app runs in the isolated view). `panpak trace` (step 13t) is to name the refusal itself.
 - Without the isolated view (no bubblewrap) the rule is the same: it is a Landlock rule. What changes is which folders the app can write: there is no private `/tmp`, so `/tmp` of the machine is writable and is covered by the same rule, and the hint of the outer stub is not given.
+
+**The choice of the person, for a converted package** (`[origin]`). Its author did not write the manifest, so the person MAY allow the same right for that app: `panpak allow-own-programs <id>` asks (no is the default) and `--undo` takes it back. The
+choice is the regular file `apps/<id>/own-programs` in the store, outside what the app can write (except for KL-33 of THREAT-MODEL.md). The runtime reads it only for a start of the installed app, and then reads the manifest as `exec_written = true`; the signed manifest does not change. It
+is off after an install, whatever its options; it holds from the next start; an update keeps it, also another conversion signed with the same key, and `panpak remove` takes it away with the folder. In protected mode (§3.1.10) it has no effect. For a package that is not converted the command refuses:
+only its author can ask.
 
 ### 3.1.9 The `[format]` table [NORMATIVE]
 
@@ -1301,6 +1306,7 @@ Reference-implementation layout (paths under
   staging/<id>/<root>/   # the chunks of an update that is being downloaded, one file per chunk
   apps/<id>/current -> ../../packages/<record>
   apps/<id>/previous -> ...   # a record again, for rollback
+  apps/<id>/own-programs      # the person allowed this converted app to start the programs that it wrote (§3.1.8)
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
   apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11; with another one than the first, the format is 2), and reserved hold, confirmed (§3.2)
@@ -1328,7 +1334,7 @@ from a release tarball, which MUST NOT be older than the installed version witho
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
 at every command that changes the installation below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
 its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that the commands that change the installation
-(`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
+(`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `allow-unsafe-versions`, `allow-own-programs`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
 from the sources, a package of the system) replaces the copy and installs its own runtime at its first such command, with the code and the
 lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. The same build only puts back a sandbox helper that the copy lost (§9.10). A runtime goes in by this way, and at every `install`, only when there is none that answers, or the installed one has a lower ABI, or the same ABI, did not come from a release, and is not of a later build, by the version and the date that each says (`panpak-stub --build-version`). When one of the same ABI stays, the client says why and how to replace it. Every other command (those
 that only read, those of an author such as `pack`, `convert`, `build`, `resign`, `release`, `init`, `key` and `keygen`, and a command that is not known) MUST NOT

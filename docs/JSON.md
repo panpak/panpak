@@ -50,6 +50,8 @@ read that as "too old".
 - `previous`: the version that `rollback` would bring back, by the rules of `rollback`, but not whether the app is open now (then `rollback` is refused, `PANPAK-E2002`); `null` when it would refuse, when it would not bring an earlier
   version, or while the app changes its key.
 - `unprotected`: only for an app that can run without the protection of Panpak on this computer.
+- `own_programs`: whether the app may start the programs that it wrote (PANPAK-FORMAT.md §3.1.8): `"off"` or `"on"` for a converted app (the choice of the person, `panpak allow-own-programs`), `"package"` when
+  the package asks for it, `null` for an app that is not converted and does not ask. A choice holds from the next start; in protected mode (`protected` is not `null`), after the update.
 - `waiting`: what needs an answer of the person, with the `actions` that there are.
 
 ### An action

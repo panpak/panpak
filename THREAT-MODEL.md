@@ -60,7 +60,8 @@ The local store (`~/.local/share/panpak`) is considered **trusted**
 - **Confined writes** to the two private roots of the app, the `rw` home paths
   of its manifest and `/tmp` (fork tests and `tests/app_dirs.py`, see §2.2).
 - **A file that the app wrote is not started directly** (W^X on `execve`): the rights on every folder the app can write lack
-  Execute unless the package asks for `exec_written` (PANPAK-FORMAT.md §3.1.8). It stops only the direct start of such a
+  Execute unless the package asks for `exec_written`, or the person allowed it for a converted app (`panpak allow-own-programs`, a file that the app
+  cannot write, except for KL-33; protected mode wins) (PANPAK-FORMAT.md §3.1.8). It stops only the direct start of such a
   file. It does not stop an interpreter (`sh`, `python3`) that reads it, the loader of the system with a
   program that uses shared libraries (`/lib64/ld-linux-x86-64.so.2 ./program`, tried on 2026-12-26), nor code loaded with `mmap(PROT_EXEC)`. What runs that way
   has the same limits as the app. It is not a boundary. Tests: `a_program_the_app_wrote_is_not_executed_unless_exec_written_is_asked_for`, `tests/app_dirs.py`.

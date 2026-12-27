@@ -500,6 +500,17 @@ pub const UNSAFE_ASK: &str = "The author of {name} reported a serious problem in
 pub const UNSAFE_ASK_SOME: &str = "The author of {name} reported a serious problem in some versions. If you remove the warning, Panpak will let you install and open those versions with access to the internet. Remove the warning?";
 pub const UNSAFE_DONE: &str = "The warning about {name} is removed. It comes back if the author reports another problem, or if you install a version that carries it.";
 pub const UNSAFE_NOTHING: &str = "There is no warning to remove for {id}.";
+// `panpak allow-own-programs` (PANPAK-FORMAT.md section 3.1.8): a converted app may start the programs that it wrote.
+pub const OWN_PROGRAMS_ASK: &str = "{name} will be able to start programs that it downloads or makes, such as extensions and what you build in it. They have the same limits as {name}. Allow it?";
+pub const OWN_PROGRAMS_DONE: &str = "{name} can do this from the next time you open it. To undo: panpak allow-own-programs --undo {id}";
+pub const OWN_PROGRAMS_UNDONE: &str = "From the next time you open it, {name} cannot directly start the programs that it downloads or makes.";
+pub const OWN_PROGRAMS_PROTECTED: &str =
+    "{name} is in protected mode: your choice takes effect after you update it.";
+pub const OWN_PROGRAMS_NOT_CONVERTED: &str =
+    "{name} does not come from an AppImage: only its author can ask for this permission.";
+pub const OWN_PROGRAMS_BY_PACKAGE: &str = "{name} can do this already: there is nothing to change.";
+pub const OWN_PROGRAMS_BY_PACKAGE_UNDO: &str =
+    "The package of {name} asks for this permission: this command does not take it away.";
 /// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).
 pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
 // Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
@@ -803,6 +814,13 @@ pub const ALL: &[&str] = &[
     UNSAFE_DONE,
     UNSAFE_NOTHING,
     UNSAFE_REFUSED,
+    OWN_PROGRAMS_ASK,
+    OWN_PROGRAMS_DONE,
+    OWN_PROGRAMS_UNDONE,
+    OWN_PROGRAMS_PROTECTED,
+    OWN_PROGRAMS_NOT_CONVERTED,
+    OWN_PROGRAMS_BY_PACKAGE,
+    OWN_PROGRAMS_BY_PACKAGE_UNDO,
     DATA_ASK,
     DATA_NONE_HERE,
     DATA_CHOICE,

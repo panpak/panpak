@@ -8,6 +8,7 @@ Everything runs in an isolated HOME inside the work directory (see
 tests/isolation.py). The app is a shell script that tries a list of reads and
 writes and reports each result; this script checks the report.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -32,6 +33,8 @@ PROBE = r'''#!/bin/sh
 # Reports "name=ok" or "name=deny" for each attempt, then the environment.
 R="$XDG_DATA_HOME/report.txt"
 if [ "$1" = wxfail ]; then cp /usr/bin/true "$XDG_DATA_HOME/wxhint-tool"; exit 3; fi
+if [ "$1" = own ]; then for d in "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp; do cp /usr/bin/true "$d/wx" && if "$d/wx" 2>/dev/null; then echo ok; else echo deny; fi; done; exit 0; fi
+if [ "$1" = plant ]; then echo 1 > "$2"; exit; fi
 H0="$HOME"
 try() { if ( eval "$2" ) 2>/dev/null; then echo "$1=ok"; else echo "$1=deny"; fi; }
 {
@@ -202,6 +205,90 @@ def expect(rep, **want):
     assert not bad, f'unexpected results (got, wanted): {bad}\nfull report: {rep}'
 
 
+def own_programs(lab):
+    """`panpak allow-own-programs`: for a converted app the person decides whether it starts the programs that it wrote (PANPAK-FORMAT.md §3.1.8)."""
+    appdir = lab.home / f'.local/share/panpak/apps/{ID}'
+    choice = appdir / 'own-programs'
+
+    def install(pkg):
+        lab.cli('install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub, pkg)
+
+    def state():
+        return json.loads(lab.cli('inspect', '--json', ID).stdout)['data']['app']['own_programs']
+
+    def runs(want, start=lab.home / '.local/bin' / ID):
+        p = subprocess.run([str(start), 'own'], env=lab.env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        assert p.returncode == 0 and p.stdout.split() == [want] * 3, (want, p.stdout, p.stderr)
+        # The list of the permissions says the same.
+        if start.parent.name == 'bin':
+            shown = 'Run programs that it downloads' in lab.cli('inspect', ID).stdout
+            assert shown == (state() in ('on', 'package')), (want, shown)
+
+    # An app that is not converted: only its author asks for the permission.
+    p = lab.cli('allow-own-programs', '--yes', ID, check=False)
+    assert p.returncode != 0 and 'only its author can ask' in p.stderr and not choice.exists() and state() is None, p.stderr
+    # A file that is there all the same counts for nothing, and --undo takes it away.
+    choice.write_text('1\n')
+    runs('deny')
+    lab.cli('allow-own-programs', '--undo', ID, check=False)
+    assert not choice.exists()
+    lab.cli('remove', '--yes', '--purge-data', ID)
+
+    # Off after an install, also with `--yes`; the log names the command.
+    install(lab.convert())
+    assert state() == 'off' and not choice.exists()
+    runs('deny')
+    rc, _, err = lab.run('wxfail')
+    assert rc == 3 and f'panpak allow-own-programs {ID}' in err, (rc, err)
+    # The app cannot write the choice for itself.
+    rc, _, _ = lab.run('plant', str(choice))
+    assert rc != 0 and not choice.exists(), rc
+    # Nobody to ask: nothing changes.
+    p = lab.cli('allow-own-programs', ID, check=False)
+    assert 'PANPAK-E5004' in p.stderr and not choice.exists(), p.stderr
+    p = lab.cli('allow-own-programs', '--yes', ID)
+    assert 'the same limits as Dirs' in p.stdout and 'from the next time you open it' in p.stdout, p.stdout
+    assert state() == 'on'
+    runs('ok')
+    # An update keeps the choice. The package file started by itself does not read it.
+    pkg = lab.convert()
+    install(pkg)
+    assert state() == 'on'
+    runs('ok')
+    runs('deny', pkg)
+    # Protected mode wins, and the choice holds again after the update that ends it: the floor is the next revision.
+    trust = appdir / 'trust'
+    before = trust.read_text()
+    assert 'floor=0\n' in before, before
+    trust.write_text(before.replace('floor=0\n', f'floor={lab.n + 1}\n'))
+    p = lab.cli('allow-own-programs', '--yes', ID)
+    assert 'takes effect after you update it' in p.stdout, p.stdout
+    runs('deny')
+    install(lab.convert())
+    runs('ok')
+    p = lab.cli('allow-own-programs', '--undo', ID)
+    assert 'From the next time you open it' in p.stdout and state() == 'off', p.stdout
+    runs('deny')
+    # The package asks for it: there is nothing to choose, and the command does not take it away.
+    lab.cli('allow-own-programs', '--yes', ID)
+    install(lab.convert('[permissions]\nexec_written = true\n'))
+    assert state() == 'package'
+    assert 'nothing to change' in lab.cli('allow-own-programs', '--yes', ID).stdout
+    assert 'does not take it away' in lab.cli('allow-own-programs', '--undo', ID).stdout and not choice.exists()
+    runs('ok')
+    # The choice goes with the app.
+    install(lab.convert())
+    lab.cli('allow-own-programs', '--yes', ID)
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    install(lab.convert())
+    assert state() == 'off'
+    runs('deny')
+    lab.cli('remove', '--yes', '--purge-data', ID)
+    p = lab.install('')
+    assert p.returncode == 0, p.stdout + p.stderr
+    print('allow-own-programs: only a converted app, off at first, kept by an update, after protected mode, gone with the app: ok')
+
+
 def main():
     if not VIEW:
         isolation.skip('the layered home needs bubblewrap with user namespaces (without it HOME is the private home)')
@@ -318,7 +405,7 @@ def main():
     assert p.returncode == 0, p.stdout + p.stderr
     # An app that wrote a program and ended with an error: one line in the log names the file and the permission. With the permission, none.
     rc, _, err = lab.run('wxfail')
-    assert rc == 3 and err.count('wxhint-tool') == 1 and 'exec_written' in err and 'Run programs that it downloads' in err, (rc, err)
+    assert rc == 3 and err.count('wxhint-tool') == 1 and err.rstrip().endswith('Its author can ask for the permission exec_written.') and 'allow-own-programs' not in err, (rc, err)
     p = lab.install('[permissions]\nexec_written = true\n')
     assert p.returncode == 0, p.stdout + p.stderr
     rc, _, err = lab.run('wxfail')
@@ -326,6 +413,8 @@ def main():
     p = lab.install('')
     assert p.returncode == 0, p.stdout + p.stderr
     print('written programs: refused by default, allowed with exec_written, a hint in the log when the app fails after writing one: ok')
+
+    own_programs(lab)
 
     # 2b. gsettings is looked for in system paths only: a program planted in PATH is not run.
     fake = work / 'fakebin'

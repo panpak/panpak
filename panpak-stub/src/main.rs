@@ -3889,6 +3889,10 @@ fn real_main() -> Result<()> {
     }
     // In protected mode: no network, no direct start of written programs, no addresses (see `protected_start`).
     let protected = protected_start(&mut man, &store, trust_state.as_ref())?;
+    // The choice of the person for the installed app; protected mode wins.
+    if protected.is_none() && installed_mode {
+        panpak_core::release::apply_own_programs(&mut man, &app_dir);
+    }
     {
         use panpak_core::{
             i18n::{fill, tr},
@@ -5437,6 +5441,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .and_then(|p| p.exec_written)
         .unwrap_or(false);
     let (app_name, started) = (ctx.man.app.name.clone(), std::time::SystemTime::now());
+    // After a "no" in the manifest in memory (protected mode writes one) the log does not name the command.
+    let converted = ctx.man.origin.is_some();
+    let may_allow =
+        converted && ctx.man.permissions.as_ref().and_then(|p| p.exec_written) != Some(false);
     stage("shared folders");
     let mut plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
@@ -5660,9 +5668,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                 }
                 if !clean && !exec_written {
                     let roots: Vec<&Path> = end_roots.iter().map(PathBuf::as_path).collect();
-                    if let Some(m) =
-                        wxhint::message(&app_name, &wxhint::written_programs(&roots, started))
-                    {
+                    let id = watch.as_ref().filter(|_| may_allow).map(|w| w.1.as_str());
+                    let written = wxhint::written_programs(&roots, started);
+                    if let Some(m) = wxhint::message(&app_name, &written, converted.then_some(id)) {
                         eprintln!("panpak: {m}");
                     }
                 }

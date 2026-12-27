@@ -154,6 +154,9 @@ msgstr ""
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
+msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
+msgstr ""
+
 msgid "Full isolation"
 msgstr ""
 
@@ -632,6 +635,9 @@ msgid "The notes are damaged."
 msgstr ""
 
 msgid "The notes cannot be read ({why})."
+msgstr ""
+
+msgid "The package of {name} asks for this permission: this command does not take it away."
 msgstr ""
 
 msgid "The problem is fixed and the internet works again."
@@ -1252,6 +1258,12 @@ msgstr ""
 msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
 msgstr ""
 
+msgid "{name} can do this already: there is nothing to change."
+msgstr ""
+
+msgid "{name} can do this from the next time you open it. To undo: panpak allow-own-programs --undo {id}"
+msgstr ""
+
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
 msgstr ""
 
@@ -1312,6 +1324,9 @@ msgstr ""
 msgid "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed."
 msgstr ""
 
+msgid "{name} does not come from an AppImage: only its author can ask for this permission."
+msgstr ""
+
 msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
 msgstr ""
 
@@ -1334,6 +1349,9 @@ msgid "{name} is in protected mode: no internet."
 msgstr ""
 
 msgid "{name} is in protected mode: you turned the internet back on."
+msgstr ""
+
+msgid "{name} is in protected mode: your choice takes effect after you update it."
 msgstr ""
 
 msgid "{name} is no longer in the menu"
@@ -1391,6 +1409,9 @@ msgid "{name} was removed."
 msgstr ""
 
 msgid "{name} was removed. Your settings and data are kept."
+msgstr ""
+
+msgid "{name} will be able to start programs that it downloads or makes, such as extensions and what you build in it. They have the same limits as {name}. Allow it?"
 msgstr ""
 
 msgid "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly."

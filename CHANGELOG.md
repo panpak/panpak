@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`panpak allow-own-programs <id>`**: a person can let a converted app start the programs that it downloads or makes (extensions with a program of their own, what is built in an editor), without converting it again. It is off at
+  first, an update keeps it, `--undo` takes it back, and protected mode wins (PANPAK-FORMAT.md §3.1.8). The line of the log about such a program names the command. For a front end: `own_programs` in docs/JSON.md.
 - **The file dialog keeps the folder and the formats that an app asks for.** One limit of 64 held for every list in the call, and a path is a list of
   bytes: a folder to start in, a file or a name of more than 63 bytes was left out in silence, and so were all the filters of an app with more than 64 types in one
   (Krita has 95, Okular 74). Now a path may have 4096 bytes, a name 255, a list 1024 entries and the call 32 KiB, and the log says what was left out

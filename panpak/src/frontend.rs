@@ -113,6 +113,8 @@ pub struct App {
     pub previous: Option<Previous>,
     /// For an app that can run without the protection of Panpak on this computer: whether the person allowed it.
     pub unprotected: Option<Unprotected>,
+    /// Whether the app may start the programs that it wrote: `off` or `on` (the choice of the person, for a converted app), `package` (it asks for it).
+    pub own_programs: Option<&'static str>,
     pub waiting: Vec<Waiting>,
     /// What it takes on the disk: only for one app, because counting reads every folder.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -370,6 +372,16 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
             tr(m::FRONT_UNPROTECTED_NEVER).into_owned()
         },
     });
+    let own_programs = man.as_ref().and_then(|x| {
+        let asked = (x.permissions.as_ref()).is_some_and(|p| p.exec_written == Some(true));
+        let on = panpak_core::release::is_chosen(&appdir, panpak_core::release::OWN_PROGRAMS);
+        match (asked, converted, on) {
+            (true, _, _) => Some("package"),
+            (_, true, true) => Some("on"),
+            (_, true, false) => Some("off"),
+            _ => None,
+        }
+    });
     let waiting = waiting(
         &f.id,
         &name,
@@ -393,6 +405,7 @@ fn app(f: &remove::Facts, enf: perms::Enforced, checks_on: bool) -> App {
         updates: up,
         previous: back,
         unprotected,
+        own_programs,
         bytes: f.sized.then_some(Bytes {
             package: f.package_bytes,
             tree: f.tree_bytes,

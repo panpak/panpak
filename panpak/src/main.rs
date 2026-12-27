@@ -55,7 +55,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...> [--allow-downgrade]
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data <app-id>   (every set of data of this id, and whose they are)\n  panpak data path [--space <name>] <app-id>\n  panpak data clear [--yes] [--unknown-owner] [--space <name>] <app-id>\n  panpak data unlock [--space <name>] <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak allow-own-programs [--undo] [--yes] <app-id>   (an app converted from an AppImage may start the programs that it downloads or makes)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -8996,7 +8996,11 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         "{arg}: not a package file and not an installed app (see `panpak list`)"
     );
     let mut opened = panpak_core::record::open_verified(&path)?;
-    let man = opened.manifest.clone();
+    let mut man = opened.manifest.clone();
+    if !is_file {
+        // What the person allowed is shown as what the package asks for.
+        panpak_core::release::apply_own_programs(&mut man, &store_dir()?.join("apps").join(arg));
+    }
     let report = modules_report_of(&mut opened);
     let unavailable = modules_not_available(report.as_ref());
     let not_working = report
@@ -9684,6 +9688,63 @@ fn cmd_allow_unsafe(app_id: &str, yes: bool) -> Result<()> {
     }
     owners::waive_kept(&store, app_id)?;
     println!("{}", fill(&tr(m::UNSAFE_DONE), &[("name", name)]));
+    Ok(())
+}
+
+/// `panpak allow-own-programs [--undo] [--yes] <app-id>`: a converted app may start the programs that it wrote (PANPAK-FORMAT.md §3.1.8), or no longer.
+fn cmd_allow_own_programs(app_id: &str, undo: bool, yes: bool) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+        release::{choose, OWN_PROGRAMS},
+    };
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
+    let _app_lock = panpak_core::applock::lock(&store, app_id)?;
+    let appdir = store.join("apps").join(app_id);
+    let Some(man) = installed_manifest(&appdir) else {
+        bail_code!(ErrorCode::E2004, "{app_id} is not installed")
+    };
+    let vals = [
+        ("name", remove::clean(&man.app.name)),
+        ("id", app_id.to_string()),
+    ];
+    let say = |text| fill(&tr(text), &vals);
+    if undo {
+        choose(&appdir, OWN_PROGRAMS, false)?;
+    }
+    ensure!(
+        man.origin.is_some(),
+        "{}",
+        say(m::OWN_PROGRAMS_NOT_CONVERTED)
+    );
+    let by_package = (man.permissions.as_ref()).is_some_and(|p| p.exec_written == Some(true));
+    if undo || by_package {
+        let text = match (undo, by_package) {
+            (true, true) => m::OWN_PROGRAMS_BY_PACKAGE_UNDO,
+            (true, false) => m::OWN_PROGRAMS_UNDONE,
+            _ => m::OWN_PROGRAMS_BY_PACKAGE,
+        };
+        println!("{}", say(text));
+        return Ok(());
+    }
+    let in_protected_mode = protected::status_of(app_id)?.is_some();
+    let question = say(m::OWN_PROGRAMS_ASK);
+    if yes {
+        // What it means is said to a script too.
+        println!("{question}");
+    }
+    confirm(&question, yes, ErrorCode::E1003, "the permission")?;
+    choose(&appdir, OWN_PROGRAMS, true)?;
+    println!(
+        "{}",
+        say(if in_protected_mode {
+            m::OWN_PROGRAMS_PROTECTED
+        } else {
+            m::OWN_PROGRAMS_DONE
+        })
+    );
     Ok(())
 }
 
@@ -12647,6 +12708,7 @@ fn may_update_store(args: &[String]) -> bool {
             | "keep-previous"
             | "allow-internet"
             | "allow-unsafe-versions"
+            | "allow-own-programs"
             | "protected-action"
             | "background",
         ) => true,
@@ -13360,6 +13422,18 @@ fn real_main() -> Result<()> {
                 }
             }
             cmd_allow_unsafe(id.ok_or_else(|| coded(ErrorCode::E5002, "allow-unsafe-versions <app-id>"))?, yes)
+        }
+        Some("allow-own-programs") => {
+            let (mut undo, mut yes, mut id) = (false, false, None);
+            for a in &args[2..] {
+                match a.as_str() {
+                    "--undo" => undo = true,
+                    "--yes" => yes = true,
+                    x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
+                    x => id = Some(x),
+                }
+            }
+            cmd_allow_own_programs(id.ok_or_else(|| coded(ErrorCode::E5002, "allow-own-programs <app-id>"))?, undo, yes)
         }
         // Started by the stub, detached, for an app that does not name its space yet or whose change of the key was stopped half way (never by a person).
         Some("sync-owner") => {

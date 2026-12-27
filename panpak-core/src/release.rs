@@ -423,13 +423,33 @@ pub fn below(installed_revision: u64, floor: u64) -> Option<u64> {
 
 /// Whether the person turned the internet back on for this app (a regular file of the app folder; a link or a folder of that name counts for nothing).
 pub fn internet_is_back_on(appdir: &std::path::Path) -> bool {
-    std::fs::symlink_metadata(appdir.join(INTERNET_BACK_ON)).is_ok_and(|m| m.file_type().is_file())
+    is_chosen(appdir, INTERNET_BACK_ON)
+}
+
+/// The file of `<app folder>` that says the person allowed a converted app to start the programs that it wrote (PANPAK-FORMAT.md §3.1.8). An update keeps it.
+pub const OWN_PROGRAMS: &str = "own-programs";
+
+/// Whether a choice of the person is there: a regular file `name` of the app folder, which the app cannot write.
+pub fn is_chosen(appdir: &std::path::Path, name: &str) -> bool {
+    std::fs::symlink_metadata(appdir.join(name)).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// At a start of the installed app that is not in protected mode: the choice about its own programs, in the manifest in memory. Only for a converted package.
+pub fn apply_own_programs(man: &mut crate::Manifest, appdir: &std::path::Path) {
+    if man.origin.is_some() && is_chosen(appdir, OWN_PROGRAMS) {
+        man.permissions.get_or_insert_default().exec_written = Some(true);
+    }
 }
 
 /// Turn the internet back on (`true`) or off again (`false`) for an app in protected mode. It is the person's act and is kept in the state of the client,
 /// not in the manifest; it ends with the mode (`end_protection`).
 pub fn set_internet_back_on(appdir: &std::path::Path, on: bool) -> Result<()> {
-    let path = appdir.join(INTERNET_BACK_ON);
+    choose(appdir, INTERNET_BACK_ON, on)
+}
+
+/// Write a choice of the person (`is_chosen`), or take it back.
+pub fn choose(appdir: &std::path::Path, name: &str, on: bool) -> Result<()> {
+    let path = appdir.join(name);
     if on {
         crate::durable::write_file(&path, b"1\n", 0o644)?;
     } else if let Err(e) = std::fs::remove_file(&path) {

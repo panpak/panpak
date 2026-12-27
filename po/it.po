@@ -1262,6 +1262,27 @@ msgstr "L'avviso su {name} è stato tolto. Torna se l'autore segnala un altro pr
 msgid "There is no warning to remove for {id}."
 msgstr "Non c'è nessun avviso da togliere per {id}."
 
+msgid "{name} will be able to start programs that it downloads or makes, such as extensions and what you build in it. They have the same limits as {name}. Allow it?"
+msgstr "{name} potrà avviare i programmi che scarica o crea, per esempio le estensioni e ciò che compili al suo interno. Hanno gli stessi limiti di {name}. Lo consenti?"
+
+msgid "{name} can do this from the next time you open it. To undo: panpak allow-own-programs --undo {id}"
+msgstr "{name} potrà farlo dalla prossima volta che la apri. Per tornare indietro: panpak allow-own-programs --undo {id}"
+
+msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
+msgstr "Dalla prossima volta che la apri, {name} non può avviare direttamente i programmi che scarica o crea."
+
+msgid "{name} is in protected mode: your choice takes effect after you update it."
+msgstr "{name} è in modalità protetta: la tua scelta varrà dopo l'aggiornamento."
+
+msgid "{name} does not come from an AppImage: only its author can ask for this permission."
+msgstr "{name} non viene da un AppImage: solo il suo autore può chiedere questo permesso."
+
+msgid "{name} can do this already: there is nothing to change."
+msgstr "{name} può già farlo: non serve cambiare niente."
+
+msgid "The package of {name} asks for this permission: this command does not take it away."
+msgstr "Il permesso viene dal pacchetto di {name}: questo comando non lo toglie."
+
 msgid "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}"
 msgstr "L'autore di {name} ha segnalato un problema grave in questa versione, quindi non viene installata. Per installarla lo stesso: panpak allow-unsafe-versions {id}"
 

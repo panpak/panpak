@@ -47,12 +47,16 @@ pub fn written_programs(roots: &[&Path], since: SystemTime) -> Vec<PathBuf> {
     found
 }
 
-/// The line for the log, in plain words; None when there is nothing to say.
-pub fn message(app: &str, programs: &[PathBuf]) -> Option<String> {
-    let first = programs.first()?;
+/// The line for the log, in plain words; None when there is nothing to say. `person`: for a converted app, whose author cannot ask, the id with which the person can allow it here, if any.
+pub fn message(app: &str, programs: &[PathBuf], person: Option<Option<&str>>) -> Option<String> {
+    let how = match person {
+        Some(Some(id)) => format!(" To allow it for this app: panpak allow-own-programs {id}"),
+        Some(None) => String::new(),
+        None => " Its author can ask for the permission exec_written.".to_string(),
+    };
     Some(format!(
-        "{app} ended with an error after it wrote the program {}. An app cannot start such a file directly: if it needs to run what it downloads, its package has to ask for the permission exec_written (\"Run programs that it downloads\").",
-        first.display()
+        "{app} ended with an error after it wrote the program {}. An app cannot start such a file directly.{how}",
+        programs.first()?.display()
     ))
 }
 
@@ -93,16 +97,26 @@ mod tests {
             .unwrap();
         let found = written_programs(&[&d], before);
         assert_eq!(found, vec![d.join("new/tool")]);
-        let m = message("Joplin", &found).unwrap();
+        let m = message("Joplin", &found, None).unwrap();
         assert!(
-            m.contains("Joplin") && m.contains("new/tool") && m.contains("exec_written"),
+            m.contains("Joplin")
+                && m.contains("new/tool")
+                && m.ends_with(" Its author can ask for the permission exec_written."),
             "{m}"
         );
         assert!(
             !m.contains("EACCES") && !m.contains("Landlock"),
             "plain words: {m}"
         );
-        assert!(message("Joplin", &[]).is_none());
+        assert!(message("Joplin", &[], None).is_none());
+        // A converted app has no author who can ask; where the choice of the person does not count, no command is named.
+        let m = message("Joplin", &found, Some(None)).unwrap();
+        assert!(m.ends_with("start such a file directly."), "{m}");
+        let m = message("Joplin", &found, Some(Some("org.x.y"))).unwrap();
+        assert!(
+            m.contains("new/tool") && m.ends_with(": panpak allow-own-programs org.x.y"),
+            "{m}"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
