@@ -250,6 +250,16 @@ fn waiting(
     out
 }
 
+/// The name of an app for the person. One of which nothing is left to see is no name: then it is the id.
+fn shown_name(name: Option<&str>, id: &str) -> String {
+    let name = third_party(name.unwrap_or_default());
+    if name.trim().is_empty() {
+        id.to_string()
+    } else {
+        name
+    }
+}
+
 /// The document of an installed app; `None` when no version of it is installed (only its data are there, or its folder is damaged).
 fn app(f: &remove::Facts, checks_on: bool) -> App {
     let store = store_dir().unwrap_or_default();
@@ -260,10 +270,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         .and_then(|c| panpak_core::record::open_verified(c).ok());
     let man = opened.as_ref().map(|o| &o.manifest);
     let bg = panpak_core::bgstate::read(&appdir);
-    // A name of which nothing is left to see is no name.
-    let name = Some(third_party(f.name.as_deref().unwrap_or_default()))
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| f.id.clone());
+    let name = shown_name(f.name.as_deref(), &f.id);
     // A version that `convert` made from the time says nothing to the person, and is never shown.
     let unknown = man.is_some_and(panpak_core::version_is_made);
     let version = if unknown {
@@ -589,6 +596,20 @@ pub fn start(id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_always_has_a_name() {
+        let shown = |n| shown_name(n, "org.x.app");
+        assert_eq!(shown(Some("Krita\u{202e}")), "Krita");
+        for none in [
+            None,
+            Some(""),
+            Some("\u{200b}\u{2060}"),
+            Some(" \u{200b}\t"),
+        ] {
+            assert_eq!(shown(none), "org.x.app");
+        }
+    }
 
     #[test]
     fn base64_of_the_standard() {

@@ -535,6 +535,10 @@ fn the_icon_is_the_one_of_the_menu() {
         fs::write(&link, &bad).unwrap();
         assert_eq!(icon(), initial);
     }
+    // What the app takes on the disk is not counted: it could be more than a front end waits for.
+    assert!(l.doc("C", &["inspect", "--json", ID])["data"]["app"]
+        .get("bytes")
+        .is_none());
     // An app that is not whole stays in the list, so it has a picture: the initial of its id, the C of "contract" as the one of its name.
     fs::remove_file(menu.with_file_name("current")).unwrap();
     assert_eq!(

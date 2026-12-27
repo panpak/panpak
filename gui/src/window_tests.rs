@@ -89,6 +89,25 @@ impl Ui {
     }
 }
 
+#[test]
+fn a_picture_is_of_a_known_type_and_has_its_bytes() {
+    let of = |kind: &str, bytes: &[u8]| {
+        picture(&Icon {
+            kind: kind.into(),
+            data: glib::base64_encode(bytes).into(),
+        })
+        .is_some()
+    };
+    let png = include_bytes!("../../panpak-icon/tests/data/ok-48-rgba.png");
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>";
+    assert!(of("image/png", png) && of("image/svg+xml", svg));
+    assert!(!of("image/webp", png) && !of("image/png", svg) && !of("image/svg+xml", png));
+    assert!(!of("image/png", &png[..40]) && !of("image/png", b""));
+    let mut large = png.to_vec();
+    large.resize(ICON_MOST + 1, 0);
+    assert!(!of("image/png", &large));
+}
+
 /// One test: GTK stays in the thread that started it.
 #[test]
 #[ignore = "needs a display: tests/window.sh"]
@@ -151,7 +170,7 @@ fn every_page() {
     ui.load();
     ui.wait_for("Install the updates of your system.");
 
-    // No answer: the details only after some tries, and tr("Try again") is what Enter presses.
+    // No answer: the details only after some tries, and "Try again" is what Enter presses.
     ui.panpak.program = fake.program("echo stuck >&2; exec sleep 60");
     ui.tries.set(TRIES - 2);
     ui.load();
@@ -196,6 +215,7 @@ fn every_page() {
         row[k] = json!(format!("{k} {evil}"));
     }
     row["icon"] = json!("no-such-icon-symbolic");
+    row["level"]["key"] = json!("normal");
     rows.push(row);
     let doc = page.clone();
     let one = list["data"]["apps"][0].clone();
@@ -297,9 +317,16 @@ fn every_page() {
     assert_eq!(ui.nav.visible_page().unwrap().title(), "Panpak");
 
     // An app whose page does not come: the person reads why, and is not left with the list as it was.
-    ui.panpak.program = fake.program("exec sleep 5");
-    open(&ui);
-    ui.wait_for(tr("Panpak is not responding"));
+    // The details come at the third time, also when the list is good each time.
+    let docs = |c: &str| format!("[ $1 = inspect ] && {c}\ncat '{}'/$1", fake.dir.display());
+    ui.panpak.program = fake.program(&docs("exec sleep 5"));
+    for n in 1..=TRIES {
+        open(&ui);
+        ui.wait_for(tr("Panpak is not responding"));
+        assert_eq!(ui.button(tr("Copy the details")).is_some(), n == TRIES);
+        ui.button(tr("Try again")).unwrap().emit_clicked();
+        ui.wait_for("<b>Two</b>");
+    }
     ui.window.close();
     let _ = fs::remove_dir_all(&fake.dir);
 }

@@ -176,17 +176,26 @@ fn read<T: for<'a> Deserialize<'a>>(out: &[u8], how: &str) -> Result<T, Trouble>
     }
 }
 
-/// What `panpak` wrote for people, fit to be pasted in a report: no control character, none that hides text or changes its direction, and the home as `~`.
-fn shown(text: &str) -> String {
+/// What `panpak` wrote for people, fit to be pasted in a report: no character that is not seen or that changes how the others are, and the home as `~`: the
+/// rules of `own_text` in panpak/src/json.rs.
+fn shown(text: &str, home: &str) -> String {
     let hidden = |c: char| {
         (c.is_control() && c != '\n')
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
     };
     let clean: String = text.chars().filter(|c| !hidden(*c)).collect();
-    match std::env::var("HOME") {
-        Ok(h) if h.len() > 1 => clean.replace(&h, "~"),
-        _ => clean,
+    if home.len() < 2 {
+        return clean;
     }
+    let mut parts = clean.split(home);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        // Only as a whole name: `/home/ann` is not the start of `/home/anna`.
+        let longer = p.starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
+        out.push_str(if longer { home } else { "~" });
+        out.push_str(p);
+    }
+    out
 }
 
 /// What was read of a stream so far. The channel closes at its end.
@@ -292,7 +301,8 @@ impl Panpak {
             None => format!("no answer in {} s", self.patience.as_secs_f32()),
         };
         err.ends_in(Duration::from_millis(200));
-        let said = shown(&String::from_utf8_lossy(&err.take()));
+        let home = std::env::var("HOME").unwrap_or_default();
+        let said = shown(&String::from_utf8_lossy(&err.take()), &home);
         let from = said.char_indices().rev().nth(DETAILS).map_or(0, |c| c.0);
         Err(Trouble::Silent {
             details: format!("panpak {}: {how}\n{}", args.join(" "), &said[from..])
@@ -405,6 +415,17 @@ mod tests {
         for none in [&b"panpak 0.0"[..], b"", b"{\"panpak_json\": 1, "] {
             assert!(matches!(list(none), Trouble::Silent { .. }));
         }
+    }
+
+    #[test]
+    fn what_is_copied_can_be_shown() {
+        assert_eq!(
+            shown(
+                "a\u{1b}[1m\u{202e}b\u{61c}\n/home/ann/x /home/anna /home/ann",
+                "/home/ann"
+            ),
+            "a[1mb\n~/x /home/anna ~"
+        );
     }
 
     fn script(name: &str, text: &str) -> Panpak {

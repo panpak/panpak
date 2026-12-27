@@ -118,6 +118,7 @@ struct Ui {
     toasts: adw::ToastOverlay,
     /// What the first page shows: the list, or a trouble.
     first: gtk::Box,
+    /// The troubles since a page of an app last opened.
     tries: Rc<Cell<u32>>,
     /// The number of the last page of an app that was asked for: an answer to an earlier click opens nothing.
     asked: Rc<Cell<u32>>,
@@ -188,7 +189,6 @@ impl Ui {
             move || panpak.list(),
             move |r| match r {
                 Ok(list) => {
-                    ui.tries.set(0);
                     ui.clear();
                     ui.show_list(&list);
                 }
@@ -363,6 +363,10 @@ impl Ui {
     }
 
     fn open_app(&self, id: &str) {
+        // A click on the list while a page comes in front of it.
+        if self.nav.navigation_stack().n_items() > 1 {
+            return;
+        }
         let (ui, panpak, id) = (self.clone(), self.panpak.clone(), id.to_string());
         let this = self.asked.get().wrapping_add(1);
         self.asked.set(this);
@@ -378,7 +382,10 @@ impl Ui {
                     Ok(Inspected {
                         app: Some(app),
                         permissions,
-                    }) => ui.show_app(&app, &permissions),
+                    }) => {
+                        ui.tries.set(0);
+                        ui.show_app(&app, &permissions);
+                    }
                     // The app went away while the list was open, for example: it is said, and the list is read again.
                     Err(Trouble::Said { text, .. }) => {
                         let toast = adw::Toast::builder().title(text).use_markup(false).build();
