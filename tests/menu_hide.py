@@ -13,7 +13,7 @@ Everything happens in a scratch HOME.
   4. an entry that Panpak did not write is not replaced by `doctor --fix`;
   5. the start tells the person once: the mark `identity-told` is made at the first start that finds the problem, stays while it lasts, and goes when the entry
      is right again;
-  6. the question (a fake `zenity`, which the debug build with the feature test-fake-programs runs, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
+  6. the question (a fake `zenity`, which the debug build with the feature test-fake-programs runs, with three extra buttons and no OK; "Not now" is the first and writes nothing): "Yes" hides the app from the menu, the second puts the
      entry back; a closed window, a tool that fails, no display and a display whose socket is gone write nothing; `inspect` and `doctor` still say what is wrong; nothing
      is asked when the entry is right, when there is no graphical session and no session bus, or when only the launcher is missing.
 """
@@ -36,12 +36,13 @@ ID = 'org.example.menuhide'
 
 FAKE_ZENITY = r'''#!/bin/sh
 printf "%s\n" "$*" >> "$PANPAK_FAKE_LOG"
-first=""; second=""; n=0
+leave=""; first=""; second=""; n=0
 while [ $# -gt 0 ]; do
-  case "$1" in --extra-button=*) n=$((n+1)); if [ $n = 1 ]; then first="${1#--extra-button=}"; else second="${1#--extra-button=}"; fi;; esac
+  case "$1" in --extra-button=*) n=$((n+1)); if [ $n = 1 ]; then leave="${1#--extra-button=}"; elif [ $n = 2 ]; then first="${1#--extra-button=}"; else second="${1#--extra-button=}"; fi;; esac
   shift
 done
 case "$PANPAK_FAKE_PRESS" in
+  leave) printf "%s\n" "$leave"; exit 1;;
   first) printf "%s\n" "$first"; exit 1;;
   second) printf "%s\n" "$second"; exit 1;;
   fail) exit 255;;
@@ -190,8 +191,8 @@ def main():
         need(not legacy.exists(), 'the entry under the old name is replaced')
         launcher.write_text(mine)
 
-        # 6. the question, with a fake window tool (a build for the tests looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
-        # `--extra-button` labels, no OK and no Cancel; it prints the label of the button that PANPAK_FAKE_PRESS names ("first", "second") and nothing for a closed window.
+        # 6. the question, with a fake window tool (a build for the tests looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: three
+        # `--extra-button` labels, "Not now" first (Enter presses it), and no OK; it prints the label of the button that PANPAK_FAKE_PRESS names ("first", "second") and nothing for a closed window.
         tools = tmp / 'tools'
         fake_programs.folder(tools)
         zen = tools / 'zenity'
@@ -208,7 +209,7 @@ def main():
         entry.unlink()
         asked('first')       # "Yes, keep it hidden"
         text = log.read_text()
-        need('Menu Hide' in text and text.count('--extra-button') == 2 and 'Yes, keep it hidden' in text and 'No, put it back in the menu' in text and '--switch' in text, f'the question has the name and the two buttons and no OK and Cancel: {text}')
+        need('Menu Hide' in text and text.count('--extra-button') == 3 and text.index('--extra-button=Not now') < text.index('--extra-button=Yes, keep it hidden') and 'Yes, keep it hidden' in text and 'No, put it back in the menu' in text and '--switch' in text, f'the question has the name and the two buttons and no OK and Cancel: {text}')
         need('NoDisplay=true' in entry_text() and hidden_state.is_file(), 'the first button writes the entry out of the menu')
         run('show', ID)
         entry.unlink()
@@ -216,7 +217,7 @@ def main():
         need(entry.is_file() and 'NoDisplay' not in entry_text() and not hidden_state.exists(), 'the second button writes the plain entry')
         # Nothing is written without a pressed button: a closed window, a tool that fails, no display and no bus, a display whose socket is gone.
         entry.unlink()
-        for how, press in [('closed window', 'none'), ('tool that fails', 'fail')]:
+        for how, press in [('closed window', 'none'), ('"Not now"', 'leave'), ('tool that fails', 'fail')]:
             asked(press)
             need(not entry.exists() and not hidden_state.exists(), f'{how}: nothing is written')
         log.unlink()

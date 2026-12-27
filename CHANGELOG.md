@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No window of Panpak opens on a yes.** Enter on the question "Remove {app}?", on an update that asks for new permissions, or on "Turn the internet back on" was a yes, because `zenity` and `kdialog` open on their first
+  button. Now Enter is "Cancel" or "Not now" everywhere. The questions about the system permission and about an app that is no longer in the menu have a new first button, "Cancel" and "Not now" (docs/DIALOGS.md).
 - **`panpak allow-own-programs <id>`**: a person can let a converted app start the programs that it downloads or makes (extensions with a program of their own, what is built in an editor), without converting it again. It is off at
   first, an update keeps it, `--undo` takes it back, and protected mode wins (PANPAK-FORMAT.md §3.1.8). The line of the log about such a program names the command. For a front end: `own_programs` in docs/JSON.md.
 - **The file dialog keeps the folder and the formats that an app asks for.** One limit of 64 held for every list in the call, and a path is a list of

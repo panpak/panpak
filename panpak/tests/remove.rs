@@ -1098,7 +1098,9 @@ fn ask_with_the_answer_no_removes_nothing() {
     // The dialog tells in plain words what is removed and what stays; no command, no path, and no stray "?" (a new line is a new line).
     let q = fs::read_to_string(tools.join("zenity.args")).unwrap();
     assert!(
-        q.contains("--question") && q.contains(&format!("Remove App {A}?")),
+        q.contains("--question")
+            && q.contains("--default-cancel")
+            && q.contains(&format!("Remove App {A}?")),
         "{q}"
     );
     assert!(
@@ -1148,17 +1150,30 @@ fn ask_with_the_answer_yes_removes_the_app_keeps_the_data_and_notifies() {
         )),
         "{n}"
     );
-    // KDE gets kdialog first.
-    let e = env("ask-kde");
-    e.install(A, "1", "a");
-    let tools = fake_tools(&e.home, &[("zenity", 0), ("kdialog", 1)]);
-    let o = cmd(&e.home, &["remove", "--ask", A])
-        .env("PANPAK_TEST_TOOLS_DIR", &tools)
-        .env("XDG_CURRENT_DESKTOP", "KDE")
-        .output()
-        .unwrap();
-    assert!(o.status.success() && e.launcher(A).exists(), "{}", text(&o));
-    assert!(tools.join("kdialog.args").exists() && !tools.join("zenity.args").exists());
+    // KDE gets kdialog first. It opens on its first button, which is "Cancel" (0, what Enter gives); 2 is a closed window; the second one, "Remove", is 1.
+    for (status, stays) in [(0, true), (2, true), (1, false)] {
+        let e = env(&format!("ask-kde-{status}"));
+        e.install(A, "1", "a");
+        let tools = fake_tools(&e.home, &[("zenity", 0), ("kdialog", status)]);
+        let o = cmd(&e.home, &["remove", "--ask", A])
+            .env("PANPAK_TEST_TOOLS_DIR", &tools)
+            .env("XDG_CURRENT_DESKTOP", "KDE")
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success() && e.launcher(A).exists() == stays,
+            "{status}: {}",
+            text(&o)
+        );
+        assert!(!tools.join("zenity.args").exists());
+        let q = fs::read_to_string(tools.join("kdialog.args")).unwrap();
+        let after = |k: &str| q.split_once(k).map(|(_, r)| r.trim_start().to_string());
+        assert!(
+            after("--yes-label").unwrap().starts_with("Cancel")
+                && after("--no-label").unwrap().starts_with("Remove"),
+            "{q}"
+        );
+    }
 }
 
 /// The words come from `po/it.po`, so this file has none of its own.

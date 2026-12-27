@@ -7649,9 +7649,10 @@ fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
         with(m::OWN_SANDBOX_PERMISSION_TEXT),
         with(m::OWN_SANDBOX_PERMISSION_BELOW)
     );
-    let choice = crate::dialog::ask_choice(
+    let choice = crate::dialog::ask_which(
         &with(m::OWN_SANDBOX_PERMISSION_TITLE),
         &text,
+        &tr(m::REMOVE_CANCEL_LABEL),
         &tr(m::OWN_SANDBOX_ALLOW),
         &tr(m::OWN_SANDBOX_START_WITHOUT),
     );
@@ -7708,9 +7709,10 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     }
     // Only a button that was pressed is an answer. A closed window, an ignored or expired notification and a tool that fails write nothing: the app starts with the portals
     // closed, the mark keeps the question from coming at every start, and `doctor` and `inspect` still say it.
-    let hide = match crate::dialog::ask_choice(
+    let hide = match crate::dialog::ask_which(
         &fill(&tr(m::IDENTITY_TITLE), &vals),
         &fill(&tr(m::IDENTITY_BODY), &vals),
+        &tr(m::NOT_NOW),
         &tr(m::IDENTITY_HIDE),
         &tr(m::IDENTITY_RESTORE),
     ) {

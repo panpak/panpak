@@ -91,8 +91,12 @@ def main():
         assert said in p.stderr and not log.exists(), 'with no window the terminal says it and the app does not start'
         it = run(copy / 'panpak', 'own-sandbox-allow', ID, want=4, PANPAK_FAKE_PRESS='', LC_ALL='it_IT.UTF-8', **shown).stderr
         assert 'questa copia di Panpak' in it and 'poi riapri Whole Copy' in it, it
-        run(whole / 'panpak', 'own-sandbox-allow', ID, want=4, PANPAK_FAKE_PRESS='', **shown)
-        assert '--extra-button=Allow' in log.read_text() and 'incomplete' not in log.read_text(), log.read_text()
+        # The first button, which Enter presses, is "Cancel" here too; the third is "Start without protection".
+        for press, want in (('', 4), ('1', 4), ('3', 3)):
+            run(whole / 'panpak', 'own-sandbox-allow', ID, want=want, PANPAK_FAKE_PRESS=press, **shown)
+            text = log.read_text()
+            buttons = [a.split('=', 1)[1] for a in text.splitlines() if a.startswith('--extra-button=')]
+            assert buttons == ['Cancel', 'Allow', 'Start without protection'] and 'incomplete' not in text, text
         print('a copy without its sandbox helper says so, does not offer "Allow", and can start the app once without protection PASS')
 
         # 2. The same Panpak again.

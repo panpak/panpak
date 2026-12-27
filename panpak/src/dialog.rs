@@ -485,7 +485,7 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
 }
 
 /// Ask `text` (plain text; line breaks are kept) with a window titled `title`, with the two buttons `ok` and `cancel`. Nothing the caller passes is read as
-/// markup.
+/// markup. The window opens on `cancel`: Enter is never a yes.
 pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
     let order: [&str; 2] = if kde {
@@ -500,6 +500,7 @@ pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     if tool == "zenity" {
         cmd.args([
             "--question",
+            "--default-cancel",
             "--no-markup",
             "--title",
             title,
@@ -513,23 +514,26 @@ pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
             "460",
         ]);
     } else {
+        // `kdialog` always opens on its first button and has no option for it, so the first button is `cancel`. The other one ends it with 1; a closed window ends it
+        // with 2 (`Kdialog::run` and `KMessageBox`, read in the sources).
         cmd.args([
             "--title",
             title,
             "--warningyesno",
             &lines(text, markup_safe).replace('\n', "<br>"),
             "--yes-label",
-            ok,
-            "--no-label",
             cancel,
+            "--no-label",
+            ok,
         ]);
     }
+    let yes = if tool == "zenity" { 0 } else { 1 };
     if cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_ok_and(|s| s.success())
+        .is_ok_and(|s| s.code() == Some(yes))
     {
         Answer::Yes
     } else {
@@ -583,8 +587,16 @@ fn display_reachable() -> bool {
 /// A question whose answers change files (`panpak identity-lost`): the answer is a button that was pressed, and nothing else. `zenity` shows the two buttons as extra
 /// buttons (no OK and no Cancel), and the label of the one that was pressed is its output, so a closed window, a tool that fails and a status of 1 for "no display" all give
 /// no output; without a window tool or a display the question is a notification with two buttons, and an ignored or expired notification is no answer.
+/// Enter presses the first button, so `first` is the answer that changes nothing (`ask_which` is for two answers that both do something).
 pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice {
     ask_choice_in_short(title, text, (title, text), first, second)
+}
+
+/// `ask_choice` for two answers that both do something: the window has `leave` before them, which is no answer and is what Enter presses. The notification has the two
+/// answers only: nothing is chosen there before a press.
+pub fn ask_which(title: &str, text: &str, leave: &str, first: &str, second: &str) -> Choice {
+    in_a_window(title, text, Some(leave), first, second)
+        .unwrap_or_else(|| choice_from_answer(ask_by_notification(title, text, first, second)))
 }
 
 /// `ask_choice` with other words, a title and a text, for the notification: it shows less than a window.
@@ -595,17 +607,23 @@ pub fn ask_choice_in_short(
     first: &str,
     second: &str,
 ) -> Choice {
-    in_a_window(title, text, first, second)
+    in_a_window(title, text, None, first, second)
         .unwrap_or_else(|| choice_from_answer(ask_by_notification(short.0, short.1, first, second)))
 }
 
 /// `ask_choice`, and no answer where no window can be shown: for a question that something waits for.
 pub fn ask_choice_in_a_window(title: &str, text: &str, first: &str, second: &str) -> Choice {
-    in_a_window(title, text, first, second).unwrap_or(Choice::NotShown)
+    in_a_window(title, text, None, first, second).unwrap_or(Choice::NotShown)
 }
 
-/// The question in a window; `None` with no window tool or no display.
-fn in_a_window(title: &str, text: &str, first: &str, second: &str) -> Option<Choice> {
+/// The question in a window; `None` with no window tool or no display. `leave`: a button before the two answers, which is none of them.
+fn in_a_window(
+    title: &str,
+    text: &str,
+    leave: Option<&str>,
+    first: &str,
+    second: &str,
+) -> Option<Choice> {
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)
@@ -615,10 +633,14 @@ fn in_a_window(title: &str, text: &str, first: &str, second: &str) -> Option<Cho
                     "--no-markup".into(),
                     format!("--title={title}"),
                     format!("--text={}", lines(text, clean)),
-                    format!("--extra-button={first}"),
-                    format!("--extra-button={second}"),
                     "--width=460".into(),
                 ])
+                .args(
+                    leave
+                        .into_iter()
+                        .chain([first, second])
+                        .map(|b| format!("--extra-button={b}")),
+                )
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
