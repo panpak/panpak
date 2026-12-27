@@ -272,6 +272,31 @@ pub fn validate_app_id(id: &str) -> Result<()> {
 /// The longest entry of `sockets_allow`: the path of a Unix socket has at most 107 bytes, once its variable is replaced.
 const MAX_SOCKET_LEN: usize = 256;
 
+/// `desktop.icons`: of a package (`.png` alone), or of the `panpak.toml` that `pack` reads, where they are the pictures that the icon is made from.
+pub fn icon_paths(icons: &[String], ends: &[&str]) -> Result<()> {
+    if icons.len() > 6 {
+        return Err(bad_field("desktop.icons", "more than 6 icons"));
+    }
+    for (i, f) in icons.iter().enumerate() {
+        let named = ends.iter().any(|e| f.to_ascii_lowercase().ends_with(e));
+        if f.len() > MAX_PATH_LEN || safe_path(f).is_err() || !named {
+            return Err(bad_field(
+                "desktop.icons",
+                &format!(
+                    "{}: must be a relative path to a {} file, without '.', '..' or empty segments",
+                    shown(f),
+                    ends.join(" or ")
+                ),
+            ));
+        }
+        if icons[..i].contains(f) {
+            let twice = format!("{} listed twice", shown(f));
+            return Err(bad_field("desktop.icons", &twice));
+        }
+    }
+    Ok(())
+}
+
 /// Characters that must never reach a terminal, a file name or a .desktop file:
 /// controls (C0, DEL, C1), line and paragraph separators, bidirectional controls.
 pub(crate) fn is_unsafe_char(c: char) -> bool {
@@ -513,24 +538,7 @@ fn desktop(d: &crate::Desktop) -> Result<()> {
             ));
         }
     }
-    let icons = d.icons.as_deref().unwrap_or_default();
-    if icons.len() > 6 {
-        return Err(bad_field("desktop.icons", "more than 6 icons"));
-    }
-    for (i, f) in icons.iter().enumerate() {
-        if f.len() > MAX_PATH_LEN
-            || safe_path(f).is_err()
-            || !f.to_ascii_lowercase().ends_with(".png")
-        {
-            return Err(bad_field("desktop.icons", &format!("{}: must be a relative path to a .png file, without '.', '..' or empty segments", shown(f))));
-        }
-        if icons[..i].contains(f) {
-            return Err(bad_field(
-                "desktop.icons",
-                &format!("{} listed twice", shown(f)),
-            ));
-        }
-    }
+    icon_paths(d.icons.as_deref().unwrap_or_default(), &[".png"])?;
     if let Some(w) = &d.wm_class {
         if !crate::valid_wm_class(w) {
             return Err(bad_field(

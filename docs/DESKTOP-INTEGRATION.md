@@ -58,10 +58,9 @@ keeps pointing (relative, so the store can be moved) at a PNG file of the instal
 `[desktop] icons` names in `.panpak/icons/<side>.png`). The rule for the file is one and deterministic (`panpak_core::desktop::icon_in_tree`): **of the PNG files
 named, the one with the largest side; of two with the same side, the first in the list.** A file counts only if it is a regular file reached without a link
 (no component of the path below the tree is a link: the path stays inside the store), of at most 256 KiB, and its header says a square PNG of 16 to 1024 pixels
-(the whole file was checked when the version was installed or updated). **An SVG is never chosen** (see "SVG: decision" below: the host would parse an untrusted
-document outside the sandbox); a package that lists an SVG in `[desktop] icons` is refused by `pack`, `install` and `update` (the packager gives a PNG), and a
-tree with no listed icon gets the generic icon. **An app without a usable icon** gets `Icon=application-x-executable`, the themed icon of every theme, and the
-link is taken away.
+(the whole file was checked when the version was installed or updated). **An SVG of a package is never chosen**: the host would parse an untrusted
+document outside the sandbox; `install` and `update` refuse a package that lists one, and `pack` draws it into a PNG first (see "SVG: decision" below).
+**An app without a usable icon** gets `Icon=<store>/apps/<id>/icon.svg`, its initial on a coloured square, and the link is taken away.
 *Why a link and not the path of the tree:* the path of a tree changes with every version, so every `update` changed the entry (and asked the person to log in
 again, because the shell keeps the old entry of an app already started in the session), and the dock icon of that app broke when the old tree was collected.
 With the stable path the entry of an update does not change at all (no NOTE about the menu for the icon), and what the link names is always in the store: the
@@ -107,35 +106,27 @@ and in file dialogs, Qt in KDE). Rules, applied by `install` and `update` before
 
 ### SVG: decision
 
-Chosen: refuse at install, and refuse in `pack`; `convert` tells the packager to supply a PNG.
+Chosen on 2026-12-27: no SVG in a package, and **an SVG becomes a PNG of 512 pixels when the package is made** (PANPAK-FORMAT.md §3.1.3 has the order). `panpak/src/app_icon.rs` runs the image library of the
+system (GdkPixbuf with librsvg, by Python) in a closed process: no network, only the files of the system, limits of memory and time (THREAT-MODEL.md). The PNG that comes out passes the check of every icon.
 
-- Reject (chosen). An SVG is an XML document with a script, external-reference and entity surface, and
-  librsvg is a large parser that the host would run outside the sandbox. A package is signed by its
-  publisher but not reviewed by us; the icon must not widen what an unreviewed package can reach.
-- Clean it with a strict checker (discarded). It would be an XML parser written and fuzzed by us, and the
-  list of safe elements and attributes would be an allow list that grows with every report from a user
-  whose icon "does not show". The result still goes to librsvg.
-- Convert to PNG at build time (discarded for this step). It needs a rasteriser in `pack` and `convert`: a
-  dependency (`resvg`, or `rsvg-convert` from the host), and a host tool would make packages depend on what
-  is installed, which breaks reproducible packages. It would also move the parsing of an untrusted SVG to
-  the packager's machine, which is acceptable only for a tool that is itself reviewed. It stays open as a
-  later `panpak convert --render-svg` that is off by default.
+- The author's icon shows, and the same on GNOME and on KDE, whose drawing library does masks and clips in part. Of 291 SVG icons of GNOME and KDE apps, all were drawn (2026-12-27).
+- No library is added to Panpak. Where Python or a part of the library is missing, the package is made with the next icon and the text names the package of the system to install.
+- What it costs: the bytes of the PNG depend on the library, so the same AppImage can give different packages on two systems. On one system the package is the same each time.
+- One error of the files is corrected before they are drawn: a mask in the units of the drawing that says no size is cut by the standard to the area around the icon, and shapes that were moved from far away are
+  lost. It gets a hundred times the size of the icon.
 
-Cost of the choice: an app that ships only an SVG gets the generic icon unless the packager gives a PNG. Most
-AppImages ship a PNG `.DirIcon`; `convert` will say clearly when one does not.
+Not chosen: the SVG in the package after a check with a closed list (the desktop would draw it outside the sandbox, and KDE draws part of them wrong), and a drawing library inside Panpak.
 
 ### No icon
 
-`Icon=application-x-executable`, a name every icon theme has. We do not generate a letter icon (that would
-be drawing code with no reviewer). `Icon=panpak.<id>` is written only when at least one icon file was
-installed. If the file is later deleted by the user, the desktop shows its generic fallback, and the next
-`update` writes it again.
+The initial of the name on a coloured square (`panpak_core::initial`), written as `<store>/apps/<id>/icon.svg` by `install`, `update`, `rollback` and `repair`; it is never in a package. The colour comes from the id, so it is always
+the same. A name that begins with an accent or with another alphabet uses the first letter or digit of the last part of the id. An app installed by an earlier panpak gets it at its next `update` or `repair`.
 
 ### Tests and cost
 
 Tests: the validator rules (accept and refuse); install writes, update replaces and removes old sizes,
 remove deletes only ours; a link in the destination is refused; `convert` of the AppImage fixture finds its
-icon; an SVG-only fixture gives the generic icon and a warning. Cost at start: zero (the icon is not read at
+icon; `tests/icon_pictures.py` draws pictures that say the colour of some points, and one hostile file for each limit. Cost at start: zero (the icon is not read at
 start). Cost at install: the validation of a file of at most 256 KiB, below 5 ms.
 
 ## 2. A stable `panpak` and a stable stub (defect 41)
@@ -228,7 +219,7 @@ X-Panpak-App-Id=<id>
 Type=Application
 Name=<from the package>
 Exec="<home>/.local/bin/<id>" %U
-Icon=panpak.<id>                   (or application-x-executable)
+Icon=<store>/apps/<id>/icon.png     (or icon.svg, the initial)
 Terminal=false
 Categories=Utility;
 StartupWMClass=<from the package, if declared>
@@ -256,7 +247,7 @@ Exec="<store>/bin/panpak" remove --ask <id>
 | `Name` | package | validated (no control characters, length), escaped as a Desktop Entry string |
 | `StartupWMClass` | package | `valid_wm_class` |
 | `MimeType` | package, schemes and file types | `check_scheme_name`, `check_mime_type`; `x-scheme-handler/<scheme>;` and `<type>/<subtype>;` items and nothing else |
-| `Icon` | Panpak | `panpak.<id>` if an icon was installed, else `application-x-executable` |
+| `Icon` | Panpak | `<store>/apps/<id>/icon.png` if the package has an icon, else `icon.svg` beside it, the initial |
 | `Exec`, action `Exec` | Panpak | fixed paths of section 2, quoted by `desktop_exec_arg` |
 | `Type`, `Terminal`, `Categories`, `Actions` | Panpak | fixed |
 | everything else | nobody | not written |
@@ -511,7 +502,7 @@ Decisions on the three open questions (taken before the implementation):
 1. The launcher follows the `bin/panpak-stub` link (best ABI). A runtime update switches the link with one rename.
 2. `install` copies `panpak` into the store when there is none and replaces one that is older than the running one (see
    `<store>/bin/panpak.version` above); a newer one, a link or a copy that does not say its version stays.
-3. An app with only an SVG gets the generic icon (`convert` warns). For step 13 (build from source) there is a constraint:
+3. An app with only an SVG got the generic icon; since 2026-12-27 the SVG is drawn when the package is made ("SVG: decision"). For step 13 (build from source) there is a constraint:
    **the build converts an SVG icon to PNG, in the usual `hicolor` sizes, inside the build image, so that only checked PNG files
    reach the user's host.** The rasteriser then runs where the source is already built and trusted to the same degree as
    the build itself, and the host never decodes an SVG that came with a package.

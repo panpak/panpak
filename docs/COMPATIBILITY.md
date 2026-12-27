@@ -183,6 +183,10 @@ sandbox helper).** Two of the 39 have no window
 by design and are counted apart: Flameshot (an icon in the notification area) and appimagetool (a command). So the count is over 37 apps. Every
 picture was looked at. Data: `docs/bench-data/converted-starts-2026-12-25/`.
 
+**Icons** (2026-12-27, the 39 AppImages): 27 use a PNG of the author of at least 256 pixels, 8 have their SVG drawn when they are converted, 4 use a smaller PNG, none needs the initial. A drawn icon needs Python's `gi` and
+GdkPixbuf with its reader of SVG, which Ubuntu 24.04 and 26.04, Fedora KDE and Silverblue have from the start (tried); a KDE system of Debian or Ubuntu installed without the recommended packages may lack them, and `convert` then names
+the package. Its bytes can differ between systems, so the same AppImage can give different packages there.
+
 | | Silverblue 45 | Ubuntu 24.04 |
 |---|---|---|
 | Open their own window | 36 of 37 (34 with main 9162605d) | 30 of 37 |

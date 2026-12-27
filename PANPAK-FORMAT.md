@@ -611,7 +611,11 @@ menu. In the `panpak.toml` that `pack` reads they are the *sources*: regular fil
 through a link is not a regular file of the tree and is refused). `pack` reads them, cleans them (below) and adds the result to the package as
 generated entries `.panpak/icons/<side>.png`, where `<side>` is the side of the image; of two sources with the same side the first one stays, and
 at most 6 sizes are kept, the largest first. The manifest that `pack` signs lists those generated paths, not the sources, so in an installed
-package `desktop.icons` always points below `.panpak/icons/`. `pack` also takes icons from its caller in memory (`panpak convert` does this) and
+package `desktop.icons` always points below `.panpak/icons/`. **The icon that a package gets** is chosen when the package is made, by one rule for
+`pack`, `convert` and `build`: (1) a PNG of the author of at least 256 pixels, as it is; (2) else an SVG of the author (`.svg`, `.svgz`), or a PNG that a package cannot hold (16 bits, not square),
+drawn into a PNG of 512 pixels, centred on nothing and never stretched; (3) else a smaller PNG of the author; (4) else none. So in the `panpak.toml` that `pack` reads, `desktop.icons` may also name
+`.svg` and `.svgz` files; in the signed manifest every path ends in `.png`. The tool says which icon the package got. A picture that cannot be used never stops the package. What draws is the image library
+of the system where the package is made, so **the bytes of a drawn icon, and with them the package, can differ between systems**; on one system the same input gives the same package. `pack` also takes icons from its caller in memory (`panpak convert` does this) and
 never writes them to the tree. `install` and `update` check each file again before anything is written, and refuse the package if one fails.
 A file in a package MUST be a PNG of at most 256 KiB whose chunks are all in this list: `IHDR` (first, 13 bytes), `PLTE`,
 `tRNS` (each at most once, before the image data), `IDAT` (together) and `IEND` (last, nothing after it); every chunk
@@ -622,12 +626,13 @@ touched, and `tRNS` is kept so that the transparency stays. Each chunk of the in
 checksum. The tool prints which chunks it removed from which icon. The file in the tree is not changed by `pack`; the package holds
 the cleaned file. A reader (`install`) does not clean: it accepts only a file that is already in this form. The image is square, 16 to 1024 pixels on a side, 8 bits per channel, colour type 0, 2, 3, 4 or 6, not interlaced,
 and the inflated image data is exactly `height * (1 + width * channels)` bytes, each row starting with a filter type from 0 to 4,
-with nothing after the end of the zlib stream. SVG and every other format are refused. The file stays as it is in the tree (never
+with nothing after the end of the zlib stream. SVG and every other format are refused in a package. The file stays as it is in the tree (never
 re-encoded), and nothing is copied: the entry says `Icon=<store>/apps/<id>/icon.png`, a link that the runtime keeps pointing (relative to its folder, replaced by one rename) at one PNG file of the installed tree
 (`<store>/trees/<root>/...`), so that the entry is the same for every version: of the files
 named by `[desktop] icons`, the one with the largest side, and of two with the same side the first in the list; only a regular file reached without a link, of
 at most 256 KiB, whose header says a square PNG of 16 to 1024 pixels, counts; an SVG is never chosen. An app with no usable icon gets
-`Icon=application-x-executable`. `install`, `update`, `rollback` and `repair` point the link and write the entry atomically after `current` names the version. This is behaviour of the
+`<store>/apps/<id>/icon.svg`, a coloured square with the initial of its name that `install` writes: only a letter of a fixed table and a colour taken from the id go into it, and
+it is never in a package. `install`, `update`, `rollback` and `repair` point the link and write the entry atomically after `current` names the version. This is behaviour of the
 program, not of the package. **Earlier copies:** panpak versions before this one copied the icons to
 `~/.local/share/icons/hicolor/<S>x<S>/apps/panpak.<app.id>.png`; at the first `update`, `repair` or `remove` the files with that name whose bytes are an icon of
 a version that the store still names are taken away, and nothing else in that folder is touched.

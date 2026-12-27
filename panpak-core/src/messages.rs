@@ -662,6 +662,17 @@ pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set it to a folder outside your
 pub const SOCKET_PATHS_TOO_LONG: &str = "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long.";
 pub const SOCKET_PATHS_HOW: &str = "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
 
+// The icon that a package got, said when it is made.
+pub const ICON_INSTEAD: &str = "The icon of {name} cannot be used: {why}. In its place: {icon}.";
+pub const ICON_NEEDS: &str =
+    "preparing it needs the package {package}. Install it and convert again";
+pub const ICON_UNREADABLE: &str = "its file cannot be read";
+pub const ICON_IS_PNG: &str = "the PNG icon of the app";
+pub const ICON_IS_INITIAL: &str = "an icon with its initial";
+pub const ICON_PREPARED: &str = "Icon: prepared from the image of the app, a 512-pixel PNG.";
+pub const ICON_AS_IT_IS: &str = "Icon: the PNG of the app, {side} pixels.";
+pub const ICON_NONE: &str = "Icon: the app has none, so it gets one with its initial.";
+
 /// Every message above, for the template of the translations and its test.
 pub const ALL: &[&str] = &[
     RUNTIME_DIR_NOT_FOR_VIEW,
@@ -1083,4 +1094,12 @@ pub const ALL: &[&str] = &[
     PROTECTION_OLD_KERNEL,
     FRONT_CANNOT_HERE,
     FRONT_CANNOT_LESS,
+    ICON_INSTEAD,
+    ICON_NEEDS,
+    ICON_UNREADABLE,
+    ICON_IS_PNG,
+    ICON_IS_INITIAL,
+    ICON_PREPARED,
+    ICON_AS_IT_IS,
+    ICON_NONE,
 ];

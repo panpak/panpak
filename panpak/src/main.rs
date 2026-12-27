@@ -11,6 +11,7 @@ mod testtmp;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod app_icon;
 mod background;
 mod dialog;
 mod domaincheck;
@@ -34,6 +35,7 @@ mod treewriter;
 mod update_all;
 mod webengine;
 use anyhow::{bail, ensure, Context, Result};
+use app_icon::IconInput;
 use panpak_core::desktop::{
     self as dsk, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path, sh_quote,
 };
@@ -3687,6 +3689,11 @@ fn pack_files(
     // Strict schema in pack: future keys must not silently disappear.
     panpak_core::check_panpak_toml_schema(&input_toml)?;
     let mut man: Manifest = toml::from_str(&input_toml).context("invalid panpak.toml")?;
+    // The pictures that the icon is made from are not the icons that the signed manifest names.
+    let pictures = (man.desktop.as_mut())
+        .and_then(|d| d.icons.take())
+        .unwrap_or_default();
+    panpak_core::icon_paths(&pictures, &[".png", ".svg", ".svgz"])?;
     panpak_core::validate_manifest(&man)?;
     // Only `convert` writes `[origin]`: without the isolated view it is what lets a package start, without isolation and after the person allowed it
     // (PANPAK-FORMAT.md §7.9), so a package packed by hand may not say it was converted. It is no barrier against a modified tool: a signer that
@@ -3932,13 +3939,10 @@ fn pack_files(
     // result as generated entries `.panpak/icons/<side>.png`, which is where the signed manifest points. Nothing is written
     // to the tree, and the files of the tree stay as they are.
     let mut sources: Vec<IconInput> = extra_icons;
-    for icon in man
-        .desktop
-        .as_ref()
-        .and_then(|d| d.icons.as_deref())
-        .unwrap_or_default()
-    {
-        let item = payload.iter().find(|p| p.entry.path == Path::new(icon));
+    for icon in &pictures {
+        let item = payload
+            .iter()
+            .find(|p| p.entry.path == Path::new(icon.as_str()));
         let item = item.filter(|p| p.in_tree);
         let item = item
             .with_context(|| format!("desktop.icons: {icon} is not a regular file of the tree"))?;
@@ -3951,12 +3955,9 @@ fn pack_files(
             data,
         });
     }
-    let generated = build_icons(sources)?;
-    if generated.is_empty() {
-        if let Some(d) = &mut man.desktop {
-            d.icons = None;
-        }
-    } else {
+    let (generated, said) = app_icon::choose(&man.app.name, sources);
+    println!("{said}");
+    if !generated.is_empty() {
         let mut paths = Vec::new();
         payload.push(PayloadEntry {
             entry: Entry {
@@ -6154,17 +6155,6 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }],
         None => {
             let (found, notes) = find_appimage_icons(&tree_fs, dicon.as_deref());
-            if found.is_empty() {
-                // Looked at through the tree, as the icons are; a name with `/` is not an icon name (`find_appimage_icons` refuses it too).
-                let svg_only = icon_names(dicon.as_deref()).any(|n| {
-                    !n.contains('/')
-                        && (tree_fs.exists(Path::new(&format!("{n}.svg")))
-                            || tree_fs.exists(Path::new(&format!(
-                                "usr/share/icons/hicolor/scalable/apps/{n}.svg"
-                            ))))
-                });
-                eprintln!("panpak convert: WARNING: no usable PNG icon in the AppImage{}; the app will show the generic icon (give a PNG with --icon <file.png>)", if svg_only { " (it has an SVG only: SVG icons are not accepted)" } else { "" });
-            }
             for n in notes {
                 eprintln!("panpak convert: note: icon not used: {n}");
             }
@@ -6209,41 +6199,6 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
 }
 
 /// An icon handed to `pack` as bytes: where it came from (for the messages) and the file.
-pub struct IconInput {
-    label: String,
-    data: Vec<u8>,
-}
-
-/// The icons of a package: every source is cleaned (`panpak_icon::normalize`) and checked; of two with the same side the
-/// first one stays, and the note says so; at most 6 remain, the largest first. Returns `(side, file)`.
-fn build_icons(sources: Vec<IconInput>) -> Result<Vec<(u32, Vec<u8>)>> {
-    let mut out: Vec<(u32, Vec<u8>, String)> = Vec::new();
-    for IconInput { label, data } in sources {
-        let n =
-            panpak_icon::normalize(&data).map_err(|why| anyhow::anyhow!("icon {label}: {why}"))?;
-        let side = panpak_icon::check(&n.data)
-            .map_err(|why| anyhow::anyhow!("icon {label}: {why}"))?
-            .side;
-        if let Some((_, _, first)) = out.iter().find(|(s, _, _)| *s == side) {
-            eprintln!("panpak pack: icon {label}: same size ({side}x{side}) as {first}, which is used; this one is not");
-            continue;
-        }
-        if !n.dropped.is_empty() {
-            eprintln!("panpak pack: icon {label}: {}", dropped_note(&n.dropped));
-        }
-        out.push((side, n.data, label));
-    }
-    out.sort_by_key(|o| std::cmp::Reverse(o.0));
-    if out.len() > 6 {
-        eprintln!(
-            "panpak pack: {} icons of different sizes; the 6 largest are used",
-            out.len()
-        );
-        out.truncate(6);
-    }
-    Ok(out.into_iter().map(|(s, d, _)| (s, d)).collect())
-}
-
 /// Read an icon file that is going to be normalized, refusing one that is too large before it is read (a link is
 /// resolved by the callers).
 fn read_icon_input(path: &Path) -> Result<Vec<u8>> {
@@ -6319,100 +6274,57 @@ fn dropped_note(dropped: &[(String, usize)]) -> String {
 /// The names to look for an icon under, in order: an entry may say `Icon=app.png` for the icon `app` (the names of icon themes have no such end).
 fn icon_names(icon: Option<&str>) -> impl Iterator<Item = &str> {
     let short = icon.and_then(|n| {
-        let mut ends = [".png", ".svg", ".xpm"].iter();
+        let mut ends = [".png", ".svg", ".svgz", ".xpm"].iter();
         ends.find_map(|e| n.strip_suffix(e))
     });
     short.into_iter().chain(icon).filter(|n| !n.is_empty())
 }
 
-/// The PNG icons of an extracted AppImage: `.DirIcon`, `<icon>.png` at the root and the `hicolor` sizes, in this fixed
-/// order. Nothing is written. A link is followed only inside the tree (also one in a folder on the way, `usr -> .`); a file
-/// that leaves it is not read. Each candidate is cleaned and checked here only to know whether `pack` can use it; of two with
-/// the same side the first stays. Returns the files as they are (`pack` cleans them) for at most 6 sizes, the largest first,
-/// and the reasons for the ones left out.
-/// The tree is read through `treefs`: an icon behind a link that leads out of it is not read.
+/// The pictures for the icon of an AppImage, for `app_icon::choose`: `.DirIcon`, then the files of the name that the desktop file gives, at the root, in the `hicolor`
+/// sizes and in `pixmaps`, in this fixed order. Nothing is written. A link is followed only inside the tree (also one in a folder on the way, `usr -> .`); a file that
+/// leaves it is not read, and the second list says so.
 fn find_appimage_icons(
     tree: &panpak_core::treefs::Tree,
     icon_name: Option<&str>,
 ) -> (Vec<IconInput>, Vec<String>) {
-    let mut cands: Vec<PathBuf> = vec![PathBuf::from(".DirIcon")];
-    for n in icon_names(icon_name).filter(|n| !n.contains('/')) {
-        let mut named = vec![PathBuf::from(format!("{n}.png"))];
-        // In name order, so that the same AppImage always gives the same package.
-        let hicolor = ["usr/share/icons/hicolor", "share/icons/hicolor"]
-            .into_iter()
-            .find(|h| tree.is_dir(Path::new(h)));
-        let mut sizes: Vec<_> = hicolor
-            .into_iter()
-            .flat_map(|h| {
-                tree.read_dir(Path::new(h))
-                    .into_iter()
-                    .flatten()
-                    .map(move |d| (h, d))
-            })
-            .collect();
-        sizes.sort();
-        for (h, d) in sizes {
-            named.push(Path::new(h).join(d).join("apps").join(format!("{n}.png")));
-        }
-        // The first name that has a file.
-        if named.iter().any(|f| tree.symlink_metadata(f).is_ok()) {
-            cands.extend(named);
-            break;
-        }
-    }
-    let (mut found, mut notes): (Vec<(u32, IconInput)>, Vec<String>) = (Vec::new(), Vec::new());
-    for rel in cands {
-        if tree.symlink_metadata(&rel).is_err() {
-            continue;
-        }
-        let f = match tree.open_file(&rel) {
-            Ok(f) => f,
+    let sizes = ["usr/share/icons/hicolor", "share/icons/hicolor"].map(Path::new);
+    let sizes = sizes
+        .into_iter()
+        .find(|s| tree.is_dir(s))
+        .unwrap_or(sizes[0]);
+    // In name order, so that the same AppImage always gives the same package.
+    let mut names = tree.read_dir(sizes).unwrap_or_default();
+    names.sort();
+    let mut places = vec![PathBuf::new()];
+    places.extend(names.iter().map(|d| sizes.join(d).join("apps")));
+    places.push("usr/share/pixmaps".into());
+    let files = |n: &str| -> Vec<PathBuf> {
+        let all = (places.iter())
+            .flat_map(|p| ["png", "svg", "svgz"].map(|e| p.join(format!("{n}.{e}"))));
+        all.filter(|f| tree.symlink_metadata(f).is_ok()).collect()
+    };
+    let mut names = icon_names(icon_name)
+        .filter(|n| !n.contains('/'))
+        .map(files);
+    let mut cands = vec![PathBuf::from(".DirIcon")];
+    // The first name that has a file.
+    cands.extend(names.find(|f| !f.is_empty()).unwrap_or_default());
+    let (mut found, mut notes) = (Vec::new(), Vec::new());
+    for rel in cands.iter().filter(|c| tree.symlink_metadata(c).is_ok()) {
+        let label = rel.display().to_string();
+        let data = match tree.open_file(rel) {
             Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
-                notes.push(format!("{}: points outside the tree", rel.display()));
-                continue;
+                Err("points outside the tree".into())
             }
-            Err(e) => {
-                notes.push(format!("{}: {e}", rel.display()));
-                continue;
-            }
+            Err(e) => Err(e.to_string()),
+            Ok(f) => read_icon_from(f).map_err(|e| format!("{e:#}")),
         };
-        let data = match read_icon_from(f) {
-            Ok(d) => d,
-            Err(e) => {
-                notes.push(format!("{}: {e:#}", rel.display()));
-                continue;
-            }
-        };
-        let side = match panpak_icon::normalize(&data)
-            .map_err(|e| e.to_string())
-            .and_then(|n| panpak_icon::check(&n.data).map(|i| i.side))
-        {
-            Ok(side) => side,
-            Err(why) => {
-                notes.push(format!("{}: {why}", rel.display()));
-                continue;
-            }
-        };
-        if let Some((_, first)) = found.iter().find(|(s, _)| *s == side) {
-            notes.push(format!(
-                "{}: same size ({side}x{side}) as {}, which is used; this one is not",
-                rel.display(),
-                first.label
-            ));
-            continue;
+        match data {
+            Ok(data) => found.push(IconInput { label, data }),
+            Err(e) => notes.push(format!("{label}: {e}")),
         }
-        found.push((
-            side,
-            IconInput {
-                label: rel.display().to_string(),
-                data,
-            },
-        ));
     }
-    found.sort_by_key(|f| std::cmp::Reverse(f.0));
-    found.truncate(6);
-    (found.into_iter().map(|(_, i)| i).collect(), notes)
+    (found, notes)
 }
 
 /// A TOML basic string, quoted and escaped.
@@ -15828,23 +15740,20 @@ mod tests {
         let before = listing(&t);
         let (found, notes) =
             find_appimage_icons(&panpak_core::treefs::Tree::open(&t).unwrap(), Some("app"));
-        // The largest first; the sources in the fixed order (the root link and `.DirIcon` are the 256 file, found first).
-        let sides: Vec<_> = found
-            .iter()
-            .map(|i| {
-                panpak_icon::check(&panpak_icon::normalize(&i.data).unwrap().data)
-                    .unwrap()
-                    .side
-            })
-            .collect();
-        assert_eq!(sides, [256, 48, 32]);
-        assert_eq!(found[0].label, ".DirIcon");
-        assert_eq!(found[0].data, data("ok-256-rgba.png"));
-        assert_eq!(
-            found[2].data,
-            data("bad-text.png"),
-            "the file is handed over as it is: pack cleans it"
-        );
+        // Every picture, in the fixed order: what can be used is decided by `app_icon::choose`.
+        let labels: Vec<&str> = found.iter().map(|i| i.label.as_str()).collect();
+        let of = |s: &str| format!("usr/share/icons/hicolor/{s}/apps/app.png");
+        let want = [
+            ".DirIcon".to_string(),
+            "app.png".into(),
+            of("24x24"),
+            of("256x256"),
+            of("32x32"),
+            of("48x48"),
+            of("64x64"),
+        ];
+        assert_eq!(labels, want);
+        assert_eq!(found[0].data, data("ok-256-rgba.png"), "the file as it is");
         assert_eq!(listing(&t), before, "nothing is written to the tree");
         // The entry of some apps names the file (Cura: `Icon=cura-icon.png`).
         let tree = panpak_core::treefs::Tree::open(&t).unwrap();
@@ -15869,24 +15778,6 @@ mod tests {
                 .any(|n| n.contains("16x16") && n.contains("outside the tree")),
             "{notes:?}"
         );
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("24x24") && n.contains("not square")),
-            "{notes:?}"
-        );
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("same size (256x256) as .DirIcon")),
-            "{notes:?}"
-        );
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("64x64") && n.contains("same size (48x48) as")),
-            "{notes:?}"
-        );
         // No icon name and no .DirIcon: nothing, without an error.
         let empty = scratch("appimage-no-icons");
         let empty_fs = panpak_core::treefs::Tree::open(&empty).unwrap();
@@ -15894,43 +15785,6 @@ mod tests {
         assert_eq!(find_appimage_icons(&empty_fs, Some("../x")).0.len(), 0);
         let _ = fs::remove_dir_all(&t);
         let _ = fs::remove_dir_all(&empty);
-    }
-
-    #[test]
-    fn pack_icons_come_out_cleaned_deduplicated_and_largest_first() {
-        let data = |n: &str| {
-            fs::read(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../panpak-icon/tests/data")
-                    .join(n),
-            )
-            .unwrap()
-        };
-        let src = |label: &str, n: &str| IconInput {
-            label: label.into(),
-            data: data(n),
-        };
-        let out = build_icons(vec![
-            src("a", "bad-text.png"),
-            src("b", "ok-256-rgba.png"),
-            src("c", "bad-icc.png"),
-            src("d", "ok-16-rgba.png"),
-        ])
-        .unwrap();
-        let sides: Vec<u32> = out.iter().map(|o| o.0).collect();
-        assert_eq!(
-            sides,
-            [256, 32, 16],
-            "the first of two 32 files stays, the largest comes first"
-        );
-        for (side, d) in &out {
-            assert_eq!(panpak_icon::check(d).unwrap().side, *side);
-            assert_eq!(panpak_icon::normalize(d).unwrap().data, *d, "already clean");
-        }
-        assert!(build_icons(vec![src("x", "bad-small.png")]).is_err());
-        assert!(build_icons(vec![]).unwrap().is_empty());
-        let many: Vec<IconInput> = (0..8).map(|_| src("t", "ok-48-rgba.png")).collect();
-        assert_eq!(build_icons(many).unwrap().len(), 1, "one size once");
     }
 
     #[test]

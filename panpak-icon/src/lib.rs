@@ -194,6 +194,13 @@ pub struct Normalized {
 /// through [`check`]: an image that is not acceptable for another reason (not square, interlaced, 16 bits ...) is an
 /// error. Normalizing a normalized file gives the same bytes and drops nothing.
 pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
+    let n = clean(data)?;
+    check(&n.data)?;
+    Ok(n)
+}
+
+/// [`normalize`] without the check of the image: for a picture that will be drawn again (16 bits, not square).
+pub fn clean(data: &[u8]) -> Result<Normalized, String> {
     if data.len() > MAX_INPUT {
         return Err(format!("larger than {} MiB", MAX_INPUT / (1024 * 1024)));
     }
@@ -244,7 +251,6 @@ pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
             break;
         }
     }
-    check(&out)?;
     Ok(Normalized { data: out, dropped })
 }
 

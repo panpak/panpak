@@ -204,7 +204,7 @@ jobs:
         # Ubuntu 24.04 lets an unprivileged program make a user namespace only under an AppArmor profile; the
         # tests after it run bubblewrap as the runner user, so the restriction is lifted for this job's machine.
         run: |
-          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 fuse3
+          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 librsvg2-common fuse3
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true && echo "bubblewrap works"
           bwrap --version
@@ -269,10 +269,12 @@ jobs:
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/stale_lock_exit.py
-      - name: Update with icons (changed, removed, new sizes, none)
+      - name: Update with icons (changed, removed, new sizes, none); icons drawn from an SVG, and hostile ones
         if: ${{ matrix.shard == 'scripts' }}
-        timeout-minutes: 3
-        run: python3 tests/with_timeout.py 120 tests/update_icons.py
+        timeout-minutes: 6
+        run: |
+          python3 tests/with_timeout.py 120 tests/update_icons.py
+          python3 tests/with_timeout.py 170 tests/icon_pictures.py
       - name: Hide and show, the entry the portals need, doctor --fix; a copy of Panpak that is not whole
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 4
@@ -342,7 +344,7 @@ jobs:
         # Ubuntu 24.04 lets an unprivileged program make a user namespace only under an AppArmor profile; the
         # tests after it run bubblewrap as the runner user, so the restriction is lifted for this job's machine.
         run: |
-          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 fuse3 libenchant-2-2 desktop-file-utils xdg-utils
+          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 librsvg2-common fuse3 libenchant-2-2 desktop-file-utils xdg-utils
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true && echo "bubblewrap works"
           bwrap --version

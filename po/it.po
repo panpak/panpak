@@ -1741,3 +1741,27 @@ msgstr "{name} continua a funzionare. Per avere la nuova versione, aggiorna Panp
 
 msgid "{year}-{month}-{day}"
 msgstr "{day}/{month}/{year}"
+
+msgid "The icon of {name} cannot be used: {why}. In its place: {icon}."
+msgstr "L'icona di {name} non si può usare: {why}. Al suo posto: {icon}."
+
+msgid "preparing it needs the package {package}. Install it and convert again"
+msgstr "per prepararla serve il pacchetto {package}. Installalo e converti di nuovo"
+
+msgid "its file cannot be read"
+msgstr "il suo file non si riesce a leggere"
+
+msgid "the PNG icon of the app"
+msgstr "l'icona PNG dell'app"
+
+msgid "an icon with its initial"
+msgstr "un'icona con la sua iniziale"
+
+msgid "Icon: prepared from the image of the app, a 512-pixel PNG."
+msgstr "Icona: preparata dall'immagine dell'app, PNG da 512 pixel."
+
+msgid "Icon: the PNG of the app, {side} pixels."
+msgstr "Icona: il PNG dell'app, {side} pixel."
+
+msgid "Icon: the app has none, so it gets one with its initial."
+msgstr "Icona: l'app non ne ha una, quindi ne riceve una con la sua iniziale."

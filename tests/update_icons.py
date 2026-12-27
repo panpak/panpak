@@ -149,8 +149,8 @@ def main():
             print('  rollback: the stable path reaches the icon of the tree that is current again, and gc keeps that file: ok')
 
             update('3')
-            need(entry_icon() == 'Icon=application-x-executable', entry_icon())
-            print('  update to a version with no icons: generic icon: ok')
+            need(entry_icon() == f'Icon={store}/apps/{ID}/icon.svg' and '<svg ' in Path(entry_icon()[5:]).read_text(), entry_icon())
+            print('  update to a version with no icons: the icon with the initial of the app: ok')
 
             update('4')
             need_icon(256, 4, 'update 4')

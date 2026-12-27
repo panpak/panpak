@@ -273,8 +273,7 @@ fn an_appimage_with_usr_linked_to_dot_gets_its_icons_cleaned_in_the_package() {
         "{t}"
     );
     assert!(
-        t.contains("note: icon not used: app.png: same size (256x256) as .DirIcon")
-            && t.contains("same size (256x256) as .DirIcon, which is used"),
+        t.contains("\nIcon: the PNG of the app, 256 pixels.\n"),
         "{t}"
     );
     // The signed manifest points only into `.panpak/icons`, the largest first.
@@ -387,57 +386,51 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
         t.contains("3 symbolic link(s) point outside the AppImage and were not taken"),
         "{t}"
     );
-    assert!(t.contains("WARNING: no usable PNG icon"), "{t}");
+    assert!(
+        t.contains("Icon: the app has none, so it gets one with its initial."),
+        "{t}"
+    );
     assert_eq!(
         snapshot(&outside),
         before,
         "a file was written outside the tree"
     );
     assert_eq!(fs::read_to_string(outside.join("victim")).unwrap(), "keep");
-    // The package has no icon, and the app gets the generic one.
+    // The package has no icon, and the app gets the one with its initial.
     assert!(!l.manifest(&pkg).contains("icons"), "{}", l.manifest(&pkg));
     assert!(l.install(&pkg).status.success());
     assert!(l.icons_installed().is_empty());
-    assert!(l.entry().contains("\nIcon=application-x-executable\n"));
+    assert!(l.entry().contains(&format!("/apps/{ID}/icon.svg\n")));
 }
 
-/// Cura's entry says `Icon=cura-icon.png`: the name of the file, not of the icon.
+/// Cura's entry says `Icon=cura-icon.png`: the name of the file, not of the icon. The same for an SVG, which needs the image library of the system.
 #[test]
 fn an_entry_that_names_the_file_of_its_icon_gets_that_icon() {
     let l = lab("icon-file-name");
-    for (named, file, data, says) in [
-        (
-            "app.png",
-            "usr/share/icons/hicolor/48x48/apps/app.png",
-            fixture("ok-48-rgba.png"),
-            None,
-        ),
-        (
-            "app.svg",
-            "app.svg",
-            b"<svg/>".to_vec(),
-            Some("(it has an SVG only"),
-        ),
+    let svg =
+        b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'><path d='M0 0H8V4H0Z'/></svg>";
+    let png = fixture("ok-48-rgba.png");
+    let hicolor = "usr/share/icons/hicolor/48x48/apps/app.png";
+    for (named, file, data, side) in [
+        ("app.png", hicolor, png, 48),
+        ("app.svg", "app.svg", svg.to_vec(), 512),
     ] {
-        let entry = String::from_utf8(desktop_file()).unwrap();
-        let image = appimage(vec![
-            Node::File(
-                "app.desktop",
-                entry.replace("Icon=app", &format!("Icon={named}")).into(),
-            ),
-            Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
-            Node::File(file, data),
-        ]);
-        let (o, pkg) = l.convert(&image, &[]);
+        let (o, pkg) = l.convert(&with_icon(named, file, data), &[]);
         let t = text(&o);
         assert!(o.status.success(), "{t}");
-        assert_eq!(
-            l.manifest(&pkg).contains("icons"),
-            says.is_none(),
-            "{named}: {t}"
-        );
-        assert!(t.contains(says.unwrap_or("")), "{named}: {t}");
+        let icon = format!("icons = [\".panpak/icons/{side}.png\"]");
+        assert!(l.manifest(&pkg).contains(&icon), "{named}: {t}");
     }
+}
+
+fn with_icon(named: &str, file: &str, data: Vec<u8>) -> Vec<u8> {
+    let entry = String::from_utf8(desktop_file()).unwrap();
+    let entry = entry.replace("Icon=app", &format!("Icon={named}"));
+    appimage(vec![
+        Node::File("app.desktop", entry.into()),
+        Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+        Node::File(file, data),
+    ])
 }
 
 #[test]
@@ -532,14 +525,14 @@ fn the_icon_option_replaces_what_the_appimage_has_and_is_read_from_outside_the_t
         "it reaches the 32-pixel icon of the tree"
     );
     assert!(l.icons_installed().is_empty());
-    // A bad file given with --icon is an error, and so is a missing one.
-    fs::write(&mine, "<svg/>").unwrap();
+    // A file given with --icon that is not a picture does not stop the conversion; one that is not there does.
+    fs::write(&mine, "no picture").unwrap();
     let (o, _) = l.convert(
         &appimage(real_layout()),
         &["--icon", mine.to_str().unwrap()],
     );
     assert!(
-        !o.status.success() && text(&o).contains("SVG"),
+        o.status.success() && text(&o).contains("cannot be used: its file cannot be read"),
         "{}",
         text(&o)
     );

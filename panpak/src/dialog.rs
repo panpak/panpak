@@ -580,8 +580,9 @@ fn wrapped(text: &str) -> String {
 
 /// The icon of the installed app, as its entry in the menu names it.
 fn icon_of(id: &str) -> Option<std::path::PathBuf> {
-    let icon = panpak_core::desktop::icon_link(&crate::store_dir().ok()?, id);
-    icon.exists().then_some(icon)
+    use panpak_core::desktop::{icon_link, initial_path};
+    let store = crate::store_dir().ok()?;
+    (([icon_link, initial_path].map(|f| f(&store, id))).into_iter()).find(|f| f.exists())
 }
 
 /// What a question of two buttons got when only a button that was pressed counts.

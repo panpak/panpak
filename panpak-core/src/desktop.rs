@@ -48,8 +48,13 @@ pub fn icon_link(store: &Path, app_id: &str) -> PathBuf {
     store.join("apps").join(app_id).join("icon.png")
 }
 
-/// Make `<store>/apps/<id>/icon.png` point at the icon of `tree` (see [`icon_in_tree`]) and return its path, or take the link away and return `None` when the tree
-/// has no usable icon. The link is relative to its folder (the store can be moved), made beside its name and renamed (never a moment without it), and it is
+/// The icon with the initial of an app whose package has none ([`crate::initial`]): a file that Panpak writes beside the link.
+pub fn initial_path(store: &Path, app_id: &str) -> PathBuf {
+    store.join("apps").join(app_id).join("icon.svg")
+}
+
+/// Make `<store>/apps/<id>/icon.png` point at the icon of `tree` (see [`icon_in_tree`]) and return its path, or take the link away and return the icon with the initial
+/// of the app when the tree has no usable icon. The link is relative to its folder (the store can be moved), made beside its name and renamed (never a moment without it), and it is
 /// replaced only when it is a link: a file or a folder at that name is an error, not ours. The folder `apps/<id>` is in the store: an app has no write access
 /// to it (its own files are in `userdata/<id>`), so what the link names is never chosen by the app.
 pub fn point_icon(
@@ -59,12 +64,20 @@ pub fn point_icon(
     man: &crate::Manifest,
 ) -> Result<Option<PathBuf>> {
     let link = icon_link(store, app_id);
+    let made = initial_path(store, app_id);
     let Some(target) = icon_in_tree(tree, man) else {
         if fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
             fs::remove_file(&link).with_context(|| format!("remove {}", link.display()))?;
         }
-        return Ok(None);
+        let svg = crate::initial::svg(&man.app.name, app_id);
+        if !fs::read(&made).is_ok_and(|have| have == svg.as_bytes()) {
+            crate::durable::write_file(&made, svg.as_bytes(), 0o644)?;
+        }
+        return Ok(Some(made));
     };
+    if fs::symlink_metadata(&made).is_ok_and(|m| m.is_file()) {
+        fs::remove_file(&made).with_context(|| format!("remove {}", made.display()))?;
+    }
     let dir = link.parent().context("icon link without a folder")?;
     let want = if target.is_absolute() && dir.is_absolute() {
         crate::durable::relative_to(&target, dir)
@@ -1809,14 +1822,14 @@ mod tests {
         );
         fs::remove_dir_all(&t1).unwrap();
         assert_eq!(fs::read(&link).unwrap(), png_header(256));
-        // The same call again changes nothing; a version without an icon takes the link away.
+        // The same call again changes nothing; a version without an icon takes the link away and gets the initial.
         assert_eq!(
             point_icon(&store, "org.x", &t2, &m2).unwrap(),
             Some(link.clone())
         );
         assert_eq!(
             point_icon(&store, "org.x", &t2, &manifest_with_icons(&[])).unwrap(),
-            None
+            Some(initial_path(&store, "org.x"))
         );
         assert!(fs::symlink_metadata(&link).is_err());
         // A file at that name is not ours: an error, and it stays.

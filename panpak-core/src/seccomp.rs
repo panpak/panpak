@@ -252,6 +252,17 @@ pub struct Insn {
     k: u32,
 }
 
+impl Insn {
+    /// As `bwrap --seccomp` reads it.
+    pub fn bytes(&self) -> [u8; 8] {
+        let mut b = [0; 8];
+        b[..2].copy_from_slice(&self.code.to_ne_bytes());
+        (b[2], b[3]) = (self.jt, self.jf);
+        b[4..].copy_from_slice(&self.k.to_ne_bytes());
+        b
+    }
+}
+
 const fn stmt(code: u16, k: u32) -> Insn {
     Insn {
         code,

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Every app has an icon.** `convert` and `pack` now use the SVG of the author (`.svg`, `.svgz`), and a PNG of 16 bits or not square, when there is no PNG of at least 256 pixels: the picture is drawn into a PNG of 512 pixels by the
+  image library of the system, in a closed process without network. An app with no icon at all shows its initial on a coloured square, not the generic icon of the system. A picture that cannot be used no longer stops `pack`, and the text always
+  says which icon the package got. The package format does not change (PANPAK-FORMAT.md §3.1.3).
 - **The version of a converted app** is read from `X-AppImage-Version=` first, then the name of the file, then AppStream: a version that the
   author wrote inside the AppImage does not change when the file is renamed. An AppImage that says no version is "Unknown version" on the command line, in the notices and in the JSON, also in `update --all` and in `convert` itself, and the sentences
   that name a version have one without it ("the previous version", "the new version"); the software list of a new conversion leaves it out, and so does `panpak sbom --export`: the number that `convert` makes from the time, because a package needs one, is not shown any more.

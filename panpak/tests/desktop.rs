@@ -644,7 +644,7 @@ fn an_install_copies_no_icon_and_remove_leaves_the_files_of_the_others() {
     );
     assert!(e.install("2", "", &[]).status.success());
     assert!(
-        e.entry().contains("\nIcon=application-x-executable\n"),
+        e.entry().contains(&format!("/apps/{ID}/icon.svg\n")),
         "{}",
         e.entry()
     );
@@ -734,11 +734,30 @@ fn another_app_with_the_same_id_gives_the_entry_a_name_of_its_own_and_it_follows
 }
 
 #[test]
-fn an_app_without_an_icon_gets_the_generic_one() {
+fn an_app_without_an_icon_gets_its_initial_from_the_install() {
     let e = env("noicon");
     assert!(e.install("1", "", &[]).status.success());
-    assert!(e.entry().contains("\nIcon=application-x-executable\n"));
+    let app = e.home.join(".local/share/panpak/apps").join(ID);
+    let icon = app.join("icon.svg");
+    let named = |f: &Path| e.entry().contains(&format!("\nIcon={}\n", f.display()));
+    assert!(named(&icon), "{}", e.entry());
+    assert!(fs::read_to_string(&icon).unwrap().starts_with("<svg "));
     assert!(!e.home.join(".local/share/icons").exists());
+    // A version with an icon takes its place, and one without gets it again; the removal of the app takes it away.
+    let with = "[desktop]\nicons = [\"i.png\"]\n";
+    assert!(e
+        .install("2", with, &[("i.png", fixture("ok-16-rgba.png"))])
+        .status
+        .success());
+    assert!(
+        named(&app.join("icon.png")) && !icon.exists(),
+        "{}",
+        e.entry()
+    );
+    assert!(e.install("3", "", &[]).status.success());
+    assert!(named(&icon) && fs::symlink_metadata(app.join("icon.png")).is_err());
+    assert!(cli(&e.home, &["gc"]).status.success() && icon.exists());
+    assert!(cli(&e.home, &["remove", ID]).status.success() && !icon.exists());
 }
 
 #[test]
@@ -776,7 +795,7 @@ fn a_link_where_an_earlier_panpak_put_an_icon_is_never_followed_or_touched() {
 }
 
 #[test]
-fn pack_refuses_icons_that_would_not_be_installed() {
+fn pack_refuses_icon_paths_that_are_not_pictures_of_the_tree() {
     let e = env("packbad");
     let refused = |toml: &str, files: &[(&str, Vec<u8>)], why: &str| {
         let t = e.tree("1", toml, files);
@@ -790,41 +809,23 @@ fn pack_refuses_icons_that_would_not_be_installed() {
     let ok = fixture("ok-48-rgba.png");
     refused(
         "[desktop]\nicons = [\"a.png\"]\n",
-        &[("a.png", fixture("bad-nonsquare.png"))],
-        "not square",
-    );
-    refused(
-        "[desktop]\nicons = [\"a.png\"]\n",
-        &[("a.png", fixture("bad-small.png"))],
-        "side must be",
-    );
-    refused(
-        "[desktop]\nicons = [\"a.png\"]\n",
-        &[(
-            "a.png",
-            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
-        )],
-        "SVG",
-    );
-    refused(
-        "[desktop]\nicons = [\"a.png\"]\n",
         &[],
         "not a regular file of the tree",
     );
     refused(
-        "[desktop]\nicons = [\"a.svg\"]\n",
-        &[("a.svg", ok.clone())],
-        "relative path to a .png",
+        "[desktop]\nicons = [\"a.xpm\"]\n",
+        &[("a.xpm", ok.clone())],
+        "relative path to a .png or .svg or .svgz",
     );
     refused(
         "[desktop]\nicons = [\"../a.png\"]\n",
         &[("a.png", ok.clone())],
-        "relative path to a .png",
+        "relative path to a .png or .svg or .svgz",
     );
     refused(
         "[desktop]\nicons = [\"/a.png\"]\n",
         &[("a.png", ok.clone())],
-        "relative path to a .png",
+        "relative path to a .png or .svg or .svgz",
     );
     refused(
         "[desktop]\nicons = [\"a.png\", \"a.png\"]\n",
@@ -854,10 +855,11 @@ fn pack_cleans_an_icon_and_says_which_chunks_it_removed() {
             && err.contains("pixels are not touched"),
         "{err}"
     );
-    // Both are 32 pixels: the first stays and the note says so.
+    // Both are 32 pixels: the first stays.
     assert!(
-        err.contains("icon b.png: same size (32x32) as a.png, which is used; this one is not"),
-        "{err}"
+        text(&o).contains("Icon: the PNG of the app, 32 pixels."),
+        "{}",
+        text(&o)
     );
     let t2 = e.tree(
         "9",
