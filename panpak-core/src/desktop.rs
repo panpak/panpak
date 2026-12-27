@@ -69,15 +69,17 @@ pub fn point_icon(
         if fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
             fs::remove_file(&link).with_context(|| format!("remove {}", link.display()))?;
         }
+        // The package names icons and none is there: a tree that is damaged or not made yet, not an app without an icon.
+        let icons = man.desktop.as_ref().and_then(|d| d.icons.as_ref());
+        if icons.is_some_and(|i| !i.is_empty()) {
+            return Ok(None);
+        }
         let svg = crate::initial::svg(&man.app.name, app_id);
         if !fs::read(&made).is_ok_and(|have| have == svg.as_bytes()) {
             crate::durable::write_file(&made, svg.as_bytes(), 0o644)?;
         }
         return Ok(Some(made));
     };
-    if fs::symlink_metadata(&made).is_ok_and(|m| m.is_file()) {
-        fs::remove_file(&made).with_context(|| format!("remove {}", made.display()))?;
-    }
     let dir = link.parent().context("icon link without a folder")?;
     let want = if target.is_absolute() && dir.is_absolute() {
         crate::durable::relative_to(&target, dir)
@@ -93,6 +95,10 @@ pub fn point_icon(
             );
         }
         crate::durable::replace_symlink(&target, &link)?;
+    }
+    // Last, so that the entry never names a file that is not there.
+    if fs::symlink_metadata(&made).is_ok_and(|m| m.is_file()) {
+        fs::remove_file(&made).with_context(|| format!("remove {}", made.display()))?;
     }
     Ok(Some(link))
 }
@@ -1832,6 +1838,8 @@ mod tests {
             Some(initial_path(&store, "org.x"))
         );
         assert!(fs::symlink_metadata(&link).is_err());
+        // A tree that is not there is not an app without an icon: no initial takes the place of a good one.
+        assert_eq!(point_icon(&store, "org.x", &t1, &m1).unwrap(), None);
         // A file at that name is not ours: an error, and it stays.
         fs::write(&link, b"someone's").unwrap();
         assert!(point_icon(&store, "org.x", &t2, &m2).is_err());

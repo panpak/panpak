@@ -13,8 +13,8 @@ data = sys.stdin.buffer.read()
 if data[:2] == b'\x1f\x8b':
     z = zlib.decompressobj(31)
     data = z.decompress(data, 4 << 20)
-    if not z.eof:
-        sys.exit('larger than 4 MiB once inflated, or cut')
+    if not z.eof or data[:4] == b'\x89PNG':
+        sys.exit('larger than 4 MiB once inflated, cut, or not an SVG')
 if data[:4] != b'\x89PNG':
     if not any('image/svg+xml' in f.get_mime_types() for f in GdkPixbuf.Pixbuf.get_formats()):
         sys.exit(5)

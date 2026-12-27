@@ -6309,6 +6309,7 @@ fn find_appimage_icons(
     let mut cands = vec![PathBuf::from(".DirIcon")];
     // The first name that has a file.
     cands.extend(names.find(|f| !f.is_empty()).unwrap_or_default());
+    cands.truncate(64); // of up to 4 MiB each: an AppImage can have as many links to one file as it likes
     let (mut found, mut notes) = (Vec::new(), Vec::new());
     for rel in cands.iter().filter(|c| tree.symlink_metadata(c).is_ok()) {
         let label = rel.display().to_string();
@@ -7129,8 +7130,6 @@ fn twin_state(man: &panpak_core::Manifest) -> bool {
     true
 }
 
-/// The icon of the installed (current) version of an app: the stable link `<store>/apps/<id>/icon.png`, made to point at the icon of the tree of that
-/// version (`panpak_core::desktop::point_icon`), or `None` (the generic icon).
 /// The stable icon link of the version being installed (`panpak_core::desktop::point_icon`), told when it cannot be made (a file or a folder named `icon.png` there
 /// is not ours); `None` gives the generic icon.
 fn install_icon(store: &Path, man: &panpak_core::Manifest, root: &[u8; 32]) -> Option<PathBuf> {

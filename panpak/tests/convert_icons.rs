@@ -423,6 +423,33 @@ fn an_entry_that_names_the_file_of_its_icon_gets_that_icon() {
     }
 }
 
+/// An AppImage can have as many links as it likes to one large or slow picture: a few are tried.
+#[test]
+fn many_links_to_one_bad_picture_cost_a_few_tries() {
+    let l = lab("icon-many-links");
+    let entry = Node::File("app.desktop", desktop_file());
+    let mut nodes = vec![
+        entry,
+        Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+    ];
+    nodes.push(Node::File("bad.svg", b"<svg".to_vec()));
+    let names: Vec<String> = (0..300)
+        .map(|n| format!("usr/share/icons/hicolor/{n}/apps/app.svg"))
+        .collect();
+    nodes.extend(
+        names
+            .iter()
+            .map(|n| Node::Link(n, "../../../../../../bad.svg")),
+    );
+    let (o, pkg) = l.convert(&appimage(nodes), &[]);
+    let t = text(&o);
+    assert!(
+        o.status.success() && !l.manifest(&pkg).contains("icons"),
+        "{t}"
+    );
+    assert_eq!(t.matches("could not be prepared").count(), 3, "{t}");
+}
+
 fn with_icon(named: &str, file: &str, data: Vec<u8>) -> Vec<u8> {
     let entry = String::from_utf8(desktop_file()).unwrap();
     let entry = entry.replace("Icon=app", &format!("Icon={named}"));

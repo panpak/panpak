@@ -5,7 +5,7 @@
 //! of 512 pixels. Else a smaller PNG of the author. Else none, and the app shows its initial (`panpak_core::initial`), which `install` writes.
 //!
 //! What prepares a picture is the image library of the system (GdkPixbuf, by Python), in a closed process: no network, no file but those of the system, one GiB of
-//! memory, twenty seconds. The picture goes in and the PNG comes out as bytes, and the PNG passes the check of every icon. No icon ever stops a package.
+//! memory, twenty seconds; at most three pictures are tried. The picture goes in and the PNG comes out as bytes, and the PNG passes the check of every icon. No icon ever stops a package.
 use panpak_core::i18n::{fill, tr};
 use panpak_core::messages as m;
 use std::io::{Read, Write};
@@ -86,7 +86,7 @@ pub fn choose(name: &str, sources: Vec<IconInput>) -> (Vec<(u32, Vec<u8>)>, Stri
     if best < GOOD {
         // An SVG, then the largest PNG; one that is smaller than what is there would only be blown up.
         pictures.sort_by_key(|p| std::cmp::Reverse(p.0));
-        for (_, data, label) in pictures.into_iter().filter(|p| p.0 > best) {
+        for (_, data, label) in pictures.into_iter().filter(|p| p.0 > best).take(3) {
             match prepare(data) {
                 Ok(png) => {
                     ready.insert(0, (PREPARED, png));
@@ -144,8 +144,10 @@ fn closed() -> anyhow::Result<Command> {
     let mut c = panpak_core::bwrap_command()?;
     let room = "--unshare-all --die-with-parent --new-session --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv LC_ALL C.UTF-8 --ro-bind /usr /usr \
                 --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --dev /dev --size 16777216 --tmpfs /tmp \
-                --ro-bind-try /etc/fonts /etc/fonts --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache --ro-bind-try /etc/alternatives /etc/alternatives";
-    c.args(room.split_whitespace());
+                --ro-bind-try /etc/fonts /etc/fonts --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache --ro-bind-try /etc/alternatives /etc/alternatives \
+                --remount-ro /dev --remount-ro /";
+    // Its first process keeps the environment that it was started with, where the program inside can read it.
+    c.env_clear().args(room.split_whitespace());
     // The filter of the apps: it fits in a pipe.
     let (filter, mut to) = std::io::pipe()?;
     let program = panpak_core::seccomp::build_options(false, false)?;
@@ -159,9 +161,12 @@ fn closed() -> anyhow::Result<Command> {
         c.pre_exec(move || {
             let (rlim_cur, rlim_max) = (MEMORY, MEMORY);
             let memory = libc::rlimit { rlim_cur, rlim_max };
+            // No descriptor that the caller left open goes in.
+            libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 4u32); // CLOSE_RANGE_CLOEXEC
             let ok = libc::setrlimit(libc::RLIMIT_AS, &memory) == 0
                 && libc::fcntl(filter.as_raw_fd(), libc::F_SETFD, 0) == 0;
             // Kept over the exec, out of the reach of what runs inside, which ends with `bwrap`.
+            libc::signal(libc::SIGALRM, libc::SIG_DFL);
             libc::alarm(SECONDS);
             ok.then_some(()).ok_or_else(std::io::Error::last_os_error)
         });
@@ -179,19 +184,29 @@ fn prepare(data: Vec<u8>) -> Result<Vec<u8>, Fail> {
     c.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = (c.stderr(Stdio::null()).spawn()).map_err(|e| bad(e.to_string()))?;
     let (mut to, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    // Both ends at once: neither side waits for the other. The alarm of `closed` ends them both.
+    // Both ends at once: neither side waits for the other. The alarm of `closed` ends the process; this end does not wait longer, whatever runs inside.
     std::thread::spawn(move || to.write_all(&data));
-    let mut out = Vec::new();
-    let read = (from.take(panpak_icon::MAX_FILE as u64 + 1)).read_to_end(&mut out);
-    let status = read
-        .and_then(|_| child.wait())
-        .map_err(|e| bad(e.to_string()))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let read = (from.take(panpak_icon::MAX_FILE as u64 + 1)).read_to_end(&mut out);
+        tx.send(read.map(|_| out))
+    });
+    let wait = std::time::Duration::from_secs(u64::from(SECONDS) + 2);
+    let read = (rx.recv_timeout(wait).map_err(std::io::Error::other)).and_then(|r| r);
+    let status = child.wait().map_err(|e| bad(e.to_string()))?;
     match status.code() {
         Some(0) => {}
         Some(n @ 3..=5) => return Err(Fail::Missing(package(n))),
         _ => return Err(bad("the image library cannot read it".into())),
     }
-    Ok(panpak_icon::normalize(&out).map_err(bad)?.data)
+    let png = panpak_icon::normalize(&read.map_err(|e| bad(e.to_string()))?)
+        .map_err(bad)?
+        .data;
+    match panpak_icon::check(&png) {
+        Ok(i) if i.side == PREPARED => Ok(png),
+        _ => Err(bad("the picture has another size".into())),
+    }
 }
 
 #[cfg(test)]

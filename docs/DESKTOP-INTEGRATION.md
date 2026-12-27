@@ -120,14 +120,14 @@ Not chosen: the SVG in the package after a check with a closed list (the desktop
 ### No icon
 
 The initial of the name on a coloured square (`panpak_core::initial`), written as `<store>/apps/<id>/icon.svg` by `install`, `update`, `rollback` and `repair`; it is never in a package. The colour comes from the id, so it is always
-the same. A name that begins with an accent or with another alphabet uses the first letter or digit of the last part of the id. An app installed by an earlier panpak gets it at its next `update` or `repair`.
+the same. A name that begins with an accent or with another alphabet uses the first letter or digit of the last part of the id. An app installed by an earlier panpak gets it at its next start, `update` or `repair`.
 
 ### Tests and cost
 
 Tests: the validator rules (accept and refuse); install writes, update replaces and removes old sizes,
 remove deletes only ours; a link in the destination is refused; `convert` of the AppImage fixture finds its
-icon; `tests/icon_pictures.py` draws pictures that say the colour of some points, and one hostile file for each limit. Cost at start: zero (the icon is not read at
-start). Cost at install: the validation of a file of at most 256 KiB, below 5 ms.
+icon; `tests/icon_pictures.py` draws pictures that say the colour of some points, and one hostile file for each limit. Cost at start: the link is looked at, and for an app without
+an icon its small SVG is compared; the picture is not read. Cost at install: the validation of a file of at most 256 KiB, below 5 ms.
 
 ## 2. A stable `panpak` and a stable stub (defect 41)
 

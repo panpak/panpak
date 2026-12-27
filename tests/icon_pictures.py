@@ -95,6 +95,7 @@ def bad(port, secret):
         'the network': svg(f'<image width="64" height="64" xlink:href="http://127.0.0.1:{port}/a.png"/>'),
         'a file of the person': svg(f'<image width="64" height="64" xlink:href="file://{secret}"/>'),
         'a size once inflated': gzip.compress(b'<svg>' + b' ' * (200 << 20)),
+        'a PNG inside gzip': gzip.compress(png(5000, 5000, 8, bytes(RED))),
         'a size in pixels': png(40000, 40000, 16, b'\0' * 8, rows=0),
         'shapes that repeat': svg('<g id="u0"><path filter="url(#f)" d="M0 0H64V64Z"/></g>' + use),
         'entities': ent.encode() + svg('<text>&j;</text>'),
@@ -116,7 +117,12 @@ def limits(secret):
                     continue
                 memory = next(l.split()[3] for l in (p / 'limits').read_text().splitlines() if l.startswith('Max address space'))
                 filt = next(l.split()[1] for l in (p / 'status').read_text().splitlines() if l.startswith('Seccomp:'))
-                return dict(memory=memory, filter=filt, other_network=os.readlink(p / 'ns/net') != os.readlink('/proc/self/ns/net'), person=Path(f'{p}/root{secret}').exists())
+                parent = next(l.split()[1] for l in (p / 'status').read_text().splitlines() if l.startswith('PPid:'))
+                mounts = [l.split() for l in (p / 'mountinfo').read_text().splitlines()]
+                writable = sorted(m[4] for m in mounts if m[5].split(',')[0] == 'rw' and m[4] in ('/', '/dev', '/tmp', '/usr'))
+                held = [os.readlink(f) for f in (p / 'fd').iterdir()]
+                return dict(memory=memory, filter=filt, other_network=os.readlink(p / 'ns/net') != os.readlink('/proc/self/ns/net'), person=Path(f'{p}/root{secret}').exists(), writable=writable,
+                            environment=b'PANPAK_TEST_TOKEN' in (p / 'environ').read_bytes() + Path(f'/proc/{parent}/environ').read_bytes(), folder=str(secret.parent) in held)
             except (OSError, IndexError):
                 continue
         time.sleep(0.05)
@@ -128,10 +134,11 @@ def main():
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
         runtime = isolation.runtime_dir('pictures-rt-')
-        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(runtime), LC_ALL='C')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_TEST_TOKEN='x')
+        folder = os.open(tmp, os.O_RDONLY)
 
         def run(*args):
-            p = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True, timeout=90)
+            p = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True, timeout=90, pass_fds=(folder,))
             need(p.returncode == 0, f'{args[1:3]} returned {p.returncode}: {p.stdout}{p.stderr}')
             return p.stdout
 
@@ -185,8 +192,8 @@ def main():
             print(f'  {what}: the package is made, with the initial ({took:.1f} s for two packs and an install): ok')
         look.join()
         ours = os.readlink('/proc/self/ns/net')
-        need(seen == [dict(memory='1073741824', filter='2', other_network=True, person=False)], f'the program that draws is not closed as it should be: {seen} (network here: {ours})')
-        print('  the program that draws: 1 GiB of memory, the filter of the apps, no network, no file of the person: ok')
+        need(seen == [dict(memory='1073741824', filter='2', other_network=True, person=False, writable=['/tmp'], environment=False, folder=False)], f'the program that draws is not closed as it should be: {seen} (network here: {ours})')
+        print('  the program that draws: 1 GiB of memory, the filter of the apps, no network, no file, variable or open folder of the person, /tmp alone to write in: ok')
         try:
             server.accept()
             need(False, 'an SVG reached the network')
