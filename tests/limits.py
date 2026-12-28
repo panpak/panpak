@@ -11,7 +11,7 @@ The command gets a scope of its own from the user's systemd, with the limits on 
 them, everything in the scope is killed and the exit status is 125. So it is when this script is told to end, with the status of that signal; and what the command leaves running
 is killed when it ends. Otherwise the status is the one of the command.
 Panpak may put a protected app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, one scope for each start): those whose
-programs all have a home that is not the one of the person are watched too, and count in the same total. Nothing else outside the scope is ever touched.
+programs all have a home that is not the person's, nor one that their Panpak gave to an app, are watched too, and count in the same total. Nothing else outside the scope is ever touched.
 A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
 `--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
@@ -62,13 +62,21 @@ def available_mb():
 
 
 def scopes():
-    """The scopes that Panpak makes for an app that no desktop started. Only Panpak gives such a name."""
+    """The scopes that Panpak makes for an app that no desktop started. A desktop may give such a name too, to an app of Panpak that the person opened."""
     return set((MANAGER / 'app.slice').glob('app-panpak.*.scope'))
 
 
+def of_the_person(home):
+    """Whether a home is the one of the person, or one that their Panpak gave to an app: without the isolated view an app has its private folder as its home. Not every folder
+    below the home of the person: the home of a test is often there."""
+    real = pwd.getpwuid(os.getuid()).pw_dir
+    data = {os.path.join(real, '.local/share'), os.environ.get('XDG_DATA_HOME') or os.path.join(real, '.local/share')}
+    home = os.path.realpath(home)
+    return home == os.path.realpath(real) or any(Path(os.path.realpath(os.path.join(d, 'panpak/userdata'))) in Path(home).parents for d in data)
+
+
 def of_a_test(scope):
-    """Whether every program of a scope of Panpak that can be read has a home that is not the one of the person."""
-    real = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    """Whether every program of a scope of Panpak that can be read has a home, and none has one of the person."""
     homes = []
     try:
         pids = (scope / 'cgroup.procs').read_text().split()
@@ -79,8 +87,8 @@ def of_a_test(scope):
             env = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
         except OSError:
             continue
-        homes += [os.path.realpath(os.fsdecode(e[5:])) for e in env if e.startswith(b'HOME=')]
-    return bool(homes) and real not in homes
+        homes += [os.fsdecode(e[5:]) for e in env if e.startswith(b'HOME=')]
+    return bool(homes) and not any(of_the_person(h) for h in homes)
 
 
 def kill(groups):

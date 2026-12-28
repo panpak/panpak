@@ -39,8 +39,18 @@ def main():
             scope('snap.firefox.firefox-1.scope', REAL + '/snap/firefox/1')
             scope('app-ghostty-surface-transient-1.scope', REAL, '/tmp/x/home')
             empty = scope('app-panpak.org.example.d-0a1b2c3d.scope')
-            assert limits.scopes() == {test, person, mixed, empty}, limits.scopes()
+            # Without the isolated view the home of an app is its private folder: in the data of the person it is an app that they opened, in those of a test it is of the test.
+            private = '.local/share/panpak/userdata/org.example.e'
+            opened = scope('app-panpak.org.example.e-4242.scope', f'{REAL}/{private}')
+            moved = scope('app-panpak.org.example.f-4242.scope', f'{d}/elsewhere/panpak/userdata/org.example.f')
+            below = scope('app-panpak.org.example.g-0a1b2c3d.scope', f'{REAL}/project/target/x/home')
+            nested = scope('app-panpak.org.example.h-0a1b2c3d.scope', f'{REAL}/project/target/x/home/{private}')
+            assert limits.scopes() == {test, person, mixed, empty, opened, moved, below, nested}, limits.scopes()
+            os.environ.pop('XDG_DATA_HOME', None)
             assert [limits.of_a_test(s) for s in (test, person, mixed, empty, slice / 'gone.scope')] == [True, False, False, False, False]
+            assert [limits.of_a_test(s) for s in (opened, moved, below, nested)] == [False, True, True, True]
+            os.environ['XDG_DATA_HOME'] = f'{d}/elsewhere'
+            assert [limits.of_a_test(s) for s in (opened, moved, below, nested)] == [False, False, True, True]
         finally:
             for p in started:
                 p.kill()
