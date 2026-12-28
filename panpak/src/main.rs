@@ -3426,6 +3426,8 @@ fn take_key(
 ) {
     st.roots = vec![root.to_string()];
     st.recovery = Some(recovery.to_string());
+    // The domain confirmed the key of before.
+    st.confirmed = None;
     if let (true, Some(rel)) = (recovered, &man.release) {
         (st.floor, st.seen_revision, st.waived_floor) = (rel.floor, rel.revision, 0);
         st.floor_version = (rel.floor == rel.revision && !panpak_core::version_is_made(man))
@@ -7333,6 +7335,10 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store, app_id)?;
     let appdir = store.join("apps").join(app_id);
+    if !allow {
+        // First of all, whatever can be read of the app below: taking it back needs nothing.
+        panpak_core::fullaccess::end_yes(&appdir)?;
+    }
     // A change of the key that was stopped half way is finished first: until then nobody has full access.
     say_finished_key_change(app_id, &appdir)?;
     let Some(man) = installed_manifest(&appdir) else {
@@ -7344,10 +7350,6 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let vals = [("name", name), ("id", app_id.to_string())];
     let full = panpak_core::fullaccess::asks(&man);
-    if !allow && !full {
-        // A yes that an earlier version had.
-        panpak_core::fullaccess::end_yes(&appdir)?;
-    }
     let say = |text| fill(&tr(text), &vals);
     if full && !allow {
         panpak_core::fullaccess::refuse(&appdir)?;
@@ -8483,6 +8485,164 @@ fn allowed_outside(app_id: &str) -> Option<String> {
     })
 }
 
+/// What to say about how the app of `man` gets full access; none for one that cannot have it (`under_t`: `fullaccess::possible`). The question comes at a start in the isolated
+/// view, until the person said no (a no stays for every package of that id), and not in protected mode.
+fn full_access_how(man: &panpak_core::Manifest, under_t: usize) -> Option<&'static str> {
+    use panpak_core::fullaccess::{answer, possible, Answer};
+    if !possible(man, under_t) {
+        return None;
+    }
+    if !panpak_core::view_status().usable() {
+        return man
+            .origin
+            .is_some()
+            .then_some(panpak_core::messages::FULL_ACCESS_HOW);
+    }
+    let refused = store_dir()
+        .is_ok_and(|s| answer(&s.join("apps").join(&man.app.id), man) == Some(Answer::No));
+    let protected = protected::status_of(&man.app.id).is_ok_and(|s| s.is_some());
+    Some(if refused || protected {
+        panpak_core::messages::FULL_ACCESS_HOW
+    } else {
+        panpak_core::messages::FULL_ACCESS_WILL_ASK
+    })
+}
+
+/// `panpak full-access-ask <app-id>`, run by the stub at a start and waited for: the question of an app that asks for full access to the computer and that nobody answered yet
+/// (PANPAK-FORMAT.md §3.1.14). In the terminal where there is one, else in a window; it opens on the no. A closed window and the end of the input are no answer: the app opens
+/// protected and the question comes back. Where nobody can be asked a notification says how to answer. The stub reads the answer from the file, never from the status of this.
+fn cmd_full_access_ask(app_id: &str) -> Result<()> {
+    use crate::dialog::{ask_choice_in_a_window, Choice};
+    use panpak_core::{
+        fullaccess::{answer, give, may_be_given, refuse},
+        i18n::{fill, is_yes, tr},
+        messages as m,
+    };
+    use std::io::IsTerminal;
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(app_id);
+    let Some(man) = installed_manifest(&appdir) else {
+        return Ok(());
+    };
+    if !may_be_given(&man)
+        || answer(&appdir, &man).is_some()
+        || protected::status_of(app_id)?.is_some()
+    {
+        return Ok(());
+    }
+    // One question at a time: another start of the app, while the person is asked, opens protected.
+    let Ok(_asking) = panpak_core::applock::question(&store, app_id) else {
+        return Ok(());
+    };
+    // What the person is asked about: the installed version, and what waits to take its place.
+    let about = || {
+        (
+            panpak_core::durable::resolve_link(&appdir.join("current")).ok(),
+            panpak_core::pending::staged_record(&appdir),
+        )
+    };
+    let asked = about();
+    // Only the domain that this package names: a later version of the same key may name another one, which nobody asked.
+    let named =
+        (man.trust.as_ref().and_then(|t| t.domain.as_deref())).map(panpak_core::domain::ascii_form);
+    let confirmed = panpak_core::trust::read_known(&appdir)?
+        .and_then(|s| s.confirmed)
+        .map(|d| panpak_core::domain::ascii_form(&d))
+        .filter(|d| Some(d) == named.as_ref());
+    let name = remove::clean(&man.app.name);
+    let vals = [
+        ("name", name.clone()),
+        ("id", app_id.to_string()),
+        ("domain", confirmed.clone().unwrap_or_default()),
+    ];
+    let say = |t| fill(&tr(t), &vals);
+    let by = match (&man.origin, &confirmed) {
+        (Some(_), _) => m::FULL_ACCESS_CONVERTED,
+        (None, Some(_)) => m::FULL_ACCESS_BY_DOMAIN,
+        (None, None) => m::FULL_ACCESS_BY_NOBODY,
+    };
+    let text = [
+        say(m::FULL_ACCESS_ASK_WHAT),
+        say(by),
+        say(m::FULL_ACCESS_ASK_NO),
+    ];
+    // Not from the background of a shell (`app &`): reading the terminal there would stop the start. SAFETY: both only return a number.
+    let foreground = || unsafe { libc::tcgetpgrp(0) == libc::getpgrp() };
+    let terminal =
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal() && foreground();
+    let choice = if terminal {
+        eprintln!("{}\n{}", say(m::FULL_ACCESS_ASK), text.join("\n"));
+        // What was typed before the question is no answer. SAFETY: tcflush only drops the input that waits on the terminal.
+        unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+        eprint!("{} ", tr(m::FULL_ACCESS_PROMPT));
+        let mut line = String::new();
+        match std::io::stdin().read_line(&mut line) {
+            // A whole line: the end of the input after some keys is no answer.
+            Ok(_) if !line.ends_with('\n') => Choice::Nothing,
+            Ok(_) if is_yes(&line, true) => Choice::Second,
+            Ok(_) => Choice::First,
+            _ => Choice::Nothing,
+        }
+    } else {
+        ask_choice_in_a_window(
+            app_id,
+            &say(m::FULL_ACCESS_ASK),
+            &text.join("\n\n"),
+            &tr(m::FULL_ACCESS_BUTTON_NO),
+            &tr(m::FULL_ACCESS_BUTTON_YES),
+        )
+    };
+    let yes = match choice {
+        Choice::Second => true,
+        Choice::First => false,
+        Choice::Nothing => return Ok(()),
+        Choice::NotShown => {
+            remove::notify(
+                &say(m::FULL_ACCESS_NOT_ASKED),
+                &say(m::FULL_ACCESS_NOT_ASKED_HOW),
+            );
+            return Ok(());
+        }
+    };
+    // The question took time: the answer is for what was asked about, and one that came by `panpak allow` or `deny` meanwhile stays. In every other case nothing is written, and
+    // the question comes back.
+    let locks = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)
+        .and_then(|s| Ok((s, panpak_core::applock::lock(&store, app_id)?)));
+    let _locks = match locks {
+        Ok(l) => l,
+        Err(e) => {
+            if !terminal {
+                remove::notify(
+                    &say(m::FULL_ACCESS_NOT_ASKED),
+                    &say(m::FULL_ACCESS_NOT_ASKED_HOW),
+                );
+            }
+            return Err(e);
+        }
+    };
+    if about() != asked
+        || protected::status_of(app_id)?.is_some()
+        || answer(&appdir, &man).is_some()
+    {
+        return Ok(());
+    }
+    let told = if yes {
+        give(&appdir, &man)?;
+        say(m::FULL_ACCESS_GIVEN)
+    } else {
+        refuse(&appdir)?;
+        say(m::FULL_ACCESS_REFUSED)
+    };
+    if terminal {
+        eprintln!("{told}");
+    } else if !yes {
+        // How to change it, also for who has no terminal open.
+        remove::notify(&name, &told);
+    }
+    Ok(())
+}
+
 /// The date on which the person gave the installed app full access, when its next start uses it: not in protected mode, nor when the installed package cannot have it. Empty when
 /// the date cannot be written.
 fn full_access_since(app_id: &str) -> Option<String> {
@@ -8527,6 +8687,7 @@ fn print_permissions(
             starts: panpak_core::outside::starts_without_view(man, under_t),
             allowed: allowed_outside(&man.app.id).as_deref(),
             full: None,
+            full_how: full_access_how(man, 0),
             x11_sockets_open: x11_opens_sockets(x11),
             explain: false,
         },
@@ -9347,6 +9508,14 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             starts,
             allowed: allowed.as_deref(),
             full: full.as_deref(),
+            full_how: full_access_how(
+                &man,
+                if panpak_core::fullaccess::may_be_given(&man) {
+                    under_t_in_store(&opened.footer.root, &raw)
+                } else {
+                    0
+                },
+            ),
             x11_sockets_open: x11_opens_sockets(x11),
             explain: true,
         },
@@ -10595,6 +10764,8 @@ fn cmd_install(
     // The user folders the manifest asks for, found now in the real user-dirs.dirs.
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(&man);
     let mut new_pin = false;
+    // The domain that confirmed the key at this first install: the question of full access names it.
+    let mut by_domain: Option<String> = None;
     // The data that the package opens, when this install decides it.
     let mut data: Option<DataChoice> = None;
     // The person accepted permissions that the installed version does not have.
@@ -10786,6 +10957,7 @@ fn cmd_install(
         match &domain {
             DomainResult::Confirmed { domain } => {
                 confirmed = true;
+                by_domain = Some(domain.clone());
                 println!(
                     "{}",
                     fill(&tr(panpak_core::messages::DOMAIN_CONFIRMED), &vals(domain))
@@ -11010,6 +11182,7 @@ fn cmd_install(
                 st.waived_floor = kept.waived;
             }
             st.forced_host = host_forced;
+            st.confirmed = by_domain.clone();
         })?;
         panpak_core::release::note_release(
             &appdir,
@@ -13685,6 +13858,8 @@ fn real_main() -> Result<()> {
             let ok = panpak_core::inner_sandbox::PROFILES.iter().all(|p| panpak_core::inner_sandbox::test_child(p.probe));
             std::process::exit(if ok { 0 } else { 1 })
         }
+        // Run by the stub (never by a person), which waits: the question of PANPAK-FORMAT.md §3.1.14.
+        Some("full-access-ask") => cmd_full_access_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "full-access-ask <app-id>"))?),
         // Run by the stub (never by a person) when the sandbox of an app with `inner_sandbox` did not come on: the window of PANPAK-FORMAT.md §9.10.
         Some("own-sandbox-ask") => {
             let answer = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;

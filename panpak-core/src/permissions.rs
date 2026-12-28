@@ -1152,6 +1152,8 @@ pub struct Shown<'a> {
     pub allowed: Option<&'a str>,
     /// The date on which the person gave the installed app of that id full access, when it has it now.
     pub full: Option<&'a str>,
+    /// How the app gets full access (`FULL_ACCESS_WILL_ASK` or `FULL_ACCESS_HOW`), for one that can have it.
+    pub full_how: Option<&'static str>,
     /// X11 opens the abstract sockets for this app here (`set_x11_detail`).
     pub x11_sockets_open: bool,
     /// Each permission is followed by what it means.
@@ -1172,6 +1174,7 @@ pub fn render_block(
         starts,
         allowed,
         full,
+        full_how,
         explain,
         ..
     } = shown;
@@ -1196,12 +1199,8 @@ pub fn render_block(
             if explain && !i.detail.is_empty() {
                 out.push(format!("        {}", i.detail));
             }
-            if i.id == "outside"
-                && full.is_none()
-                && crate::fullaccess::may_be_given(man)
-                && (enf.view || man.origin.is_some())
-            {
-                let how = tr_in(lang, crate::messages::FULL_ACCESS_HOW);
+            if let (true, None, Some(how)) = (i.id == "outside", full, full_how) {
+                let how = tr_in(lang, how);
                 let how = fill(&how, &[("id", man.app.id.clone())]);
                 out.push(format!("        {how}"));
             }

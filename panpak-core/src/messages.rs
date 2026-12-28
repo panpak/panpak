@@ -611,8 +611,25 @@ pub const FULL_ACCESS_REFUSED: &str = "{name} opens protected. To change it: pan
 pub const FULL_ACCESS_NEXT_START: &str = "It takes effect at the next start.";
 pub const FULL_ACCESS_NOT_POSSIBLE: &str =
     "{name} stays protected: the way it is made, it cannot run with full access.";
-/// Below the row of the permission, only on the command line.
+/// Below the row of the permission, only on the command line: before the person answered, and after a no.
+pub const FULL_ACCESS_WILL_ASK: &str = "Panpak will ask you at the first start.";
 pub const FULL_ACCESS_HOW: &str = "To give it: panpak allow {id}";
+// The question at the first start, the same in a terminal and in a window: the title, what it means, who signed the app, what a no means. The first button is chosen.
+pub const FULL_ACCESS_ASK: &str = "Give {name} full access to the computer?";
+pub const FULL_ACCESS_ASK_WHAT: &str = "It will be able to do everything that you can do: read, change and delete your files, start programs, ask for your administrator password.";
+pub const FULL_ACCESS_BY_DOMAIN: &str = "Signed by {domain}, which confirms it.";
+pub const FULL_ACCESS_BY_NOBODY: &str = "Nobody confirms who signed this package.";
+pub const FULL_ACCESS_CONVERTED: &str = "Panpak cannot confirm who made this app.";
+pub const FULL_ACCESS_ASK_NO: &str = "With No it opens protected: it does not see all your files, and commands such as sudo do not work.";
+pub const FULL_ACCESS_BUTTON_NO: &str = "No, open it protected";
+pub const FULL_ACCESS_BUTTON_YES: &str = "Give full access";
+pub const FULL_ACCESS_PROMPT: &str = "Give full access, always? [y/N]";
+/// Nobody could answer: the title and the text of the notification.
+pub const FULL_ACCESS_NOT_ASKED: &str = "{name} opened protected";
+pub const FULL_ACCESS_NOT_ASKED_HOW: &str =
+    "It asks for full access to the computer. To give it, type in a terminal: panpak allow {id}";
+/// In the last column of `panpak list`.
+pub const FULL_ACCESS_LIST: &str = "full access";
 /// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).
 pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
 // Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
@@ -951,7 +968,20 @@ pub const ALL: &[&str] = &[
     FULL_ACCESS_REFUSED,
     FULL_ACCESS_NEXT_START,
     FULL_ACCESS_NOT_POSSIBLE,
+    FULL_ACCESS_WILL_ASK,
     FULL_ACCESS_HOW,
+    FULL_ACCESS_ASK,
+    FULL_ACCESS_ASK_WHAT,
+    FULL_ACCESS_BY_DOMAIN,
+    FULL_ACCESS_BY_NOBODY,
+    FULL_ACCESS_CONVERTED,
+    FULL_ACCESS_ASK_NO,
+    FULL_ACCESS_BUTTON_NO,
+    FULL_ACCESS_BUTTON_YES,
+    FULL_ACCESS_PROMPT,
+    FULL_ACCESS_NOT_ASKED,
+    FULL_ACCESS_NOT_ASKED_HOW,
+    FULL_ACCESS_LIST,
     OWN_PROGRAMS_PROTECTED,
     OWN_PROGRAMS_NOT_CONVERTED,
     OWN_PROGRAMS_BY_PACKAGE,

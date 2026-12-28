@@ -238,6 +238,15 @@ msgstr ""
 msgid "Get the package for this architecture from the author."
 msgstr ""
 
+msgid "Give full access"
+msgstr ""
+
+msgid "Give full access, always? [y/N]"
+msgstr ""
+
+msgid "Give {name} full access to the computer?"
+msgstr ""
+
 msgid "Go back to the previous one"
 msgstr ""
 
@@ -308,6 +317,9 @@ msgid "Install xdg-desktop-portal and the portal of your desktop, then start a n
 msgstr ""
 
 msgid "Install {app} ({id})?"
+msgstr ""
+
+msgid "It asks for full access to the computer. To give it, type in a terminal: panpak allow {id}"
 msgstr ""
 
 msgid "It asks for nothing beyond its own private folders."
@@ -442,6 +454,9 @@ msgstr ""
 msgid "It takes effect at the next start."
 msgstr ""
 
+msgid "It will be able to do everything that you can do: read, change and delete your files, start programs, ask for your administrator password."
+msgstr ""
+
 msgid "Its permissions do not let you write to it."
 msgstr ""
 
@@ -481,10 +496,16 @@ msgstr ""
 msgid "Network files and drives"
 msgstr ""
 
+msgid "No, open it protected"
+msgstr ""
+
 msgid "No, put it back in the menu"
 msgstr ""
 
 msgid "Nobody confirms who made this package: it was converted from an AppImage."
+msgstr ""
+
+msgid "Nobody confirms who signed this package."
 msgstr ""
 
 msgid "Normal"
@@ -568,6 +589,9 @@ msgstr ""
 msgid "Panpak cannot confirm who made the new package."
 msgstr ""
 
+msgid "Panpak cannot confirm who made this app."
+msgstr ""
+
 msgid "Panpak cannot find the folder of your session"
 msgstr ""
 
@@ -596,6 +620,9 @@ msgid "Panpak does not know what {subject} allows."
 msgstr ""
 
 msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
+msgstr ""
+
+msgid "Panpak will ask you at the first start."
 msgstr ""
 
 msgid "Panpak will ask you before opening it without protection."
@@ -728,6 +755,9 @@ msgid "Show notifications"
 msgstr ""
 
 msgid "Signature of the file: {key}"
+msgstr ""
+
+msgid "Signed by {domain}, which confirms it."
 msgstr ""
 
 msgid "Since {date}"
@@ -1180,6 +1210,9 @@ msgstr ""
 msgid "With \"no\" it does not start."
 msgstr ""
 
+msgid "With No it opens protected: it does not see all your files, and commands such as sudo do not work."
+msgstr ""
+
 msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
 msgstr ""
 
@@ -1232,6 +1265,9 @@ msgid "folders of compiled Python files taken away: {n}; the next start of each 
 msgstr ""
 
 msgid "follow the instructions at panpak.org/update"
+msgstr ""
+
+msgid "full access"
 msgstr ""
 
 msgid "game pads"
@@ -1661,6 +1697,9 @@ msgid "{name} keeps working. To get the new version, update Panpak: {how}."
 msgstr ""
 
 msgid "{name} needs a permission to protect its web pages"
+msgstr ""
+
+msgid "{name} opened protected"
 msgstr ""
 
 msgid "{name} opens protected. To change it: panpak allow {id}"

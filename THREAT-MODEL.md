@@ -1846,9 +1846,9 @@ Status of the project: pre-beta.
   sandbox. A change of a tree made this way is not seen at a start, which does not hash the tree (§2); the daily
   verification of the installed files (`background.verify_mb`) finds it and repairs it only when its turn comes, and
   the same route can also write its state (`update-state`).
-- **KL-48 An app with full access is a program of the person** (`PANPAK-FORMAT.md` §3.1.14, decision 0012). After `panpak allow` an app that asks for it runs with no view, no
+- **KL-48 An app with full access is a program of the person** (`PANPAK-FORMAT.md` §3.1.14, decision 0012). After a yes of the person (the question at the first start, or `panpak allow`) an app that asks for it runs with no view, no
   filter and no filtered bus: it can do all that the person can, the store of Panpak, the answers in it and the other apps included. The protection is before that: the
-  signature is checked at every start, the answer starts as No, `--yes` does not give it, it ends with another key, another file or a version that does not ask, and protected mode wins over it.
+  signature is checked at every start, the answer starts as No, only the chosen word is a yes (docs/DIALOGS.md; on X11 another X11 app can press a button of the window, as of any window), `--yes` does not give it, it ends with another key, another file or a version that does not ask, and protected mode wins over it.
   *The roads from a protected app to one with full access*, which could make it run a command or open a file with no gesture of the person: (1) an app opens
   addresses only through the opener of Panpak (the portal `OpenURI` is never given, §2.6), and the desktop chooses among the apps that declare types or schemes: such an app cannot have
   full access; (2) Panpak writes no D-Bus service and no

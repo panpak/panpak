@@ -4482,7 +4482,7 @@ fn start_outside(
     lock: Option<&File>,
     theme: &mut Option<InterfaceQuery>,
 ) -> Result<()> {
-    use panpak_core::fullaccess::{answer, asks, possible, Answer};
+    use panpak_core::fullaccess::{answer, asks, may_be_given, possible, Answer};
     let appdir = store.join("apps").join(&man.app.id);
     // Only the version that the store names as the installed one: the yes is not for a record or a package started by its own path.
     let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
@@ -4493,7 +4493,7 @@ fn start_outside(
         || real(pkg) != real(&current)
         // A change of the key that was stopped half way: which key is the app's is not settled, so nobody has full access until it is.
         || state.roots.len() != 1
-        || !matches!(answer(&appdir, man), Some(Answer::Yes(_)))
+        || answer(&appdir, man) == Some(Answer::No)
     {
         return Ok(());
     }
@@ -4501,9 +4501,29 @@ fn start_outside(
     if man.origin.is_none() && !panpak_core::view_status().usable() {
         return Ok(());
     }
+    let given = || matches!(answer(&appdir, man), Some(Answer::Yes(_)));
+    // The question says that a no opens the app in the view: without the view only `panpak allow` answers.
+    if !given() && !(may_be_given(man) && panpak_core::view_status().usable()) {
+        return Ok(());
+    }
     let tree = existing_tree(store, root)?;
     let (_, entries) = parse_index(raw_index)?;
-    if !possible(man, panpak_core::interp::programs_in_tree(&tree, &entries)) {
+    let can = possible(man, panpak_core::interp::programs_in_tree(&tree, &entries));
+    if can && !given() {
+        // Nobody answered yet: the person is asked, and the start waits. What was answered is read from the file; no answer is the view.
+        let _ = Command::new(store.join("bin/panpak"))
+            .args(["full-access-ask", &man.app.id])
+            .status();
+        // The question took time: a warning of the author, another key or another version that came meanwhile is for the next start.
+        let now = panpak_core::trust::read_known(&appdir).ok().flatten();
+        if now.as_ref() != Some(state) {
+            return Ok(());
+        }
+    }
+    if can && !given() {
+        return Ok(());
+    }
+    if !can {
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
         let text = panpak_core::i18n::tr(panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE);
         eprintln!(

@@ -55,6 +55,7 @@ not, with less access, never with more.
 
 - 2026-12-28 (maintainer): the start outside the view comes before the question at the first start; until then the person answers with `panpak allow` and `panpak deny`. The answer
   is bound to the key and ends with another file; a no is remembered. The request alone no longer makes the protection "Limited": the app opens protected.
+- 2026-12-29: the question at the first start is there. No is chosen, a closed window is no answer and the question comes back; a no is remembered.
 
 ## Sources
 

@@ -23,6 +23,11 @@ pub fn lock_path(store: &Path, app_id: &str) -> PathBuf {
     store.join("locks").join(format!("{app_id}.lock"))
 }
 
+/// The lock of a question about `app_id` that a start waits for: an error, at once, while another start asks it.
+pub fn question(store: &Path, app_id: &str) -> Result<File> {
+    lock_file(store, app_id, "ask", Duration::ZERO)
+}
+
 /// Take the lock of `app_id`; wait for it up to `WAIT`. The returned file holds it until it is dropped.
 pub fn lock(store: &Path, app_id: &str) -> Result<File> {
     lock_for(store, app_id, WAIT)
@@ -30,8 +35,12 @@ pub fn lock(store: &Path, app_id: &str) -> Result<File> {
 
 /// The same with a time of the caller (the tests).
 pub fn lock_for(store: &Path, app_id: &str, wait: Duration) -> Result<File> {
+    lock_file(store, app_id, "lock", wait)
+}
+
+fn lock_file(store: &Path, app_id: &str, kind: &str, wait: Duration) -> Result<File> {
     crate::validate_app_id(app_id)?;
-    let path = lock_path(store, app_id);
+    let path = lock_path(store, app_id).with_file_name(format!("{app_id}.{kind}"));
     fs::create_dir_all(path.parent().context("lock without a folder")?)?;
     let f = OpenOptions::new()
         .create(true)

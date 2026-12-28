@@ -588,6 +588,9 @@ pub fn cmd_list(json: bool) -> Result<()> {
                     crate::protected::list_text(reach, back_on)
                 ));
             }
+            if crate::full_access_since(&f.id).is_some() {
+                status.push_str(&format!(" ({})", tr(m::FULL_ACCESS_LIST)));
+            }
             if f.menu_hidden {
                 status.push_str(&format!(" ({})", tr(m::MENU_HIDDEN_LIST)));
             }

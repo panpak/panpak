@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- **Full access to the computer, for a terminal and the like.** An app that asks for it (`permissions.host = "always"`) opens protected until the person gives it with
-  `panpak allow <id>`; from the next start it runs as a program of the system: the shell, the settings and the files of the person, `sudo`, `git`, `ssh`. `panpak deny <id>` takes it
-  back. It ends when another file is installed over the app, the key changes or a version no longer asks for it, and protected mode wins over it. `inspect` and `doctor` say it. What is left in the background of a
-  terminal goes on when it closes, does not hold back the updates, and keeps the files that it uses (PANPAK-FORMAT.md §3.1.14, §6.8). The question at the first start is not there yet.
+- **Full access to the computer, for a terminal and the like.** An app that asks for it (`permissions.host = "always"`) asks the person at its first start, in the terminal or in a
+  window, with No chosen; `panpak allow <id>` gives it at any time. With it the app runs as a program of the system: the shell, the settings and the files of the person, `sudo`, `git`, `ssh`. `panpak deny <id>` takes it
+  back. It ends when another file is installed over the app, the key changes or a version no longer asks for it, and protected mode wins over it. `list`, `inspect` and `doctor` say it. What is left in the background of a
+  terminal goes on when it closes, does not hold back the updates, and keeps the files that it uses (PANPAK-FORMAT.md §3.1.14, §6.8).
 - Tests: on the computer of a person every script that imports `tests/isolation.py` runs inside limits of memory, processes and time, one at a time (`tests/limits.py`). Not in the CI.
 - **The Panpak app, first part** (`gui/`, GTK 4 and libadwaita; not in a release yet). A window that reads: the installed apps with their icon, version and state, and for each one how it is updated, its protection and what it can do. It
   changes nothing. When there is no `panpak`, when it is too old, or when it does not answer in 15 seconds, a page says so and what to do. Everything it shows comes from `panpak … --json` (docs/JSON.md).

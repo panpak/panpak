@@ -946,10 +946,18 @@ runs in the isolated view. `convert` never writes them.
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
 with full access to the computer, like a program installed by the system. The person decides; without an answer, and with No, the app still starts, isolated, in the wide view
-(below). This version of Panpak does not ask by itself yet: the person answers with `panpak allow <id>` or `panpak deny <id>`. The values are a
+(below). The values are a
 closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
 refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
 that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key.
+
+*The question.* The first start of an app that asks, and that can have it (below), asks the person and waits: in the terminal where the start has one, else in a window. It says what full
+access means, who signed the app as far as it is known (a domain that confirmed the key at the first install, nobody, or that the package is a conversion), and what a no means. The
+default is No. A closed window, the end of the input and a question that could not be shown are no answer: the app starts in the view and the question comes back at the next start; where
+nobody could be asked a notification SHOULD say how to answer (`panpak allow <id>`). Nothing typed before the question may count as an answer. One question at a time: another start of
+the app meanwhile is in the view. In protected mode, and without the isolated view, nothing is asked. The answer is for the version that was installed when the question was asked: when
+another one was installed or staged meanwhile, or the app came into protected mode, it is not kept. The question has no time limit, and an update waits for the start as for an open app.
+Ctrl-C at the question ends the start. The domain is named only when it is the one that the installed package names. `panpak allow <id>` and `panpak deny <id>` answer at any time.
 
 *The answer.* It is the client's state, never the package's (`apps/<id>/full-access`, one line: `no`, or `yes <seconds since 1970> <key>`), in a place that an app in the view
 cannot write. Only an act of the person writes a yes, and `--yes` of `install` does not. A yes holds for the installed app and for the key that signed it: with another key, also by a
@@ -973,7 +981,7 @@ detached itself from the program that was started: Panpak sees it as closed, and
 yes too (§9.2).
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program.", followed on the command line, for an app that can have it, by how to give it. No sentence says what the app cannot do. The request does not
+computer, like a normally installed program.", followed on the command line, for an app that can have it, by "Panpak will ask you at the first start.", or, after a no, by how to give it. No sentence says what the app cannot do. The request does not
 change the line of the protection, since the app opens in the view until the person gives it; after a yes that line MUST be "Off, by your choice", with the date. The bus of the
 whole desktop in `sockets_allow` (§9.2) is at the same level and makes the first line "Protection: Limited", because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
@@ -1002,7 +1010,7 @@ sentence "Use your SSH keys to connect to servers, without reading them".
 
 *Implementation.* This version of the runtime gives `host` as above. The other four fields it reads, checks and shows, and does not give yet: a package that declares them
 starts as one that does not, isolated and with less access, never with more. So with No, or without an answer, an app with `"always"` starts in the ordinary view, not yet in the
-wide one. The question at the first start and the wide view come with the next versions (decision 0012).
+wide one. The wide view comes with a next version (decision 0012).
 
 ### 3.1.15 Where the original file is updated [NORMATIVE]
 
@@ -1338,7 +1346,8 @@ Reference-implementation layout (paths under
   apps/<id>/own-programs      # the person allowed this converted app to start the programs that it wrote (§3.1.8)
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, space (§6.11; with another one than the first, the format is 2), and reserved hold, confirmed (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
+  apps/<id>/full-access     # what the person answered to an app that asks for full access to the computer (§3.1.14)
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)

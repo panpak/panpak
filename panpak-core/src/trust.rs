@@ -385,7 +385,7 @@ pub struct State {
     pub space: Option<String>,
     /// Reserved: a version the person holds back.
     pub hold: Option<String>,
-    /// Reserved: the confirmation of the domain.
+    /// The domain that confirmed the pinned key at the first install (`https://<domain>/…`); none after a change of the key.
     pub confirmed: Option<String>,
     extra: Vec<String>,
 }

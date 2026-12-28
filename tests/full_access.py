@@ -190,7 +190,7 @@ class Lab:
 
 def the_answer(lab, one):
     said = lab.install(one)
-    need('Protection: On' in said and f'To give it: panpak allow {ID}' in said and 'What it cannot do' not in said, said)
+    need('Protection: On' in said and 'Panpak will ask you at the first start.' in said and 'What it cannot do' not in said, said)
     need(not lab.start()['outside'], 'before the answer')
     (lab.appdir / 'outside').write_text('1766000000\n')
     need(not lab.start()['outside'], 'the consent for a system without the protection')
@@ -376,7 +376,7 @@ def not_for_these(lab):
     ]:
         id = f'org.example.n{lab.n}'
         said = lab.install(lab.pack(1, id=id, permissions=permissions, more=more))
-        need('To give it' not in said, said)
+        need('To give it' not in said and 'will ask you' not in said, said)
         said = lab.cli('allow', id, ok=False)
         need('Full stays protected: the way it is made, it cannot run with full access.' in said, said)
         # A yes that is there all the same (an earlier version could have it).
