@@ -102,8 +102,7 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
   gets it with `crate::i18n::in_english` (English on the test's own thread). The CI and `scripts/ci-local.sh` do not set a language,
   so the tests run in the language of whoever runs them.
 - Builds of programs from source (`panpak build`, `tests/apps/run.py`) are heavy: run one at a time, and
-  give the run a memory cap (`systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=6G -- ...`;
-  the harness does it by itself unless `--memory-cap none`). See `docs/APP-HARNESS.md`.
+  give the run its limits (`python3 tests/limits.py --memory 10240 --swap 6144 --seconds 36000 -- ...`). See `docs/APP-HARNESS.md`.
 - Test data is made for the repository and declared in `docs/TEST-DATA.md`. Do not add files of third
   parties, secrets, personal paths or user names.
 - Do not publish packages made with this code: there is no registry yet (see the status in `README.md`).

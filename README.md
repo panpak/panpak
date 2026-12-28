@@ -321,7 +321,7 @@ limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md); the raw outputs of 2026-
 
 | Measure | Result | Redo it |
 |---|---|---|
-| Fixed cost of a start (desktop / terminal), 2026-12-09 | 29 ms / 43–44 ms (no bus: 27–28 ms); two runs of 40 | `python3 tests/startup_budget.py --runs 40 --dbus` from a terminal; for the desktop case run it inside `systemd-run --user --scope --unit app-panpak.org.example.budget-<n>.scope` ([how](docs/BENCHMARKS.md#fixed-cost-of-a-start)) |
+| Fixed cost of a start (desktop / terminal), 2026-12-09 | 29 ms / 43–44 ms (no bus: 27–28 ms); two runs of 40 | `python3 tests/startup_budget.py --runs 40 --dbus` from a terminal; for the desktop case put `python3 tests/limits.py --unit app-panpak.org.example.budget-<n>.scope --` in front of it ([how](docs/BENCHMARKS.md#fixed-cost-of-a-start)) |
 | Update size, three apps, 2026-12-09 | 7.5%, 85.5% and 1.1% of the package (QOwnNotes, AppImageLauncher, Simplenote) | `python3 bench/inputs.py fetch && python3 bench/public_bench.py delta` |
 | `install`; first start; later start, 2026-12-09 | 0.32–0.61 s; 46–83 ms; 39–75 ms (the first start was 0.3–0.7 s before `install` made the app ready, 2026-10-31) | `python3 bench/public_bench.py start` |
 | Time to window, apps built from source, 2026-12-09 | Text Editor 0.36–0.37 s, qBittorrent 0.19 s, Ghostty 0.25–0.26 s (two runs of five starts) | `python3 tests/apps/run.py --apps tests/apps/apps.example.toml --full --group source` |

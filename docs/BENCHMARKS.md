@@ -275,7 +275,7 @@ machine was slower that day: in the same series (`main` before and after the ste
 
 ```sh
 python3 tests/startup_budget.py --runs 40 --dbus                 # from a terminal: the stub makes its own scope
-systemd-run --user --scope --unit app-panpak.org.example.budget-0000a001.scope \
+python3 tests/limits.py --unit app-panpak.org.example.budget-0000a001.scope -- \
     python3 tests/startup_budget.py --runs 40 --dbus             # as the menu starts it (change the number for each run)
 ```
 

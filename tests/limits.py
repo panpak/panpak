@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Run a command inside limits of memory, swap, processes and time, one heavy command at a time, on the computer of a person.
 
-Usage: python3 tests/limits.py [--memory MB] [--swap MB] [--tasks N] [--seconds N] [--reserve MB] [--wait SECONDS] -- <command> [args...]
+Usage: python3 tests/limits.py [--memory MB] [--swap MB] [--tasks N] [--seconds N] [--reserve MB] [--wait SECONDS] [--unit NAME] -- <command> [args...]
 
 A test that starts copies of itself without end once filled the memory of the computer, and the kernel closed the programs of the person. A script that imports
 tests/isolation.py starts itself again through this one when nothing limits it (`isolation._inside_limits`); a build is started with it by hand.
@@ -13,6 +13,7 @@ is killed when it ends. Otherwise the status is the one of the command.
 Panpak may put a protected app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, one scope for each start): those whose
 programs all have a home that is not the one of the person are watched too, and count in the same total. Nothing else outside the scope is ever touched.
 A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
+`--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
 import argparse
 import fcntl
@@ -37,8 +38,8 @@ def own_cgroup():
 
 
 def limited():
-    """Whether this process is in a scope of this script."""
-    return any(p.startswith('panpak-heavy-') for p in own_cgroup().parts)
+    """Whether this process is in a scope of this script: by its name, or by the one that was asked for (`--unit`)."""
+    return any(p.startswith('panpak-heavy-') or p == os.environ.get('PANPAK_LIMITS_UNIT') for p in own_cgroup().parts)
 
 
 def value(path, key=None):
@@ -130,7 +131,7 @@ class Run:
     def look(self):
         """Find what is new; how much memory and how many processes everything has now."""
         self.own = self.own or next(MANAGER.glob(f'**/{self.unit}'), None)
-        new = {s for s in scopes() - self.before - self.beside if of_a_test(s)}
+        new = {s for s in scopes() - self.before - self.beside - {self.own} if s.name != self.unit and of_a_test(s)}
         self.beside |= new
         groups = self.groups()
         used = sum(value(g / 'memory.stat', 'anon') + value(g / 'memory.stat', 'shmem') + value(g / 'memory.swap.current') for g in groups) >> 20
@@ -143,14 +144,16 @@ class Run:
 
     def end(self):
         """Kill everything. A program that dies may have started another in a scope of its own a moment before: look again until nothing new came for a second."""
-        quiet = time.monotonic() + (1 if self.beside else 0)
+        quiet, last = time.monotonic() + (1 if self.beside else 0), time.monotonic() + 10
         while True:
             _, tasks, new = self.look()
             kill(self.groups())
             now = time.monotonic()
             if new or tasks:
                 quiet = max(quiet, now + (1 if self.beside else 0.05))
-            if now >= quiet:
+            if now >= last:
+                print('limits: some programs do not end (stuck in the kernel?)', file=sys.stderr)
+            if now >= min(quiet, last):
                 return
             time.sleep(0.02)
 
@@ -166,6 +169,7 @@ def main():
     p.add_argument('--seconds', type=int, default=1800)
     p.add_argument('--wait', type=int, default=0)
     p.add_argument('--reserve', type=int, default=4096)
+    p.add_argument('--unit', default=f'panpak-heavy-{os.getpid()}.scope')
     p.add_argument('command', nargs='+')
     a = p.parse_args()
     if limited():
@@ -175,10 +179,10 @@ def main():
     if memory < min(a.memory, 512):
         print(f'limits: {available_mb()} MB of memory are free, and {a.reserve} stay for the programs of the person: not started', file=sys.stderr)
         sys.exit(BUSY)
-    run = Run(f'panpak-heavy-{os.getpid()}.scope')
+    run = Run(a.unit)
     # The systemd of the person, whatever runtime folder the command is given; the command gets the one it had.
     names = ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
-    env = dict(os.environ, XDG_RUNTIME_DIR=f'/run/user/{os.getuid()}', DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
+    env = dict(os.environ, XDG_RUNTIME_DIR=f'/run/user/{os.getuid()}', DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus', PANPAK_LIMITS_UNIT=a.unit)
     back = [w for k in names if k not in os.environ for w in ('-u', k)] + [f'{k}={os.environ[k]}' for k in names if k in os.environ]
 
     def told(sig, _):
@@ -202,6 +206,12 @@ def main():
             elif time.monotonic() - began > a.seconds:
                 why = f'{a.seconds} seconds'
         status = child.poll()
+    except SystemExit:
+        # Told to end: a command that got the signal too (Ctrl-C) has a moment to clean up.
+        end = time.monotonic() + 1.5
+        while child and child.poll() is None and time.monotonic() < end:
+            time.sleep(0.05)
+        raise
     finally:
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, signal.SIG_IGN)

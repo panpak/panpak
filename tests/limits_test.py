@@ -59,6 +59,10 @@ def main():
         assert not limits.limited()
         limits.own_cgroup = lambda: Path('/sys/fs/cgroup/x/panpak-heavy-12.scope/more')
         assert limits.limited()
+        limits.own_cgroup = lambda: Path('/sys/fs/cgroup/x/app-panpak.org.example.budget-0000a001.scope')
+        assert not limits.limited()
+        os.environ['PANPAK_LIMITS_UNIT'] = 'app-panpak.org.example.budget-0000a001.scope'
+        assert limits.limited()
     print('limits: whose scope it is, and the status PASS')
 
 

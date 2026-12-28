@@ -470,8 +470,8 @@ jobs:
       - name: Translations by language (only the languages of the person and English; a language added by repair and by the daily job; update)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/languages.py
-      - name: No test reaches the session bus of the real user (the canary of the runner, and the address of a test run by hand)
-        timeout-minutes: 2
+      - name: No test reaches the session bus of the real user (the canary of the runner, and the address of a test run by hand; the limits of a test on the computer of a person)
+        timeout-minutes: 3
         run: |
           python3 tests/with_timeout.py 60 tests/bus_guard.py
           python3 tests/with_timeout.py 60 tests/limits_test.py
