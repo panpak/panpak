@@ -7333,6 +7333,8 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store, app_id)?;
     let appdir = store.join("apps").join(app_id);
+    // A change of the key that was stopped half way is finished first: until then nobody has full access.
+    say_finished_key_change(app_id, &appdir)?;
     let Some(man) = installed_manifest(&appdir) else {
         bail_code!(
             ErrorCode::E5001,
@@ -7394,6 +7396,11 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
                 ErrorCode::E2011,
                 "{}",
                 say(m::FULL_ACCESS_NOT_POSSIBLE)
+            );
+            ensure_code!(
+                panpak_core::trust::read_known(&appdir)?.is_some_and(|s| s.roots.len() == 1),
+                ErrorCode::E1004,
+                "a change of the author's key of {app_id} is not finished, so nothing was changed: open the app once, or run `panpak update {app_id}`, and try again"
             );
             panpak_core::fullaccess::give(&appdir, &man)?;
             println!("{}", say(m::FULL_ACCESS_GIVEN));

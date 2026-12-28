@@ -345,6 +345,12 @@ def in_doubt(lab):
         trust.write_text(whole.replace(root, two))
         need(lab.protection()['key'] == 'on', f'half a change of key: {lab.protection()}')
         need(not lab.start()['outside'], f'half a change of key: {two}')
+        # `allow` finishes the change before it writes the yes; a change that leads nowhere stays, and it says so.
+        said = lab.cli('allow', ID, ok=two.startswith(root))
+        if two.startswith(root):
+            need(trust.read_text().count('root=') == 1 and lab.start()['outside'], 'allow finishes the change')
+        else:
+            need('is not finished' in said and not lab.start()['outside'], said)
     trust.write_text(whole)
     need(lab.start()['outside'], 'settled again')
 
