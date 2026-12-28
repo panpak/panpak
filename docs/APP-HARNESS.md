@@ -41,7 +41,7 @@ python3 tests/apps/run.py --apps LIST.toml [--full] [--group qt,gtk] [--list] [-
 | `--no-cache` | Make every package again. |
 | `--work DIR` | Work folder (default `target/apps-harness`): packages, downloads, runs. |
 | `--bin DIR` | Folder with `panpak` and `panpak-stub` (default: the musl release build). |
-| `--memory-cap`, `--swap-cap` | `MemoryMax` and `MemorySwapMax` of the systemd scope the run is started in (default 10G and 6G; `--memory-cap none` for no scope). |
+| `--memory-cap`, `--swap-cap` | `MemoryMax` and `MemorySwapMax` of the systemd scope the run is started in (default 10G and 6G; `--memory-cap none` for no scope). On the computer of a person the whole run is inside `tests/limits.py` first (6 GB, 2 hours): for more, `python3 tests/limits.py --memory 10240 --swap 6144 --seconds 36000 -- python3 tests/apps/run.py …`. |
 | `--json FILE` | Write the results as JSON. Each row also has `start_times`, the time of every start in order (the first one is the first start after `install`); a start with no window is `null` and ends the list. |
 
 The tools needed are `bwrap`, `xdg-dbus-proxy` (for apps with D-Bus

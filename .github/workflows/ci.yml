@@ -472,7 +472,9 @@ jobs:
         run: python3 tests/with_timeout.py 120 tests/languages.py
       - name: No test reaches the session bus of the real user (the canary of the runner, and the address of a test run by hand)
         timeout-minutes: 2
-        run: python3 tests/with_timeout.py 60 tests/bus_guard.py
+        run: |
+          python3 tests/with_timeout.py 60 tests/bus_guard.py
+          python3 tests/with_timeout.py 60 tests/limits_test.py
       - name: Protected mode (below the floor, no host network and no written programs; the internet back on; the end of the mode)
         timeout-minutes: 13
         run: |

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Tests: on the computer of a person every Python test runs inside limits of memory, processes and time, one at a time (`tests/limits.py`). Nothing changes in the CI.
+- Tests: on the computer of a person every script that imports `tests/isolation.py` runs inside limits of memory, processes and time, one at a time (`tests/limits.py`). Not in the CI.
 - **The Panpak app, first part** (`gui/`, GTK 4 and libadwaita; not in a release yet). A window that reads: the installed apps with their icon, version and state, and for each one how it is updated, its protection and what it can do. It
   changes nothing. When there is no `panpak`, when it is too old, or when it does not answer in 15 seconds, a page says so and what to do. Everything it shows comes from `panpak … --json` (docs/JSON.md).
 - `panpak icon --json <id>` gives `type` and `data`, and has a picture for every app of the store: its PNG, or the initial that the menu shows (`image/svg+xml`, made by Panpak at that moment, never read from a file). The fields `icon` and `bytes` of an app are gone: counting the files of an app could take longer than a front end waits.

@@ -4,14 +4,15 @@
 
 Usage: python3 tests/limits.py [--memory MB] [--swap MB] [--tasks N] [--seconds N] [--reserve MB] [--wait SECONDS] -- <command> [args...]
 
-A test that starts copies of itself without end once filled the memory of the computer, and the kernel closed the programs of the person. Every script that imports
+A test that starts copies of itself without end once filled the memory of the computer, and the kernel closed the programs of the person. A script that imports
 tests/isolation.py starts itself again through this one when nothing limits it (`isolation._inside_limits`); a build is started with it by hand.
 
-The command gets a scope of its own from the user's systemd, with the limits on it, and never more memory than the computer can spare. When a limit is reached everything in
-the scope is killed and the exit status is 125. Panpak may put an app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, and
-one for each start): those are watched too, by their home folder, which is not the one of the person, and count in the same total.
-It is killed too when the free memory of the computer falls below `--reserve`, whatever took it.
-A second heavy command waits (`--wait`), or is refused with the status 75.
+The command gets a scope of its own from the user's systemd, with the limits on it. When a limit is reached, or less than `--reserve` MB of the computer are free, whatever took
+them, everything in the scope is killed and the exit status is 125. So it is when this script is told to end, with the status of that signal; and what the command leaves running
+is killed when it ends. Otherwise the status is the one of the command.
+Panpak may put a protected app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, one scope for each start): those whose
+programs all have a home that is not the one of the person are watched too, and count in the same total. Nothing else outside the scope is ever touched.
+A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
 """
 import argparse
 import fcntl
@@ -19,6 +20,7 @@ import os
 from pathlib import Path
 import pwd
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -27,33 +29,28 @@ REACHED, BUSY = 125, 75
 MANAGER = Path(f'/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service')
 
 
-def number(path):
+def own_cgroup():
     try:
-        text = path.read_text().strip()
-    except OSError:
-        return 0
-    return int(text) if text.isdigit() else 0
+        return Path('/sys/fs/cgroup' + Path('/proc/self/cgroup').read_text().split('0::', 1)[1].splitlines()[0])
+    except (OSError, IndexError):
+        return Path('/')
 
 
 def limited():
-    """Whether a cgroup of this process, below the one of the user's systemd, limits both the memory and the processes."""
-    try:
-        own = Path('/sys/fs/cgroup' + Path('/proc/self/cgroup').read_text().split('0::', 1)[1].splitlines()[0])
-    except (OSError, IndexError):
-        return False
-    while MANAGER in own.parents:
-        if number(own / 'memory.max') and number(own / 'pids.max'):
-            return True
-        own = own.parent
-    return False
+    """Whether this process is in a scope of this script."""
+    return any(p.startswith('panpak-heavy-') for p in own_cgroup().parts)
 
 
-def refused(group):
-    """How many times the limit of the processes refused one."""
+def value(path, key=None):
+    """The number in a file of a cgroup, or the one of a key; 0 when it is not there (any more)."""
     try:
-        return next((int(l.split()[1]) for l in (group / 'pids.events').read_text().splitlines() if l.startswith('max ')), 0)
+        text = path.read_text()
     except OSError:
         return 0
+    words = text.split()
+    if key:
+        words = [w for k, w in zip(words[::2], words[1::2]) if k == key]
+    return int(words[0]) if words and words[0].isdigit() else 0
 
 
 def available_mb():
@@ -64,13 +61,14 @@ def available_mb():
 
 
 def scopes():
-    """What systemd runs beside this one: the scopes that Panpak makes for an app, and what a test asks for by itself."""
-    return {p for p in (MANAGER / 'app.slice').glob('*.*') if p.suffix in ('.scope', '.service') and not p.name.startswith('panpak-heavy-')}
+    """The scopes that Panpak makes for an app that no desktop started. Only Panpak gives such a name."""
+    return set((MANAGER / 'app.slice').glob('app-panpak.*.scope'))
 
 
 def of_a_test(scope):
-    """Whether the programs of a scope have a home that is not the one of the person. One that cannot be read yet is looked at again."""
+    """Whether every program of a scope of Panpak that can be read has a home that is not the one of the person."""
     real = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+    homes = []
     try:
         pids = (scope / 'cgroup.procs').read_text().split()
     except OSError:
@@ -80,10 +78,8 @@ def of_a_test(scope):
             env = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
         except OSError:
             continue
-        home = next((os.fsdecode(e[5:]) for e in env if e.startswith(b'HOME=')), None)
-        if home and os.path.realpath(home) != real:
-            return True
-    return False
+        homes += [os.path.realpath(os.fsdecode(e[5:])) for e in env if e.startswith(b'HOME=')]
+    return bool(homes) and real not in homes
 
 
 def kill(groups):
@@ -113,6 +109,55 @@ def one_at_a_time(wait):
             time.sleep(1)
 
 
+def inside(command):
+    """In the scope, above the command: its status, or 125 when the kernel refused it a process or killed one for the memory, also if the command took no notice."""
+    # Ctrl-C reaches the command by itself.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    status = subprocess.Popen(command, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)).wait()
+    group = own_cgroup()
+    if value(group / 'pids.events', 'max') or value(group / 'memory.events', 'oom_kill'):
+        return REACHED
+    return status if status >= 0 else 128 - status
+
+
+class Run:
+    """The scope of the command and the ones beside it."""
+
+    def __init__(self, unit):
+        self.unit, self.own, self.before, self.beside = unit, None, scopes(), set()
+        self.memory = self.tasks = 0
+
+    def look(self):
+        """Find what is new; how much memory and how many processes everything has now."""
+        self.own = self.own or next(MANAGER.glob(f'**/{self.unit}'), None)
+        new = {s for s in scopes() - self.before - self.beside if of_a_test(s)}
+        self.beside |= new
+        groups = self.groups()
+        used = sum(value(g / 'memory.stat', 'anon') + value(g / 'memory.stat', 'shmem') + value(g / 'memory.swap.current') for g in groups) >> 20
+        tasks = sum(value(g / 'pids.current') for g in groups)
+        self.memory, self.tasks = max(self.memory, used), max(self.tasks, tasks)
+        return used, tasks, bool(new)
+
+    def groups(self):
+        return [g for g in [self.own, *self.beside] if g]
+
+    def end(self):
+        """Kill everything. A program that dies may have started another in a scope of its own a moment before: look again until nothing new came for a second."""
+        quiet = time.monotonic() + (1 if self.beside else 0)
+        while True:
+            _, tasks, new = self.look()
+            kill(self.groups())
+            now = time.monotonic()
+            if new or tasks:
+                quiet = max(quiet, now + (1 if self.beside else 0.05))
+            if now >= quiet:
+                return
+            time.sleep(0.02)
+
+    def __str__(self):
+        return f'memory {self.memory} MB, processes {self.tasks}, scopes beside {len(self.beside)}'
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--memory', type=int, default=6144)
@@ -120,7 +165,7 @@ def main():
     p.add_argument('--tasks', type=int, default=1024)
     p.add_argument('--seconds', type=int, default=1800)
     p.add_argument('--wait', type=int, default=0)
-    p.add_argument('--reserve', type=int, default=4096, help='the memory that stays free for the programs of the person')
+    p.add_argument('--reserve', type=int, default=4096)
     p.add_argument('command', nargs='+')
     a = p.parse_args()
     if limited():
@@ -128,54 +173,56 @@ def main():
     lock = one_at_a_time(a.wait)
     memory = min(a.memory, available_mb() - a.reserve)
     if memory < min(a.memory, 512):
-        print(f'limits: only {available_mb()} MB of memory are free: not started', file=sys.stderr)
+        print(f'limits: {available_mb()} MB of memory are free, and {a.reserve} stay for the programs of the person: not started', file=sys.stderr)
         sys.exit(BUSY)
-    unit = f'panpak-heavy-{os.getpid()}.scope'
-    before = scopes()
-    # The systemd of the person, whatever runtime folder the command is given.
+    run = Run(f'panpak-heavy-{os.getpid()}.scope')
+    # The systemd of the person, whatever runtime folder the command is given; the command gets the one it had.
+    names = ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
     env = dict(os.environ, XDG_RUNTIME_DIR=f'/run/user/{os.getuid()}', DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{os.getuid()}/bus')
-    back = [f'{k}={os.environ[k]}' for k in ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS') if k in os.environ]
-    child = subprocess.Popen(['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--unit={unit}', '-p', f'MemoryMax={memory}M', '-p', f'MemorySwapMax={a.swap}M',
-                              '-p', f'TasksMax={a.tasks}', '-p', 'OOMPolicy=kill', '--', 'env', *back, *a.command], env=env)
-    began, own, why = time.monotonic(), None, None
-    peak = {'memory': 0, 'processes': 0, 'scopes beside': 0}
-    beside = set()
-    while child.poll() is None and not why:
-        time.sleep(0.05)
-        own = own or next(MANAGER.glob(f'**/{unit}'), None)
-        beside |= {s for s in scopes() - before - beside if of_a_test(s)}
-        groups = [g for g in [own, *beside] if g]
-        used = sum(number(g / 'memory.current') + number(g / 'memory.swap.current') for g in groups) >> 20
-        tasks = sum(number(g / 'pids.current') for g in groups)
-        peak = {'memory': max(peak['memory'], used), 'processes': max(peak['processes'], tasks), 'scopes beside': len(beside)}
-        if (own and refused(own)) or tasks > a.tasks:
-            why = f'{a.tasks} processes'
-        elif used > memory + a.swap:
-            why = f'{memory} MB of memory'
-        elif available_mb() < a.reserve:
-            # Whatever took it, this command or not.
-            why = f'less than {a.reserve} MB of memory free on the computer'
-        elif time.monotonic() - began > a.seconds:
-            why = f'{a.seconds} seconds'
+    back = [w for k in names if k not in os.environ for w in ('-u', k)] + [f'{k}={os.environ[k]}' for k in names if k in os.environ]
+
+    def told(sig, _):
+        raise SystemExit(128 + sig)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, told)
+    child, why, status = None, None, None
+    try:
+        child = subprocess.Popen(['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--unit={run.unit}', '-p', f'MemoryMax={memory}M', '-p', f'MemorySwapMax={a.swap}M',
+                                  '-p', f'TasksMax={a.tasks}', '-p', 'OOMPolicy=kill', '--', 'env', *back, sys.executable, '-I', os.path.abspath(__file__), '--inside', *a.command], env=env)
+        began = time.monotonic()
+        while child.poll() is None and not why:
+            time.sleep(0.05)
+            used, tasks, _ = run.look()
+            if tasks > a.tasks or (run.own and value(run.own / 'pids.events', 'max')):
+                why = f'{a.tasks} processes'
+            elif used > memory + a.swap:
+                why = f'{memory} MB of memory'
+            elif available_mb() < a.reserve:
+                why = f'less than {a.reserve} MB of memory free on the computer'
+            elif time.monotonic() - began > a.seconds:
+                why = f'{a.seconds} seconds'
+        status = child.poll()
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        run.end()
+        if child and child.poll() is None:
+            child.kill()
+            child.wait()
+        lock.close()
+    if not why and status in (REACHED, -signal.SIGKILL):
+        why = f'{memory} MB of memory or {a.tasks} processes'
     if why:
-        kill([g for g in [own, *beside] if g])
-    status = child.wait()
-    # At the limit of the memory the kernel kills everything in the scope by itself, the command too.
-    if not why and status == -9:
-        why = f'{memory} MB of memory (or something else killed the command)'
-    left = [s for s in beside if s.exists() and (s / 'cgroup.procs').read_text().strip()]
-    kill(left)
-    seen = ', '.join(f'{k} {v}' + (' MB' if k == 'memory' else '') for k, v in peak.items())
-    if why:
-        print(f'limits: LIMIT REACHED: {why}. Everything it started was killed. Highest seen: {seen}', file=sys.stderr)
+        print(f'limits: LIMIT REACHED: {why}. Everything it started was killed. Highest seen: {run}', file=sys.stderr)
         sys.exit(REACHED)
     if os.environ.get('PANPAK_LIMITS_SAY'):
-        print(f'limits: {seen}', file=sys.stderr)
-    lock.close()
+        print(f'limits: {run}', file=sys.stderr)
     sys.exit(status if status >= 0 else 128 - status)
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--inside']:
+        sys.exit(inside(sys.argv[2:]))
     if not shutil.which('systemd-run') or not MANAGER.exists():
         sys.exit('limits: this system has no systemd of the user: the command is not started without limits')
     main()

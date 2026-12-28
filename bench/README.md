@@ -1,5 +1,8 @@
 # Panpak bench
 
+On the computer of a person these scripts run inside the limits of `tests/limits.py` (6 GB of memory, 512 MB of swap, 2 hours, one heavy command at a time), which looks at the
+processes of the run every 50 ms; the published numbers were taken before it. For more, start them with its options: `python3 tests/limits.py --seconds 36000 -- python3 bench/…`.
+
 ## Public benchmarks (reproducible)
 
 `inputs.py` downloads the official AppImages with a pinned SHA-256, `public_bench.py` measures

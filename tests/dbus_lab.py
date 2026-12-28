@@ -55,6 +55,8 @@ class Session:
                     'DBUS_SESSION_BUS_ADDRESS': self.addr, 'XDG_CURRENT_DESKTOP': 'panpaktest',
                     'XDG_CONFIG_HOME': str(self.home / '.config'), 'XDG_DATA_HOME': str(data_home or (self.home / '.local/share')),
                     'XDG_CACHE_HOME': str(self.home / '.cache'), 'LANG': 'C'}
+        # A script of tests/ that is started here knows that it is in the CI (`isolation.in_ci`).
+        self.env.update({k: os.environ[k] for k in ('PANPAK_CI',) if k in os.environ})
         # The portal looks for backends in <dir>/*.portal; one for the fake backend.
         pdir = self.rt / 'portals'
         pdir.mkdir()
