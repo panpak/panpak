@@ -285,21 +285,27 @@ launcher, and says what to do when one is missing (`panpak doctor --fix` puts ba
 
 ## Roadmap
 
-Before the beta, in this order. State on 2026-11-19.
+What is done:
 
-1. **File chooser through the portal.** *Done.* The app receives only the files the user picks, so most apps need no folder permission: the
-   Text Editor recipe has none, and the install summary names any folder an app can change. Tested through the real portals
-   (`tests/privbus.py`, scenarios D and T).
-2. **Shared store and instant start.** *Done.* One copy of each file in the store, the app ready when `install` ends, updates prepared in the
-   background and applied when the app is closed, a rotating daily check of the files, collection of what nothing reaches any more.
-3. **Trust and repository.** *In progress (step 9).* Done: a signed message with a signature block, a signed `[format]` table that older readers
-   refuse to guess about, the release table (revision, floor, channel, history), protected mode for a withdrawn version, and the publisher's keys (a signing key and a
-   recovery key kept as 24 words, a chain of successions tied to the app, a first install that says whom it trusts). To do: the ELF and library names in the signed index,
-   what an app needs from the host, the list of devices, a software bill of materials, and the confirmation of the publisher's domain at the first install.
-4. **App metadata and a Panpak app** to install and manage apps with a few clicks.
-5. **Browsers and Electron** in the sandbox, with a broker of our own.
-6. **Developer tools**: `panpak init` that understands a project, `panpak run --dev`, a CI template,
-   and `panpak trace`, which finds the permissions an app really needs.
+- **Files through the desktop.** An app receives only the files that the person picks, opens with it or drags onto it, so most apps need no folder permission.
+- **Shared store and instant start.** One copy of each file in the store, the app ready when `install` ends, updates prepared in the background and applied when the app is closed.
+- **Trust.** The signed manifest and index, the release table with protected mode, the author's signing key and recovery key, the confirmation of the author's domain at the first
+  install and at a change of key, what a package needs of the system, and its software bill of materials.
+- **Browsers and Electron apps built on Chromium**, with their own sandbox kept on inside the one of Panpak.
+
+What comes before the beta, in this order:
+
+1. **The Panpak app, first part**: a window that shows the installed apps, what each one can do and how it is updated.
+2. **Terminals.** A terminal has to run the shell, the settings and the programs of the person. Its package can ask to run with full access to the computer; the person decides, and
+   No is the default answer ([decision 0012](docs/decisions/0012-outside-the-isolation-phase-a.md)).
+3. **The Panpak app, the rest**: open, update, remove, install and convert with a few clicks, with every question that matters asked in a window of its own.
+4. **`panpak build` for everyone**: a package from the sources of a project, beyond the example recipes.
+5. **More kinds of apps**: the wider permissions of decision 0012 (the home folder, processes, files of the system, the SSH agent), packages with more than one command and command-line
+   programs that work in the folder where they are started, browsers built on the engine of Firefox, and a browser installed with Panpak as the default one.
+6. **Trials and speed**: one app of each kind through its whole life on every supported distribution, and every measure that a person notices (first and later starts, disk, size of an
+   update, memory) as good as Flatpak or better.
+7. **The format is frozen** ([decision 0004](docs/decisions/0004-freeze-after-steps-12-14-and-9h.md)): packages made after this keep working.
+8. **Protected keys**: a password on the key of an author, a release key apart from the main key of the project, and the official key. Then the beta.
 
 ## Measured numbers
 
