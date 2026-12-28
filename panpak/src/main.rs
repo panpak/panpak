@@ -8494,8 +8494,13 @@ fn full_access_since(app_id: &str) -> Option<String> {
     let under_t = under_t_in_store(&o.footer.root, &o.raw_index);
     // Without the isolated view a package that is not converted does not start at all.
     let starts = o.manifest.origin.is_some() || panpak_core::view_status().usable();
-    let holds =
-        starts && possible(&o.manifest, under_t) && protected::status_of(app_id).ok()?.is_none();
+    // A change of the key that was stopped half way: no full access until it is settled, as at the start.
+    let settled = panpak_core::trust::read_known(&appdir)
+        .is_ok_and(|s| s.is_some_and(|s| s.roots.len() == 1));
+    let holds = starts
+        && settled
+        && possible(&o.manifest, under_t)
+        && protected::status_of(app_id).ok()?.is_none();
     holds.then(|| panpak_core::outside::local_date(at))
 }
 

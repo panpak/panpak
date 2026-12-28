@@ -4491,6 +4491,8 @@ fn start_outside(
         || pkg.file_name() != current.file_name()
         || real(pkg).is_none()
         || real(pkg) != real(&current)
+        // A change of the key that was stopped half way: which key is the app's is not settled, so nobody has full access until it is.
+        || state.roots.len() != 1
         || !matches!(answer(&appdir, man), Some(Answer::Yes(_)))
     {
         return Ok(());

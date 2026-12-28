@@ -15,7 +15,8 @@ the real launcher, stub and view.
      does not ask ends it;
   5. in protected mode it opens in the view;
   6. a package that cannot have it is refused by `allow`, and a yes that is there all the same does nothing;
-  7. the roads of a protected app to an app with full access: no file or address opens it, no service of the bus starts it, its launcher, `panpak` and the answer are not in the
+  7. in doubt no full access: without the isolated view, with a change of the key stopped half way, with a key record that cannot be read;
+  8. the roads of a protected app to an app with full access: no file or address opens it, no service of the bus starts it, its launcher, `panpak` and the answer are not in the
      view, and a record started by its own path is protected.
 """
 import json
@@ -176,6 +177,13 @@ class Lab:
         need(rep['outside'] or (rep['seccomp'] == '2' and rep['nnp'] == '1' and not rep['secret']), f'neither outside nor protected: {rep}')
         return rep
 
+    def refused(self, cmd, code):
+        """Nothing of the app runs, and the start says why."""
+        for r in self.reports():
+            r.unlink(missing_ok=True)
+        p = subprocess.run(cmd, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, cwd=self.home)
+        need(p.returncode and code in p.stderr and not any(r.exists() for r in self.reports()), f'{code}: {p.returncode} {p.stderr}')
+
     def protection(self):
         return json.loads(self.cli('inspect', '--json', ID))['data']['permissions']['protection']
 
@@ -316,6 +324,42 @@ def protected_mode(lab):
     print('ok: protected mode wins')
 
 
+def in_doubt(lab):
+    """The app has a yes. Without the view, with a change of key stopped half way, with a key record that cannot be read: never full access."""
+    lab.cli('allow', ID)
+    need(lab.start()['outside'], 'before')
+    launcher = str(lab.home / '.local/bin' / ID)
+    # The same computer where bubblewrap cannot be used, as in tests/protected_mode.py: a package that is not converted does not start, whatever the person said.
+    masked = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
+    lab.refused([*masked, launcher], 'PANPAK-E2009')
+    said = subprocess.run([*masked, str(REL / 'panpak'), 'allow', ID], env=lab.env, capture_output=True, text=True, timeout=60)
+    need(said.returncode and "it starts only with Panpak's protection" in said.stderr, said.stdout + said.stderr)
+    need(lab.start()['outside'], 'with the view again')
+
+    trust = lab.appdir / 'trust'
+    whole = trust.read_text()
+    root = next(l for l in whole.splitlines(keepends=True) if l.startswith('root='))
+    second = lab.cli('keygen', '-o', lab.work / 'second.key')
+    other = 'root=' + next(l.split()[-1] for l in second.splitlines() if l.startswith('key:')) + '\n'
+    for two in (root + other, other + root):
+        trust.write_text(whole.replace(root, two))
+        need(lab.protection()['key'] == 'on', f'half a change of key: {lab.protection()}')
+        need(not lab.start()['outside'], f'half a change of key: {two}')
+    trust.write_text(whole)
+    need(lab.start()['outside'], 'settled again')
+
+    for what, broken in [('empty', ''), ('cut', whole[:len(whole) // 2]), ('no root', whole.replace(root, '')), ('of a newer Panpak', whole.replace('format=1', 'format=99'))]:
+        trust.write_text(broken)
+        lab.refused([launcher], 'PANPAK-E')
+        need('Off, by your choice' not in lab.cli('inspect', ID, ok=None), what)
+    trust.write_text(whole)
+    trust.chmod(0)
+    lab.refused([launcher], 'PANPAK-E')
+    trust.chmod(0o644)
+    need(lab.start()['outside'], 'whole again')
+    print('ok: in doubt no full access')
+
+
 def not_for_these(lab):
     for name, permissions, more in [
         ('web pages', 'host = "always"\ninner_sandbox = "chromium"\n', ''),
@@ -379,6 +423,7 @@ def main():
         a_version_that_does_not_ask(lab)
         lab.cli('allow', ID)
         the_roads(lab)
+        in_doubt(lab)
         not_for_these(lab)
         protected_mode(lab)
         the_removal(lab)
