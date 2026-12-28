@@ -1490,7 +1490,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 
 - **One lock per app** for the commands that change what is installed: `<store>/locks/<id>.lock`, `flock(LOCK_EX)`, taken by `install`, `update`,
   `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds (then `PANPAK-E2008`). It goes with the process: a command that is killed never
-  leaves it held. (`<store>/locks/<id>.ask` is the lock of the question of §3.1.14.) It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing.
+  leaves it held. It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing. `<store>/locks/<id>.ask` is another lock, held while the question of §3.1.14 is open.
   `update` lets it go while the chunks come and takes it again before it publishes, and checks that `current` is still what it started from.
 - **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair`, `rollback`, the change of version of an update and an `install` that repairs a damaged app take it exclusively and
   do not wait for it: a command that finds a copy running stops. A start does not take the lock of the app, only the lock of the tree it builds.

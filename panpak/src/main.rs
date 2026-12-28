@@ -8605,8 +8605,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
             return Ok(());
         }
     };
-    // The question took time: the answer is for what was asked about, and one that came by `panpak allow` or `deny` meanwhile stays. In every other case nothing is written, and
-    // the question comes back.
+    // The question took time: an answer that came by `panpak allow` or `deny` meanwhile stays.
     let locks = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)
         .and_then(|s| Ok((s, panpak_core::applock::lock(&store, app_id)?)));
     let held = match locks {
