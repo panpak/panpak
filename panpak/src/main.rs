@@ -8609,7 +8609,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
     // the question comes back.
     let locks = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)
         .and_then(|s| Ok((s, panpak_core::applock::lock(&store, app_id)?)));
-    let _locks = match locks {
+    let held = match locks {
         Ok(l) => l,
         Err(e) => {
             if !terminal {
@@ -8621,10 +8621,18 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
             return Err(e);
         }
     };
-    if about() != asked
-        || protected::status_of(app_id)?.is_some()
-        || answer(&appdir, &man).is_some()
-    {
+    if answer(&appdir, &man).is_some() {
+        return Ok(());
+    }
+    // A no is for every package of that id. A yes is only for what the person was asked about.
+    if yes && (about() != asked || protected::status_of(app_id)?.is_some()) {
+        drop(held);
+        let how = say(m::FULL_ACCESS_NOT_ASKED_HOW);
+        if terminal {
+            eprintln!("{}. {how}", say(m::FULL_ACCESS_NOT_ASKED));
+        } else {
+            remove::notify(&say(m::FULL_ACCESS_NOT_ASKED), &how);
+        }
         return Ok(());
     }
     let told = if yes {
@@ -8634,6 +8642,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
         refuse(&appdir)?;
         say(m::FULL_ACCESS_REFUSED)
     };
+    drop(held);
     if terminal {
         eprintln!("{told}");
     } else if !yes {
@@ -8687,7 +8696,7 @@ fn print_permissions(
             starts: panpak_core::outside::starts_without_view(man, under_t),
             allowed: allowed_outside(&man.app.id).as_deref(),
             full: None,
-            full_how: full_access_how(man, 0),
+            full_how: full_access_how(man, under_t),
             x11_sockets_open: x11_opens_sockets(x11),
             explain: false,
         },
@@ -16281,6 +16290,17 @@ mod tests {
         assert_eq!(v["app"]["name"].as_str(), Some(evil));
         assert_eq!(v["app"]["version"].as_str(), Some("1\\\"2"));
         assert!(v.get("permissions").is_none());
+    }
+    #[test]
+    fn a_new_key_is_not_the_one_that_the_domain_confirmed() {
+        let man: panpak_core::Manifest =
+            toml::from_str("[app]\nid=\"org.x\"\nname=\"X\"\nversion=\"1\"\nentry=\"bin/x\"\n")
+                .unwrap();
+        let mut st = panpak_core::trust::State::default();
+        st.roots = vec!["ed25519:aa".into()];
+        st.confirmed = Some("example.org".into());
+        take_key(&mut st, "ed25519:bb", "blake3:0", false, &man);
+        assert_eq!((st.roots, st.confirmed), (vec!["ed25519:bb".into()], None));
     }
     #[test]
     fn append_to_tree_file_adds_the_text_keeps_the_mode_and_follows_no_link() {

@@ -41,7 +41,7 @@ class Lab(full_access.Lab):
         self.asked, self.told, self.choice, self.during = work / 'zenity.log', work / 'notify.log', work / 'choice', work / 'during.sh'
         # The choice is the number of the button, or `close`.
         fake_programs.program(tools / 'zenity', f'''#!/bin/sh
-printf '%s\\n' "$@" >> {self.asked}; [ ! -f {self.during} ] || sh {self.during} > {self.during}.log 2>&1; c=$(cat {self.choice}); n=0
+printf '%s\\n' "$@" >> {self.asked}; if [ -f {self.during} ]; then mv {self.during} {self.during}.now; sh {self.during}.now > {self.during}.log 2>&1; fi; c=$(cat {self.choice}); n=0
 for a in "$@"; do case "$a" in --extra-button=*) n=$((n+1)); [ "$n" = "$c" ] && echo "${{a#*=}}";; esac; done; exit 1
 ''')
         fake_programs.program(tools / 'notify-send', f'#!/bin/sh\nprintf "%s|" "$@" >> {self.told}\n')
@@ -165,15 +165,16 @@ def while_it_is_open(lab):
     lab.forget()
     panpak = full_access.REL / 'panpak'
     launcher, second = lab.home / '.local/bin' / ID, lab.work / 'second.txt'
-    lab.during.write_text(f'rm -f {lab.during}\n{launcher} < /dev/null\necho $? > {second}\n')
+    lab.during.write_text(f'{launcher} < /dev/null\necho $? > {second}\n')
     r, window, _ = lab.ask('2')
     need(second.read_text() == '0\n' and window.count('--title=') == 1 and lab.file.read_text().startswith('yes '), (second.read_text(), window))
     # Another file, installed while the person reads.
     lab.forget()
     other = lab.pack(3)
-    lab.during.write_text(f'rm -f {lab.during}\n{panpak} install --yes --trust-first-key {other}\n')
-    r, window, _ = lab.ask('2')
+    lab.during.write_text(f'{panpak} install --yes --trust-first-key {other}\n')
+    r, window, told = lab.ask('2')
     need(window and not r['outside'] and not lab.file.exists(), f'a yes for another file: {r}')
+    need('Full opened protected|' in told, f'a yes that is not kept is said: {told}')
     need((lab.appdir / 'pending').is_symlink(), Path(f'{lab.during}.log').read_text())
     r, window, _ = lab.ask('close')
     need(window and not r['outside'], 'the other file asks again')
@@ -183,7 +184,7 @@ def while_it_is_open(lab):
     warned = ''.join(('floor=9' if l.startswith('floor=') else l) + '\n' for l in before.splitlines())
     need(warned != before, before)
     (lab.work / 'warned').write_text(warned)
-    lab.during.write_text(f'rm -f {lab.during}\ncat {lab.work}/warned > {trust}\n')
+    lab.during.write_text(f'cat {lab.work}/warned > {trust}\n')
     r, window, _ = lab.ask('2')
     need(window and not r['outside'] and not lab.file.exists(), f'a yes in protected mode: {r}')
     trust.write_text(before)
@@ -198,6 +199,17 @@ def nothing_is_asked(lab):
         if id != 'org.example.pages':
             r, window, told = lab.ask('2', id=id)
             need(not r['outside'] and not window and not told, (id, window, told))
+    # A program that looks for its loader under /t: the view only, in silence.
+    (lab.work / 'loader.c').write_text('int main(void) { return 0; }\n')
+    keeper = lab.keeper
+    lab.keeper = lab.work / 'loader'
+    subprocess.run(['gcc', '-Wl,--dynamic-linker=/t/lib/ld-linux-x86-64.so.2', '-o', lab.keeper, lab.work / 'loader.c'], check=True)
+    lab.install(lab.pack(1, id='org.example.loader'))
+    r, window, told = lab.ask('2', id='org.example.loader')
+    said = (lab.work / 'stderr.txt').read_text()
+    need(not r['outside'] and not window and not told and 'full access' not in said, (window, told, said))
+    need('will ask you' not in lab.cli('inspect', 'org.example.loader'), 'inspect of an app that cannot have it')
+    lab.keeper = keeper
     lab.forget()
     lab.install(lab.pack(9, release='floor = 9\nchannel = "beta"\n'), ok=False)
     r, window, _ = lab.ask('2')

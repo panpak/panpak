@@ -165,12 +165,14 @@ def main():
             p = run([*install, '--yes', '--trust-first-key', v1], env)
             assert 'asks https://example.test' not in p.stdout, 'the privacy sentence is said once'
             assert appdir.exists()
+            assert 'confirmed=' not in (appdir / 'trust').read_text()
             print('not listed: not confirmed, the key is shown, --yes alone refused, --trust-first-key goes on, the privacy sentence once PASS')
             run([BIN / 'panpak', 'remove', '--yes', ID], env)
 
             # 2. Confirmed: `--yes` is enough, the domain is the main text and the key is behind --show-key.
             say('file', entry(ID, [pub_a]))
             p = run([*install, '--yes', v1], env)
+            assert 'confirmed=example.test\n' in (appdir / 'trust').read_text(), 'the domain that confirmed the key is noted'
             assert '\nPublished by:\n\n    example.test\n\n' in p.stdout and 'Confirmed: example.test lists this key for test.example.dlab' in p.stdout, p.stdout
             assert 'Install it only if' not in p.stdout, 'the warning is for what is not confirmed'
             assert 'key: ed25519' not in p.stdout and '--show-key' in p.stdout, p.stdout
@@ -314,6 +316,7 @@ def main():
                 assert 'The new key is signed by the one before it, so the update is valid. The author\'s site does not confirm it, though: if anything looks strange to you, ask the author.' in p.stdout, p.stdout
                 assert 'HTTP 404' in p.stdout and 'Install it only' not in p.stdout, p.stdout
                 assert pub_b in (appdir / 'trust').read_text()
+                assert 'confirmed=' not in (appdir / 'trust').read_text(), 'the domain confirmed the key of before'
                 # Confirmed: the next succession (b to c) with the domain listing the new key.
                 v3 = pack('v3', 'c', extra=['--previous', v2, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_a])
                 (serve / 'remote.panpak').write_bytes(v3.read_bytes())

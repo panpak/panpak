@@ -956,7 +956,7 @@ access means, who signed the app as far as it is known (a domain that confirmed 
 default is No. A closed window, the end of the input and a question that could not be shown are no answer: the app starts in the view and the question comes back at the next start; where
 nobody could be asked a notification SHOULD say how to answer (`panpak allow <id>`). Nothing typed before the question may count as an answer. One question at a time: another start of
 the app meanwhile is in the view. In protected mode, and without the isolated view, nothing is asked. The answer is for the version that was installed when the question was asked: when
-another one was installed or staged meanwhile, or the app came into protected mode, it is not kept. The question has no time limit, and an update waits for the start as for an open app.
+another one was installed or staged meanwhile, or the app came into protected mode, a yes is not kept, that is said, and the question comes back. The question has no time limit, and an update waits for the start as for an open app.
 Ctrl-C at the question ends the start. The domain is named only when it is the one that the installed package names. `panpak allow <id>` and `panpak deny <id>` answer at any time.
 
 *The answer.* It is the client's state, never the package's (`apps/<id>/full-access`, one line: `no`, or `yes <seconds since 1970> <key>`), in a place that an app in the view
@@ -981,7 +981,7 @@ detached itself from the program that was started: Panpak sees it as closed, and
 yes too (§9.2).
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program.", followed on the command line, for an app that can have it, by "Panpak will ask you at the first start.", or, after a no, by how to give it. No sentence says what the app cannot do. The request does not
+computer, like a normally installed program.", followed on the command line, for an app that can have it, by "Panpak will ask you at the first start.", or by how to give it: after a no, in protected mode, and for a conversion where the isolated view does not work. (`install` says it before the tree is there, so it does not see programs that name their loader under `/t`; such an app is never asked about, and opens protected.) No sentence says what the app cannot do. The request does not
 change the line of the protection, since the app opens in the view until the person gives it; after a yes that line MUST be "Off, by your choice", with the date. The bus of the
 whole desktop in `sockets_allow` (§9.2) is at the same level and makes the first line "Protection: Limited", because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
@@ -1490,7 +1490,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 
 - **One lock per app** for the commands that change what is installed: `<store>/locks/<id>.lock`, `flock(LOCK_EX)`, taken by `install`, `update`,
   `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds (then `PANPAK-E2008`). It goes with the process: a command that is killed never
-  leaves it held. It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing.
+  leaves it held. (`<store>/locks/<id>.ask` is the lock of the question of §3.1.14.) It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing.
   `update` lets it go while the chunks come and takes it again before it publishes, and checks that `current` is still what it started from.
 - **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair`, `rollback`, the change of version of an update and an `install` that repairs a damaged app take it exclusively and
   do not wait for it: a command that finds a copy running stops. A start does not take the lock of the app, only the lock of the tree it builds.

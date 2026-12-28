@@ -4516,11 +4516,14 @@ fn start_outside(
             .status();
         // The question took time: a warning of the author, another key or another version that came meanwhile is for the next start.
         let now = panpak_core::trust::read_known(&appdir).ok().flatten();
-        if now.as_ref() != Some(state) {
+        let same = |s: &panpak_core::trust::State| {
+            s.roots == state.roots && s.floor_in_force() == state.floor_in_force()
+        };
+        if !now.as_ref().is_some_and(same) {
             return Ok(());
         }
     }
-    if can && !given() {
+    if !given() {
         return Ok(());
     }
     if !can {
