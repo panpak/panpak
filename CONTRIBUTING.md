@@ -82,6 +82,9 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
 
 - A test that creates or deletes files runs in an isolated HOME inside its own work folder and uses
   `tests/isolation.py`. It never touches your real home or store.
+- On your computer a script that imports `tests/isolation.py` runs inside limits of memory (6 GB, and 4 GB always stay free), swap, processes and time, and not beside another
+  heavy command (`tests/limits.py`; it needs the user's systemd). Put `python3 tests/limits.py --` in front of a build or of `cargo test` for the same. Status 125: a limit was
+  reached. The app of a test never starts itself or its own launcher: each copy would start another.
 - `scripts/ci-local.sh` gives the whole run a home of its own (`HOME` and the `XDG_*` folders point to an empty folder `panpak-ci-home.XXXXXX` in
   your cache folder, on disk), so a test that forgets its own home cannot reach your installation: every panpak command that changes the installation brings a newer panpak and its runtime into
   the store of its home. Cargo, rustup, your Python packages, your git settings and the cache of the double build are given to the steps by name.

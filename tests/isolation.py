@@ -32,6 +32,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import limits  # noqa: E402
+
 CI_VAR = 'PANPAK_CI'
 
 
@@ -65,6 +68,19 @@ def skip(reason):
         sys.exit(1)
     print(f'SKIP: {reason}')
     sys.exit(0)
+
+
+def _inside_limits():
+    """Done when this module is imported, before anything else: on the computer of a person a test runs inside limits of memory, processes and time, and not beside another
+    heavy command. A script that nothing limits starts itself again through tests/limits.py. Not in the CI, nor where the user has no systemd (a container)."""
+    script = Path(sys.argv[0])
+    if in_ci() or script.suffix != '.py' or not limits.MANAGER.exists() or not shutil.which('systemd-run') or limits.limited():
+        return
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable, limits.__file__, '--seconds', '7200', '--', *sys.orig_argv])
+
+
+_inside_limits()
 
 
 def _leave_the_desktop():
