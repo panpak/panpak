@@ -162,7 +162,9 @@ impl Reach {
     ) -> Reach {
         use panpak_core::permissions as p;
         if view_usable {
-            let items = p::items_with(None, man, documents);
+            let mut items = p::items_with(None, man, documents);
+            // In protected mode the app opens in the view, also when it was given full access.
+            items.retain(|i| i.id != "outside");
             if p::top_level(&items) == Some(p::Level::NotIsolated) {
                 Reach::NotIsolated
             } else if items.iter().all(|i| KEEPS_IN.contains(&i.id)) {
@@ -1243,7 +1245,7 @@ mod tests {
         }
         assert_eq!(
             Reach::classify(true, false, &man("[permissions]\nhost=\"always\"\n"), never),
-            Reach::NotIsolated
+            Reach::Kept
         );
         // Without the view: a converted package that starts without it, or nothing.
         assert_eq!(

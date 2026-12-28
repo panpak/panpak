@@ -923,7 +923,17 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
         }
     }
     let used = roots_in_use(&ctx.packages, &[]);
+    // What the person left in the background of an app with full access: its files stay until a collection finds them free.
+    let running =
+        store_dir().map_or_else(|_| HashSet::new(), |s| crate::gc::in_use(&s.join("trees")));
     for r in &j.roots {
+        if running.contains(r) {
+            out.push(format!(
+                "tree {} stays (a program still runs from it; `panpak gc` takes it later)",
+                &r[..12]
+            ));
+            continue;
+        }
         let Some(used) = &used else {
             out.push(format!(
                 "tree {} stays (another package may use it)",

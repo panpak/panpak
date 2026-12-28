@@ -16,17 +16,37 @@ pub struct State {
 }
 
 /// The protection of an app here. `starts_without_view`: `outside::starts_without_view`. `allowed`: the date on which the person allowed the app to open without the
-/// protection, if they did; it counts only for an app that can.
+/// protection, if they did; it counts only for an app that can. `full`: the date on which the person gave the app full access, when it has it now (`fullaccess`): it then
+/// starts outside, also where the isolated view is missing (a converted app).
 pub fn of(
     lang: Option<&Catalog>,
     man: &Manifest,
     enf: Enforced,
     starts_without_view: bool,
     allowed: Option<&str>,
+    full: Option<&str>,
 ) -> State {
+    if let Some(date) = full {
+        return off(lang, date);
+    }
     let limited = leaves::any(&items_in(None, man), sound_of(man, enf)) != Leaves::No;
     let allowed = allowed.filter(|_| crate::outside::may_start_without_view(man));
     state(lang, enf.limit(), starts_without_view, allowed, limited)
+}
+
+/// "Off, by your choice", since a date (no line below when it cannot be read).
+fn off(lang: Option<&Catalog>, date: &str) -> State {
+    State {
+        key: "off",
+        text: tr_in(lang, m::PROTECTION_OFF).into_owned(),
+        note: match date {
+            "" => String::new(),
+            d => fill(
+                &tr_in(lang, m::PROTECTION_OFF_SINCE),
+                &[("date", d.to_string())],
+            ),
+        },
+    }
 }
 
 /// When more than one state holds, the worst is said.
@@ -46,9 +66,7 @@ fn state(
     };
     let none = String::new();
     let (key, text, note) = match (limit, allowed) {
-        (L::NoView, Some(d)) if opens_without => {
-            ("off", m::PROTECTION_OFF, dated(m::PROTECTION_OFF_SINCE, d))
-        }
+        (L::NoView, Some(d)) if opens_without => return off(lang, d),
         (L::NoView, None) if opens_without => {
             ("asks", m::PROTECTION_NOT_HERE, say(m::PROTECTION_WILL_ASK))
         }
@@ -105,6 +123,29 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_access_is_off_only_after_the_answer() {
+        let man = |more: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid=\"org.x\"\nname=\"X\"\nversion=\"1\"\nentry=\"bin/x\"\n[permissions]\nhost=\"always\"\n{more}")).unwrap()
+        };
+        let all = Enforced {
+            view: true,
+            abi: Some(landlock::ABI::V6),
+            seccomp: true,
+            sound: crate::soundserver::Sound::Contained,
+        };
+        let key = |m: &Manifest, enf, full| of(None, m, enf, false, None, full).key;
+        assert_eq!(key(&man(""), all, None), "on");
+        assert_eq!(key(&man("home=\"rw\"\n"), all, None), "limited");
+        for enf in [all, Enforced { view: false, ..all }] {
+            let s = of(None, &man(""), enf, false, None, Some("28/12"));
+            assert_eq!(
+                (s.key, s.text.as_str(), s.note.as_str()),
+                ("off", m::PROTECTION_OFF, "Since 28/12")
+            );
+        }
+    }
 
     #[test]
     fn the_worst_state_of_the_protection_is_said() {

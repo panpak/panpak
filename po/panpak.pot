@@ -100,7 +100,7 @@ msgstr ""
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr ""
 
-msgid "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet."
+msgid "Asks to run with full access to the computer, like a normally installed program."
 msgstr ""
 
 msgid "Attention"
@@ -437,6 +437,9 @@ msgid "It needs a system permission: panpak doctor explains how to give it."
 msgstr ""
 
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
+msgstr ""
+
+msgid "It takes effect at the next start."
 msgstr ""
 
 msgid "Its permissions do not let you write to it."
@@ -1001,6 +1004,9 @@ msgid "To do this, the app needs to create separate spaces for users, processes 
 msgstr ""
 
 msgid "To fix this, close and reopen {name}."
+msgstr ""
+
+msgid "To give it: panpak allow {id}"
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
@@ -1603,6 +1609,9 @@ msgstr ""
 msgid "{name} doesn't start"
 msgstr ""
 
+msgid "{name} has full access to the computer. To take it back: panpak deny {id}"
+msgstr ""
+
 msgid "{name} is back to the previous version. Your documents stay as they are."
 msgstr ""
 
@@ -1654,6 +1663,9 @@ msgstr ""
 msgid "{name} needs a permission to protect its web pages"
 msgstr ""
 
+msgid "{name} opens protected. To change it: panpak allow {id}"
+msgstr ""
+
 msgid "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password."
 msgstr ""
 
@@ -1664,6 +1676,9 @@ msgid "{name} started without its web page protection, for this start only."
 msgstr ""
 
 msgid "{name} starts only with Panpak's protection, and that cannot be changed."
+msgstr ""
+
+msgid "{name} stays protected: the way it is made, it cannot run with full access."
 msgstr ""
 
 msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."

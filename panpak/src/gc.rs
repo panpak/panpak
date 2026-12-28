@@ -77,6 +77,59 @@ pub fn is_blob_name(name: &str) -> bool {
         && name[65..].bytes().all(|b| b.is_ascii_digit())
 }
 
+/// The roots of the trees that a program of this person uses now: its files in memory (the program and its libraries), its command line (a script) and its
+/// working folder. Of a program that does not let itself be read (an agent of keys, for example) only the command line is known.
+pub fn in_use(trees: &Path) -> HashSet<String> {
+    use std::io::Read;
+    let real = fs::canonicalize(trees).unwrap_or_else(|_| trees.to_path_buf());
+    // A command line has the path as it was written, also through a link.
+    let prefixes = [
+        format!("{}/", real.display()),
+        format!("{}/", trees.display()),
+    ];
+    let mut out = HashSet::new();
+    let mut look = |text: &str| {
+        for prefix in &prefixes {
+            for (i, _) in text.match_indices(prefix) {
+                if let Some(root) = text.get(i + prefix.len()..i + prefix.len() + 64) {
+                    if is_hex(root, 64) {
+                        out.insert(root.to_string());
+                    }
+                }
+            }
+        }
+    };
+    let bounded = |p: PathBuf| {
+        let mut b = Vec::new();
+        let read = File::open(p).and_then(|f| f.take(16 << 20).read_to_end(&mut b));
+        read.map(|_| String::from_utf8_lossy(&b).into_owned())
+    };
+    for p in fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let dir = p.path();
+        // SAFETY: getuid has no failure and no argument.
+        let mine = p
+            .metadata()
+            .is_ok_and(|m| m.uid() == unsafe { libc::getuid() });
+        if !mine
+            || !p
+                .file_name()
+                .as_encoded_bytes()
+                .iter()
+                .all(u8::is_ascii_digit)
+        {
+            continue;
+        }
+        // A script is only in the command line: what runs is its interpreter.
+        for f in ["maps", "cmdline"] {
+            look(&bounded(dir.join(f)).unwrap_or_default());
+        }
+        if let Ok(cwd) = fs::read_link(dir.join("cwd")) {
+            look(&format!("{}/", cwd.display()));
+        }
+    }
+    out
+}
+
 /// Is the free space of the store low: under 2 GiB or under 5 percent?
 fn low_on_space(store: &Path) -> bool {
     use std::ffi::CString;
@@ -548,7 +601,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         let _ = panpak_core::durable::fsync_dir(dir);
     }
     panpak_core::failpoint!("gc.links_removed");
-    let roots: HashSet<String> = recs
+    let mut roots: HashSet<String> = recs
         .iter()
         .zip(&keep)
         .filter(|(_, k)| **k)
@@ -586,6 +639,16 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
 
     // 2. trees
     let trees = store.join("trees");
+    // A program that outlived its app (what the person left in the background of a terminal with full access) still uses the files of its version.
+    if names_in(&trees).is_ok_and(|names| {
+        names.iter().any(|n| {
+            n.to_str()
+                .and_then(tree_entry)
+                .is_some_and(|(r, kind)| kind.is_empty() && !roots.contains(r))
+        })
+    }) {
+        roots.extend(in_use(&trees));
+    }
     if let Ok(rd) = fs::read_dir(&trees) {
         let mut names: Vec<String> = rd
             .flatten()

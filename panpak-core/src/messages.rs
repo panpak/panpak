@@ -603,6 +603,16 @@ pub const OWN_PROGRAMS_NOT_CONVERTED: &str =
 pub const OWN_PROGRAMS_BY_PACKAGE: &str = "{name} can do this already: there is nothing to change.";
 pub const OWN_PROGRAMS_BY_PACKAGE_UNDO: &str =
     "The package of {name} asks for this permission: this command does not take it away.";
+// Full access to the computer (PANPAK-FORMAT.md section 3.1.14), after `panpak allow` and `panpak deny`; approved by the maintainer on 2026-12-28.
+pub const FULL_ACCESS_GIVEN: &str =
+    "{name} has full access to the computer. To take it back: panpak deny {id}";
+pub const FULL_ACCESS_REFUSED: &str = "{name} opens protected. To change it: panpak allow {id}";
+/// After the line above, when a copy of the app is open.
+pub const FULL_ACCESS_NEXT_START: &str = "It takes effect at the next start.";
+pub const FULL_ACCESS_NOT_POSSIBLE: &str =
+    "{name} stays protected: the way it is made, it cannot run with full access.";
+/// Below the row of the permission, only on the command line.
+pub const FULL_ACCESS_HOW: &str = "To give it: panpak allow {id}";
 /// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).
 pub const UNSAFE_REFUSED: &str = "The author of {name} reported a serious problem in this version, so it is not installed. To install it anyway: panpak allow-unsafe-versions {id}";
 // Data that are there when an app is installed, and nothing says that they are of this app (PANPAK-E2013).
@@ -937,6 +947,11 @@ pub const ALL: &[&str] = &[
     OWN_PROGRAMS_ASK,
     OWN_PROGRAMS_DONE,
     OWN_PROGRAMS_UNDONE,
+    FULL_ACCESS_GIVEN,
+    FULL_ACCESS_REFUSED,
+    FULL_ACCESS_NEXT_START,
+    FULL_ACCESS_NOT_POSSIBLE,
+    FULL_ACCESS_HOW,
     OWN_PROGRAMS_PROTECTED,
     OWN_PROGRAMS_NOT_CONVERTED,
     OWN_PROGRAMS_BY_PACKAGE,

@@ -1447,6 +1447,36 @@ extern "C" fn forward_signal(sig: libc::c_int) {
     }
 }
 
+/// Run `cmd` outside any view and wait for it: its exit status as a shell gives it, and how it ended. A request to end this process goes to the app; Ctrl-C and Ctrl-\ reach the
+/// app from its terminal, and this process ignores them.
+pub fn run_as_child(cmd: &mut Command) -> std::io::Result<(i32, EndInfo)> {
+    use std::os::unix::process::ExitStatusExt;
+    let began = std::time::Instant::now();
+    let mut child = cmd.spawn()?;
+    CHILD.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
+    let forward = forward_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    for (sig, how) in [
+        (libc::SIGTERM, forward),
+        (libc::SIGHUP, forward),
+        (libc::SIGINT, libc::SIG_IGN),
+        (libc::SIGQUIT, libc::SIG_IGN),
+    ] {
+        // SAFETY: the handler only calls kill; the app was started before, with the actions of this process.
+        unsafe { libc::signal(sig, how) };
+    }
+    let status = child.wait()?;
+    let info = EndInfo {
+        code: status.code(),
+        signal: status.signal(),
+        forwarded: FORWARDED.load(std::sync::atomic::Ordering::Relaxed),
+        secs: began.elapsed().as_secs_f64(),
+    };
+    let code = status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
+    Ok((code, info))
+}
+
 /// How the app ended: its status, whether a stop signal was passed on by this process, and how long it ran.
 #[derive(Debug, Clone, Copy)]
 pub struct EndInfo {

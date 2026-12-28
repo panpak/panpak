@@ -1401,6 +1401,9 @@ fn apply_staged(
     if let Some(rel) = &man.release {
         panpak_core::release::entered(&appdir, rel.floor)?;
     }
+    if !panpak_core::fullaccess::asks(man) {
+        panpak_core::fullaccess::end_yes(&appdir)?;
+    }
     panpak_core::durable::replace_symlink(&current_rec, &appdir.join("previous"))?;
     panpak_core::failpoint!("apply.previous_linked");
     panpak_core::durable::replace_symlink(&staged, &current_link)?;
@@ -2306,6 +2309,12 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
                 &[("name", clean(&back_name)), ("old", clean(&back_version))],
             )
         );
+    }
+    // Full access ends with a version that does not ask for it, also when one goes back to it.
+    if !panpak_core::record::open_verified(&prev_t)
+        .is_ok_and(|o| panpak_core::fullaccess::asks(&o.manifest))
+    {
+        panpak_core::fullaccess::end_yes(&appdir)?;
     }
     // Swap current<->previous: two links, each replaced in one rename; a stop between them leaves both naming the old previous.
     panpak_core::durable::replace_symlink(&prev_t, &current)?;
@@ -7313,13 +7322,17 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
 /// the isolated view (PANPAK-FORMAT.md §7.9), kept in `apps/<id>/outside` (`panpak_core::outside`). Only a package that starts without the view
 /// (`outside::starts_without_view`) can be allowed: any other one does not start there, whatever the person says. `deny` takes the consent away,
 /// and the next start without the view asks again.
+/// For an app that asks for full access to the computer (`permissions.host = "always"`, §3.1.14) the two commands are the answer to that request.
 fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     use panpak_core::{
         i18n::{fill, tr},
         messages as m, outside,
     };
     panpak_core::validate_app_id(app_id)?;
-    let appdir = store_dir()?.join("apps").join(app_id);
+    let store = store_dir()?;
+    let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
+    let _app_lock = panpak_core::applock::lock(&store, app_id)?;
+    let appdir = store.join("apps").join(app_id);
     let Some(man) = installed_manifest(&appdir) else {
         bail_code!(
             ErrorCode::E5001,
@@ -7328,9 +7341,24 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let vals = [("name", name), ("id", app_id.to_string())];
+    let full = panpak_core::fullaccess::asks(&man);
+    if !allow && !full {
+        // A yes that an earlier version had.
+        panpak_core::fullaccess::end_yes(&appdir)?;
+    }
+    let say = |text| fill(&tr(text), &vals);
+    if full && !allow {
+        panpak_core::fullaccess::refuse(&appdir)?;
+        outside::deny(&appdir)?;
+        println!("{}", say(m::FULL_ACCESS_REFUSED));
+        if app_is_open(app_id) {
+            println!("{}", tr(m::FULL_ACCESS_NEXT_START));
+        }
+        return Ok(());
+    }
     if allow {
         ensure_code!(
-            man.origin.is_some(),
+            man.origin.is_some() || (full && panpak_core::view_status().usable()),
             ErrorCode::E2011,
             "{}",
             fill(&tr(m::NO_VIEW_ALLOW_NOT_CONVERTED), &vals)
@@ -7354,6 +7382,28 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
         );
         let (_, entries) = panpak_core::parse_index(&o.raw_index)?;
         let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
+        // Where the view is missing, an app that cannot have full access can still be allowed to start without it (§7.9), below.
+        let can = panpak_core::fullaccess::possible(&man, under_t);
+        if full
+            && (can
+                || panpak_core::view_status().usable()
+                || !outside::starts_without_view(&man, under_t))
+        {
+            ensure_code!(
+                can,
+                ErrorCode::E2011,
+                "{}",
+                say(m::FULL_ACCESS_NOT_POSSIBLE)
+            );
+            panpak_core::fullaccess::give(&appdir, &man)?;
+            println!("{}", say(m::FULL_ACCESS_GIVEN));
+            if protected::status_of(app_id)?.is_some() {
+                println!("{}", say(m::OWN_PROGRAMS_PROTECTED));
+            } else if app_is_open(app_id) {
+                println!("{}", tr(m::FULL_ACCESS_NEXT_START));
+            }
+            return Ok(());
+        }
         ensure_code!(
             outside::starts_without_view(&man, under_t),
             ErrorCode::E2011,
@@ -8426,6 +8476,29 @@ fn allowed_outside(app_id: &str) -> Option<String> {
     })
 }
 
+/// The date on which the person gave the installed app full access, when its next start uses it: not in protected mode, nor when the installed package cannot have it. Empty when
+/// the date cannot be written.
+fn full_access_since(app_id: &str) -> Option<String> {
+    use panpak_core::fullaccess::{answer, asks, possible, Answer};
+    panpak_core::validate_app_id(app_id).ok()?;
+    let store = store_dir().ok()?;
+    let appdir = store.join("apps").join(app_id);
+    if !panpak_core::release::is_chosen(&appdir, panpak_core::fullaccess::FILE) {
+        return None;
+    }
+    let rec = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
+    let o = panpak_core::record::open_verified(&rec).ok()?;
+    let Some(Answer::Yes(at)) = answer(&appdir, &o.manifest).filter(|_| asks(&o.manifest)) else {
+        return None;
+    };
+    let under_t = under_t_in_store(&o.footer.root, &o.raw_index);
+    // Without the isolated view a package that is not converted does not start at all.
+    let starts = o.manifest.origin.is_some() || panpak_core::view_status().usable();
+    let holds =
+        starts && possible(&o.manifest, under_t) && protected::status_of(app_id).ok()?.is_none();
+    holds.then(|| panpak_core::outside::local_date(at))
+}
+
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
 fn print_permissions(
     man: &panpak_core::Manifest,
@@ -8441,6 +8514,7 @@ fn print_permissions(
             documents: panpak_core::permissions::documents_available(),
             starts: panpak_core::outside::starts_without_view(man, under_t),
             allowed: allowed_outside(&man.app.id).as_deref(),
+            full: None,
             x11_sockets_open: x11_opens_sockets(x11),
             explain: false,
         },
@@ -9053,6 +9127,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let starts = panpak_core::outside::starts_without_view(&man, under_t);
     // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
     let allowed = allowed_outside(&man.app.id).filter(|_| !is_file);
+    let full = full_access_since(&man.app.id).filter(|_| !is_file);
     let raw = opened.raw_index.clone();
     let x11 = {
         let entries = panpak_core::parse_index(&opened.raw_index)
@@ -9118,8 +9193,17 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             identity_problem: Option<&'static str>,
             families: families::Document<'a>,
         }
-        let protection = panpak_core::protection::of(lang, &man, enf, starts, allowed.as_deref());
-        perms::add_no_view_row(lang, &mut items, enf, starts, allowed.is_some());
+        let protection = panpak_core::protection::of(
+            lang,
+            &man,
+            enf,
+            starts,
+            allowed.as_deref(),
+            full.as_deref(),
+        );
+        if full.is_none() {
+            perms::add_no_view_row(lang, &mut items, enf, starts, allowed.is_some());
+        }
         return json::print(Inspected {
             id: &man.app.id,
             name: json::third_party(&man.app.name),
@@ -9250,6 +9334,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             documents: perms::documents_available(),
             starts,
             allowed: allowed.as_deref(),
+            full: full.as_deref(),
             x11_sockets_open: x11_opens_sockets(x11),
             explain: true,
         },
@@ -9257,8 +9342,14 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     for l in &lines {
         println!("{l}");
     }
-    println!();
-    print_isolation(&man, x11);
+    if full.is_none() {
+        println!();
+        print_isolation(&man, x11);
+    } else if let Some(args) =
+        (man.launch.as_ref().and_then(|l| l.args.as_ref())).filter(|a| !a.is_empty())
+    {
+        println!("extra start arguments: {}", args.join(" "));
+    }
     if !not_working.is_empty() {
         println!();
         println!("programs that will not work on this system (libraries of the system that they need are missing; the app starts, and these programs do not):");
@@ -9781,6 +9872,22 @@ fn cmd_allow_own_programs(app_id: &str, undo: bool, yes: bool) -> Result<()> {
             m::OWN_PROGRAMS_DONE
         })
     );
+    Ok(())
+}
+
+/// The person installs another file over an app: the full access that the app had ends, and they are told.
+fn end_full_access(appdir: &Path, man: &panpak_core::Manifest) -> Result<()> {
+    use panpak_core::i18n::{fill, tr};
+    if panpak_core::fullaccess::end_yes(appdir)? && panpak_core::fullaccess::asks(man) {
+        let vals = [
+            ("name", remove::clean(&man.app.name)),
+            ("id", man.app.id.clone()),
+        ];
+        println!(
+            "{}",
+            fill(&tr(panpak_core::messages::FULL_ACCESS_REFUSED), &vals)
+        );
+    }
     Ok(())
 }
 
@@ -10942,6 +11049,8 @@ fn cmd_install(
         let (_, old) = installed_record
             .as_ref()
             .context("missing current: reinstall")?;
+        // Full access was given to what is installed now, not to another file.
+        end_full_access(&appdir, &man)?;
         // The state, the link, and the yes last: a stop between them leaves a version that asks.
         panpak_core::pending::write_state(
             &appdir,
@@ -10984,6 +11093,9 @@ fn cmd_install(
                 return Err(e);
             }
         }
+    }
+    if before.as_ref() != Some(&dest) && !over {
+        end_full_access(&appdir, &man)?;
     }
     // current -> record: launchers follow it, update/rollback move it.
     if let (false, Some(rel)) = (over, &man.release) {
@@ -11477,11 +11589,27 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
+    // The apps that have full access to the computer, by the choice of the person (PANPAK-FORMAT.md §3.1.14).
+    for id in protected::installed_ids() {
+        if full_access_since(&id).is_some() {
+            use panpak_core::i18n::{fill, tr};
+            let name = installed_manifest(&store.join("apps").join(&id))
+                .map_or_else(|| id.clone(), |m| remove::clean(&m.app.name));
+            let vals = [("name", name), ("id", id)];
+            println!(
+                "NOTE {}",
+                fill(&tr(panpak_core::messages::FULL_ACCESS_GIVEN), &vals)
+            );
+        }
+    }
     // Without the isolated view only a package converted from an AppImage starts, without isolation and after the person allowed it (PANPAK-FORMAT.md
     // §7.9): one line says it for each. Any other app does not start (PANPAK-E2009): the start says it in plain words, the details are here (for an app
     // whose programs find their loader at `/t`, how many). The ELF files of the tree are read only on a machine without the view.
     if !panpak_core::view_status().usable() {
         for id in protected::installed_ids() {
+            if full_access_since(&id).is_some() {
+                continue;
+            }
             let appdir = store.join("apps").join(&id);
             let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
                 continue;
@@ -14933,7 +15061,7 @@ mod tests {
             sound: panpak_core::soundserver::Sound::Contained,
         };
         assert_eq!(
-            panpak_core::protection::of(None, &man, enf, true, None).key,
+            panpak_core::protection::of(None, &man, enf, true, None, None).key,
             "on"
         );
         for sound in [

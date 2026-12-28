@@ -945,17 +945,36 @@ update that adds one, or raises one, counts it as a new permission. A package th
 runs in the isolated view. `convert` never writes them.
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
-with full access to the computer, like a program installed by the system. The person decides at the first start of the app, with a question
-whose default answer is No; with No the app still starts, isolated, in the wide view (below). This version of Panpak does not ask yet, and starts it isolated. The values are a
+with full access to the computer, like a program installed by the system. The person decides; without an answer, and with No, the app still starts, isolated, in the wide view
+(below). This version of Panpak does not ask by itself yet: the person answers with `panpak allow <id>` or `panpak deny <id>`. The values are a
 closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
 refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
-that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
-with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
+that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key.
+
+*The answer.* It is the client's state, never the package's (`apps/<id>/full-access`, one line: `no`, or `yes <seconds since 1970> <key>`), in a place that an app in the view
+cannot write. Only an act of the person writes a yes, and `--yes` of `install` does not. A yes holds for the installed app and for the key that signed it: with another key, also by a
+regular succession, it is no yes; and it MUST end when the person installs another file over the app, and when a version that does not ask becomes the installed one, by an update or by going back: a later version
+that asks again is a new request. An update from the source of the app keeps it. A no stays until the person
+changes it, and all goes with the removal of the app. A file that cannot be read, or that says anything else, is no answer. The consent of §7.9, for a system without the isolated
+view, is another one and MUST NOT count as this.
+
+*Who can have it.* An app stays in the view, whatever the answer, and `allow` refuses it (`PANPAK-E2011`), when it has `inner_sandbox` (§3.1.13); when one of its programs names its
+interpreter under `/t` (§7.4), which only the view has; when it has variables of its own (`[env]`, or `[launch.env]` of a package that is not converted), which would reach every program that the person starts from it; and when it declares
+`desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app in
+protected mode (§3.1.10) MUST start in the view too.
+
+*The start outside.* The runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
+placeholders are the real folders of the person. The `[launch.env]` of a conversion is of `convert`, not of the AppImage, and is left out. It adds no variable of its own, `LD_LIBRARY_PATH` included, no filter, no Landlock and no filtered bus: a shell in the app is the
+shell of the person, and the app keeps its settings where a program of the system does, not in its private folders. The programs of the package must find their libraries by
+themselves or in the system. Only `apps/<id>/current` starts so: a record or a package started by its own path does not. The runtime stays above the app and holds the lock of the
+copies (§6.4) until the app ends; the app does not inherit it, so what the person left in the background of a terminal goes on and does not hold back an update. So does a copy that
+detached itself from the program that was started: Panpak sees it as closed, and a new version may start beside it. Without the isolated view only a converted package starts, with a
+yes too (§9.2).
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program. This version of Panpak does not give it yet.", the first line of `install`, and of an `update` that adds it, says "Protection: Limited" (where
-apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
-because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
+computer, like a normally installed program.", followed on the command line, for an app that can have it, by how to give it. No sentence says what the app cannot do. The request does not
+change the line of the protection, since the app opens in the view until the person gives it; after a yes that line MUST be "Off, by your choice", with the date. The bus of the
+whole desktop in `sockets_allow` (§9.2) is at the same level and makes the first line "Protection: Limited", because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
 
 **The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
@@ -980,9 +999,9 @@ the disks you connect and the shared folders of the system".
 connects to servers with the keys of the person without reading them. `install` and `update` MUST show it at the level High risk with the
 sentence "Use your SSH keys to connect to servers, without reading them".
 
-*Implementation.* This version of the runtime reads, checks and shows these five fields, and does not give what they describe yet: a package
-that declares them starts as one that does not, isolated and with less access, never with more. The question at the first start, the wide
-view and the start outside the view come with the next versions (decision 0012).
+*Implementation.* This version of the runtime gives `host` as above. The other four fields it reads, checks and shows, and does not give yet: a package that declares them
+starts as one that does not, isolated and with less access, never with more. So with No, or without an answer, an app with `"always"` starts in the ordinary view, not yet in the
+wide one. The question at the first start and the wide view come with the next versions (decision 0012).
 
 ### 3.1.15 Where the original file is updated [NORMATIVE]
 
@@ -1552,6 +1571,9 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
+- **files in use**: a tree that a program of the person still runs from, or has in memory, or has as its working folder, MUST stay with its farm, also when no record has its
+  root, and also when the app is removed: a program that was started from an app with full access (§3.1.14) can outlive the app and its version. A program that cannot be read is
+  known by its command line only;
 - **records**: the ones that `current`, `previous`, `pending` or `last_good` of an app name, and the ones that any other link in `apps/<id>/` names: a link whose name this Panpak does not know MUST keep its record and all that has its root, as
   `current` does, so a later version of Panpak can keep a version for a reason of its own: such a link MUST be in the folder itself, not in a folder below it, and lead to a record, directly or through other links. When such a link cannot be followed, or the folder of the app cannot be listed whole, the whole app is kept. (What a stop left of a link that was being replaced,
   `<name>.tmp<pid>` with a name that this Panpak knows, is not such a link.) A record made with a newer Panpak, or one that the system does not give, that no link names is kept too, and the collection says so: nobody knows here who uses it. It goes only
@@ -2891,7 +2913,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    write; without the view these include the shared /tmp (layer 3).
 3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
    isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
-   do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
+   do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. An app to which the person gave full access (§3.1.14) starts with neither, here as elsewhere. Any other package, and an app with `inner_sandbox`
    (§9.10) that does not go on without it (§3.1.13), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
    docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs a package without it,
    converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` that does not go on without it or with programs

@@ -139,8 +139,8 @@ pub fn in_tree(path: &[u8]) -> bool {
 }
 
 /// How many files of the tree name their interpreter under `/t`: the files that the signed index marks as ELF, opened without following a link. The
-/// runtime asks it only where `/t` is missing (a start without the isolated view, `doctor` on a machine without it), so a start in the view pays
-/// nothing; a file that cannot be read is not counted.
+/// runtime asks it only where `/t` is missing (a start without the isolated view, one of an app with full access, `doctor` on a machine without the view), so a start in the view
+/// pays nothing; a file that cannot be read is not counted.
 pub fn programs_in_tree(tree: &Path, entries: &[crate::Entry]) -> usize {
     let Ok(tree) = crate::treefs::Tree::open(tree) else {
         return 0;

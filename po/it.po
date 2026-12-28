@@ -1115,8 +1115,23 @@ msgstr "update --all non va avanti quando la chiave nuova di un autore non corri
 msgid "Very high risk"
 msgstr "Rischio molto alto"
 
-msgid "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet."
-msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Questa versione di Panpak non glielo dà ancora."
+msgid "Asks to run with full access to the computer, like a normally installed program."
+msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente."
+
+msgid "To give it: panpak allow {id}"
+msgstr "Per darglielo: panpak allow {id}"
+
+msgid "{name} has full access to the computer. To take it back: panpak deny {id}"
+msgstr "{name} ha pieno accesso al computer. Per toglierlo: panpak deny {id}"
+
+msgid "{name} opens protected. To change it: panpak allow {id}"
+msgstr "{name} si apre protetta. Per cambiare: panpak allow {id}"
+
+msgid "It takes effect at the next start."
+msgstr "Vale dal prossimo avvio."
+
+msgid "{name} stays protected: the way it is made, it cannot run with full access."
+msgstr "{name} resta protetta: per come è fatta, non può funzionare con pieno accesso."
 
 msgid "Read, change and delete the files of your home folder, except keys and startup files"
 msgstr "Legge, cambia e cancella i file della tua cartella Home, tranne le chiavi e i file di avvio"

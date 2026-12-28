@@ -180,7 +180,9 @@ fn home_path(path: &str) -> Leaves {
 /// The decision for a row of the table; `None` for a row that nobody decided (a test fails then).
 fn decided(id: &str, subjects: &[String], sound: Sound) -> Option<Leaves> {
     Some(match id {
-        "outside" | "desktop-bus" => Leaves::Yes,
+        "desktop-bus" => Leaves::Yes,
+        // A request: the app opens in the view until the person gives it full access, and then the row "Protection" says that it is off.
+        "outside" => Leaves::No,
         "x11" => Leaves::No,
         // Not a permission: where the protection is missing, the row "Protection" says that.
         "no-view" => Leaves::No,

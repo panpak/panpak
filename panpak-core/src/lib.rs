@@ -22,6 +22,7 @@ mod errors;
 pub mod failpoint;
 pub mod filechooser;
 pub mod frames;
+pub mod fullaccess;
 pub mod host;
 pub mod hostprog;
 pub mod i18n;

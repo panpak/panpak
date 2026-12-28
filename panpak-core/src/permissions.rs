@@ -82,7 +82,7 @@ const fn row(
 /// The table. Rows that make a promise the sandbox does not keep yet are not here.
 pub static ROWS: &[Row] = &[
     row("outside", Level::NotIsolated, "security-low-symbolic", "\u{26a0}",
-        "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet.",
+        "Asks to run with full access to the computer, like a normally installed program.",
         ""),
     row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish."),
@@ -945,8 +945,10 @@ impl Enforced {
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
-    // An app that is "Limited" can start programs outside its view, or might: no sentence about what it cannot do holds.
-    if crate::leaves::any(&items_in(None, man), sound_of(man, enf)) != crate::leaves::Leaves::No {
+    // An app that is "Limited" can start programs outside its view, or might, and one that asks for full access may get it: no sentence about what it cannot do holds.
+    if crate::fullaccess::asks(man)
+        || crate::leaves::any(&items_in(None, man), sound_of(man, enf)) != crate::leaves::Leaves::No
+    {
         return Vec::new();
     }
     // Without the view nothing is promised: what Landlock still does there is described in THREAT-MODEL.md KL-4, as a fact and not as a promise.
@@ -1130,7 +1132,8 @@ pub fn render_added(
     enf: Enforced,
 ) -> (Option<String>, Vec<String>) {
     // Where the computer lacks more, the protection has a worse word than "Limited", and the new version does not change it.
-    let limited = |m: &Manifest| crate::protection::of(None, m, enf, false, None).key == "limited";
+    let limited =
+        |m: &Manifest| crate::protection::of(None, m, enf, false, None, None).key == "limited";
     let added = with_warnings(lang, added_in(lang, old, new), sound_of(new, enf));
     let line = (!added.is_empty() && limited(new) && !limited(old))
         .then(|| crate::protection::limited_line(lang));
@@ -1147,6 +1150,8 @@ pub struct Shown<'a> {
     pub starts: bool,
     /// The date on which the person allowed the installed app of that id to start without the view.
     pub allowed: Option<&'a str>,
+    /// The date on which the person gave the installed app of that id full access, when it has it now.
+    pub full: Option<&'a str>,
     /// X11 opens the abstract sockets for this app here (`set_x11_detail`).
     pub x11_sockets_open: bool,
     /// Each permission is followed by what it means.
@@ -1166,6 +1171,7 @@ pub fn render_block(
         documents,
         starts,
         allowed,
+        full,
         explain,
         ..
     } = shown;
@@ -1174,9 +1180,11 @@ pub fn render_block(
     set_x11_detail(lang, &mut its, shown.x11_sockets_open);
     set_audio_detail(lang, &mut its, enf, man);
     let mut its = with_warnings(lang, its, sound);
-    add_no_view_row(lang, &mut its, enf, starts, allowed.is_some());
-    let mut out = crate::protection::of(lang, man, enf, starts, allowed).lines(lang, enf);
-    if enf.limit() == SystemLimit::NoView && starts {
+    if full.is_none() {
+        add_no_view_row(lang, &mut its, enf, starts, allowed.is_some());
+    }
+    let mut out = crate::protection::of(lang, man, enf, starts, allowed, full).lines(lang, enf);
+    if full.is_none() && enf.limit() == SystemLimit::NoView && starts {
         out.push(tr_in(lang, NO_VIEW_LINE).into_owned());
     }
     if its.is_empty() {
@@ -1187,6 +1195,15 @@ pub fn render_block(
             out.push(format!("  {}", render_item(lang, style, i)));
             if explain && !i.detail.is_empty() {
                 out.push(format!("        {}", i.detail));
+            }
+            if i.id == "outside"
+                && full.is_none()
+                && crate::fullaccess::may_be_given(man)
+                && (enf.view || man.origin.is_some())
+            {
+                let how = tr_in(lang, crate::messages::FULL_ACCESS_HOW);
+                let how = fill(&how, &[("id", man.app.id.clone())]);
+                out.push(format!("        {how}"));
             }
         }
     }
@@ -1435,7 +1452,7 @@ mod tests {
         let mut items = items_with(None, m, true);
         set_audio_detail(None, &mut items, enf, m);
         (
-            crate::protection::of(None, m, enf, false, None),
+            crate::protection::of(None, m, enf, false, None, None),
             short_rows(None, &items, true, sound_of(m, enf)),
             render_block(
                 None,
@@ -1466,7 +1483,8 @@ mod tests {
             ("limited", sockets("/tmp/tmux-1000/default")),
             ("limited", sockets("/run/a-service-that-nobody-knows")),
             ("limited", sockets("$XDG_RUNTIME_DIR/pipewire-0")),
-            ("limited", "host = \"always\"".into()),
+            // A request: the app opens protected until the person gives it (the maintainer, 2026-12-28).
+            ("on", "host = \"always\"".into()),
             ("limited", "home = \"rw\"".into()),
             ("limited", "gvfs = true".into()),
             ("limited", home(".")),
@@ -1865,7 +1883,10 @@ mod tests {
             [("outside", Level::NotIsolated), ("x11", Level::High)]
         );
         // The sentence approved by the maintainer on 2026-12-27.
-        assert_eq!(its[0].text, "Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet.");
+        assert_eq!(
+            its[0].text,
+            "Asks to run with full access to the computer, like a normally installed program."
+        );
         assert_eq!(
             (
                 Level::NotIsolated.key(),
@@ -1874,7 +1895,7 @@ mod tests {
             ),
             ("very-high", "[!!!]", "Very high risk")
         );
-        // The person will be able to give it the whole computer: no sentence about what it cannot do holds.
+        // The person can give it the whole computer: no sentence about what it cannot do holds.
         assert!(cannot(None, &m, ALL).is_empty());
         // "never" is the same as no key.
         assert!(items_in(None, &man("[permissions]\nhost=\"never\"\n")).is_empty());

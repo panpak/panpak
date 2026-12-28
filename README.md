@@ -184,7 +184,7 @@ again with a sentence on what each permission means. Every permission has a leve
 protection of the app on this computer (`update` says it when the new version makes the app "Limited"): "On", also for an app with X11, whose warning says what X11 lets it do; "Limited" for an app with a permission that can get around the protection of Panpak
 (the services of the desktop, writing in the whole home folder or where programs are started from, Docker and similar services, the agents of your keys, a local service that Panpak does not know, the file services of the
 system, the sound of the session where Panpak cannot close it; the full list is in THREAT-MODEL.md §2.2), with the warning that says why right under it; "Partial on this
-computer" with a kernel below Landlock V6; "Off, by your choice" for an app converted from an AppImage that you allowed to open where the isolated view is missing; "Not available on this computer"
+computer" with a kernel below Landlock V6; "Off, by your choice" for an app that you gave full access to the computer (`panpak allow <app-id>`, for one that asks for it, such as a terminal; `panpak deny <app-id>` takes it back), and for one converted from an AppImage that you allowed to open where the isolated view is missing; "Not available on this computer"
 where the app does not open, or not before you allow it. When more than one holds, the worst is said. The technical lines below the list name the layers. The list also says what the app cannot do
 (nothing for an app that is "Limited" or that opens without the isolated view). Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
@@ -192,7 +192,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 <!-- permissions:start -->
 | Level | What the app may do | What it means |
 |---|---|---|
-| \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. This version of Panpak does not give it yet. |  |
+| \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. |  |
 | \[!!!\] Very high risk | **Desktop services.** It can talk to every service of your session. | It can talk to every service of your session, also to start programs and to read what other apps publish. |
 | \[!!\] High risk | **Old-style windows (X11).** It can see and control other apps of this kind, and read what you copy at any time. | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
 | \[!!\] High risk | **Session sound and video.** It can see and record every sound and video stream, cameras and shared screens included, without asking. | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |

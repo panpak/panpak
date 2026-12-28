@@ -30,6 +30,7 @@ mod busrouter;
 mod camera;
 mod chooser;
 mod dbus_layer;
+mod direct;
 mod envprobe;
 mod homelinks;
 mod leftover;
@@ -3232,6 +3233,15 @@ const START_LOG: &str = "last-start.log";
 const START_LOG_TMP: &str = ".last-start.log.tmp";
 const START_LOG_HEADER: &str = "# Panpak: the last part of what the app wrote to its standard error when it did not start (what follows is the app's own text).\n\n";
 
+/// The log is the one of the last start only: the one of the start before goes.
+fn forget_start_log(panpak: &Path, id: &str) {
+    if let Some(store) = panpak.parent().and_then(|b| b.parent()) {
+        let appdir = store.join("apps").join(id);
+        let _ = fs::remove_file(appdir.join(START_LOG));
+        let _ = fs::remove_file(appdir.join(START_LOG_TMP));
+    }
+}
+
 /// The last copy of the app has ended: let go of the lock of the copies (the work needs it free) and start `panpak background --exit <id>`, detached, and go.
 /// The work is what the app left undone: the update that was staged is applied, files found damaged are repaired (this one may use the network), and the daily
 /// check runs if it is due. It runs at the lowest priority and never delays the end of this process.
@@ -3809,7 +3819,7 @@ fn real_main() -> Result<()> {
     // The desktop's dark preference is asked of `gsettings` now and read at the end of the preparation: the
     // two programs run while this one verifies the package and builds the view. Before Landlock: `gsettings` and
     // dconf are outside the sandbox.
-    let theme_query = if std::env::var_os("GTK_THEME").is_none() {
+    let mut theme_query = if std::env::var_os("GTK_THEME").is_none() {
         find_gsettings().map(|g| InterfaceQuery::start(&g, GSETTINGS_TIMEOUT))
     } else {
         None
@@ -3914,6 +3924,20 @@ fn real_main() -> Result<()> {
         });
         opener::forbid_addresses(no_addresses, notice);
     }
+    // The person gave the app full access to the computer: it starts here, and nothing below is for it. In protected mode it opens in the view.
+    if let (true, None, Some(state)) = (is_record, protected, &trust_state) {
+        start_outside(
+            &man,
+            &store,
+            &pkg,
+            &ft.root,
+            &raw_index,
+            &app_args,
+            state,
+            early.as_ref(),
+            &mut theme_query,
+        )?;
+    }
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
@@ -3960,20 +3984,7 @@ fn real_main() -> Result<()> {
     let layer_ok = matches!(dbus_early, Some(Ok(_)));
 
     if let Some(state) = &trust_state {
-        // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
-        // the app was installed). An app installed with --force-host is not refused for them.
-        start_host_check(&man, state.forced_host)?;
-        // An app from before the file of the owner (`owners`): written once, beside this start and never before it. Its data stay where they are. The same command
-        // ends a change of the key that was stopped half way (two keys); it does nothing while an update is changing it.
-        let panpak = store.join("bin/panpak");
-        if (state.space.is_none() || state.roots.len() > 1)
-            && std::env::var_os("PANPAK_NO_BACKGROUND").is_none()
-            && panpak.exists()
-            && (state.roots.len() > 1
-                || panpak_core::owners::failures(&store, &man.app.id) < panpak_core::owners::TRIES)
-        {
-            spawn_detached(&panpak, &["sync-owner", &man.app.id]);
-        }
+        installed_start_checks(&man, &store, state)?;
     } else {
         start_host_check(&man, false)?;
         eprintln!(
@@ -4432,6 +4443,93 @@ fn real_main() -> Result<()> {
         matches!(protected, None | Some(Protected::InternetBackOn)),
         None,
     )
+}
+
+/// What every start of an installed app looks at, in the view or outside.
+fn installed_start_checks(
+    man: &panpak_core::Manifest,
+    store: &Path,
+    state: &panpak_core::trust::State,
+) -> Result<()> {
+    // `[host]`: the display and the Landlock ABI can change from one session to the next, so they are looked at again (nothing else is: it was looked at when
+    // the app was installed). An app installed with --force-host is not refused for them.
+    start_host_check(man, state.forced_host)?;
+    // An app from before the file of the owner (`owners`): written once, beside this start and never before it. Its data stay where they are. The same command
+    // ends a change of the key that was stopped half way (two keys); it does nothing while an update is changing it.
+    let panpak = store.join("bin/panpak");
+    if (state.space.is_none() || state.roots.len() > 1)
+        && std::env::var_os("PANPAK_NO_BACKGROUND").is_none()
+        && panpak.exists()
+        && (state.roots.len() > 1
+            || panpak_core::owners::failures(store, &man.app.id) < panpak_core::owners::TRIES)
+    {
+        spawn_detached(&panpak, &["sync-owner", &man.app.id]);
+    }
+    Ok(())
+}
+
+/// The start outside the view, for the installed app to which the person gave full access (`direct`); it does not come back. Any other app comes back at once, and so does one
+/// that got the yes and cannot start outside any more: it opens protected, and that is said.
+#[allow(clippy::too_many_arguments)] // what the start has read of the app so far
+fn start_outside(
+    man: &panpak_core::Manifest,
+    store: &Path,
+    pkg: &Path,
+    root: &[u8; 32],
+    raw_index: &[u8],
+    app_args: &[String],
+    state: &panpak_core::trust::State,
+    lock: Option<&File>,
+    theme: &mut Option<InterfaceQuery>,
+) -> Result<()> {
+    use panpak_core::fullaccess::{answer, asks, possible, Answer};
+    let appdir = store.join("apps").join(&man.app.id);
+    // Only the version that the store names as the installed one: the yes is not for a record or a package started by its own path.
+    let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
+    let current = appdir.join("current");
+    if !asks(man)
+        || pkg.file_name() != current.file_name()
+        || real(pkg).is_none()
+        || real(pkg) != real(&current)
+        || !matches!(answer(&appdir, man), Some(Answer::Yes(_)))
+    {
+        return Ok(());
+    }
+    // Without the isolated view a package that is not converted does not start, whatever the person said (PANPAK-FORMAT.md §9.2): it is refused below.
+    if man.origin.is_none() && !panpak_core::view_status().usable() {
+        return Ok(());
+    }
+    let tree = existing_tree(store, root)?;
+    let (_, entries) = parse_index(raw_index)?;
+    if !possible(man, panpak_core::interp::programs_in_tree(&tree, &entries)) {
+        let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+        let text = panpak_core::i18n::tr(panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE);
+        eprintln!(
+            "panpak: {}",
+            panpak_core::i18n::fill(&text, &[("name", name)])
+        );
+        return Ok(());
+    }
+    installed_start_checks(man, store, state)?;
+    refresh_menu_entry(store, &tree, man);
+    identity_check(store, &man.app.id);
+    // The entry is checked through the tree before it is started, as for a start in the view.
+    is_elf(&tree, Path::new(&man.app.entry), &man.app.id)?;
+    let mut cmd = direct::command(man, &tree, &direct::own_dirs()?, app_args)?;
+    cmd.env_remove(WITHOUT_OWN_SANDBOX)
+        .env_remove("PANPAK_SOCKET_PROBE");
+    // Only the view uses the answer: the two queries end here.
+    drop(theme.take());
+    stage("starting outside the view");
+    match direct::run(
+        cmd,
+        &direct::End {
+            watch: installed_panpak(pkg),
+            exit: exit_job(pkg),
+            root: &hex(root),
+            lock,
+        },
+    )? {}
 }
 
 /// Is the entry a script (not an ELF program)? From the signed index when the entry is a file of it (no system call); a link is followed on the disk.
@@ -5636,10 +5734,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let watch = ctx.watch.clone();
     // The log is the one of the last start only: the one of the start before is gone now.
     if let Some((panpak, id)) = watch.as_ref() {
-        if let Some(store) = panpak.parent().and_then(|b| b.parent()) {
-            let _ = fs::remove_file(store.join("apps").join(id).join(START_LOG));
-            let _ = fs::remove_file(store.join("apps").join(id).join(START_LOG_TMP));
-        }
+        forget_start_log(panpak, id);
     }
     let root_name = ctx
         .tree
