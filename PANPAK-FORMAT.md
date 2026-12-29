@@ -3696,7 +3696,7 @@ conversion whose file of permissions left `inner_sandbox` out. The category `Web
 
 For this the pages are the renderers and the content processes of Firefox (`-contentproc`, with `tab` as the last argument). A page has the whole sandbox when it is in a PID
 namespace below the first process of the view and has a seccomp filter more than it. An app without `inner_sandbox` has these lines too, but only while it is open and one of its processes says something of them.
-With several copies open, each state found has its line; a copy with no page yet adds no line, nor does an app whose page processes keep the arguments of the process they come from (VSCodium: `--type=zygote`). `panpak doctor` says whether the protection can be on here: "Web page
+With several copies open, each state found has its line; a copy with no page yet adds no line, nor does an app whose page processes keep the arguments of the process they come from (VSCodium, Wave: `--type=zygote`). `panpak doctor` says whether the protection can be on here: "Web page
 protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view; where AppArmor restricts
 user namespaces, the sandbox helper is not installed, its profiles are not loaded, or this account cannot use it, with the `setfacl` command
 that allows it; or the system does not allow a user namespace in the view, found by the test child in a view of its own). Wherever the

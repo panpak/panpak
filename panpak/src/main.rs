@@ -6161,12 +6161,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 otherwise.name()
             ));
             println!(
-                "convert: NOTE: {} found: it can run its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; {}",
+                "convert: NOTE: {} found: it can run its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9){}; {}",
                 if browser { "web browser" } else { "app with web pages" },
+                if asks_full_access { "" } else { ", only in the isolated view" },
                 if browser {
-                    "it is closed, and the person asked, when that sandbox does not come on"
+                    "it is closed, and the person asked, when that sandbox does not come on".into()
                 } else {
-                    "where that sandbox cannot start, the app opens anyway, with only the protection of Panpak"
+                    format!("where that sandbox cannot start, the app opens anyway, with {only}")
                 }
             );
         }
