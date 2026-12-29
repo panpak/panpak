@@ -204,7 +204,10 @@ def nothing_is_asked(lab):
     keeper = lab.keeper
     lab.keeper = lab.work / 'loader'
     subprocess.run(['gcc', '-Wl,--dynamic-linker=/t/lib/ld-linux-x86-64.so.2', '-o', lab.keeper, lab.work / 'loader.c'], check=True)
-    lab.install(lab.pack(1, id='org.example.loader'))
+    package = lab.pack(1, id='org.example.loader')
+    need('will ask you' not in lab.cli('inspect', package), 'inspect of the file of an app that cannot have it')
+    said = lab.install(package)
+    need('Asks to run with full access' in said and 'will ask you' not in said and 'To give it' not in said, said)
     r, window, told = lab.ask('2', id='org.example.loader')
     said = (lab.work / 'stderr.txt').read_text()
     need(not r['outside'] and not window and not told and 'full access' not in said, (window, told, said))

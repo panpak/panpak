@@ -8502,6 +8502,17 @@ fn allowed_outside(app_id: &str) -> Option<String> {
     })
 }
 
+/// `full_access_how` for a package whose files are not in the store: its programs are read from it. Nothing is promised when they cannot be read.
+fn full_access_how_in_package(
+    man: &panpak_core::Manifest,
+    f: &mut File,
+    (chunks, entries): (&[panpak_core::Chunk], &[panpak_core::Entry]),
+) -> Option<&'static str> {
+    full_access_how(man, 0)?;
+    let under_t = panpak_core::interp::programs_in_package(f, chunks, entries).ok()?;
+    full_access_how(man, under_t)
+}
+
 /// What to say about how the app of `man` gets full access; none for one that cannot have it (`under_t`: `fullaccess::possible`). The question comes at a start in the isolated
 /// view, until the person said no (a no stays for every package of that id), and not in protected mode.
 fn full_access_how(man: &panpak_core::Manifest, under_t: usize) -> Option<&'static str> {
@@ -8700,6 +8711,7 @@ fn full_access_since(app_id: &str) -> Option<String> {
 fn print_permissions(
     man: &panpak_core::Manifest,
     under_t: usize,
+    full_how: Option<&'static str>,
     x11: Option<panpak_core::xcbpath::Sign>,
 ) {
     for l in panpak_core::permissions::render_block(
@@ -8712,7 +8724,7 @@ fn print_permissions(
             starts: panpak_core::outside::starts_without_view(man, under_t),
             allowed: allowed_outside(&man.app.id).as_deref(),
             full: None,
-            full_how: full_access_how(man, under_t),
+            full_how,
             x11_sockets_open: x11_opens_sockets(x11),
             explain: false,
         },
@@ -9533,14 +9545,22 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             starts,
             allowed: allowed.as_deref(),
             full: full.as_deref(),
-            full_how: full_access_how(
-                &man,
-                if panpak_core::fullaccess::may_be_given(&man) {
-                    under_t_in_store(&opened.footer.root, &raw)
-                } else {
-                    0
-                },
-            ),
+            full_how: if opened.is_record {
+                full_access_how(
+                    &man,
+                    if panpak_core::fullaccess::may_be_given(&man) {
+                        under_t_in_store(&opened.footer.root, &raw)
+                    } else {
+                        0
+                    },
+                )
+            } else {
+                full_access_how(&man, 0)
+                    .and_then(|_| panpak_core::parse_index(&raw).ok())
+                    .and_then(|(chunks, entries)| {
+                        full_access_how_in_package(&man, &mut opened.file, (&chunks, &entries))
+                    })
+            },
             x11_sockets_open: x11_opens_sockets(x11),
             explain: true,
         },
@@ -11002,7 +11022,12 @@ fn cmd_install(
             }
         }
         println!();
-        print_permissions(&man, under_t_without_view(&ft.root, &raw_index), x11);
+        // The files of the app are not there yet: its programs are read from the package. From an address that would be a download before the yes, so it is said at the end.
+        let full_how = file
+            .as_mut()
+            .and_then(|f| full_access_how_in_package(&man, f, (&idx_chunks, &idx_entries)));
+        let under_t = under_t_without_view(&ft.root, &raw_index);
+        print_permissions(&man, under_t, full_how, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // The key is for the details when the domain confirms it; without that confirmation it is the only thing that says who this is.
         if confirmed && !first.show_key {
@@ -11379,6 +11404,16 @@ fn cmd_install(
     panpak_core::failpoint!("install.launcher_written");
     mark("links, launcher, entry and icons written");
     println!("installed: {} (runtime {best_abi})", man.app.id);
+    // As from a file: at the first install only.
+    if file.is_none() && new_pin && panpak_core::fullaccess::may_be_given(&man) {
+        if let Some(how) = full_access_how(&man, under_t_in_store(&ft.root, &raw_index)) {
+            let vals = [("id", man.app.id.clone())];
+            println!(
+                "{}",
+                panpak_core::i18n::fill(&panpak_core::i18n::tr(how), &vals)
+            );
+        }
+    }
     println!("launcher: {}", launcher.display());
     // The programs of the app that will not work here, from the signed report of the tree that `prepare` made (PANPAK-FORMAT.md §7.2).
     let tree = store.join("trees").join(panpak_core::hex(&ft.root));

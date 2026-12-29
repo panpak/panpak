@@ -9,7 +9,8 @@ Two apps share three large files (as two GTK apps of one image share GTK, GLib a
 - a blob of the store that is damaged: the install downloads the chunks of that file and makes it right (never worse than a whole download);
 - an update does not download a file that another app has put in the store, and makes it right when that blob is damaged;
 - a package of another key than the expected one: nothing is written in the store;
-- a server without ranges: nothing is installed.
+- a server without ranges: nothing is installed;
+- the question of full access is named at the end, and only for an app that can have it.
 Build release binaries BEFORE invoking this test. Uses an isolated HOME/store.
 """
 import json
@@ -47,14 +48,14 @@ def data(seed, n):
     return random.Random(seed).randbytes(n)
 
 
-def package(tmp, env, app, version, port, files):
+def package(tmp, env, app, version, port, files, more=""):
     """A package of `app` with `files` (name -> bytes), signed with the test key, its update address on `port`."""
     tree = tmp / f"tree-{app}-{version}"
     tree.mkdir()
     (tree / "hello").write_text("#!/bin/sh\nexit 0\n")
     (tree / "hello").chmod(0o755)
     (tree / "panpak.toml").write_text(f'[app]\nid="org.example.{app}"\nname="{app}"\nversion="{version}"\nentry="hello"\n'
-                                       f'[update]\nkey="ed25519:{PUBLIC}"\n')
+                                       f'[update]\nkey="ed25519:{PUBLIC}"\n{more}')
     for name, body in files.items():
         (tree / name).write_bytes(body)
     out = tmp / f"{app}-{version}.panpak"
@@ -238,6 +239,30 @@ def main():
             install_url(env5, "b", ok=False)
             assert not (store5 / "apps/org.example.b/current").exists()
             assert not any((store5 / "packages").glob("*")) if (store5 / "packages").exists() else True
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+        # 7. An app that asks for full access: from an address its programs are looked at when they are there, and the question is named only where it comes.
+        (tmp / "loader.c").write_text("int main(void) { return 0; }\n")
+        subprocess.run(["gcc", "-Wl,--dynamic-linker=/t/lib/ld-linux-x86-64.so.2", "-o", tmp / "loader", tmp / "loader.c"], check=True)
+        full = '[permissions]\nhost = "always"\n'
+        for app, files in (("plain", {}), ("loader", {"prog": (tmp / "loader").read_bytes()})):
+            (www / f"{app}.panpak").write_bytes(package(tmp, env, app, "1.0", port, files, full).read_bytes())
+        env7, _ = fresh_home(tmp, "seven", port, log)
+        server = serve(tmp, dict(env7, PANPAK_RANGE_LOG=str(log)), "normal")
+        try:
+            for app in ("plain", "loader"):
+                said = install_url(env7, app).stdout
+                assert "Asks to run with full access" in said, said
+                before, _, after = said.partition("installed: org.example.")
+                assert "Panpak will ask you" not in before and "To give it" not in before, said
+                named = "Panpak will ask you" in after or "panpak allow" in after
+                assert named == (app == "plain"), said
+            # Again over the installed app: the person has answered already, or will be asked as before.
+            run([BIN / "panpak", "allow", "org.example.plain"], env7)
+            said = install_url(env7, "plain").stdout
+            assert "installed: org.example.plain" in said and "Panpak will ask you" not in said, said
         finally:
             server.terminate()
             server.wait(timeout=5)

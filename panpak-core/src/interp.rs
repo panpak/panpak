@@ -157,6 +157,73 @@ pub fn programs_in_tree(tree: &Path, entries: &[crate::Entry]) -> usize {
         .count()
 }
 
+/// What `programs_in_package` may do in all, in bytes: the package is read before the person says yes, and its author chooses the chunks. A chunk of Panpak has 256 KiB at most, and a program needs one or two: it is enough for thousands of programs.
+const MAX_WORK: u64 = 512 << 20;
+/// What reading one chunk counts beside its bytes.
+const WORK_OF_A_CHUNK: u64 = 16 << 10;
+
+/// The same count from a package that is not installed yet: of each program only the chunks with its headers are read, and each is checked against its hash. Unlike
+/// `programs_in_tree` it fails on what it cannot read, and past `MAX_WORK`: who asks must not promise anything then.
+pub fn programs_in_package(
+    f: &mut File,
+    chunks: &[crate::Chunk],
+    entries: &[crate::Entry],
+) -> anyhow::Result<usize> {
+    let mut n = 0;
+    let left = std::cell::Cell::new(MAX_WORK);
+    let spend = |work: u64| match left.get().checked_sub(work) {
+        Some(l) => {
+            left.set(l);
+            Ok(())
+        }
+        None => Err(io::Error::other("too much to read")),
+    };
+    for e in entries.iter().filter(|e| e.info.is_elf()) {
+        let crate::Kind::File { chunks: ids } = &e.kind else {
+            continue;
+        };
+        // The last chunk that was read, and where it starts in the file.
+        let last = std::cell::RefCell::new((usize::MAX, 0u64, Vec::new()));
+        let file = std::cell::RefCell::new(&mut *f);
+        let exact = |b: &mut [u8], off: u64| -> io::Result<()> {
+            let mut done = 0;
+            while done < b.len() {
+                let want = (off.checked_add(done as u64)).ok_or(io::ErrorKind::UnexpectedEof)?;
+                let mut last = last.borrow_mut();
+                if last.0 == usize::MAX || want < last.1 || want - last.1 >= last.2.len() as u64 {
+                    // Forward from the last chunk; an offset before it is looked for from the start.
+                    let (mut at, mut start) = match last.0 {
+                        k if k != usize::MAX && want >= last.1 => (k, last.1),
+                        _ => (0, 0),
+                    };
+                    let work = loop {
+                        spend(1)?;
+                        let id = *ids.get(at).ok_or(io::ErrorKind::UnexpectedEof)?;
+                        let c = chunks.get(id as usize);
+                        let len = c.map_or(0, |c| c.raw as u64);
+                        if want - start < len {
+                            break len + c.map_or(0, |c| c.comp as u64);
+                        }
+                        start += len;
+                        at += 1;
+                    };
+                    spend(work + WORK_OF_A_CHUNK)?;
+                    let bytes = crate::read_chunks(&mut file.borrow_mut(), chunks, &ids[at..=at])
+                        .map_err(io::Error::other)?;
+                    *last = (at, start, bytes);
+                }
+                let from = (want - last.1) as usize;
+                let k = (last.2.len() - from).min(b.len() - done);
+                b[done..done + k].copy_from_slice(&last.2[from..from + k]);
+                done += k;
+            }
+            Ok(())
+        };
+        n += usize::from(read_with(&exact)?.is_some_and(|i| in_tree(&i.path)));
+    }
+    Ok(n)
+}
+
 /// What `rewrite` did with one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rewrite {
@@ -495,6 +562,117 @@ mod tests {
         b.extend_from_slice(interp);
         b.extend_from_slice(b"rest of the file");
         b
+    }
+
+    /// The path of the loader may lie across two chunks; a chunk that is not the signed one is an error, not a no.
+    #[test]
+    fn the_programs_of_a_package_are_counted_from_their_chunks() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-pkg-{}", std::process::id()));
+        let (mut body, mut chunks, mut entries) = (Vec::new(), Vec::new(), Vec::new());
+        for (name, bytes, elf) in [
+            ("in", elf64(b"/t/lib/ld.so\0", 200), true),
+            ("host", elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200), true),
+            ("text", elf64(b"/t/lib/ld.so\0", 200), false),
+            ("cut", elf64(b"/t/lib/ld.so\0", 200)[..90].to_vec(), true),
+        ] {
+            let mut ids = Vec::new();
+            for part in bytes.chunks(70) {
+                let comp = zstd::encode_all(part, 3).unwrap();
+                ids.push(chunks.len() as u32);
+                chunks.push(crate::Chunk {
+                    hash: *blake3::hash(part).as_bytes(),
+                    off: body.len() as u64,
+                    comp: comp.len() as u32,
+                    raw: part.len() as u32,
+                });
+                body.extend(comp);
+            }
+            let info = crate::FileInfo {
+                flags: if elf { crate::FILE_ELF } else { 0 },
+                ..Default::default()
+            };
+            entries.push(crate::Entry {
+                path: name.into(),
+                mode: 0o755,
+                kind: crate::Kind::File { chunks: ids },
+                info,
+            });
+        }
+        fs::write(&p, &body).unwrap();
+        let mut f = File::open(&p).unwrap();
+        assert_eq!(programs_in_package(&mut f, &chunks, &entries).unwrap(), 1);
+        chunks[0].hash[0] ^= 1;
+        assert!(programs_in_package(&mut f, &chunks, &entries).is_err());
+        fs::remove_file(&p).unwrap();
+    }
+
+    /// Hostile packages: the work has an end, whatever the index says.
+    #[test]
+    fn the_work_on_a_package_has_an_end() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-work-{}", std::process::id()));
+        let entry = |ids: Vec<u32>| crate::Entry {
+            path: "x".into(),
+            mode: 0o755,
+            kind: crate::Kind::File { chunks: ids },
+            info: crate::FileInfo {
+                flags: crate::FILE_ELF,
+                ..Default::default()
+            },
+        };
+        let mut body = Vec::new();
+        let mut chunk = |part: &[u8]| {
+            let comp = zstd::encode_all(part, 3).unwrap();
+            let c = crate::Chunk {
+                hash: *blake3::hash(part).as_bytes(),
+                off: body.len() as u64,
+                comp: comp.len() as u32,
+                raw: part.len() as u32,
+            };
+            body.extend(comp);
+            c
+        };
+        // Many programs that share one large chunk.
+        let mut large = elf64(b"/lib64/ld.so\0", 200);
+        large.resize(1 << 20, 0);
+        let one = vec![chunk(&large)];
+        let many: Vec<_> = (0..100_000).map(|_| entry(vec![0])).collect();
+        // The largest table of program headers, in chunks of one byte.
+        let mut head = elf64(b"/lib64/ld.so\0", 200)[..64].to_vec();
+        head[0x36..0x38].copy_from_slice(&256u16.to_le_bytes());
+        head[0x38..0x3a].copy_from_slice(&(MAX_PHDRS as u16).to_le_bytes());
+        let small = vec![chunk(&head), chunk(&[0])];
+        let mut ids = vec![1u32; 256 * MAX_PHDRS + 1];
+        ids[0] = 0;
+        let far = vec![entry(ids); 2];
+        // Chunks of one byte with many empty frames behind it. Without their compressed size this file is within the limit.
+        let mut head = head.clone();
+        head[0x38..0x3a].copy_from_slice(&40u16.to_le_bytes());
+        let head = chunk(&head);
+        let mut frames = zstd::encode_all(&[0u8][..], 3).unwrap();
+        let empty = zstd::encode_all(&[][..], 3).unwrap();
+        while frames.len() < 64 << 10 {
+            frames.extend(&empty);
+        }
+        let heavy = vec![
+            head,
+            crate::Chunk {
+                hash: *blake3::hash(&[0]).as_bytes(),
+                off: body.len() as u64,
+                comp: frames.len() as u32,
+                raw: 1,
+            },
+        ];
+        body.extend(frames);
+        let mut ids = vec![1u32; 256 * 40 + 1];
+        ids[0] = 0;
+        let packed = vec![entry(ids)];
+        fs::write(&p, &body).unwrap();
+        let mut f = File::open(&p).unwrap();
+        for (chunks, entries) in [(&one, &many), (&small, &far), (&heavy, &packed)] {
+            let e = programs_in_package(&mut f, chunks, entries).unwrap_err();
+            assert_eq!(e.to_string(), "too much to read");
+        }
+        fs::remove_file(&p).unwrap();
     }
 
     /// The same as an ELF32.
