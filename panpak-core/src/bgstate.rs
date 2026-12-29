@@ -173,7 +173,7 @@ pub fn write(appdir: &Path, s: &BgState) -> Result<()> {
 }
 
 /// Is the job due for this app at `now`? The stub asks this before it starts one, so it reads one small file and nothing else. An update that needs a
-/// newer panpak waits a week, unless the panpak changed since (a short hash of a few constants, only when that line is there).
+/// newer panpak waits a week (a day while its notice was not shown), unless the panpak changed since (a short hash of a few constants, only when that line is there).
 pub fn due(appdir: &Path, now: u64) -> bool {
     match std::fs::read_to_string(path(appdir)) {
         Ok(t) => parse(&t).due_at(now),

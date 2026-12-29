@@ -267,7 +267,7 @@ pub fn cmd_background(
                 st.next_check = now + bgstate::DAY;
                 st.clear_needs();
             }
-            // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (only the end, the
+            // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (a day while the person was not told; only the end, the
             // manifest and the signature are read). The person is told once per version.
             Err(e) if panpak_core::needs_newer(&e).is_some() => {
                 let n = panpak_core::needs_newer(&e).expect("checked");

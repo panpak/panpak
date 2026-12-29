@@ -27,7 +27,7 @@ def update(*more):
     r = subprocess.run(['apt-get', 'update', '--error-on=any', '-o', f'Acquire::https::Proxy=http://127.0.0.1:{s.getsockname()[1]}', '-o', 'Acquire::Retries=0', *more], capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 code, said = update()
-assert code != 0 and 'certificate' in said and not asked, (code, said, asked)
+assert code != 0 and 'Certificate verification failed' in said and not asked, (code, said, asked)
 # The same server with a certificate that is trusted is asked for the archive: it was the certificate that stopped apt.
 code, said = update('-o', 'Acquire::https::CaInfo=/tmp/c')
 assert asked and b'/ubuntu/' in asked[0] and '404' in said, (code, said, asked)
