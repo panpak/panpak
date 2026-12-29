@@ -395,6 +395,9 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
             patch_kept: true,
         });
     }
+    if k.archive == Archive::Ubuntu {
+        certificates(CERTIFICATES)?; // Said before any download.
+    }
     super::say(&format!(
         "making the build image {} (digest {}…, snapshot {}): the first time takes a few minutes",
         lock.image.name,
@@ -408,8 +411,7 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     std::fs::create_dir_all(&scratch)?;
     pull_base(lock, k, &root, &scratch)?;
     let shim = sandbox::shim_in(cache)?;
-    // The package sources: the archives of the same day (`write_sources`). They are signed (apt checks them with the keyring of the base image); the image has no
-    // certificates yet, so the server is not checked. One archive that does not answer stops the build: a part of the packages would be older than the lock says.
+    // The package sources: the archives of the same day (`write_sources`). They are signed (apt checks them with the keyring of the base image). One archive that does not answer stops the build: a part of the packages would be older than the lock says.
     let etc = root.join("etc/apt");
     let _ = std::fs::remove_dir_all(etc.join("sources.list.d"));
     std::fs::create_dir_all(etc.join("sources.list.d"))?;
@@ -431,15 +433,12 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         }
     }
     let log = scratch.join("apt.log");
-    let mut update =
-        sandbox::Run::new(&root, &shim, &["apt-get", "update", "-q", "--error-on=any"]);
-    update.net = true;
-    update.run_logged(&log, "apt-get update")?;
+    let update = sandbox::Run::new(&root, &shim, &["apt-get", "update", "-q", "--error-on=any"]);
+    online(update, k)?.run_logged(&log, "apt-get update")?;
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
     argv.extend(pk.iter().map(String::as_str));
-    let mut install = sandbox::Run::new(&root, &shim, &argv);
-    install.net = true;
-    install.run_logged(&log, "apt-get install")?;
+    let install = sandbox::Run::new(&root, &shim, &argv);
+    online(install, k)?.run_logged(&log, "apt-get install")?;
     // Record what is in the image (name and version), so that a build can say which version of an image dependency it found.
     let mut tsv = installed(&root, &shim)?;
     // Patched packages: the ones the image has are replaced by the rebuilt ones (built once for all images of this lock).
@@ -469,10 +468,8 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
             let paths: Vec<String> = names.iter().map(|n| format!("/opt/patched/{n}")).collect();
             let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q", "--allow-downgrades"];
             argv.extend(paths.iter().map(String::as_str));
-            let mut inst =
-                sandbox::Run::new(&root, &shim, &argv).bind(&debs, "/opt/patched", false);
-            inst.net = true;
-            inst.run_logged(&log, "apt-get install (patched packages)")?;
+            let inst = sandbox::Run::new(&root, &shim, &argv).bind(&debs, "/opt/patched", false);
+            online(inst, k)?.run_logged(&log, "apt-get install (patched packages)")?;
             tsv = installed(&root, &shim)?;
         }
         patch = t.elapsed();
@@ -504,12 +501,34 @@ fn installed(root: &Path, shim: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The settings of apt in the image. The Ubuntu snapshots answer only on https, and the image has no certificates to check the server with: apt checks the signature of the archive
-/// with the keyring of the base image, which is all that it has on plain http with Debian.
+/// Where distributions keep the certificates of the system: Debian, Ubuntu and Arch; Fedora; openSUSE.
+const CERTIFICATES: &[&str] = &[
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/ca-bundle.pem",
+];
+
+fn certificates(files: &[&'static str]) -> Result<&'static Path> {
+    let full = |f: &&&str| std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let found = files.iter().find(full).with_context(|| format!("this computer has no certificates to check the server of the packages with (looked for {}): install the package ca-certificates, then retry", files.join(", ")))?;
+    Ok(Path::new(*found))
+}
+
+/// A command of the image that uses the network. The base image has no certificates: for an archive on https it reads those of this computer.
+fn online(mut run: sandbox::Run, k: &Known) -> Result<sandbox::Run> {
+    run.net = true;
+    if k.archive == Archive::Ubuntu {
+        run = run.bind(certificates(CERTIFICATES)?, "/opt/certificates.pem", false);
+    }
+    Ok(run)
+}
+
+/// The settings of apt in the image. The Ubuntu snapshots answer only on https: apt checks the server with the certificates that `online` gives. It checks the signature of the
+/// archive too, with the keyring of the base image, which is all that it has on plain http with Debian.
 fn apt_conf(k: &Known) -> String {
     let mut t = "APT::Sandbox::User \"root\";\nAcquire::Check-Valid-Until \"false\";\nAPT::Install-Recommends \"false\";\nAcquire::Retries \"3\";\nDPkg::Options { \"--force-unsafe-io\"; };\n".to_string();
     if k.archive == Archive::Ubuntu {
-        t += "Acquire::https::snapshot.ubuntu.com::Verify-Peer \"false\";\n";
+        t += "Acquire::https::CaInfo \"/opt/certificates.pem\";\n";
     }
     t
 }
@@ -590,8 +609,7 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
     std::fs::write(etc.join("apt.conf.d/99panpak"), apt_conf(k))?;
     let log = scratch.join("build.log");
     let step = |argv: &[&str], what: &str, mounts: bool| -> Result<()> {
-        let mut r = sandbox::Run::new(&root, &shim, argv);
-        r.net = true;
+        let mut r = online(sandbox::Run::new(&root, &shim, argv), k)?;
         if mounts {
             r = r.bind(&work, "/work", true).bind(&out, "/out", true);
         }
@@ -738,8 +756,11 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
         for k in KNOWN {
             let ubuntu = k.archive == Archive::Ubuntu;
-            assert_eq!(apt_conf(k).contains("Verify-Peer"), ubuntu, "{}", k.name);
+            assert_eq!(apt_conf(k).contains("CaInfo"), ubuntu, "{}", k.name);
+            assert!(!apt_conf(k).contains("Verify"), "{}", k.name);
         }
+        let e = certificates(&["/nonexistent/a", "/dev/null"]).unwrap_err();
+        assert!(e.to_string().contains("no certificates"), "{e}");
     }
 
     #[test]

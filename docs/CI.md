@@ -44,7 +44,7 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
    --source-file` builds it (bubblewrap and user namespaces, as in `rust-tests`; the build image is not cached), so the package carries the glibc
    family and its program starts from `/t/.farm/loader`; `panpak floor-check` checks it against the three systems; the output goes to the summary.
 6. The same recipe on the image `ubuntu-24.04`, for an app that can have full access (PANPAK-FORMAT.md §3.1.14): the package must carry no glibc and pass `floor-check` against the three
-   systems, and its program must name the libraries of the package by itself (`DT_RUNPATH`). It is not started.
+   systems, and its program must name the libraries of the package by itself (`DT_RUNPATH`). It is not started. `tests/image_https.py` then checks, in the image just made, that apt stops at a server whose certificate is not valid.
 
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
 and a library missing, a private gconv symbol, libglvnd on both sides), the rules of the Wayland family that a built package carries in

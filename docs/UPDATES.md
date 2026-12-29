@@ -11,7 +11,8 @@ This page is for the person who uses Panpak. The rules for implementers are in P
   you get one notification for that version: "A security fix for {name} is waiting for your answer.", with the command that updates it.
 - A start never waits for the network.
 - A version that **needs a newer Panpak** is not installed: the app keeps working at its version. You get one notification for that version, with how to update
-  Panpak, and `panpak doctor` says it. The check comes back in a week, or as soon as Panpak is updated.
+  Panpak, and `panpak doctor` says it. The check comes back in a week, or as soon as Panpak is updated; on the next day when the
+  notification could not be shown.
 
 ## What this means in practice
 

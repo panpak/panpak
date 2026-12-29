@@ -273,14 +273,17 @@ pub fn cmd_background(
                 let n = panpak_core::needs_newer(&e).expect("checked");
                 st.failures = 0;
                 st.last_check = now;
-                st.next_check = now + bgstate::WEEK;
                 st.set_needs(n);
-                if st.needs_notified != st.needs_version {
-                    if let Some((name, installed)) = installed_name_version(&appdir) {
-                        needs_newer(app_id, &name, &st.needs_version, &installed).show();
-                    }
+                // A notice that nobody could see is tried again by the job of the next day.
+                if st.needs_notified != st.needs_version
+                    && installed_name_version(&appdir).is_some_and(|(name, installed)| {
+                        needs_newer(app_id, &name, &st.needs_version, &installed).show()
+                    })
+                {
                     st.needs_notified = st.needs_version.clone();
                 }
+                let told = st.needs_notified == st.needs_version;
+                st.next_check = now + if told { bgstate::WEEK } else { bgstate::DAY };
                 eprintln!("panpak: {}", panpak_core::err_text(&e));
             }
             Err(e) => {

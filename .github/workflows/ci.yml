@@ -1121,6 +1121,7 @@ jobs:
           "$bin/panpak" install --yes --trust-first-key "$work/probe24.panpak"
           readelf -d "$work"/data/panpak/trees/*/bin/floor-probe | tee "$work/dynamic.txt"
           grep -F '(RUNPATH)' "$work/dynamic.txt" | grep -qF '[$ORIGIN/../lib]'
+          python3 tests/image_https.py "$work"/cache/panpak/build/images/*/rootfs
           f="$RUNNER_TEMP/floor/systems"
           "$bin/panpak" floor-check "$work/probe24.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10"
 

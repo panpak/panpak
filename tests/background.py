@@ -28,6 +28,7 @@ import isolation
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import BIN, PUBLIC, resign  # noqa: E402
+from release_update import SERVICE, wait_for  # noqa: E402
 
 ID = 'org.example.incremental'
 FILES = 12
@@ -213,7 +214,25 @@ def main():
             (serve / 'remote.panpak').write_bytes(v3)
             installed = (appdir / 'current').readlink()
             before = time.time()
-            p = run([panpak, 'background', '--force', '--allow-insecure-http', ID], env)
+            # With nobody to show it, the notice does not count as given, and the next day tries again.
+            run([panpak, 'background', '--force', '--allow-insecure-http', ID], env)
+            st = state(appdir)
+            assert st['needs_version'] == '1.2' and st['needs_notified'] == '' and int(st['next_check']) < before + 2 * 86400, st
+            address, notices = f'unix:path={runtime}/notices', tmp / 'notices.txt'
+            desktop = [subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+            with_bus = dict(env, DBUS_SESSION_BUS_ADDRESS=address)
+            try:
+                wait_for(lambda: Path(f'{runtime}/notices').exists())
+                desktop.append(subprocess.Popen([sys.executable, '-c', SERVICE, 'both', 'ok'], env=with_bus, stdout=open(notices, 'w'), stderr=subprocess.DEVNULL))
+                wait_for(notices.read_text)
+                for _ in range(2):
+                    p = run([panpak, 'background', '--force', '--allow-insecure-http', ID], with_bus)
+                said = notices.read_text().splitlines()
+                assert len(said) == 2 and 'needs a newer Panpak' in said[1], said
+            finally:
+                for proc in reversed(desktop):
+                    proc.terminate()
+                    proc.wait(timeout=5)
             st = state(appdir)
             assert st['failures'] == '0' and st['needs_version'] == '1.2' and st['needs_kind'] == 'runtime' and st['needs_level'] == '99', st
             assert st['needs_notified'] == '1.2' and len(st['needs_stamp']) == 12, st
