@@ -19,8 +19,6 @@ pub const STATE: &str = "pending-state";
 pub struct State {
     /// It asks for permissions that the installed version did not have: only the user can apply it.
     pub needs_accept: bool,
-    /// It opens the abstract sockets of the session, and the installed version does not (`permissions::render_added`): part of what is asked.
-    pub sockets: bool,
     /// The version carries the mark of a security update (`record::security_mark`).
     pub security: bool,
     /// The person accepted those permissions while a copy of the app was running (`accept`): the version is applied when no copy runs, and nobody asks again. Read from the
@@ -57,7 +55,6 @@ pub fn read_state(appdir: &Path) -> Option<State> {
         .filter(|v| v.len() > 1);
     Some(State {
         needs_accept: has("needs_accept=1"),
-        sockets: has("session_sockets=1"),
         security: has("security=1"),
         accepted: yes.is_some_and(|v| versions(appdir).is_some_and(|now| now == v)),
     })
@@ -72,19 +69,12 @@ pub fn versions(appdir: &Path) -> Option<String> {
     Some(format!("{}:{}", hash(LINK)?, hash("current")?))
 }
 
-fn write(
-    appdir: &Path,
-    needs_accept: bool,
-    sockets: bool,
-    security: bool,
-    accepted: &str,
-) -> Result<()> {
+fn write(appdir: &Path, needs_accept: bool, security: bool, accepted: &str) -> Result<()> {
     crate::durable::write_file(
         &state_path(appdir),
         format!(
-            "needs_accept={}\nsession_sockets={}\nsecurity={}\naccepted={accepted}\n",
+            "needs_accept={}\nsecurity={}\naccepted={accepted}\n",
             u8::from(needs_accept),
-            u8::from(sockets),
             u8::from(security)
         )
         .as_bytes(),
@@ -93,8 +83,8 @@ fn write(
 }
 
 /// What a version waits for, written before the link that stages it. It never holds a yes: that is `accept`, after the link.
-pub fn write_state(appdir: &Path, needs_accept: bool, sockets: bool, security: bool) -> Result<()> {
-    write(appdir, needs_accept, sockets, security, "0")
+pub fn write_state(appdir: &Path, needs_accept: bool, security: bool) -> Result<()> {
+    write(appdir, needs_accept, security, "0")
 }
 
 /// The person accepted the new permissions of the version that is staged now, over the installed one. The yes holds for these two records only: another staging, a rollback
@@ -102,7 +92,7 @@ pub fn write_state(appdir: &Path, needs_accept: bool, sockets: bool, security: b
 pub fn accept(appdir: &Path) -> Result<()> {
     let s = read_state(appdir).context("no version is staged")?;
     let both = versions(appdir).context("the staged or the installed record cannot be read")?;
-    write(appdir, s.needs_accept, s.sockets, s.security, &both)
+    write(appdir, s.needs_accept, s.security, &both)
 }
 
 /// Take the staged version away (the link and its state). Nothing else: the record and the tree stay for whoever names them.
@@ -127,19 +117,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(read_state(&d), None);
-        write_state(&d, true, true, false).unwrap();
-        let state = |needs_accept, sockets, security, accepted| {
+        write_state(&d, true, false).unwrap();
+        let state = |needs_accept, security, accepted| {
             Some(State {
                 needs_accept,
-                sockets,
                 security,
                 accepted,
             })
         };
-        assert_eq!(read_state(&d), state(true, true, false, false));
+        assert_eq!(read_state(&d), state(true, false, false));
         assert!(accept(&d).is_err(), "no record is staged");
-        write_state(&d, false, false, true).unwrap();
-        assert_eq!(read_state(&d), state(false, false, true, false));
+        write_state(&d, false, true).unwrap();
+        assert_eq!(read_state(&d), state(false, true, false));
         std::os::unix::fs::symlink("../packages/x.rec", link_path(&d)).unwrap();
         assert_eq!(
             staged_record(&d).unwrap(),
@@ -166,7 +155,7 @@ mod tests {
         };
         link("current", "v1");
         link(LINK, "v2");
-        write_state(&d, true, false, false).unwrap();
+        write_state(&d, true, false).unwrap();
         assert!(read_state(&d).unwrap().waits());
         accept(&d).unwrap();
         let yes = || read_state(&d).unwrap().accepted;

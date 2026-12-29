@@ -434,7 +434,7 @@ fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Updat
         style,
         installed,
         &new.manifest,
-        state.is_some_and(|s| s.sockets),
+        super::staged_opens_more_sockets(appdir),
         panpak_core::permissions::Enforced::detect(),
     );
     Some(Update {

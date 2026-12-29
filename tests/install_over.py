@@ -186,6 +186,7 @@ def an_x11_library_that_opens_the_session(lab, port, serve):
         # The abstract sockets are open for every X11 app on this system: the new version can do nothing more.
         lab.install(old)
         assert lab.names('current') == '9.1'
+        print('an X11 library of before: the sockets are open for every app here, so nobody is asked PASS')
         lab.panpak('remove', '--yes', ID)
         return
     p = lab.install(old, ok=False)
@@ -199,7 +200,11 @@ def an_x11_library_that_opens_the_session(lab, port, serve):
     lab.panpak('update', '--stage', *net, ID)
     lab.start()
     state = (lab.appdir / 'pending-state').read_text()
-    assert lab.names('current') == '9.0' and 'needs_accept=1' in state and 'session_sockets=1' in state, state
+    assert lab.names('current') == '9.0' and 'needs_accept=1' in state, state
+    # A stop between the state and the link, or a panpak that did not know this question, leaves a state that says no.
+    (lab.appdir / 'pending-state').write_text(state.replace('needs_accept=1', 'needs_accept=0'))
+    lab.start()
+    assert lab.names('current') == '9.0' and lab.names('pending') == '9.1', 'it came in without a question'
     p = lab.panpak('update', '--yes', *net, ID, ok=False)
     assert said in p.stdout and lab.names('current') == '9.0', p.stdout + p.stderr
     p = lab.panpak('update', '--accept-new-permissions', *net, ID)
@@ -207,6 +212,16 @@ def an_x11_library_that_opens_the_session(lab, port, serve):
     # From open to closed, and with nothing changed, nobody is asked.
     lab.install(fine)
     assert lab.names('current') == '9.2'
+    # Staged over a version that has the sockets open too, it asks nothing; after going back to one that has them closed, it does.
+    lab.panpak('remove', '--yes', ID)
+    lab.install(good)
+    lab.install(old, '--accept-new-permissions')
+    (serve / 'remote.panpak').write_bytes(lab.pack('9.3', 93, x11, url=url, xcb=b'an old copy too').read_bytes())
+    lab.panpak('update', '--stage', *net, ID)
+    lab.panpak('rollback', ID)
+    lab.start()
+    assert (lab.names('current'), lab.names('pending')) == ('9.0', '9.3'), 'it came in without a question after a rollback'
+    print('an X11 library that opens the services of the session is asked about PASS')
     lab.panpak('remove', '--yes', ID)
 
 

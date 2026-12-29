@@ -919,7 +919,12 @@ fn added_with(lang: Option<&Catalog>, old: &Manifest, new: &Manifest, sockets: b
 fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
     let list = |m: &Manifest| -> Vec<String> {
         let all = m.permissions.iter().flat_map(|p| p.sockets_allow.iter());
-        all.flatten().filter(|s| of(s)).cloned().collect()
+        // One socket written in two ways is one socket.
+        let one = |s: &String| {
+            s.replace("${XDG_RUNTIME_DIR}", "$XDG_RUNTIME_DIR")
+                .replace("/var/run/", "/run/")
+        };
+        all.flatten().filter(|s| of(s)).map(one).collect()
     };
     let had = list(old);
     let covered = |s: &String| had.contains(s) || had.contains(&format!("{s}-manager"));
@@ -2985,6 +2990,8 @@ mod tests {
             assert!(ids(&both, &socks(less)).is_empty() && ids(&both, &both).is_empty());
         }
         assert!(ids(&socks(manager), &socks(pw)).is_empty(), "it goes down");
+        let again = socks("\"/var/run/dbus/system_bus_socket\"");
+        assert!(ids(&socks(system), &again).is_empty(), "the same socket");
         // What only the files tell, with nothing else new.
         let (_, rows) = render_added(None, Style::PLAIN, &plain, &plain, true, ALL);
         assert!(rows.len() == 1 && rows[0].contains("Reach some services of your session too."));

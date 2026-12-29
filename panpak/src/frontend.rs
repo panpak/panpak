@@ -489,7 +489,8 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
                 .zip(man)
                 .is_some_and(|(new, old)| {
                     !panpak_core::permissions::added(old, &new.manifest).is_empty()
-                });
+                })
+                || super::staged_opens_more_sockets(&appdir);
             (third_party(v), (*waits || more) && !f.pending_accepted)
         });
     let installed = man

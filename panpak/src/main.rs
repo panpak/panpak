@@ -932,9 +932,8 @@ fn cmd_update(
     let said_yes = json::operation()
         && already_staged
         && panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted);
-    // What only the files of the new version tell (`opens_more_sockets`): known for one that is staged, else once its tree is made.
-    let mut sockets =
-        already_staged && panpak_core::pending::read_state(&appdir).is_some_and(|s| s.sockets);
+    // What only the files of the new version tell (`opens_more_sockets`): now for one that is staged, else once its tree is made.
+    let mut sockets = already_staged && staged_opens_more_sockets(&appdir);
     let mut stage_only = stage_only || (quiet && (!added.is_empty() || sockets) && !said_yes);
     let (old_v, new_v) = (
         panpak_core::version_said(&old_man).to_string(),
@@ -1105,11 +1104,9 @@ fn cmd_update(
         // The icons of the new version, from its tree, are checked before anything is staged.
         icons::read_from_tree(&new_tree, &man)?;
         sockets = opens_more_sockets(
-            &old_man,
-            (&old_tree, &old_raw),
-            &man,
-            &entries,
-            &mut read_from_store_tree(new_tree.clone()),
+            &store,
+            (&old_man, &old_ft.root, &old_raw),
+            (&man, &ft.root, &index_raw),
         );
         stage_only |= quiet && sockets;
         if sockets && !stage_only {
@@ -1127,7 +1124,6 @@ fn cmd_update(
         panpak_core::pending::write_state(
             &appdir,
             !added.is_empty() || sockets,
-            sockets,
             is_security_update(&dest, &old_man),
         )?;
         panpak_core::failpoint!("stage.state_written");
@@ -1440,7 +1436,12 @@ fn apply_staged(
     // The person may have accepted the new permissions of this version already (at the terminal, or in the dialog of protected mode) while a copy of the app ran: nobody asks
     // again, and the next start applies it.
     let accepted = state.is_some_and(|s| s.accepted);
-    let sockets = state.is_some_and(|s| s.sockets);
+    // The files are looked at again: the person may have gone back to another version since this one was staged, or the libxcb of the system may have changed.
+    let sockets = opens_more_sockets(
+        store,
+        (&old.manifest, &old.footer.root, &old.raw_index),
+        (&new.manifest, &new.footer.root, &new.raw_index),
+    );
     if (!added.is_empty() || sockets) && !accepted {
         if at_start {
             return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
@@ -6644,26 +6645,73 @@ fn x11_opens_sockets(x11: Option<panpak_core::xcbpath::Sign>) -> bool {
         && panpak_core::detect_abi().is_ok_and(|a| a >= landlock::ABI::V6)
 }
 
-/// Whether an update makes an X11 app reach the abstract sockets of the session, which the installed version cannot (PANPAK-FORMAT.md §9). Only for an app that shares the
-/// network of the computer: another one has its own abstract sockets. The files of both versions are here, so this is asked when an update is prepared, never at a start.
-fn opens_more_sockets(
-    old: &panpak_core::Manifest,
-    (old_tree, old_index): (&Path, &[u8]),
-    new: &panpak_core::Manifest,
-    new_index: &[panpak_core::Entry],
-    read_new: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> bool {
-    let network = new.permissions.as_ref().and_then(|p| p.network) == Some(true);
-    if !(network && has_x11(old) && has_x11(new)) {
-        return false;
-    }
-    let old_index = panpak_core::parse_index(old_index).ok().map(|(_, e)| e);
-    x11_opens_sockets(x11_sign(new, Some(new_index), read_new))
-        && !x11_opens_sockets(x11_sign(
+/// A version whose files are in the store: its manifest, its root and its index.
+type InStore<'a> = (&'a panpak_core::Manifest, &'a [u8; 32], &'a [u8]);
+
+/// Whether the change from `old` to `new` makes an X11 app reach the abstract sockets of the session, which it could not before (PANPAK-FORMAT.md §9). Only the files of the
+/// two versions tell, and the libxcb of the system, so nothing is kept: it is asked again each time that a staged version is shown or applied. A start with nothing staged
+/// never asks it.
+fn opens_more_sockets(store: &Path, old: InStore, new: InStore) -> bool {
+    has_x11(old.0)
+        && has_x11(new.0)
+        && panpak_core::detect_abi().is_ok_and(|a| a >= landlock::ABI::V6)
+        && more_sockets_open(
+            panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
+            store,
             old,
-            old_index.as_deref(),
-            &mut read_from_store_tree(old_tree.to_path_buf()),
-        ))
+            new,
+        )
+}
+
+/// `opens_more_sockets` for two X11 versions, on a kernel that can close the sockets and with the libxcb `system`. What cannot be read of the new version counts as open, and
+/// of the old one as closed: then the person is asked.
+fn more_sockets_open(
+    system: panpak_core::xcbpath::Sign,
+    store: &Path,
+    old: InStore,
+    new: InStore,
+) -> bool {
+    // Without the network of the computer an app has abstract sockets of its own.
+    let shares = |m: &panpak_core::Manifest| panpak_core::network_requested(m.permissions.as_ref());
+    let open = |(man, root, index): InStore, unread: bool| {
+        if !shares(man) {
+            return false;
+        }
+        let Ok((_, entries)) = panpak_core::parse_index(index) else {
+            return unread;
+        };
+        let mut all_read = true;
+        let mut read = read_from_store_tree(store.join("trees").join(panpak_core::hex(root)));
+        let sign = x11_sign_of(system, Some(&entries), &mut |p| {
+            let b = read(p);
+            all_read &= b.is_some();
+            b
+        });
+        if all_read {
+            !sign.reads_path()
+        } else {
+            unread
+        }
+    };
+    open(new, true) && !open(old, false)
+}
+
+/// `opens_more_sockets` for the version that is staged over the installed one now; false when nothing is staged or a record cannot be read (then nothing is applied).
+fn staged_opens_more_sockets(appdir: &Path) -> bool {
+    let open = |p: PathBuf| panpak_core::record::open_verified(&p).ok();
+    let old = panpak_core::durable::resolve_link(&appdir.join("current"))
+        .ok()
+        .and_then(open);
+    let new = panpak_core::pending::staged_record(appdir).and_then(open);
+    let store = appdir.parent().and_then(Path::parent);
+    match (store, old, new) {
+        (Some(s), Some(o), Some(n)) => opens_more_sockets(
+            s,
+            (&o.manifest, &o.footer.root, &o.raw_index),
+            (&n.manifest, &n.footer.root, &n.raw_index),
+        ),
+        _ => false,
+    }
 }
 
 /// `x11_sign` from the system's sign. A copy that `read` cannot give (the files of the version are not here yet) or that is larger than
@@ -11509,6 +11557,7 @@ fn cmd_install(
         &record,
     )?;
     ensure!(dest.starts_with(&packages), "path outside the store");
+    let was_here = dest.exists();
     // The installed version, and whether this package replaces it as an update does: not when it is the same record (the same package again), and not when the installed record
     // cannot be read (`revision_before`) or the app has no pin, because then this install repairs the app.
     let current = appdir.join("current");
@@ -11541,6 +11590,22 @@ fn cmd_install(
         (None, None) => unreachable!("an origin is a file or an address"),
     }
     mark("prepared");
+    if let (true, Some((_, old))) = (over, &installed_record) {
+        let sockets = opens_more_sockets(
+            &store,
+            (&old.manifest, &old.footer.root, &old.raw_index),
+            (&man, &ft.root, &raw_index),
+        );
+        // The rest was asked before the files were unpacked. After a no nothing of this package is kept but files that no version names.
+        let asked = accept_new_permissions(&man, &man, sockets, yes, accept_new, "package");
+        if let Err(e) = asked {
+            if !was_here {
+                let _ = fs::remove_file(&dest);
+            }
+            return Err(e);
+        }
+        accepted |= sockets;
+    }
     panpak_core::failpoint!("install.prepared");
     // The space of the app, before its pin: a stop here leaves a file that names the package, and the next install finds it by its key. The questions and the download took time: a
     // package file started by itself may have made the space meanwhile.
@@ -11663,29 +11728,17 @@ fn cmd_install(
         let (_, old) = installed_record
             .as_ref()
             .context("missing current: reinstall")?;
-        let trees = store.join("trees");
-        let old_tree = trees.join(panpak_core::hex(&old.footer.root));
-        let sockets = opens_more_sockets(
-            &old.manifest,
-            (&old_tree, &old.raw_index),
-            &man,
-            &panpak_core::parse_index(&raw_index)?.1,
-            &mut read_from_store_tree(trees.join(panpak_core::hex(&ft.root))),
-        );
-        // The rest was asked before the files were unpacked.
-        accept_new_permissions(&man, &man, sockets, yes, accept_new, "package")?;
         // Full access was given to what is installed now, not to another file.
         end_full_access(&appdir, &man)?;
         // The state, the link, and the yes last: a stop between them leaves a version that asks.
         panpak_core::pending::write_state(
             &appdir,
-            accepted || sockets,
-            sockets,
+            accepted,
             is_security_update(&dest, &old.manifest),
         )?;
         panpak_core::failpoint!("install.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
-        if accepted || sockets {
+        if accepted {
             panpak_core::pending::accept(&appdir)?;
         }
         panpak_core::failpoint!("install.pending_linked");
@@ -15639,6 +15692,67 @@ mod tests {
         assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
             "NOTE own sandbox: web browser converted from an AppImage: it can run its own page sandbox"
         ));
+    }
+
+    #[test]
+    fn an_update_opens_the_sockets_of_the_session_only_when_they_were_closed() {
+        use panpak_core::xcbpath::Sign;
+        let store =
+            std::env::temp_dir().join(format!("panpak-more-sockets-{}", std::process::id()));
+        let man = |p: &str| {
+            let t = format!("[app]\nid = \"org.example.x\"\nname = \"X\"\nversion = \"1\"\nentry = \"app\"\n[permissions]\nx11 = true\n{p}\n");
+            toml::from_str::<panpak_core::Manifest>(&t).unwrap()
+        };
+        let index = encode_index(
+            &[],
+            &[panpak_core::Entry {
+                path: PathBuf::from("libxcb.so.1"),
+                mode: 0o644,
+                kind: panpak_core::Kind::File { chunks: vec![] },
+                info: panpak_core::FileInfo::default(),
+            }],
+        );
+        // A tree for each: a new copy, an old one, and one that is not there.
+        let (new, old, gone) = ([1u8; 32], [2u8; 32], [3u8; 32]);
+        for (root, bytes) in [(new, &b"\0unix:\0"[..]), (old, b"old")] {
+            let d = store.join("trees").join(panpak_core::hex(&root));
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("libxcb.so.1"), bytes).unwrap();
+            fs::write(d.join(".complete"), b"").unwrap();
+        }
+        let (net, ports, none) = (
+            man("network = true"),
+            man("network_allow_tcp = [443]"),
+            man(""),
+        );
+        let asks = |system,
+                    a: (&panpak_core::Manifest, &[u8; 32]),
+                    b: (&panpak_core::Manifest, &[u8; 32])| {
+            more_sockets_open(system, &store, (a.0, a.1, &index), (b.0, b.1, &index))
+        };
+        let s = Sign::ReadsPath;
+        assert!(asks(s, (&net, &new), (&net, &old)));
+        assert!(
+            asks(s, (&net, &new), (&ports, &old)),
+            "ports share the network too"
+        );
+        assert!(
+            asks(s, (&none, &old), (&net, &old)),
+            "its own network closed them"
+        );
+        assert!(
+            asks(s, (&net, &gone), (&net, &old)),
+            "the old one is not known"
+        );
+        assert!(
+            asks(s, (&net, &new), (&net, &gone)),
+            "the new one is not known"
+        );
+        assert!(!asks(s, (&net, &old), (&net, &old)) && !asks(s, (&net, &old), (&net, &new)));
+        assert!(!asks(s, (&net, &new), (&none, &old)));
+        // The libxcb of the system leaves them open for every app.
+        assert!(!asks(Sign::NoSign, (&net, &new), (&net, &old)));
+        let _ = fs::remove_dir_all(&store);
     }
 
     #[test]
