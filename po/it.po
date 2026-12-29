@@ -1853,8 +1853,8 @@ msgstr "Questo computer supporta tutte le protezioni di Panpak."
 msgid "This computer does not support some of Panpak's protections."
 msgstr "Questo computer non supporta alcune protezioni di Panpak."
 
-msgid "This computer does not support Panpak's main protection."
-msgstr "Questo computer non supporta la protezione principale di Panpak."
+msgid "This computer does not let Panpak protect apps."
+msgstr "Questo computer non permette a Panpak di proteggere le app."
 
 msgid "Looking for the new version"
 msgstr "Cerco la nuova versione"
@@ -1874,10 +1874,10 @@ msgstr "Annullato. Resta la versione che hai."
 msgid "{name} is up to date."
 msgstr "{name} è aggiornata."
 
-msgid "{name} is updated to version {version}."
+msgid "{name} was updated to version {version}."
 msgstr "{name} è aggiornata alla versione {version}."
 
-msgid "{name} is updated."
+msgid "{name} was updated."
 msgstr "{name} è stata aggiornata."
 
 msgid "{name} was removed. Its settings and data stay on this computer."
@@ -1914,7 +1914,7 @@ msgid "It does not follow on from the version that you have. Version {now} stays
 msgstr "Non è la continuazione della versione che hai. Resta la versione {now}."
 
 msgid "It does not follow on from the version that you have, which stays."
-msgstr "Non è la continuazione della versione che hai. La tua resta."
+msgstr "Non è la continuazione di quella che hai. Resta la versione che hai."
 
 msgid "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
 msgstr "Può essere un errore di chi la pubblica, oppure un file messo lì da qualcun altro. Non devi fare niente: puoi continuare a usare la versione che hai. Quando l'autore pubblicherà una versione giusta, la troverai fra quelle da aggiornare."

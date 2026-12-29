@@ -475,7 +475,9 @@ pub fn class_of(code: ErrorCode) -> &'static str {
         _ => match code.as_str().as_bytes()[8] {
             b'0' => "file",
             b'1' => "trust",
-            b'4' if matches!(code, E4000 | E4002) => "network",
+            // The author wrote an address without TLS: trying again changes nothing.
+            b'4' if code == E4002 => "file",
+            b'4' if code == E4000 => "network",
             b'4' => "version",
             _ => "internal",
         },
@@ -641,6 +643,7 @@ mod tests {
         }
         assert_eq!(class_of(ErrorCode::E1006), "trust");
         assert_eq!(class_of(ErrorCode::E4003), "version");
+        assert_eq!(class_of(ErrorCode::E4002), "file");
         assert_eq!(class_of(ErrorCode::E0001), "file");
     }
 }

@@ -56,7 +56,7 @@ read that as "too old".
 - **To cancel**, write the line `cancel` on standard input. It is honoured while `cancellable` is true, and ignored from the point where the new version is put in place; the last line says which. The end of standard input is not a cancel.
 - An operation that began goes on when the front end is closed, or does not read. A stream that ends with neither an `end` nor an `error` (the program was killed) says nothing about the result: read the list again.
 - An operation asks the person nothing on the terminal. `start` may open a dialog of its own, as from the menu.
-- An `error` of `update` that is of the network (`PANPAK-E4000`), or says that the package was refused (the codes of `updates.refused`), has a `title` and a `text` for the person, and a refusal has a `detail`, the explanation behind "Show details". The `title` names the new version only when its
+- An `error` of `update` that is of the network (`PANPAK-E4000`), or says that the package was refused (the codes of `updates.refused`; a trouble of this computer can have the same code, and then has no `title`), has a `title` and a `text` for the person, and a refusal has a `detail`, the explanation behind "Show details". The `title` names the new version only when its
   signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false.
 
 ### An app

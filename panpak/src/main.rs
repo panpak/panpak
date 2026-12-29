@@ -508,7 +508,10 @@ fn fetch_patches(
         },
     );
     let Ok((_, mut bytes)) = fetched else {
-        let _ = fs::remove_dir_all(&dir);
+        // Cancelled: what came stays for the next time.
+        if json::stop_if_asked().is_ok() {
+            let _ = fs::remove_dir_all(&dir);
+        }
         return none;
     };
     for (_, p) in &large {
@@ -926,8 +929,6 @@ fn cmd_update(
             .exists();
     let added = panpak_core::permissions::added(&old_man, &man);
     // `update --all` never asks: a version with new permissions is staged for the person to accept, one app at a time.
-    let accepted =
-        || panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted || !s.needs_accept);
     // A front end does not ask either, but the person may have said yes to this very version while the app was open: then it enters now.
     let said_yes = json::operation()
         && already_staged
@@ -1119,7 +1120,8 @@ fn cmd_update(
     panpak_core::bgstate::forget_refusal(&appdir);
     if stage_only {
         // The person may have said yes to this version already: then the next start applies it.
-        let ready = added.is_empty() || accepted();
+        let ready = added.is_empty()
+            || panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted);
         if !quiet {
             if ready {
                 println!("staged {app_id} {old_shown} -> {new_shown} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`");

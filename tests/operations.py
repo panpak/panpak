@@ -26,7 +26,7 @@ from incremental import BIN, PUBLIC  # noqa: E402
 
 ID = 'org.example.operations'
 # The same file in every version.
-SHARED = random.Random(1).randbytes(400_000)
+SHARED = random.Random(1).randbytes(4_000_000)
 
 
 class Server(http.server.BaseHTTPRequestHandler):
@@ -116,6 +116,7 @@ def main():
         moved = pack('5.0', previous=r4, host='localhost')
         fork = pack('2.0b', '[release]\nrevision = 2\n', previous=r1)
         asks = pack('6.0', '[release]\nrevision = 6\n', previous=moved, host='localhost', extra='[permissions]\nnetwork = true\n')
+        later = pack('7.0', '[release]\nrevision = 7\n', previous=asks, host='localhost', extra='[permissions]\nnetwork = true\n')
         stranger = pack('9.9', '[release]\nrevision = 9\n', key='other')
         appdir = tmp / 'data/panpak/apps' / ID
 
@@ -161,6 +162,25 @@ def main():
         last = json.loads(p.stdout.read().splitlines()[-1])
         assert p.wait(30) == 0 and last['data']['result'] == 'cancelled', last
         assert app()['version'] == '1.0' and app()['updates']['ready'] is None
+        # And one while it is prepared: that step waits for the lock of the app, which is held here until the request is there.
+        with open(tmp / 'data/panpak/locks' / f'{ID}.lock') as lock:
+            p = subprocess.Popen([BIN / 'panpak', 'update', '--json', '--allow-insecure-http', ID], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            seen = []
+            for line in p.stdout:
+                d = json.loads(line)['data']
+                assert d['event'] == 'progress' and d['cancellable'], d
+                if d['phase'] == 'download' and 'download' not in seen:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                seen.append(d['phase'])
+                if d['phase'] == 'prepare':
+                    break
+            p.stdin.write('cancel\n')
+            p.stdin.flush()
+            time.sleep(0.5)
+            assert p.poll() is None, 'it waits for the lock'
+        last = json.loads(p.stdout.read().splitlines()[-1])
+        assert p.wait(30) == 0 and last['data']['result'] == 'cancelled', last
+        assert app()['version'] == '1.0' and app()['updates']['ready'] is None and not (appdir / 'pending').is_symlink()
         print('a cancel PASS')
 
         # 3. The same update, whole: the steps in their order, the numbers of the download never go back.
@@ -171,7 +191,7 @@ def main():
         done = [s['done'] for s in steps if s.get('done') is not None]
         assert done == sorted(done), done
         assert not steps[-1]['cancellable'], steps
-        assert last['data']['result'] == 'done' and last['data']['text'] == 'Operations is updated to version 2.0.', last
+        assert last['data']['result'] == 'done' and last['data']['text'] == 'Operations was updated to version 2.0.', last
         assert app()['version'] == '2.0'
         _, last = update()
         assert last['data']['result'] == 'done' and last['data']['text'] == 'Operations is up to date.', last
@@ -273,6 +293,15 @@ def main():
                 assert last['error']['class'] == 'busy' and app()['version'] == '5.0', last
         _, last = update()
         assert last['data']['result'] == 'done' and app()['version'] == '6.0', last
+        # A version that asks for nothing more than 6.0 is ready; then the person goes back to 5.0, and over that one it does ask.
+        serve(later)
+        run('background', '--force', '--allow-insecure-http', ID)
+        assert app()['updates']['state'] == 'ready', app()
+        events(run('rollback', '--json', ID))
+        a = app()
+        assert a['version'] == '5.0' and a['updates']['state'] == 'waits_for_you' and a['updates']['offer'] is None, a
+        _, last = update()
+        assert last['data']['result'] == 'unanswered' and app()['version'] == '5.0', last
         print('a question that nobody answered PASS')
 
         # 9. Back, and away: the data stays. No option answers in the place of the person.
@@ -280,7 +309,7 @@ def main():
             p = run(*args, ok=False)
             assert json.loads(p.stdout)['error']['code'] == 'PANPAK-E5012', p.stdout
         _, last = events(run('rollback', '--json', ID))
-        assert last['data']['result'] == 'done' and '5.0' in last['data']['text'] and app()['version'] == '5.0', last
+        assert last['data']['result'] == 'done' and '6.0' in last['data']['text'] and app()['version'] == '6.0', last
         _, last = events(run('remove', '--json', ID))
         assert last['data']['result'] == 'done' and 'settings and data stay' in last['data']['text'], last
         assert not (appdir / 'current').exists()

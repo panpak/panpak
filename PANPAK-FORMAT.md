@@ -1357,7 +1357,7 @@ Reference-implementation layout (paths under
   apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), key_changed (when the author last changed the key, in seconds since 1970) and host_changed (the last time that the address of the updates changed host: when, the old host, the new one), which are only shown, space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
   apps/<id>/full-access     # what the person answered to an app that asks for full access to the computer (§3.1.14)
   apps/<id>/full-access-told  # a notification that was shown said that the app stays protected in spite of a yes; goes with a new answer
-  apps/<id>/update.url      # a copy of the update URL of the installed version (empty or missing: none)
+  apps/<id>/update.url      # a copy of the update URL of the installed version, or of the one that `install` left waiting for an open app (empty or missing: none)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)
   userdata/                 # the private homes of the apps, and whose they are (§6.11)

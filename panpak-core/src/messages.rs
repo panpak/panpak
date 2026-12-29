@@ -496,7 +496,7 @@ pub const HOW_PAGE_LINE: &str = "Follow the instructions at panpak.org/update";
 pub const FRONT_PROTECTED: &str = "This computer supports all of Panpak's protections.";
 pub const FRONT_LESS_PROTECTED: &str =
     "This computer does not support some of Panpak's protections.";
-pub const FRONT_NOT_PROTECTED: &str = "This computer does not support Panpak's main protection.";
+pub const FRONT_NOT_PROTECTED: &str = "This computer does not let Panpak protect apps.";
 // What an operation of a front end says while it goes on and at its end.
 pub const STEP_CHECK: &str = "Looking for the new version";
 pub const STEP_DOWNLOAD: &str = "Downloading it";
@@ -504,8 +504,8 @@ pub const STEP_PREPARE: &str = "Preparing it";
 pub const STEP_APPLY: &str = "Installing it";
 pub const OPERATION_CANCELLED: &str = "Cancelled. The version that you have stays.";
 pub const OPERATION_CURRENT: &str = "{name} is up to date.";
-pub const OPERATION_UPDATED: &str = "{name} is updated to version {version}.";
-pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} is updated.";
+pub const OPERATION_UPDATED: &str = "{name} was updated to version {version}.";
+pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} was updated.";
 pub const OPERATION_REMOVED: &str =
     "{name} was removed. Its settings and data stay on this computer.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";

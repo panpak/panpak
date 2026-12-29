@@ -402,7 +402,16 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         .as_ref()
         // With a record that cannot be read nothing is applied.
         .filter(|_| man.is_some() && (f.protected.is_none() || ends_mode))
-        .map(|(v, waits)| (third_party(v), *waits && !f.pending_accepted));
+        .map(|(v, waits)| {
+            // Against the version that is installed now: the person may have gone back to one that has less since it was staged.
+            let more = panpak_core::pending::staged_record(&appdir)
+                .and_then(|r| panpak_core::record::open_verified(&r).ok())
+                .zip(man)
+                .is_some_and(|(new, old)| {
+                    !panpak_core::permissions::added(old, &new.manifest).is_empty()
+                });
+            (third_party(v), (*waits || more) && !f.pending_accepted)
+        });
     let installed = man
         .and_then(|m| m.release.as_ref())
         .map_or(0, |r| r.revision);
@@ -968,6 +977,28 @@ mod tests {
         ] {
             assert_eq!(shown(none), "org.x.app");
         }
+    }
+
+    #[test]
+    fn a_new_address_is_said_however_its_author_writes_it() {
+        let dir = std::env::temp_dir().join(format!("panpak-history-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("trust"),
+            "format=1\nhost_changed=100 old.example new.example\n",
+        )
+        .unwrap();
+        let bg = Default::default();
+        let said = |host| history(&dir, "X", "1", Some(host), &bg).1.len();
+        assert_eq!(
+            (
+                said("new.example"),
+                said("New.Example"),
+                said("old.example")
+            ),
+            (1, 1, 0)
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
