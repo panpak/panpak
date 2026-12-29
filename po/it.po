@@ -1151,8 +1151,8 @@ msgstr "Dare pieno accesso, sempre? [s/N]"
 msgid "{name} opened protected"
 msgstr "{name} si è aperta protetta"
 
-msgid "It asks for full access to the computer. To give it, type in a terminal: panpak allow {id}"
-msgstr "Chiede pieno accesso al computer. Per darglielo, scrivi in un terminale: panpak allow {id}"
+msgid "For full access: panpak allow {id}"
+msgstr "Per il pieno accesso: panpak allow {id}"
 
 msgid "full access"
 msgstr "pieno accesso"

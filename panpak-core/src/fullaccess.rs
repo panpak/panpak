@@ -89,11 +89,12 @@ fn write(appdir: &Path, text: &str) -> Result<()> {
 /// request). Whatever is not a no goes.
 pub fn end_yes(appdir: &Path) -> Result<bool> {
     let path = appdir.join(FILE);
-    if std::fs::read_to_string(&path).is_ok_and(|t| t == "no\n") {
+    if std::fs::read_to_string(&path).is_ok_and(|t| t.trim() == "no") {
         return Ok(false);
     }
     match std::fs::remove_file(&path) {
-        Ok(()) => Ok(true),
+        // It does not come back after a power loss.
+        Ok(()) => crate::durable::fsync_dir(appdir).map(|()| true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).with_context(|| format!("remove {}", path.display())),
     }

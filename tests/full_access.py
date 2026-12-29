@@ -354,6 +354,33 @@ def in_doubt(lab):
     trust.write_text(whole)
     need(lab.start()['outside'], 'settled again')
 
+    # `deny` takes the consents away before it reads anything: with half a change of the key, with an installed version that cannot be read, with both. A no stays.
+    record, full, without = (lab.appdir / 'current').resolve(), lab.appdir / 'full-access', lab.appdir / 'outside'
+    yes = full.read_text()
+    for key, readable in [(other + root, True), (root, False), (other + root, False), (root + other, False)]:
+        for before in (yes, 'no\n'):
+            trust.write_text(whole.replace(root, key))
+            full.write_text(before)
+            without.write_text('1766000000\n')
+            mode = record.stat().st_mode
+            record.chmod(mode if readable else 0)
+            said = lab.cli('deny', ID, ok=None)
+            record.chmod(mode)
+            left = full.read_text() if full.exists() else None
+            settles = readable and 'is not finished' not in said and 'stopped half way' not in said
+            need(left == ('no\n' if before == 'no\n' or settles else None) and not without.exists(), f'deny, {key!r}, {readable}, {before!r}: {left!r}, {said}')
+            need(settles or f'the consent that {ID} had was taken away' in said, said)
+            trust.write_text(whole)
+            need(not lab.start()['outside'], 'after deny')
+    # One of the two cannot be taken away: the no is written all the same, and the command says that it failed.
+    full.write_text(yes)
+    without.mkdir()
+    said = lab.cli('deny', ID, ok=False)
+    without.rmdir()
+    need(full.read_text() == 'no\n' and 'outside' in said, said)
+    lab.cli('allow', ID)
+    need(lab.start()['outside'], 'allowed again')
+
     for what, broken in [('empty', ''), ('cut', whole[:len(whole) // 2]), ('no root', whole.replace(root, '')), ('of a newer Panpak', whole.replace('format=1', 'format=99'))]:
         trust.write_text(broken)
         lab.refused([launcher], 'PANPAK-E')

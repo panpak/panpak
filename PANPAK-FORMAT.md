@@ -957,7 +957,8 @@ default is No. A closed window, the end of the input and a question that could n
 nobody could be asked a notification SHOULD say how to answer (`panpak allow <id>`). Nothing typed before the question may count as an answer. One question at a time: another start of
 the app meanwhile is in the view. In protected mode, and without the isolated view, nothing is asked. The answer is for the version that was installed when the question was asked: when
 another one was installed or staged meanwhile, or the app came into protected mode, a yes is not kept, that is said, and the question comes back. The question has no time limit, and an update waits for the start as for an open app.
-Ctrl-C at the question ends the start. The domain is named only when it is the one that the installed package names. `panpak allow <id>` and `panpak deny <id>` answer at any time.
+Ctrl-C at the question ends the start. The domain is named only when it is the one that the installed package names. `panpak allow <id>` and `panpak deny <id>` answer at any time. `deny` MUST take a yes away before it
+checks anything else: also when a change of the key is half done, and when the installed version cannot be read.
 
 *The answer.* It is the client's state, never the package's (`apps/<id>/full-access`, one line: `no`, or `yes <seconds since 1970> <key>`), in a place that an app in the view
 cannot write. Only an act of the person writes a yes, and `--yes` of `install` does not. A yes holds for the installed app and for the key that signed it: with another key, also by a
@@ -2702,7 +2703,7 @@ here, so that they can go together with `convert`:
   installed app (`apps/<id>/outside` in the store, outside what the app can write; the runtime reads it only for a start of the installed
   app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
   updates; `panpak allow <id>` gives the same consent (it refuses a package that does not start without the view, `PANPAK-E2011`), `panpak
-  deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
+  deny <id>` takes it away before it checks anything else, as in §3.1.14, and `panpak remove` takes it away with the app. A start
   with no terminal (from the menu, or a file opened with the app from the desktop) and no consent is refused with what to do
   (`PANPAK-E2011`), and the person is told in a notification. A
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app that starts there with its consent and its date, and says of the others that they cannot start.

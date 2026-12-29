@@ -7335,17 +7335,33 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store, app_id)?;
     let appdir = store.join("apps").join(app_id);
-    if !allow {
-        // First of all, whatever can be read of the app below: taking it back needs nothing.
-        panpak_core::fullaccess::end_yes(&appdir)?;
-    }
+    // Taking a consent back comes before every check, whatever can be read of the app below; a no stays. Both are tried, and an error of one is told only after the no is written.
+    let ends = if allow {
+        [Ok(false), Ok(false)]
+    } else {
+        [
+            panpak_core::fullaccess::end_yes(&appdir),
+            outside::deny(&appdir),
+        ]
+    };
+    let taken = ends.iter().any(|e| matches!(e, Ok(true)));
+    let settled = ends.into_iter().try_for_each(|e| e.map(drop));
     // A change of the key that was stopped half way is finished first: until then nobody has full access.
-    say_finished_key_change(app_id, &appdir)?;
-    let Some(man) = installed_manifest(&appdir) else {
-        bail_code!(
-            ErrorCode::E5001,
-            "{app_id} is not installed (see `panpak list`)"
-        );
+    let read = say_finished_key_change(app_id, &appdir).map(|()| installed_manifest(&appdir));
+    let man = match read {
+        Ok(Some(man)) => man,
+        no => {
+            if taken {
+                // The command fails, but this much is done.
+                eprintln!("panpak: the consent that {app_id} had was taken away");
+            }
+            settled?;
+            no?;
+            bail_code!(
+                ErrorCode::E5001,
+                "{app_id} is not installed (see `panpak list`)"
+            );
+        }
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let vals = [("name", name), ("id", app_id.to_string())];
@@ -7353,13 +7369,14 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let say = |text| fill(&tr(text), &vals);
     if full && !allow {
         panpak_core::fullaccess::refuse(&appdir)?;
-        outside::deny(&appdir)?;
+        settled?;
         println!("{}", say(m::FULL_ACCESS_REFUSED));
         if app_is_open(app_id) {
             println!("{}", tr(m::FULL_ACCESS_NEXT_START));
         }
         return Ok(());
     }
+    settled?;
     if allow {
         ensure_code!(
             man.origin.is_some() || (full && panpak_core::view_status().usable()),
@@ -7421,7 +7438,7 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
         );
         outside::allow(&appdir)?;
         println!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
-    } else if outside::deny(&appdir)? {
+    } else if taken {
         println!("{}", fill(&tr(m::NO_VIEW_DENIED), &vals));
     } else {
         println!("{}", fill(&tr(m::NO_VIEW_NOTHING_TO_DENY), &vals));

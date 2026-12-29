@@ -626,8 +626,7 @@ pub const FULL_ACCESS_BUTTON_YES: &str = "Give full access";
 pub const FULL_ACCESS_PROMPT: &str = "Give full access, always? [y/N]";
 /// Nobody could answer: the title and the text of the notification.
 pub const FULL_ACCESS_NOT_ASKED: &str = "{name} opened protected";
-pub const FULL_ACCESS_NOT_ASKED_HOW: &str =
-    "It asks for full access to the computer. To give it, type in a terminal: panpak allow {id}";
+pub const FULL_ACCESS_NOT_ASKED_HOW: &str = "For full access: panpak allow {id}";
 /// In the last column of `panpak list`.
 pub const FULL_ACCESS_LIST: &str = "full access";
 /// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).

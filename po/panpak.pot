@@ -220,6 +220,9 @@ msgstr ""
 msgid "Follow the instructions at panpak.org/update"
 msgstr ""
 
+msgid "For full access: panpak allow {id}"
+msgstr ""
+
 msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
 msgstr ""
 
@@ -317,9 +320,6 @@ msgid "Install xdg-desktop-portal and the portal of your desktop, then start a n
 msgstr ""
 
 msgid "Install {app} ({id})?"
-msgstr ""
-
-msgid "It asks for full access to the computer. To give it, type in a terminal: panpak allow {id}"
 msgstr ""
 
 msgid "It asks for nothing beyond its own private folders."

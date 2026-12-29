@@ -53,7 +53,8 @@ pub fn allow(appdir: &Path) -> Result<()> {
 pub fn deny(appdir: &Path) -> Result<bool> {
     let p = appdir.join(FILE);
     match std::fs::remove_file(&p) {
-        Ok(()) => Ok(true),
+        // It does not come back after a power loss.
+        Ok(()) => crate::durable::fsync_dir(appdir).map(|()| true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).with_context(|| format!("remove {}", p.display())),
     }
