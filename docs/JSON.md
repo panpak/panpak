@@ -47,7 +47,7 @@ read that as "too old".
 
 ```json
 { …, "data": { "event": "progress", "phase": "download", "text": "Downloading it", "done": 1200, "total": 5000, "cancellable": true } }
-{ …, "data": { "event": "end", "result": "done", "text": "Audacity is updated to version 3.7.4." } }
+{ …, "data": { "event": "end", "result": "done", "text": "Audacity was updated to version 3.7.4." } }
 ```
 
 - `phase` (open list): `check`, `download`, `prepare`, `apply`. `done` and `total` are bytes, only in a download; they never go back.

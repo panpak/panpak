@@ -1024,7 +1024,7 @@ msgstr ""
 msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
 msgstr ""
 
-msgid "This computer does not support Panpak's main protection."
+msgid "This computer does not let Panpak protect apps."
 msgstr ""
 
 msgid "This computer does not support some of Panpak's protections."
@@ -1777,12 +1777,6 @@ msgstr ""
 msgid "{name} is updated"
 msgstr ""
 
-msgid "{name} is updated to version {version}."
-msgstr ""
-
-msgid "{name} is updated."
-msgstr ""
-
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
 msgstr ""
 
@@ -1835,6 +1829,12 @@ msgid "{name} was removed. Its settings and data stay on this computer."
 msgstr ""
 
 msgid "{name} was removed. Your settings and data are kept."
+msgstr ""
+
+msgid "{name} was updated to version {version}."
+msgstr ""
+
+msgid "{name} was updated."
 msgstr ""
 
 msgid "{name} will be able to start programs that it downloads or makes, such as extensions and what you build in it. They have the same limits as {name}. Allow it?"

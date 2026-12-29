@@ -985,7 +985,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("trust"),
-            "format=1\nhost_changed=100 old.example new.example\n",
+            "format=1\nfloor=0\nseen_revision=0\nhost_changed=100 old.example new.example\n",
         )
         .unwrap();
         let bg = Default::default();
