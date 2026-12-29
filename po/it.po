@@ -1916,8 +1916,20 @@ msgstr "Non è la continuazione della versione che hai. Resta la versione {now}.
 msgid "It does not follow on from the version that you have, which stays."
 msgstr "Non è la continuazione di quella che hai. Resta la versione che hai."
 
-msgid "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
-msgstr "Può essere un errore di chi la pubblica, oppure un file messo lì da qualcun altro. Non devi fare niente: puoi continuare a usare la versione che hai. Quando l'autore pubblicherà una versione giusta, la troverai fra quelle da aggiornare."
+msgid "It is not signed by the author of {name}."
+msgstr "Non è firmata dall'autore di {name}."
+
+msgid "It does not follow on from the version that you have."
+msgstr "Non è la continuazione della versione che hai."
+
+msgid "The publisher may have made a mistake, or somebody else may have put the file there."
+msgstr "Può essere un errore di chi la pubblica, oppure un file messo lì da qualcun altro."
+
+msgid "You do not have to do anything."
+msgstr "Non devi fare niente."
+
+msgid "You can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
+msgstr "Puoi continuare a usare la versione che hai. Quando l'autore pubblicherà una versione giusta, la troverai fra quelle da aggiornare."
 
 msgid "Update refused: the signature is not the right one"
 msgstr "Aggiornamento rifiutato: la firma non è quella giusta"

@@ -53,7 +53,10 @@ pub struct Refused {
     pub code: String,
     pub title: String,
     pub text: String,
+    /// Two paragraphs; the second starts with `calm`.
     pub detail: String,
+    pub why: String,
+    pub calm: String,
 }
 
 /// Who made the app, and where its new versions come from (empty for none).

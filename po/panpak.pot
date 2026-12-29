@@ -472,6 +472,9 @@ msgstr ""
 msgid "It does not follow on from the version that you have, which stays."
 msgstr ""
 
+msgid "It does not follow on from the version that you have."
+msgstr ""
+
 msgid "It does not follow on from the version that you have. Version {now} stays."
 msgstr ""
 
@@ -479,6 +482,9 @@ msgid "It has no settings or data."
 msgstr ""
 
 msgid "It is a terminal, and you gave it full access."
+msgstr ""
+
+msgid "It is not signed by the author of {name}."
 msgstr ""
 
 msgid "It is not signed by the author of {name}. The version that you have stays."
@@ -1009,7 +1015,7 @@ msgstr ""
 msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
 msgstr ""
 
-msgid "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
+msgid "The publisher may have made a mistake, or somebody else may have put the file there."
 msgstr ""
 
 msgid "The reason is in “Show details”."
@@ -1391,6 +1397,12 @@ msgid "X11 has no walls between apps: this app can see the windows of other X11 
 msgstr ""
 
 msgid "Yes, keep it hidden"
+msgstr ""
+
+msgid "You can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
+msgstr ""
+
+msgid "You do not have to do anything."
 msgstr ""
 
 msgid "You gave it full access."

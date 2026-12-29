@@ -546,7 +546,13 @@ pub const REFUSED_VERSION: &str =
     "It does not follow on from the version that you have. Version {now} stays.";
 pub const REFUSED_VERSION_UNKNOWN: &str =
     "It does not follow on from the version that you have, which stays.";
-pub const REFUSED_DETAIL: &str = "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates.";
+/// The first of `detail`, with why the package was refused.
+pub const REFUSED_NOT_SIGNED: &str = "It is not signed by the author of {name}.";
+pub const REFUSED_NOT_NEXT: &str = "It does not follow on from the version that you have.";
+pub const REFUSED_CAUSE: &str =
+    "The publisher may have made a mistake, or somebody else may have put the file there.";
+pub const REFUSED_CALM: &str = "You do not have to do anything.";
+pub const REFUSED_GO_ON: &str = "You can go on using the version that you have. When the author publishes a correct version, you will find it among the updates.";
 pub const FRONT_REFUSED: &str = "Update refused: the signature is not the right one";
 pub const FRONT_REFUSED_VERSION: &str = "Update refused: it does not follow on from your version";
 pub const FRONT_HOST_CHANGED: &str =
@@ -1291,7 +1297,11 @@ pub const ALL: &[&str] = &[
     REFUSED_TRUST_UNKNOWN,
     REFUSED_VERSION,
     REFUSED_VERSION_UNKNOWN,
-    REFUSED_DETAIL,
+    REFUSED_NOT_SIGNED,
+    REFUSED_NOT_NEXT,
+    REFUSED_CAUSE,
+    REFUSED_CALM,
+    REFUSED_GO_ON,
     FRONT_REFUSED,
     FRONT_REFUSED_VERSION,
     FRONT_HOST_CHANGED,

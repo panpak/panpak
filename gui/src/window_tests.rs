@@ -238,7 +238,7 @@ fn every_page() {
     three["full_access"] = full;
     three["lines"] = json!([{ "key": "refused", "text": "It was refused" }]);
     three["updates"]["refused"] = json!({
-        "code": "PANPAK-E1001", "date": 1, "title": "Refused", "text": "Not signed.", "detail": "Do nothing."
+        "code": "PANPAK-E1001", "date": 1, "title": "Refused", "text": "Not signed. It stays.", "detail": "A mistake.\n\nDo nothing. Go on.", "why": "Not signed.", "calm": "Do nothing."
     });
     gone["status"] = json!("data-only");
     gone["name"] = json!("Gone");
@@ -279,7 +279,10 @@ fn every_page() {
             "About the protection",
             ["It has <i>all</i>. For its work.", "Else less."],
         ),
-        ("About the refused update", ["Not signed.", "Do nothing."]),
+        (
+            "About the refused update",
+            ["Not signed. A mistake.", "Do nothing. Go on."],
+        ),
     ] {
         let about = pairs_of(about);
         let b: Vec<gtk::Button> = ui.of_type();
@@ -431,4 +434,26 @@ fn every_page() {
     }
     ui.window.close();
     let _ = fs::remove_dir_all(&fake.dir);
+}
+
+/// A permission without a picture of ours would have the one of the theme, which is not the same on every desktop.
+#[test]
+fn every_permission_has_an_icon_of_ours() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let table = fs::read_to_string(root.join("../panpak-core/src/permissions.rs")).unwrap();
+    let list = fs::read_to_string(root.join("data/resources.xml")).unwrap();
+    // (the link of an address is the one name that does not end as the others)
+    let names = table
+        .split('"')
+        .filter(|w| !w.contains(' ') && (w.ends_with("-symbolic") || *w == "emblem-symbolic-link"));
+    let mut seen = 0;
+    for n in names {
+        let n = n.strip_suffix("-symbolic").unwrap_or(n);
+        assert!(
+            list.contains(&format!(">org.panpak.Panpak-{n}-symbolic.svg<")),
+            "{n}"
+        );
+        seen += 1;
+    }
+    assert!(seen > 20, "{seen}");
 }

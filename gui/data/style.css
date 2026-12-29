@@ -47,8 +47,7 @@ row.flat { padding: 0; }
 .dark .box.warn { background: #3d3420; color: #f6e7c8; }
 .box.bad { background: #fdecea; color: #4a0f0a; }
 .dark .box.bad { background: #44211e; color: #ffdcd7; }
-.know image { color: #8f4e00; background: #ffe3a6; border-radius: 99px; min-width: 32px; min-height: 32px; -gtk-icon-size: 18px; }
-.dark .know image { color: #ffd27a; background: #4d3b14; }
+.know image { color: #3a2300; background: #ffc24a; border-radius: 99px; min-width: 32px; min-height: 32px; margin: 0 -4px; -gtk-icon-size: 18px; }
 label link, .link { color: #0b5cd5; }
 .dark label link, .dark .link { color: #8cc4ff; }
 .link { text-decoration: underline; font-weight: normal; }

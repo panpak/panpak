@@ -92,6 +92,9 @@ pub struct Refused {
     pub date: u64,
     #[serde(flatten)]
     pub said: Explained,
+    /// The reason alone, and the sentence of `detail` that says that there is nothing to do.
+    pub why: String,
+    pub calm: String,
 }
 
 /// Why an update did not enter, in the words of the person.
@@ -149,12 +152,41 @@ pub struct FullAccess {
     pub without: String,
 }
 
-fn full_access(man: Option<&Manifest>, id: &str, name: &str) -> Option<FullAccess> {
+/// Whether one of these trees is of a terminal, by the desktop file that an AppImage has at its root. `false` when it cannot be read.
+fn is_terminal(trees: &Path, roots: &[String]) -> bool {
+    use std::io::Read;
+    let says = |root: &String| -> Option<bool> {
+        let tree = panpak_core::treefs::Tree::open(&trees.join(root)).ok()?;
+        let names = tree.read_dir_at_most(Path::new("."), 10_000).ok()??;
+        Some(names.iter().map(Path::new).any(|n| {
+            let mut text = Vec::new();
+            n.extension().is_some_and(|e| e == "desktop")
+                && tree
+                    .open_regular(n)
+                    .and_then(|f| f.take(1 << 20).read_to_end(&mut text))
+                    .is_ok()
+                && String::from_utf8_lossy(&text)
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("Categories="))
+                    .any(|c| crate::webengine::says(c, "").terminal)
+        }))
+    };
+    roots.iter().any(|r| says(r) == Some(true))
+}
+
+fn full_access(
+    man: Option<&Manifest>,
+    id: &str,
+    name: &str,
+    roots: &[String],
+) -> Option<FullAccess> {
     use panpak_core::fullaccess;
     let man = man.filter(|m| fullaccess::asks(m))?;
     crate::full_access_since(id)?;
-    // `convert` gives this value to terminals only; the author of a package may give it to any app.
-    let terminal = man.origin.is_some() && !fullaccess::on_request(man);
+    // `convert` gives this value to terminals; the author of a package, and who converts with a file of permissions, may give it to any app.
+    let terminal = man.origin.is_some()
+        && !fullaccess::on_request(man)
+        && store_dir().is_ok_and(|s| is_terminal(&s.join("trees"), roots));
     let (title, text) = if terminal {
         (m::FULL_ACCESS_TERMINAL, m::FULL_ACCESS_TERMINAL_WHY)
     } else {
@@ -271,19 +303,20 @@ fn why_not(class: &str, name: &str, new: &str, now: &str) -> Option<Explained> {
         ("version", new.to_string()),
         ("now", now.to_string()),
     ];
-    let (title, text, detail) = match class {
-        "trust" => (m::REFUSED_TITLE, m::REFUSED_TRUST, Some(m::REFUSED_DETAIL)),
-        "version" => (
-            m::REFUSED_TITLE,
-            m::REFUSED_VERSION,
-            Some(m::REFUSED_DETAIL),
-        ),
+    let text = match class {
+        "trust" => m::REFUSED_TRUST,
+        "version" => m::REFUSED_VERSION,
         _ => return None,
     };
     Some(Explained {
-        title: fill(&tr(m::for_version(title, new)), &vals),
+        title: fill(&tr(m::for_version(m::REFUSED_TITLE, new)), &vals),
         text: fill(&tr(m::for_version(text, now)), &vals),
-        detail: detail.map(|d| tr(d).into_owned()).unwrap_or_default(),
+        detail: format!(
+            "{}\n\n{} {}",
+            tr(m::REFUSED_CAUSE),
+            tr(m::REFUSED_CALM),
+            tr(m::REFUSED_GO_ON)
+        ),
     })
 }
 
@@ -300,6 +333,15 @@ fn history(
         code: bg.refused_code.clone(),
         date: bg.refused_at,
         said,
+        why: fill(
+            &tr(if class == "trust" {
+                m::REFUSED_NOT_SIGNED
+            } else {
+                m::REFUSED_NOT_NEXT
+            }),
+            &[("name", name.to_string())],
+        ),
+        calm: tr(m::REFUSED_CALM).into_owned(),
     });
     let mut changes = Vec::new();
     let date = |t| ("date", panpak_core::outside::local_date(t));
@@ -562,7 +604,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     App {
         waiting,
         made,
-        full_access: full_access(man, &f.id, &name),
+        full_access: full_access(man, &f.id, &name, &f.roots),
         id: f.id.clone(),
         name,
         version,
@@ -641,6 +683,7 @@ pub fn permissions(
     enf: perms::Enforced,
     protection: panpak_core::protection::State,
     full: bool,
+    installed: bool,
 ) -> Permissions {
     let lang = panpak_core::i18n::current();
     // Nothing is out of the reach of an app that has full access.
@@ -661,6 +704,8 @@ pub fn permissions(
         let lines: Vec<String> = k.detail.split("\n\n").map(own_text).collect();
         k.detail = lines.join("\n\n");
     }
+    // On the page of an app "Good to know" says it, and its row does not say it again. Before an install each row says all of it.
+    let why = !installed || !know.iter().any(|k| k.key == "limited");
     Permissions {
         know,
         protection,
@@ -669,6 +714,7 @@ pub fn permissions(
             items,
             panpak_core::release::is_graphical(man),
             perms::sound_of(man, enf),
+            why,
         )
         .iter()
         .map(|i| Row {
@@ -1117,6 +1163,39 @@ pub fn remove(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_is_what_its_desktop_file_says() {
+        let trees = std::env::temp_dir().join(format!("panpak-terminal-{}", std::process::id()));
+        let roots = ["a", "b", "c", "d"].map(String::from);
+        for (root, text) in roots.iter().zip([
+            "[Desktop Entry]\nCategories=System;TerminalEmulator;\n",
+            // An editor that opens in a terminal.
+            "[Desktop Entry]\nTerminal=true\nCategories=Utility;TextEditor;\n",
+            "[Desktop Entry]\nComment=TerminalEmulator\n",
+        ]) {
+            let d = trees.join(root);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("app.desktop"), text).unwrap();
+        }
+        let is = roots
+            .each_ref()
+            .map(|r| is_terminal(&trees, std::slice::from_ref(r)));
+        assert_eq!(is, [true, false, false, false]);
+        std::fs::remove_dir_all(&trees).unwrap();
+    }
+
+    #[test]
+    fn a_refusal_says_first_that_there_is_nothing_to_do() {
+        for class in ["trust", "version"] {
+            let said = why_not(class, "App", "", "1").unwrap();
+            let (cause, rest) = said.detail.split_once("\n\n").unwrap();
+            assert!(
+                !cause.is_empty() && rest.starts_with(m::REFUSED_CALM),
+                "{rest}"
+            );
+        }
+    }
 
     #[test]
     fn an_app_always_has_a_name() {

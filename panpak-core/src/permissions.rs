@@ -631,9 +631,22 @@ fn listed(lang: Option<&Catalog>, names: &[String]) -> String {
 /// The words of a warning, the same in the window and on the command line: a name (empty for a row that has none) and a sentence. The one of a permission that lets the
 /// app get around the protection says so, by the decision that the row "Protection" uses (`leaves`).
 fn warning(lang: Option<&Catalog>, i: &Item, sound: crate::soundserver::Sound) -> (String, String) {
+    let (title, text) = words(lang, i, sound);
+    let why = match crate::leaves::of(i, sound) {
+        crate::leaves::Leaves::No => return (title, text),
+        crate::leaves::Leaves::May => MAY_LEAVE,
+        crate::leaves::Leaves::Yes => LEAVES,
+    };
+    // Some sentences of the table have no full stop.
+    let text = format!("{}. {}", text.trim_end_matches('.'), tr_in(lang, why));
+    (title, text)
+}
+
+/// The same without why the protection is limited.
+fn words(lang: Option<&Catalog>, i: &Item, sound: crate::soundserver::Sound) -> (String, String) {
     let say = |t: &'static str| tr_in(lang, t).into_owned();
     let subject = || [("subject", i.subjects.join(", "))];
-    let (title, text) = match SHORT_ROWS.iter().find(|s| s.id == i.id) {
+    match SHORT_ROWS.iter().find(|s| s.id == i.id) {
         // Where the sound server of the session is used, the app can also make it load components.
         Some(s) if i.id == "audio" && sound != crate::soundserver::Sound::Contained => {
             (say(s.title), say(SHORT_SOUND_OPEN_TEXT))
@@ -644,25 +657,18 @@ fn warning(lang: Option<&Catalog>, i: &Item, sound: crate::soundserver::Sound) -
         }
         Some(s) => (say(s.title), fill(&say(s.text), &subject())),
         None => (String::new(), i.text.clone()),
-    };
-    let why = match crate::leaves::of(i, sound) {
-        crate::leaves::Leaves::No => return (title, text),
-        crate::leaves::Leaves::May => MAY_LEAVE,
-        crate::leaves::Leaves::Yes => LEAVES,
-    };
-    // Some sentences of the table have no full stop.
-    let text = format!("{}. {}", text.trim_end_matches('.'), say(why));
-    (title, text)
+    }
 }
 
 /// The rows of a window: first an app that opens without the protection, because nothing below holds then; what most apps do; the warnings, and among them first those that
 /// say why the protection is "Limited". The folders of the person are one row, and so are the files that the person gives. `items` are those of the text (`items_with`,
-/// `set_audio_detail`, `add_no_view_row`). An item is taken out of the list only by the row that says it, and each one that is left gets a row of its own, so none can be lost.
+/// `set_audio_detail`, `add_no_view_row`). `why`: whether a row says that it limits the protection. An item is taken out of the list only by the row that says it, and each one that is left gets a row of its own, so none can be lost.
 pub fn short_rows(
     lang: Option<&Catalog>,
     items: &[Item],
     graphical: bool,
     sound: crate::soundserver::Sound,
+    why: bool,
 ) -> Vec<ShortRow> {
     let say = |t: &'static str| tr_in(lang, t).into_owned();
     let mut left: Vec<&Item> = items.iter().collect();
@@ -714,7 +720,11 @@ pub fn short_rows(
     }
     let mut warnings = Vec::new();
     for i in left {
-        let (title, text) = warning(lang, i, sound);
+        let (title, text) = if why {
+            warning(lang, i, sound)
+        } else {
+            words(lang, i, sound)
+        };
         let more = SHORT_ROWS
             .iter()
             .find(|s| s.id == i.id)
@@ -1512,7 +1522,7 @@ mod tests {
 
     /// The permissions that the rows say are those of the package: none is missing and none is made up. "Shows its windows" is the one row that no permission asks.
     fn window_says(items: &[Item]) -> Vec<ShortRow> {
-        let rows = short_rows(None, items, true, SOUND);
+        let rows = short_rows(None, items, true, SOUND, true);
         let have: std::collections::BTreeSet<_> =
             rows.iter().flat_map(|r| r.says.clone()).collect();
         let want: std::collections::BTreeSet<_> = items.iter().map(|i| i.id).collect();
@@ -1563,7 +1573,7 @@ mod tests {
         set_audio_detail(None, &mut items, enf, m);
         (
             crate::protection::of(None, m, enf, false, None, None),
-            short_rows(None, &items, true, sound_of(m, enf)),
+            short_rows(None, &items, true, sound_of(m, enf), true),
             render_block(
                 None,
                 Style::PLAIN,
@@ -1906,7 +1916,25 @@ mod tests {
         assert_eq!(icons.len(), 5);
         // An app that opens without the protection: said before everything else.
         items.insert(3, it("no-view", &[]));
-        assert_eq!(short_rows(None, &items, true, SOUND)[0].id, "no-view");
+        assert_eq!(short_rows(None, &items, true, SOUND, true)[0].id, "no-view");
+        // Where "Good to know" says why the protection is limited, the rows do not; nothing else changes.
+        let short = short_rows(None, &items, true, SOUND, false);
+        for (a, b) in short_rows(None, &items, true, SOUND, true)
+            .iter()
+            .zip(&short)
+        {
+            assert_eq!((a.id, a.level, &a.title), (b.id, b.level, &b.title));
+            assert!(
+                a.text.starts_with(b.text.trim_end_matches('.')),
+                "{}",
+                b.text
+            );
+            assert!(
+                ![LEAVES, MAY_LEAVE].iter().any(|w| b.text.contains(w)),
+                "{}",
+                b.text
+            );
+        }
     }
 
     /// A system with every layer: the summary says what the permissions say.

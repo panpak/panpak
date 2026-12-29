@@ -4,8 +4,34 @@
   <gresource prefix="/org/panpak/Panpak">
     <file>style.css</file>
     <file alias="icons/scalable/apps/org.panpak.Panpak.svg">org.panpak.Panpak.svg</file>
-    <file alias="icons/scalable/actions/org.panpak.Panpak-globe-symbolic.svg">org.panpak.Panpak-globe-symbolic.svg</file>
-    <file alias="icons/scalable/actions/org.panpak.Panpak-info-symbolic.svg">org.panpak.Panpak-info-symbolic.svg</file>
-    <file alias="icons/scalable/actions/org.panpak.Panpak-shield-symbolic.svg">org.panpak.Panpak-shield-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-audio-card-symbolic.svg">org.panpak.Panpak-audio-card-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-audio-input-microphone-symbolic.svg">org.panpak.Panpak-audio-input-microphone-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-avatar-default-symbolic.svg">org.panpak.Panpak-avatar-default-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-camera-web-symbolic.svg">org.panpak.Panpak-camera-web-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-dialog-information-symbolic.svg">org.panpak.Panpak-dialog-information-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-dialog-password-symbolic.svg">org.panpak.Panpak-dialog-password-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-dialog-warning-symbolic.svg">org.panpak.Panpak-dialog-warning-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-document-open-symbolic.svg">org.panpak.Panpak-document-open-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-drive-harddisk-symbolic.svg">org.panpak.Panpak-drive-harddisk-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-emblem-symbolic-link-symbolic.svg">org.panpak.Panpak-emblem-symbolic-link-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-folder-download-symbolic.svg">org.panpak.Panpak-folder-download-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-folder-remote-symbolic.svg">org.panpak.Panpak-folder-remote-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-folder-symbolic.svg">org.panpak.Panpak-folder-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-go-next-symbolic.svg">org.panpak.Panpak-go-next-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-input-gaming-symbolic.svg">org.panpak.Panpak-input-gaming-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-multimedia-player-symbolic.svg">org.panpak.Panpak-multimedia-player-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-network-server-symbolic.svg">org.panpak.Panpak-network-server-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-network-wireless-symbolic.svg">org.panpak.Panpak-network-wireless-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-preferences-system-notifications-symbolic.svg">org.panpak.Panpak-preferences-system-notifications-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-printer-symbolic.svg">org.panpak.Panpak-printer-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-security-high-symbolic.svg">org.panpak.Panpak-security-high-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-security-low-symbolic.svg">org.panpak.Panpak-security-low-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-system-run-symbolic.svg">org.panpak.Panpak-system-run-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-user-home-symbolic.svg">org.panpak.Panpak-user-home-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-utilities-system-monitor-symbolic.svg">org.panpak.Panpak-utilities-system-monitor-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-video-display-symbolic.svg">org.panpak.Panpak-video-display-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-view-pin-symbolic.svg">org.panpak.Panpak-view-pin-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-web-browser-symbolic.svg">org.panpak.Panpak-web-browser-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-windows-symbolic.svg">org.panpak.Panpak-windows-symbolic.svg</file>
   </gresource>
 </gresources>

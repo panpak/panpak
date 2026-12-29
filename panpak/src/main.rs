@@ -9742,7 +9742,14 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             } else {
                 frontend::one(&man.app.id)?
             },
-            permissions: frontend::permissions(&man, &items, enf, protection, full.is_some()),
+            permissions: frontend::permissions(
+                &man,
+                &items,
+                enf,
+                protection,
+                full.is_some(),
+                !is_file,
+            ),
             modules_not_available: unavailable
                 .iter()
                 .map(|u| json::third_party(&u.lib))
@@ -15682,7 +15689,7 @@ mod tests {
             let enf = perms::Enforced { sound, ..enf };
             let mut items = perms::items_in(None, &man);
             perms::set_audio_detail(None, &mut items, enf, &man);
-            let rows = perms::short_rows(None, &items, true, perms::sound_of(&man, enf));
+            let rows = perms::short_rows(None, &items, true, perms::sound_of(&man, enf), true);
             let x11 = rows.iter().find(|r| r.id == "x11").unwrap();
             assert!(x11.level > perms::Level::Normal);
             assert_eq!(x11.text, "It can see and control other apps of this kind, and read what you copy at any time.");

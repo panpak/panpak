@@ -86,8 +86,8 @@ fn picture(icon: &Icon) -> Option<gdk::Texture> {
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
 }
 
-/// The widest that the column of a page is.
-const WIDEST: i32 = 712;
+/// The widest that the column of a page is, with the 32 pixels at each side.
+const WIDEST: i32 = 744;
 
 fn column(child: &gtk::Box) -> adw::Clamp {
     child.add_css_class("column");
@@ -167,7 +167,7 @@ fn bold_first(first: &str, rest: &str) -> gtk::Label {
 /// The round "i" beside a warning. `about`: what a screen reader says.
 fn info(about: &str) -> gtk::Button {
     let b = gtk::Button::builder()
-        .icon_name("org.panpak.Panpak-info-symbolic")
+        .icon_name("org.panpak.Panpak-dialog-information-symbolic")
         .css_classes(["flat", "circular", "info"])
         .valign(gtk::Align::Center)
         .tooltip_text(about)
@@ -340,7 +340,7 @@ impl Ui {
         }
         self.first.append(
             &adw::StatusPage::builder()
-                .icon_name("dialog-warning-symbolic")
+                .icon_name("org.panpak.Panpak-dialog-warning-symbolic")
                 .title(title)
                 .child(&below)
                 .vexpand(true)
@@ -442,7 +442,9 @@ impl Ui {
                 let mark = boxed(gtk::Orientation::Horizontal, 5);
                 mark.add_css_class("mark");
                 mark.set_valign(gtk::Align::Center);
-                mark.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+                mark.append(&gtk::Image::from_icon_name(
+                    "org.panpak.Panpak-dialog-warning-symbolic",
+                ));
                 mark.append(&label(tr("Panpak protection not applied"), &[]));
                 let i = info(tr("About the protection"));
                 let (ui, of, full) = (self.clone(), app.clone(), full.clone());
@@ -476,7 +478,9 @@ impl Ui {
             let l = boxed(gtk::Orientation::Horizontal, 6);
             if bad {
                 l.add_css_class("error-line");
-                l.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+                l.append(&gtk::Image::from_icon_name(
+                    "org.panpak.Panpak-dialog-warning-symbolic",
+                ));
             }
             l.append(&label(text, &["secondary"]));
             names.append(&l);
@@ -506,7 +510,7 @@ impl Ui {
         }
         line.append(&names);
         // It says that the row opens a page.
-        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
+        let arrow = gtk::Image::from_icon_name("org.panpak.Panpak-go-next-symbolic");
         arrow.set_accessible_role(gtk::AccessibleRole::Presentation);
         line.append(&arrow);
         row(&line, true)
@@ -589,7 +593,11 @@ impl Ui {
         head.append(&names);
         let content = boxed(gtk::Orientation::Vertical, 20);
         if p.key == "full" {
-            let (line, _) = notice("org.panpak.Panpak-shield-symbolic", &p.title, &p.text);
+            let (line, _) = notice(
+                "org.panpak.Panpak-security-high-symbolic",
+                &p.title,
+                &p.text,
+            );
             content.append(&alone(&line, &["good"]));
         } else {
             content.append(&label(&p.title, &["plain"]));
@@ -610,7 +618,13 @@ impl Ui {
     }
 
     fn why_refused(&self, app: &App, r: &Refused) {
-        let words = [label(&r.text, &[]), label(&r.detail, &[])];
+        let (cause, rest) = r.detail.split_once("\n\n").unwrap_or((&r.detail, ""));
+        // What the person reads first of the second paragraph: that there is nothing to do.
+        let rest = match rest.strip_prefix(&r.calm) {
+            Some(more) => bold_first(&r.calm, more.trim_start()),
+            None => label(rest, &[]),
+        };
+        let words = [label(&format!("{} {cause}", r.why), &[]), rest];
         let details = format!(
             "{} ({})\n{}: {}\n{}",
             app.name, app.id, r.code, r.title, r.text
@@ -701,18 +715,26 @@ impl Ui {
 
         let content = boxed(gtk::Orientation::Vertical, 18);
         if let Some(r) = &app.updates.refused {
-            let (line, words) = notice("dialog-warning-symbolic", &r.title, &r.text);
+            let (line, words) = notice(
+                "org.panpak.Panpak-dialog-warning-symbolic",
+                &r.title,
+                &r.text,
+            );
             let more = expander(&words, tr("Show details"), &r.detail);
             more.add_css_class("secondary");
             content.append(&alone(&line, &["refused"]));
         } else if ["ready", "waits_for_you", "needs_newer_panpak"]
             .contains(&app.updates.state.as_str())
         {
-            let (line, _) = notice("folder-download-symbolic", &app.updates.text, "");
+            let (line, _) = notice(
+                "org.panpak.Panpak-folder-download-symbolic",
+                &app.updates.text,
+                "",
+            );
             content.append(&alone(&line, &[]));
         }
         for text in others(app).map(|l| &l.text).chain(&app.problems) {
-            let (line, _) = notice("dialog-warning-symbolic", text, "");
+            let (line, _) = notice("org.panpak.Panpak-dialog-warning-symbolic", text, "");
             content.append(&alone(&line, &["refused"]));
         }
         if let Some(f) = &app.full_access {
@@ -754,8 +776,11 @@ impl Ui {
             content.append(&section(tr("Good to know"), &group));
         }
         if !app.made.text.is_empty() {
-            let (line, words) =
-                notice("avatar-default-symbolic", tr("Who made it"), &app.made.text);
+            let (line, words) = notice(
+                "org.panpak.Panpak-avatar-default-symbolic",
+                tr("Who made it"),
+                &app.made.text,
+            );
             for text in
                 std::iter::once(&app.made.from).chain(app.updates.changes.iter().map(|c| &c.text))
             {
@@ -784,7 +809,9 @@ fn short_title(text: &str, classes: &[&str]) -> gtk::Label {
 fn not_applied(level: &str) -> gtk::Box {
     let mark = boxed(gtk::Orientation::Horizontal, 7);
     mark.set_css_classes(&["head-mark", level]);
-    mark.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+    mark.append(&gtk::Image::from_icon_name(
+        "org.panpak.Panpak-dialog-warning-symbolic",
+    ));
     mark.append(&label(tr("Panpak protection not applied"), &[]));
     mark
 }
@@ -871,13 +898,14 @@ fn expander(words: &gtk::Box, link: &str, detail: &str) -> gtk::Label {
 /// A permission: its name in bold and a short text.
 fn permission(p: &Row) -> gtk::Box {
     let theme = gtk::IconTheme::for_display(&gdk::Display::default().expect("a display"));
-    let icon = match p.icon.as_str() {
-        // The theme has the picture of a browser under this name; ours is a globe, as in the approved screens.
-        "web-browser-symbolic" => "org.panpak.Panpak-globe-symbolic",
-        // The document names icons of the theme; one that the theme does not have is no picture of a mistake.
-        name if theme.has_icon(name) => name,
-        _ => "dialog-information-symbolic",
-    };
+    // The document names icons of the theme. Ours are outlines, the same on every desktop; one that nobody has is no picture of a mistake.
+    // Only a name that ends so takes the colour of the text.
+    let name = p.icon.strip_suffix("-symbolic").unwrap_or(&p.icon);
+    let ours = format!("org.panpak.Panpak-{name}-symbolic");
+    let icon = [ours.as_str(), p.icon.as_str()]
+        .into_iter()
+        .find(|name| theme.has_icon(name))
+        .unwrap_or("org.panpak.Panpak-dialog-information-symbolic");
     let folders = p.subjects.join(", ");
     let (title, text) = match p.id.as_str() {
         "folder-write" if !folders.is_empty() => (tr("Your folders"), folders.as_str()),
@@ -895,7 +923,12 @@ fn permission(p: &Row) -> gtk::Box {
 
 /// A line of "Good to know": yellow and round, a sentence in bold and what follows it.
 fn good_to_know(k: &Know) -> gtk::Box {
-    let (line, words) = notice("dialog-warning-symbolic", &k.title, &k.text);
+    let icon = if k.key == "x11" {
+        "org.panpak.Panpak-windows-symbolic"
+    } else {
+        "org.panpak.Panpak-security-low-symbolic"
+    };
+    let (line, words) = notice(icon, &k.title, &k.text);
     line.add_css_class("know");
     // Round, however long the words are.
     if let Some(icon) = line.first_child() {
