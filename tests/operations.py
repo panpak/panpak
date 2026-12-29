@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -162,7 +163,9 @@ def main():
         last = json.loads(p.stdout.read().splitlines()[-1])
         assert p.wait(30) == 0 and last['data']['result'] == 'cancelled', last
         assert app()['version'] == '1.0' and app()['updates']['ready'] is None
-        # And one while it is prepared: that step waits for the lock of the app, which is held here until the request is there.
+        # And one asked for while it is prepared: that step waits for the lock of the app, which is held here until the request is there. Without what the first try left,
+        # so that there is a slow download in which the lock is taken.
+        shutil.rmtree(tmp / 'data/panpak/staging' / ID, ignore_errors=True)
         with open(tmp / 'data/panpak/locks' / f'{ID}.lock') as lock:
             p = subprocess.Popen([BIN / 'panpak', 'update', '--json', '--allow-insecure-http', ID], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             seen = []
