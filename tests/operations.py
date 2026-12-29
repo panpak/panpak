@@ -46,6 +46,8 @@ class Server(http.server.BaseHTTPRequestHandler):
         if m:
             self.send_header('Content-Range', f'bytes {a}-{b}/{size}')
         self.send_header('Content-Length', str(b - a + 1))
+        # This server closes after each answer, and says so: a client that did not know could send its next request into a connection that is just closing.
+        self.send_header('Connection', 'close')
         self.end_headers()
         # `cut`: after `left` answers only a part arrives.
         Server.left -= 1
