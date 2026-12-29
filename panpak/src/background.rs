@@ -107,20 +107,42 @@ pub fn notification_args(app_id: &str, name: &str, version: &str) -> Vec<panpak_
     ]
 }
 
-/// Show the notice through the notification portal, with the D-Bus client of panpak. Nothing is shown (and nothing fails) when there is no session bus or no portal.
-fn notify(app_id: &str, name: &str, version: &str) {
+/// The same for a security update that waits for an answer of the person (it asks for a new permission): it replaces the other notice of the app, and has one sentence.
+pub fn security_waits_args(app_id: &str, name: &str) -> Vec<panpak_core::dbus::Value> {
+    use panpak_core::dbus::Value;
+    use panpak_core::i18n::{fill, tr};
+    let name = name.chars().filter(|c| !c.is_control()).collect::<String>();
+    let title = fill(
+        &tr(panpak_core::messages::SECURITY_WAITS),
+        &[("name", name)],
+    );
+    vec![
+        Value::Str(format!("panpak-update-{app_id}")),
+        Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("title")),
+                Box::new(Value::variant(Value::Str(title))),
+            )],
+        ),
+    ]
+}
+
+/// Show a notice through the notification portal, with the D-Bus client of panpak. False (and nothing fails) when there is no session bus or no portal.
+fn notify(args: Vec<panpak_core::dbus::Value>) -> bool {
     let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
     else {
-        return;
+        return false;
     };
-    let _ = conn.call(
+    conn.call(
         "org.freedesktop.portal.Desktop",
         "/org/freedesktop/portal/desktop",
         "org.freedesktop.portal.Notification",
         "AddNotification",
-        notification_args(app_id, name, version),
+        args,
         vec![],
-    );
+    )
+    .is_ok()
 }
 
 /// The arguments of `AddNotification` for an update that needs a newer panpak: its own id (it does not replace the notice of a security update), the title
@@ -168,21 +190,6 @@ pub fn needs_newer_args(
             ],
         ),
     ]
-}
-
-fn notify_needs_newer(app_id: &str, name: &str, version: &str, installed: &str) {
-    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
-    else {
-        return;
-    };
-    let _ = conn.call(
-        "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop",
-        "org.freedesktop.portal.Notification",
-        "AddNotification",
-        needs_newer_args(app_id, name, version, installed),
-        vec![],
-    );
 }
 
 /// The name and the version of the installed version of an app (`current`), without control characters.
@@ -280,7 +287,12 @@ pub fn cmd_background(
                 st.set_needs(n);
                 if st.needs_notified != st.needs_version {
                     if let Some((name, installed)) = installed_name_version(&appdir) {
-                        notify_needs_newer(app_id, &name, &st.needs_version, &installed);
+                        notify(needs_newer_args(
+                            app_id,
+                            &name,
+                            &st.needs_version,
+                            &installed,
+                        ));
                     }
                     st.needs_notified = st.needs_version.clone();
                 }
@@ -299,20 +311,31 @@ pub fn cmd_background(
         st.next_check = now + bgstate::DAY;
     }
 
-    // 2. A security update that waits because the app runs: one notice per version.
+    // 2. A security update that is not applied, because the app runs or because it asks for a new permission and waits for the person: one notice per version.
     if let (Some(staged), Some(state)) = (
         panpak_core::pending::staged_record(&appdir),
         panpak_core::pending::read_state(&appdir),
     ) {
-        if state.security && !state.waits() {
+        if state.security {
             if let Ok(o) = panpak_core::record::open_verified(&staged) {
                 let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
-                if st.notified != root12 && copy_runs(app_id) {
-                    notify(
-                        app_id,
-                        &o.manifest.app.name,
-                        panpak_core::version_said(&o.manifest),
-                    );
+                let name = &o.manifest.app.name;
+                // A version that the author has withdrawn meanwhile is never applied.
+                let revision = o.manifest.release.as_ref().map_or(0, |r| r.revision);
+                let withdrawn = panpak_core::trust::read_known(&appdir)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|s| revision < s.floor_in_force());
+                if !withdrawn
+                    && st.notified != root12
+                    && (state.waits() || copy_runs(app_id))
+                    // One that could not be shown is tried again by the next job: nothing else tells the person of an update that waits.
+                    && notify(if state.waits() {
+                        security_waits_args(app_id, name)
+                    } else {
+                        notification_args(app_id, name, panpak_core::version_said(&o.manifest))
+                    })
+                {
                     st.notified = root12;
                 }
             }
@@ -500,6 +523,23 @@ mod tests {
             text.contains("Aname: a security update is ready")
                 && text.contains("Version 1.2 is ready")
                 && !text.contains('\n'),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_notice_of_a_security_update_that_waits_is_one_sentence() {
+        use panpak_core::dbus::Value;
+        let a = security_waits_args("org.example.app", "A\nname");
+        let sig: String = a.iter().map(Value::signature).collect();
+        assert_eq!(sig, "sa{sv}");
+        assert_eq!(a[0], Value::str("panpak-update-org.example.app"));
+        let Value::Array(_, entries) = &a[1] else {
+            panic!()
+        };
+        let text = format!("{entries:?}");
+        assert!(
+            entries.len() == 1 && text.contains("Aname") && !text.contains("body"),
             "{text}"
         );
     }

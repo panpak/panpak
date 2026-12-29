@@ -28,6 +28,9 @@ msgstr ""
 msgid "A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it."
 msgstr ""
 
+msgid "A security fix for {name} is waiting for your answer."
+msgstr ""
+
 msgid "About X11"
 msgstr ""
 

@@ -17,6 +17,9 @@ msgstr "Un posto della tua cartella Home che è tuo, non dell'app, è aperto all
 msgid "A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it."
 msgstr "Un posto della tua cartella Home che è tuo, non dell'app, è aperto all'app in lettura. L'app non può modificarlo."
 
+msgid "A security fix for {name} is waiting for your answer."
+msgstr "Una correzione di sicurezza di {name} aspetta la tua risposta."
+
 msgid "Accept connections from the network on the ports {subject}"
 msgstr "Accettare connessioni dalla rete sulle porte {subject}"
 

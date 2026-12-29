@@ -19,7 +19,7 @@ pub const STATE: &str = "pending-state";
 pub struct State {
     /// It asks for permissions that the installed version did not have: only the user can apply it.
     pub needs_accept: bool,
-    /// The version carries the mark of a security update (read by `record::security_mark`; the format of the mark is not fixed yet).
+    /// The version carries the mark of a security update (`record::security_mark`).
     pub security: bool,
     /// The person accepted those permissions while a copy of the app was running (`accept`): the version is applied when no copy runs, and nobody asks again. Read from the
     /// file only when it holds for the version that is staged now over the version that is installed now.

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """The release table over HTTP (PANPAK-FORMAT.md 3.1.10): what `panpak update`, `apply` and `rollback` refuse when the package that arrives is not
 the next release of the installed one: another publication of the same revision, an older revision, a package that does not continue the history,
-another channel, a revision below the floor; and what they mark and keep (the security number, the floor). Real binaries (build the release first),
+another channel, a revision below the floor; and what they mark and keep (the security number, the floor). A security update that asks for a new
+permission is told to the person by the daily job, once. Real binaries (build the release first),
 an isolated store, and a local server with Range support. The packages are made by `panpak pack --previous`, and so are not signed again.
 """
 import os
@@ -21,6 +22,20 @@ from incremental import BIN, PUBLIC  # noqa: E402
 
 ID = 'org.example.release'
 
+# The notification portal on a bus of the test: one line for each notification, its id, title and body.
+PORTAL = r'''
+from gi.repository import Gio, GLib
+XML = '<node><interface name="org.freedesktop.portal.Notification"><method name="AddNotification"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method></interface></node>'
+def on_call(conn, sender, path, iface, method, params, inv):
+    n, d = params.unpack()
+    print(n, d.get('title'), d.get('body'), sep='|', flush=True)
+    inv.return_value(None)
+def acquired(conn, name):
+    conn.register_object('/org/freedesktop/portal/desktop', Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], on_call, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.portal.Desktop', Gio.BusNameOwnerFlags.NONE, acquired, lambda *_: print('ready', flush=True), None)
+GLib.MainLoop().run()
+'''
+
 
 def run(args, env, ok=True, timeout=60):
     p = subprocess.run([str(x) for x in args], env=env, capture_output=True, text=True, timeout=timeout)
@@ -29,6 +44,14 @@ def run(args, env, ok=True, timeout=60):
     elif ok is False:
         assert p.returncode != 0, p.stdout + p.stderr
     return p
+
+
+def wait_for(cond):
+    for _ in range(100):
+        if cond():
+            return
+        time.sleep(0.1)
+    raise AssertionError('waited for 10 s')
 
 
 def main():
@@ -68,6 +91,7 @@ def main():
         r3bare = pack('r3bare', '[release]\nrevision = 3\n')
         beta = pack('beta9', '[release]\nrevision = 9\nchannel = "beta"\n')
         r3 = pack('r3', '[release]\nrevision = 3\nsecurity = 3\n', previous=r2)
+        r3asks = pack('r3asks', '[release]\nrevision = 3\nsecurity = 3\n[permissions]\nnetwork = true\n', previous=r2)
         r4 = pack('r4', '[release]\nrevision = 4\nfloor = 4\n', previous=r3)
 
         serve = tmp / 'serve'
@@ -133,6 +157,32 @@ def main():
             assert 'PANPAK-E4005' in r.stderr and '--switch-channel' in r.stderr, r.stderr
             untouched(installed)
             print('another channel is refused PASS')
+
+            # 5b. A security update that asks for a new permission waits for the person: the daily job says so, though no copy runs, and only once.
+            address, log = f'unix:path={runtime}/notices', tmp / 'notices.txt'
+            bus = subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with_bus, portal = dict(env, DBUS_SESSION_BUS_ADDRESS=address), None
+            try:
+                wait_for(lambda: Path(f'{runtime}/notices').exists())
+                portal = subprocess.Popen([sys.executable, '-c', PORTAL], env=with_bus, stdout=open(log, 'w'), stderr=subprocess.DEVNULL)
+                wait_for(log.read_text)
+                assert log.read_text() == 'ready\n', log.read_text()
+                serving(r3asks)
+                # The first job has no bus: a notice that nobody could see does not count as given.
+                for where in (env, with_bus, with_bus):
+                    run([BIN / 'panpak', 'background', '--force', '--allow-insecure-http', ID], where)
+                    state = (appdir / 'pending-state').read_text()
+                    assert 'security=1' in state and 'needs_accept=1' in state, state
+                said = log.read_text().splitlines()[1:]
+                assert said == [f'panpak-update-{ID}|A security fix for Release is waiting for your answer.|None'], f'the notice of a security update that waits: {said}'
+            finally:
+                for proc in (portal, bus):
+                    if proc:
+                        proc.terminate()
+                        proc.wait(timeout=5)
+            assert (appdir / 'current').resolve() == installed, 'current did not move'
+            print('a security update that waits for the person is told, once PASS')
 
             # 6. The next release carries a security number above the installed revision: the staging marks it.
             serving(r3)

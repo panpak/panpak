@@ -1559,9 +1559,9 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
    the runtime ABI, the compression and the critical fields it knows), and the next check is in a week, or at once when `needs_stamp` is not the one of the panpak
    that reads the state. The person is told once per version (`needs_notified`) by the notification portal, with the way to update panpak that was fixed when it was
    built, and `panpak doctor` says it (`--details` adds the format levels). A check that reads the update clears the note.
-2. **The notice of a security update.** A staged version that carries the mark of a security update (`record::security_mark`; the mark belongs to the signed index and its format is not fixed
-   yet, so nothing is a mark today) and that is not applied because a copy of the app runs is shown once to the user by the notification portal (`org.freedesktop.portal.Notification.AddNotification`, called with the D-Bus client of panpak
-   when a session bus exists): it says that a restart applies it. `notified` keeps the root of the version already announced.
+2. **The notice of a security update.** A staged version that carries the mark of a security update (`[release].security` above the
+   installed revision, §3.1.10) and that is not applied because a copy of the app runs is shown once to the user by the notification portal (`org.freedesktop.portal.Notification.AddNotification`, called with the D-Bus client of panpak
+   when a session bus exists): it says that a restart applies it. One that asks for a new permission waits for an answer of the person (§6.6), so a restart does not apply it: the notice, also when no copy runs, says "A security fix for <name> is waiting for your answer." A version below the floor is not announced. `notified` keeps the root of the version already announced; a notice that could not be shown is tried again by the next job.
 3. **The languages**, when `background.updates` is on: when the person uses a language whose translations the tree of the installed version does not have and the app has an update URL, the
    job adds them as `panpak repair` does, when no copy runs (§7.8).
 4. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
