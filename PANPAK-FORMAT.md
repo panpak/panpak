@@ -974,7 +974,7 @@ interpreter under `/t` (§7.4), which only the view has; when it has variables o
 `desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app in
 protected mode (§3.1.10) MUST start in the view too.
 
-*The start outside.* The runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
+*The start outside.* An app that has a yes and stays in the view all the same (above) says why on the standard error, and, when that is not a terminal, once for each answer in a notification. Else the runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
 placeholders are the real folders of the person. The `[launch.env]` of a conversion is of `convert`, not of the AppImage, and is left out. It adds no variable of its own, `LD_LIBRARY_PATH` included, no filter, no Landlock and no filtered bus: a shell in the app is the
 shell of the person, and the app keeps its settings where a program of the system does, not in its private folders. The programs of the package must find their libraries by
 themselves or in the system. While a change of the key is not finished (two roots in `trust`, §3.2) the app
@@ -984,7 +984,7 @@ detached itself from the program that was started: Panpak sees it as closed, and
 yes too (§9.2).
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program.", followed on the command line, at the first install and in `inspect`, for an app that can have it, by "Panpak will ask you at the first start.", or by how to give it: after a no, in protected mode, and for a conversion where the isolated view does not work. (An app with programs that name their loader under `/t` cannot have it: `install` reads them from the package, with a limit on the work, and says nothing of the question; nor does it when it cannot read them. From an address it says it at the end, when the files are there.) No sentence says what the app cannot do. The request does not
+computer, like a normally installed program.", followed on the command line, at the end of the first install and in `inspect` of an installed app, for an app that can have it, by "Panpak will ask you at the first start.", or by how to give it: after a no, in protected mode, and for a conversion where the isolated view does not work. (An app with programs that name their loader under `/t` cannot have it, which is known when its files are there: before the yes of `install`, and in `inspect` of a package that is not installed, nothing is said of the question.) No sentence says what the app cannot do. The request does not
 change the line of the protection, since the app opens in the view until the person gives it; after a yes that line MUST be "Off, by your choice", with the date. The bus of the
 whole desktop in `sockets_allow` (§9.2) is at the same level and makes the first line "Protection: Limited", because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
@@ -1351,6 +1351,7 @@ Reference-implementation layout (paths under
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
   apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
   apps/<id>/full-access     # what the person answered to an app that asks for full access to the computer (§3.1.14)
+  apps/<id>/full-access-told  # a notification said that the app stays protected in spite of a yes; goes with a new answer
   apps/<id>/update.url      # update URL (if declared)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)

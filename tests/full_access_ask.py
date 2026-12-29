@@ -91,6 +91,8 @@ for a in "$@"; do case "$a" in --extra-button=*) n=$((n+1)); [ "$n" = "$c" ] && 
 def in_a_window(lab):
     said = lab.install(lab.pack(1))
     need('Panpak will ask you at the first start.' in said and 'panpak allow' not in said and not lab.file.exists(), said)
+    need('will ask you' not in said.split('installed: ')[0], f'said before the files are there: {said}')
+    need('will ask you' not in lab.cli('inspect', lab.pack(1)), 'inspect of a package that is not installed')
     r, window, told = lab.ask('close')
     need(not r['outside'] and not lab.file.exists() and not told, (r, told))
     for line in ('--title=Give Full full access to the computer?', '--extra-button=No, open it protected\n--extra-button=Give full access\n',
@@ -205,7 +207,6 @@ def nothing_is_asked(lab):
     lab.keeper = lab.work / 'loader'
     subprocess.run(['gcc', '-Wl,--dynamic-linker=/t/lib/ld-linux-x86-64.so.2', '-o', lab.keeper, lab.work / 'loader.c'], check=True)
     package = lab.pack(1, id='org.example.loader')
-    need('will ask you' not in lab.cli('inspect', package), 'inspect of the file of an app that cannot have it')
     said = lab.install(package)
     need('Asks to run with full access' in said and 'will ask you' not in said and 'To give it' not in said, said)
     r, window, told = lab.ask('2', id='org.example.loader')

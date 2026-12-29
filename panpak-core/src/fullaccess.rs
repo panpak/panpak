@@ -12,6 +12,9 @@ use std::path::Path;
 /// The name of the file in the folder of the app.
 pub const FILE: &str = "full-access";
 
+/// The mark of [`first_time_protected`], in the same folder.
+const TOLD: &str = "full-access-told";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     /// When it was given (seconds since 1970).
@@ -97,7 +100,15 @@ pub fn refuse(appdir: &Path) -> Result<()> {
     write(appdir, "no\n")
 }
 
+/// Whether this is the first start, since the answer, of an app that has a yes and stays protected: true once, when the mark could be made.
+pub fn first_time_protected(appdir: &Path) -> bool {
+    let mut new = std::fs::OpenOptions::new();
+    new.write(true).create_new(true);
+    new.open(appdir.join(TOLD)).is_ok()
+}
+
 fn write(appdir: &Path, text: &str) -> Result<()> {
+    let _ = std::fs::remove_file(appdir.join(TOLD));
     crate::durable::write_file(&appdir.join(FILE), text.as_bytes(), 0o644)
 }
 
@@ -142,6 +153,9 @@ mod tests {
         assert!(!end_yes(&d).unwrap());
         refuse(&d).unwrap();
         assert!(!end_yes(&d).unwrap(), "a no stays");
+        assert!(first_time_protected(&d) && !first_time_protected(&d));
+        refuse(&d).unwrap();
+        assert!(first_time_protected(&d), "a new answer");
         assert_eq!(
             (answer(&d, &a), answer(&d, &b)),
             (Some(Answer::No), Some(Answer::No))

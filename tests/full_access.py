@@ -14,7 +14,7 @@ the real launcher, stub and view.
   4. another file installed over the app ends the yes; the same file does not; an update from the source keeps it; a no stays; a version that
      does not ask ends it;
   5. in protected mode it opens in the view;
-  6. a package that cannot have it is refused by `allow`, and a yes that is there all the same does nothing;
+  6. a package that cannot have it is refused by `allow`, and a yes that is there all the same does nothing: a notification says it, once;
   7. in doubt no full access: without the isolated view, with a change of the key stopped half way, with a key record that cannot be read;
   8. the roads of a protected app to an app with full access: no file or address opens it, no service of the bus starts it, its launcher, `panpak` and the answer are not in the
      view, and a record started by its own path is protected.
@@ -32,6 +32,22 @@ ROOT = Path(__file__).resolve().parents[1]
 REL = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
+
+# The notifications of the desktop on a bus of the test: one line for each, title and text.
+NOTICES = r'''
+import sys
+from gi.repository import Gio, GLib
+XML = """<node><interface name="org.freedesktop.Notifications"><method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/>
+<arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/>
+</method></interface></node>"""
+def on_call(conn, sender, path, iface, method, params, inv):
+    print('|'.join(params.unpack()[3:5]), flush=True)
+    inv.return_value(GLib.Variant('(u)', (1,)))
+def acquired(conn, name):
+    conn.register_object('/org/freedesktop/Notifications', Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], on_call, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.Notifications', Gio.BusNameOwnerFlags.NONE, acquired, lambda *_: print('ready', flush=True), None)
+GLib.MainLoop().run()
+'''
 
 ID = 'org.example.full'
 OTHER = 'org.example.guest'
@@ -393,6 +409,35 @@ def in_doubt(lab):
     print('ok: in doubt no full access')
 
 
+def told_once(lab, id):
+    """An app that has a yes and stays protected: who opens it from the menu does not see the line in the terminal, so a notification says it, at the first start only."""
+    address, log = f'unix:path={lab.work}/notices.bus', lab.work / 'notices.txt'
+    bus = subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    desktop = None
+    try:
+        for _ in range(100):
+            if Path(f'{lab.work}/notices.bus').exists():
+                break
+            time.sleep(0.1)
+        desktop = subprocess.Popen([sys.executable, '-c', NOTICES], env=dict(lab.env, DBUS_SESSION_BUS_ADDRESS=address), stdout=open(log, 'w'), stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if log.read_text():
+                break
+            time.sleep(0.1)
+        need(log.read_text() == 'ready\n', f'the notifications of the test: {log.read_text()}')
+        lab.env['DBUS_SESSION_BUS_ADDRESS'] = address
+        for _ in range(2):
+            r = lab.start(id=id)
+            need(not r['outside'] and 'Full stays protected' in r['said'], r)
+        need(log.read_text() == 'ready\nFull|Full stays protected: the way it is made, it cannot run with full access.\n', log.read_text())
+    finally:
+        lab.env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        for p in (desktop, bus):
+            if p:
+                p.terminate()
+                p.wait(5)
+
+
 def not_for_these(lab):
     for name, permissions, more in [
         ('web pages', 'host = "always"\ninner_sandbox = "chromium"\n', ''),
@@ -409,8 +454,7 @@ def not_for_these(lab):
         # A yes that is there all the same (an earlier version could have it).
         (lab.store / 'apps' / id / 'full-access').write_text(f'yes 1766000000 {lab.pub}\n')
         if name == 'files':
-            r = lab.start(id=id)
-            need(not r['outside'] and 'Full stays protected' in r['said'], r)
+            told_once(lab, id)
     said = lab.cli('allow', 'org.example.missing', ok=False)
     need('is not installed' in said, said)
     print('ok: refused for the packages that cannot have it')

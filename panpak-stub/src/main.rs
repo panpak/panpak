@@ -4539,10 +4539,12 @@ fn start_outside(
         } else {
             panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE
         });
-        eprintln!(
-            "panpak: {}",
-            panpak_core::i18n::fill(&text, &[("name", name)])
-        );
+        let text = panpak_core::i18n::fill(&text, &[("name", name.clone())]);
+        eprintln!("panpak: {text}");
+        // Who opens it from the menu does not see that line.
+        if !stderr_is_terminal() && panpak_core::fullaccess::first_time_protected(&appdir) {
+            panpak_core::chooserhost::notify(&name, &text);
+        }
         return Ok(());
     }
     installed_start_checks(man, store, state)?;
