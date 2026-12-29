@@ -28,6 +28,8 @@ pub enum App {
 pub struct Says {
     /// The category `WebBrowser`.
     pub browser: bool,
+    /// The category `TerminalEmulator`.
+    pub terminal: bool,
     /// It opens web addresses. Apps that only take links from others say so too: it is enough only for Chromium by itself.
     pub web_links: bool,
 }
@@ -36,6 +38,7 @@ pub fn says(categories: &str, mime_types: &str) -> Says {
     let has = |list: &str, what: &[&str]| list.split(';').any(|w| what.contains(&w.trim()));
     Says {
         browser: has(categories, &["WebBrowser"]),
+        terminal: has(categories, &["TerminalEmulator"]),
         web_links: has(
             mime_types,
             &["x-scheme-handler/http", "x-scheme-handler/https"],
@@ -57,15 +60,15 @@ pub fn find(nodes: &[Node], says: Says) -> Option<App> {
         helper |= name == "chrome-sandbox";
         cef |= name == "libcef.so";
         // The data without which the engine does not run, all in one folder.
-        let bit = match name {
-            "icudtl.dat" => 1,
-            "v8_context_snapshot.bin" | "snapshot_blob.bin" => 2,
-            _ if name.ends_with("_100_percent.pak") => 4,
-            _ => continue,
-        };
-        *files.entry(dir).or_default() |= bit;
+        match panpak_core::inner_sandbox::data_of_engine(name) {
+            0 => continue,
+            bit => *files.entry(dir).or_default() |= bit,
+        }
     }
-    let chromium = helper || files.values().any(|b| *b == 7);
+    let chromium = helper
+        || files
+            .values()
+            .any(|b| *b == panpak_core::inner_sandbox::ENGINE_DATA);
     let electron = nodes
         .iter()
         .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
@@ -247,8 +250,8 @@ pub fn would_have_it_now(
         .and_then(|d| d.schemes.as_ref())
         .is_some_and(|s| s.iter().any(|s| s == "http" || s == "https"));
     let says = Says {
-        browser: false,
         web_links,
+        ..Default::default()
     };
     match find(&nodes, says) {
         Some(App::Browser | App::Undeclared | App::Qt) => true,

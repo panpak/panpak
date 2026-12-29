@@ -5,7 +5,7 @@
 //!
 //! A yes is for the app and for the key that signed it: with another key, or after `install` put another file in the place of the app, it is no longer a yes. A no stays.
 //! A file that cannot be read, or that says anything else, is no answer, and the app opens protected.
-use crate::Manifest;
+use crate::{Entry, Manifest};
 use anyhow::{Context, Result};
 use std::path::Path;
 
@@ -24,7 +24,8 @@ pub fn asks(man: &Manifest) -> bool {
     (man.permissions.as_ref()).is_some_and(|p| p.host.as_deref() == Some("always"))
 }
 
-/// The part of [`possible`] that the manifest alone decides. An app with web pages of its own sandbox stays in the view. So does one that opens files or addresses for the
+/// The part of [`possible`] that the manifest alone decides. A browser stays in the view: a converted one is known by what it does without its sandbox, and a package that is not
+/// converted does not say whether it is one. So does an app that opens files or addresses for the
 /// desktop: a protected app could have it open what it likes, with no gesture of the person. And one with variables of its own
 /// (`[env]`, `[launch.env]`): they would go to every program that the person starts from it. In a conversion `[launch.env]` is of `convert`, not of the AppImage, and is left out
 /// of a start outside.
@@ -32,7 +33,7 @@ pub fn may_be_given(man: &Manifest) -> bool {
     let none = |l: Option<&Vec<String>>| l.is_none_or(|l| l.is_empty());
     let desktop = man.desktop.as_ref();
     asks(man)
-        && crate::inner_sandbox::of(man).is_none()
+        && (crate::inner_sandbox::of(man).is_none() || crate::inner_sandbox::goes_on(man))
         && man.env.as_ref().is_none_or(|e| e.is_empty())
         && (man.origin.is_some()
             || (man.launch.as_ref().and_then(|l| l.env.as_ref())).is_none_or(|e| e.is_empty()))
@@ -40,9 +41,24 @@ pub fn may_be_given(man: &Manifest) -> bool {
         && none(desktop.and_then(|d| d.mime_types.as_ref()))
 }
 
-/// Whether the app can start outside the view: `under_t` programs (`interp::programs_in_tree`) look for their loader at a place that only the view has.
-pub fn possible(man: &Manifest, under_t: usize) -> bool {
-    may_be_given(man) && under_t == 0
+/// Whether the app can start outside the view: `under_t` programs (`interp::programs_in_tree`) look for their loader at a place that only the view has, and `pages` says whether
+/// its web pages can be protected there ([`pages_protected`]).
+pub fn possible(man: &Manifest, under_t: usize, pages: bool) -> bool {
+    may_be_given(man) && under_t == 0 && pages
+}
+
+/// Whether the web pages of the app, if it shows any, can be protected outside the view on this system: the namespaces that its engine makes are tried now, by a child of this
+/// process. It says what the system allows; the app may still turn its protection off, as it can in the view. An app without a web engine is not tried.
+pub fn pages_protected(man: &Manifest, entries: &[Entry]) -> bool {
+    pages_protected_where(man, entries, || {
+        crate::inner_sandbox::test_child(crate::inner_sandbox::CHROMIUM.probe)
+    })
+}
+
+fn pages_protected_where(man: &Manifest, entries: &[Entry], works: impl FnOnce() -> bool) -> bool {
+    let engine = crate::inner_sandbox::of(man).is_some()
+        || crate::inner_sandbox::carries_engine(entries.iter().map(|e| e.path.as_path()));
+    !engine || works()
 }
 
 /// The key that signed the package, as the answer names it.
@@ -103,6 +119,7 @@ pub fn end_yes(appdir: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inner_sandbox::Else;
 
     fn man(key: &str, more: &str) -> Manifest {
         toml::from_str(&format!(
@@ -186,8 +203,33 @@ mod tests {
         ] {
             let m = man("ed25519:aa", more);
             assert_eq!(may_be_given(&m), can, "{more}");
-            assert_eq!(possible(&m, 0), can, "{more}");
-            assert!(!possible(&m, 1), "{more}");
+            assert_eq!(possible(&m, 0, true), can, "{more}");
+            assert!(!possible(&m, 1, true) && !possible(&m, 0, false), "{more}");
         }
+        let origin = "[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n[permissions]\nhost=\"always\"\ninner_sandbox=\"chromium\"\ninner_sandbox_else=";
+        for (otherwise, can) in [
+            (Else::Ask, false),
+            (Else::AsItIs, true),
+            (Else::NoSandbox, true),
+        ] {
+            let m = man("ed25519:aa", &format!("{origin}\"{}\"\n", otherwise.name()));
+            assert_eq!(may_be_given(&m), can, "{}", otherwise.name());
+        }
+    }
+
+    #[test]
+    fn an_app_with_web_pages_needs_the_test_of_the_system() {
+        let file = |p: &str| Entry {
+            path: p.into(),
+            mode: 0o644,
+            kind: crate::Kind::Dir,
+            info: Default::default(),
+        };
+        let m = man("ed25519:aa", ASKS);
+        let web = [file("opt/x/resources/app.asar")];
+        assert!(!pages_protected_where(&m, &web, || false));
+        assert!(pages_protected_where(&m, &web, || true));
+        // An app without a web engine is not tried.
+        assert!(pages_protected_where(&m, &[file("bin/x")], || panic!()));
     }
 }

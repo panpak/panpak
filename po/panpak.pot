@@ -799,6 +799,12 @@ msgstr ""
 msgid "The app does not open"
 msgstr ""
 
+msgid "The app has full access to the computer: its web pages have no protection."
+msgstr ""
+
+msgid "The app turned its own sandbox off, and it has full access to the computer: its web pages have no protection."
+msgstr ""
+
 msgid "The app turned its own sandbox off: its web pages have only Panpak's protection."
 msgstr ""
 
@@ -1175,6 +1181,9 @@ msgid "Web page protection for {name} is not active. To turn it on, Panpak needs
 msgstr ""
 
 msgid "Web page protection: cannot be checked while the app is closed. Open the app and run this command again."
+msgstr ""
+
+msgid "Web page protection: cannot be read for a copy of the app that is open"
 msgstr ""
 
 msgid "Web page protection: not on"
@@ -1648,6 +1657,9 @@ msgstr ""
 msgid "{name} has full access to the computer. To take it back: panpak deny {id}"
 msgstr ""
 
+msgid "{name} is a terminal: the package will ask for full access to the computer. Who opens it decides, at the first start."
+msgstr ""
+
 msgid "{name} is back to the previous version. Your documents stay as they are."
 msgstr ""
 
@@ -1715,6 +1727,9 @@ msgid "{name} started without its web page protection, for this start only."
 msgstr ""
 
 msgid "{name} starts only with Panpak's protection, and that cannot be changed."
+msgstr ""
+
+msgid "{name} stays protected: on this computer its web pages could not be protected with full access."
 msgstr ""
 
 msgid "{name} stays protected: the way it is made, it cannot run with full access."

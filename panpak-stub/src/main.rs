@@ -4508,7 +4508,9 @@ fn start_outside(
     }
     let tree = existing_tree(store, root)?;
     let (_, entries) = parse_index(raw_index)?;
-    let can = possible(man, panpak_core::interp::programs_in_tree(&tree, &entries));
+    let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
+    let pages = panpak_core::fullaccess::pages_protected(man, &entries);
+    let can = possible(man, under_t, pages);
     if can && !given() {
         // Nobody answered yet: the person is asked, and the start waits. What was answered is read from the file; no answer is the view.
         let _ = Command::new(store.join("bin/panpak"))
@@ -4527,8 +4529,16 @@ fn start_outside(
         return Ok(());
     }
     if !can {
+        // Without the view the app does not stay protected: §7.9 says what happens.
+        if !panpak_core::view_status().usable() {
+            return Ok(());
+        }
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-        let text = panpak_core::i18n::tr(panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE);
+        let text = panpak_core::i18n::tr(if possible(man, under_t, true) {
+            panpak_core::messages::FULL_ACCESS_PAGES
+        } else {
+            panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE
+        });
         eprintln!(
             "panpak: {}",
             panpak_core::i18n::fill(&text, &[("name", name)])

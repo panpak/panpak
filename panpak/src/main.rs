@@ -5727,6 +5727,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         (Vec::new(), Vec::new());
     let mut interp_farm: Vec<(PathBuf, String)> = Vec::new();
     let mut interp_writable: Vec<(PathBuf, String)> = Vec::new();
+    let mut helper_dropped = false;
     // Whether a relative interpreter may lead somewhere from the root of the tree: the path is in the AppImage, or a name on the way is a link
     // (not followed here: such a path is left as it is).
     let leads_somewhere =
@@ -5744,6 +5745,12 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         let rel = node.path.as_path();
         match &node.kind {
             image::Kind::Dir => tw.make_dir(rel)?,
+            // The helper of the sandbox of Chromium works only when it belongs to root with the setuid bit, which no file of a package has (PANPAK-FORMAT.md §7.9).
+            image::Kind::File { .. } | image::Kind::Symlink(_)
+                if rel.file_name().is_some_and(|n| n == "chrome-sandbox") =>
+            {
+                helper_dropped = true;
+            }
             image::Kind::File { .. } => {
                 let file = img.read(node, |r| tw.write_from(rel, r, node.mode))?;
                 // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
@@ -5895,8 +5902,22 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         dexec_args.clear();
     }
     // The web engine of the app and whether it keeps its own sandbox (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
-    let engine = webengine::find(&nodes, webengine::says(&dcategories, &dmime));
+    let says = webengine::says(&dcategories, &dmime);
+    let engine = webengine::find(&nodes, says);
     let browser = engine == Some(webengine::App::Browser);
+    if helper_dropped {
+        println!("convert: left out chrome-sandbox: it works only when the system installs it");
+    }
+    // A terminal asks for full access to the computer (§3.1.14), whatever its name is. Not when the way it is made keeps it in the view: it would ask in vain.
+    let terminal = says.terminal && !says.browser && perms_ov.is_none();
+    let under_t =
+        !(interp_rewritten.is_empty() && interp_farm.is_empty() && interp_writable.is_empty());
+    let asks_full_access = terminal && !browser && !under_t;
+    let only = if asks_full_access {
+        "only the protection of Panpak, and none after a yes to full access"
+    } else {
+        "only the protection of Panpak"
+    };
     let own_sandbox = match engine {
         // With a file of permissions the file decides.
         _ if perms_ov.is_some() => false,
@@ -5907,17 +5928,17 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             {
                 webengine::Signs::Some => true,
                 webengine::Signs::None => {
-                    println!("convert: NOTE: Electron app whose code shows no page with a sandbox: its web pages have only the protection of Panpak");
+                    println!("convert: NOTE: Electron app whose code shows no page with a sandbox: its web pages have {only}");
                     false
                 }
                 webengine::Signs::TooLarge => {
-                    println!("convert: NOTE: Electron app with too much code to look for the use of its sandbox: its web pages have only the protection of Panpak");
+                    println!("convert: NOTE: Electron app with too much code to look for the use of its sandbox: its web pages have {only}");
                     false
                 }
             }
         }
         Some(webengine::App::Embedded) => {
-            println!("convert: NOTE: the app carries a web engine (not a browser, nor Electron): its web pages have only the protection of Panpak");
+            println!("convert: NOTE: the app carries a web engine (not a browser, nor Electron): its web pages have {only}");
             false
         }
         None => false,
@@ -6102,6 +6123,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
+        let asks: toml::Table = declared.parse()?;
+        ensure!(
+            !(browser || says.browser)
+                || asks.get("permissions").and_then(|p| p.get("host")).is_none_or(|h| h.as_str() == Some("never")),
+            "{}: a web browser does not get full access to the computer (permissions.host): it always runs in the isolated view",
+            file.display()
+        );
         if browser && !declared.contains("inner_sandbox") {
             eprintln!("panpak convert: NOTE: the AppImage carries a web browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
         }
@@ -6111,6 +6139,16 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
         // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
+        if asks_full_access {
+            toml.push_str("host = \"always\"\n");
+            let text = panpak_core::i18n::tr(panpak_core::messages::FULL_ACCESS_CONVERT);
+            println!(
+                "{}",
+                panpak_core::i18n::fill(&text, &[("name", remove::clean(&name))])
+            );
+        } else if terminal && under_t {
+            println!("convert: NOTE: a terminal that stays in the isolated view, since its programs find their loader only there: its shell does not see all the files of the person, and commands such as sudo do not work");
+        }
         if own_sandbox {
             use panpak_core::inner_sandbox::Else;
             let otherwise = match (browser, had_no_sandbox) {
@@ -6154,7 +6192,19 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         None => eprintln!("panpak convert: WARNING: the desktop file has no StartupWMClass; the desktop may not group the app's windows under its entry (set [desktop] wm_class in panpak.toml if you know the class)"),
     }
     // The MIME types of the original entry, so that the desktop offers the app for those files.
+    if asks_full_access && !dmime.trim().is_empty() {
+        println!("convert: the types of file and address of the desktop file are left out: another app could have the terminal open what it likes");
+        dmime.clear();
+    }
     let (mimes, left) = panpak_core::mime_types_from_desktop(&dmime);
+    let host_by_file = toml.parse::<toml::Table>().is_ok_and(|t| {
+        t.get("permissions")
+            .and_then(|p| p.get("host"))
+            .is_some_and(|h| h.as_str() == Some("always"))
+    });
+    if host_by_file && !asks_full_access && !mimes.is_empty() {
+        eprintln!("convert: WARNING: the app opens types of file or address (its desktop file), so it cannot have full access to the computer (permissions.host) and nobody will be asked (PANPAK-FORMAT.md §3.1.14)");
+    }
     if !mimes.is_empty() {
         let list: Vec<String> = mimes.iter().map(|m| q(m)).collect();
         desktop_keys.push_str(&format!("mime_types = [{}]\n", list.join(", ")));
@@ -7356,7 +7406,16 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
                 eprintln!("panpak: the consent that {app_id} had was taken away");
             }
             settled?;
-            no?;
+            no.map_err(|e| {
+                // Something was changed: the consent is gone.
+                let text = panpak_core::err_text(&e).replace("; nothing was changed", "");
+                let code = panpak_core::code_of(&e, ErrorCode::E0000);
+                if taken {
+                    panpak_core::coded(code, text)
+                } else {
+                    e
+                }
+            })?;
             bail_code!(
                 ErrorCode::E5001,
                 "{app_id} is not installed (see `panpak list`)"
@@ -7404,7 +7463,8 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
         let (_, entries) = panpak_core::parse_index(&o.raw_index)?;
         let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
         // Where the view is missing, an app that cannot have full access can still be allowed to start without it (§7.9), below.
-        let can = panpak_core::fullaccess::possible(&man, under_t);
+        let pages = panpak_core::fullaccess::pages_protected(&man, &entries);
+        let can = panpak_core::fullaccess::possible(&man, under_t, pages);
         if full
             && (can
                 || panpak_core::view_status().usable()
@@ -7414,7 +7474,11 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
                 can,
                 ErrorCode::E2011,
                 "{}",
-                say(m::FULL_ACCESS_NOT_POSSIBLE)
+                say(if panpak_core::fullaccess::possible(&man, under_t, true) {
+                    m::FULL_ACCESS_PAGES
+                } else {
+                    m::FULL_ACCESS_NOT_POSSIBLE
+                })
             );
             ensure_code!(
                 panpak_core::trust::read_known(&appdir)?.is_some_and(|s| s.roots.len() == 1),
@@ -8508,16 +8572,20 @@ fn full_access_how_in_package(
     f: &mut File,
     (chunks, entries): (&[panpak_core::Chunk], &[panpak_core::Entry]),
 ) -> Option<&'static str> {
-    full_access_how(man, 0)?;
+    full_access_how(man, 0, entries)?;
     let under_t = panpak_core::interp::programs_in_package(f, chunks, entries).ok()?;
-    full_access_how(man, under_t)
+    full_access_how(man, under_t, entries)
 }
 
 /// What to say about how the app of `man` gets full access; none for one that cannot have it (`under_t`: `fullaccess::possible`). The question comes at a start in the isolated
 /// view, until the person said no (a no stays for every package of that id), and not in protected mode.
-fn full_access_how(man: &panpak_core::Manifest, under_t: usize) -> Option<&'static str> {
-    use panpak_core::fullaccess::{answer, possible, Answer};
-    if !possible(man, under_t) {
+fn full_access_how(
+    man: &panpak_core::Manifest,
+    under_t: usize,
+    entries: &[panpak_core::Entry],
+) -> Option<&'static str> {
+    use panpak_core::fullaccess::{answer, pages_protected, possible, Answer};
+    if !possible(man, under_t, true) || !pages_protected(man, entries) {
         return None;
     }
     if !panpak_core::view_status().usable() {
@@ -8702,7 +8770,9 @@ fn full_access_since(app_id: &str) -> Option<String> {
         .is_ok_and(|s| s.is_some_and(|s| s.roots.len() == 1));
     let holds = starts
         && settled
-        && possible(&o.manifest, under_t)
+        && possible(&o.manifest, under_t, true)
+        && panpak_core::parse_index(&o.raw_index)
+            .is_ok_and(|(_, e)| panpak_core::fullaccess::pages_protected(&o.manifest, &e))
         && protected::status_of(app_id).ok()?.is_none();
     holds.then(|| panpak_core::outside::local_date(at))
 }
@@ -9268,6 +9338,41 @@ fn own_sandbox_lines(
     out
 }
 
+/// The same for the copies with full access, which have nothing of Panpak around them. None: a copy that could not be read.
+fn own_sandbox_lines_outside(
+    states: &[Option<panpak_core::inner_sandbox::Running>],
+) -> Vec<String> {
+    use panpak_core::i18n::tr;
+    use panpak_core::inner_sandbox::Running;
+    use panpak_core::messages as m;
+    let mut out = Vec::new();
+    for (state, line, detail) in [
+        (Some(Running::On), m::OWN_SANDBOX_ON, None),
+        (
+            Some(Running::Partly),
+            m::OWN_SANDBOX_PARTLY,
+            Some(m::OWN_SANDBOX_PARTLY_DETAIL),
+        ),
+        (
+            Some(Running::NotOn),
+            m::OWN_SANDBOX_NOT_ON,
+            Some(m::OWN_SANDBOX_NOT_ON_OUTSIDE),
+        ),
+        (
+            Some(Running::OffByApp),
+            m::OWN_SANDBOX_OFF_BY_APP,
+            Some(m::OWN_SANDBOX_OFF_BY_APP_OUTSIDE),
+        ),
+        (None, m::OWN_SANDBOX_NOT_READ, None),
+    ] {
+        if states.contains(&state) {
+            out.push(tr(line).into_owned());
+            out.extend(detail.map(|d| format!("  {}", tr(d))));
+        }
+    }
+    out
+}
+
 fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     use panpak_core::permissions as perms;
     let given = Path::new(arg);
@@ -9482,17 +9587,30 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     // An app that shows web pages: the state of the running copies (PANPAK-FORMAT.md §9.10), read now and never saved. An app without the permission has a line only
     // when one of its processes shows pages.
     let own = panpak_core::inner_sandbox::of(&man);
-    let states = panpak_core::inner_sandbox::running(
-        own.unwrap_or(&panpak_core::inner_sandbox::CHROMIUM),
-        &man.app.id,
-    );
-    if own.is_some() || !states.is_empty() {
+    let profile = own.unwrap_or(&panpak_core::inner_sandbox::CHROMIUM);
+    let states = panpak_core::inner_sandbox::running(profile, &man.app.id);
+    let mut outside = Vec::new();
+    // The copies with full access run outside the view, and are known by the files that they run.
+    if !is_file && panpak_core::fullaccess::asks(&man) {
+        let tree = store_dir()?
+            .join("trees")
+            .join(panpak_core::hex(&opened.footer.root));
+        outside = panpak_core::inner_sandbox::running_outside(profile, &tree);
+        // Open and not found, as a copy of the version before an update: "closed" would be false.
+        if own.is_some() && states.is_empty() && outside.is_empty() && app_is_open(&man.app.id) {
+            outside.push(None);
+        }
+    }
+    if !states.is_empty() || own.is_some() && outside.is_empty() {
         let no_permission = own.is_some()
             && panpak_core::userns_restricted()
             && panpak_core::helper_state() != panpak_core::HelperState::Usable;
         for line in own_sandbox_lines(&states, no_permission) {
             println!("{line}");
         }
+    }
+    for line in own_sandbox_lines_outside(&outside) {
+        println!("{line}");
     }
     if !is_file {
         let tree = store_dir()?
@@ -9546,17 +9664,17 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             allowed: allowed.as_deref(),
             full: full.as_deref(),
             full_how: if opened.is_record {
-                full_access_how(
-                    &man,
-                    if panpak_core::fullaccess::may_be_given(&man) {
-                        under_t_in_store(&opened.footer.root, &raw)
-                    } else {
-                        0
-                    },
-                )
+                panpak_core::fullaccess::may_be_given(&man)
+                    .then(|| panpak_core::parse_index(&raw).ok())
+                    .flatten()
+                    .and_then(|(_, entries)| {
+                        let under_t = under_t_in_store(&opened.footer.root, &raw);
+                        full_access_how(&man, under_t, &entries)
+                    })
             } else {
-                full_access_how(&man, 0)
-                    .and_then(|_| panpak_core::parse_index(&raw).ok())
+                panpak_core::fullaccess::may_be_given(&man)
+                    .then(|| panpak_core::parse_index(&raw).ok())
+                    .flatten()
                     .and_then(|(chunks, entries)| {
                         full_access_how_in_package(&man, &mut opened.file, (&chunks, &entries))
                     })
@@ -11406,7 +11524,9 @@ fn cmd_install(
     println!("installed: {} (runtime {best_abi})", man.app.id);
     // As from a file: at the first install only.
     if file.is_none() && new_pin && panpak_core::fullaccess::may_be_given(&man) {
-        if let Some(how) = full_access_how(&man, under_t_in_store(&ft.root, &raw_index)) {
+        if let Some(how) =
+            full_access_how(&man, under_t_in_store(&ft.root, &raw_index), &idx_entries)
+        {
             let vals = [("id", man.app.id.clone())];
             println!(
                 "{}",
@@ -14247,6 +14367,21 @@ mod tests {
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;
         let lines = |s: &[Running]| own_sandbox_lines(s, false);
+        // With full access no line speaks of the protection of Panpak.
+        for s in [
+            Running::On,
+            Running::Partly,
+            Running::NotOn,
+            Running::OffByApp,
+        ] {
+            let said = own_sandbox_lines_outside(&[Some(s)]);
+            assert!(
+                !said.is_empty() && !said.concat().contains("Panpak"),
+                "{said:?}"
+            );
+        }
+        assert_eq!(own_sandbox_lines_outside(&[None]).len(), 1);
+        assert!(own_sandbox_lines_outside(&[]).is_empty());
         let en = |m: &'static str| panpak_core::i18n::tr(m).into_owned();
         use panpak_core::messages as m;
         assert_eq!(lines(&[]), [en(m::OWN_SANDBOX_CLOSED)], "no copy open");

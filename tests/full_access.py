@@ -369,7 +369,7 @@ def in_doubt(lab):
             left = full.read_text() if full.exists() else None
             settles = readable and 'is not finished' not in said and 'stopped half way' not in said
             need(left == ('no\n' if before == 'no\n' or settles else None) and not without.exists(), f'deny, {key!r}, {readable}, {before!r}: {left!r}, {said}')
-            need(settles or f'the consent that {ID} had was taken away' in said, said)
+            need(settles or f'the consent that {ID} had was taken away' in said and 'nothing was changed' not in said, said)
             trust.write_text(whole)
             need(not lab.start()['outside'], 'after deny')
     # One of the two cannot be taken away: the no is written all the same, and the command says that it failed.

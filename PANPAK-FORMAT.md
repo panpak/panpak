@@ -942,7 +942,7 @@ It has no row of its own. An update from an app that is closed when its sandbox 
 Five critical fields of `[permissions]` for programs that need more of the computer than an isolated app: a file manager, a system
 monitor, a shell, a terminal, a development environment. Each is shown by `install` and `update` with the level and the sentence below, and an
 update that adds one, or raises one, counts it as a new permission. A package that declares them still has what its other permissions give whenever it
-runs in the isolated view. `convert` never writes them.
+runs in the isolated view. `convert` writes only `host`, and only for a terminal (§7.9).
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
 with full access to the computer, like a program installed by the system. The person decides; without an answer, and with No, the app still starts, isolated, in the wide view
@@ -967,7 +967,9 @@ that asks again is a new request. An update from the source of the app keeps it.
 changes it, and all goes with the removal of the app. A file that cannot be read, or that says anything else, is no answer. The consent of §7.9, for a system without the isolated
 view, is another one and MUST NOT count as this.
 
-*Who can have it.* An app stays in the view, whatever the answer, and `allow` refuses it (`PANPAK-E2011`), when it has `inner_sandbox` (§3.1.13); when one of its programs names its
+*Who can have it.* An app stays in the view, whatever the answer, and `allow` refuses it (`PANPAK-E2011`), when it is a browser (a conversion with `inner_sandbox_else = "ask"`) or another package with `inner_sandbox` (§3.1.13) that does not go on without it (one that is not converted cannot say whether it is a browser);
+when it carries the engine of Chromium (also in Electron, CEF or Qt), or has `inner_sandbox`, and the system does not let a process outside the view make the namespaces that protect its pages, which MUST be tried before each such start and before the question (the package may still
+turn that protection off, as in the view; the runtime never does); when one of its programs names its
 interpreter under `/t` (§7.4), which only the view has; when it has variables of its own (`[env]`, or `[launch.env]` of a package that is not converted), which would reach every program that the person starts from it; and when it declares
 `desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app in
 protected mode (§3.1.10) MUST start in the view too.
@@ -982,7 +984,7 @@ detached itself from the program that was started: Panpak sees it as closed, and
 yes too (§9.2).
 
 `install` and `update` MUST show `"always"` at the level Very high risk, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program.", followed on the command line, at the first install, for an app that can have it, by "Panpak will ask you at the first start.", or by how to give it: after a no, in protected mode, and for a conversion where the isolated view does not work. (An app with programs that name their loader under `/t` cannot have it: `install` reads them from the package, with a limit on the work, and says nothing of the question; nor does it when it cannot read them. From an address it says it at the end, when the files are there.) No sentence says what the app cannot do. The request does not
+computer, like a normally installed program.", followed on the command line, at the first install and in `inspect`, for an app that can have it, by "Panpak will ask you at the first start.", or by how to give it: after a no, in protected mode, and for a conversion where the isolated view does not work. (An app with programs that name their loader under `/t` cannot have it: `install` reads them from the package, with a limit on the work, and says nothing of the question; nor does it when it cannot read them. From an address it says it at the end, when the files are there.) No sentence says what the app cannot do. The request does not
 change the line of the protection, since the app opens in the view until the person gives it; after a yes that line MUST be "Off, by your choice", with the date. The bus of the
 whole desktop in `sockets_allow` (§9.2) is at the same level and makes the first line "Protection: Limited", because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
 shown at the same level, with a sentence of its own (§7.9).
@@ -2567,6 +2569,10 @@ here, so that they can go together with `convert`:
   (`--no-sandbox`, `-no-sandbox`, with or without `=value`), and `"no-sandbox"` says that it was there. An `AppRun` that passes it itself is not seen by a conversion. The
   files and the texts are chosen by the author of the AppImage: an app that imitates another kind gets the same shapes (THREAT-MODEL.md).
   With `--permissions` the file decides, `--no-sandbox` is dropped only for a browser, so that it never starts with its pages unprotected and nothing said, and `convert` warns when the file does not declare `inner_sandbox` for one.
+- **Terminals.** Without `--permissions`, an AppImage whose desktop file has the category `TerminalEmulator` and not `WebBrowser` gets `host = "always"` (§3.1.14), and `convert` says so: a terminal has to
+  run the shell and the programs of the person. Its types of file and address are left out, since an app that declares them cannot have full access. A terminal with programs whose
+  loader `convert` moves below `/t` does not get it, for it could never have it. The name of the app plays no part. With `--permissions` the file decides, and `convert` warns when the types of the desktop file make full access impossible; for a browser `host` is refused.
+- **`chrome-sandbox` is left out** of every conversion. It works only when it belongs to root with the setuid bit, which no file of a package has. Chromium looks for it beside its program and in `CHROME_DEVEL_SANDBOX`, which Panpak does not set.
 - **Starts that need a hand.** Three rules make original starts work in the view.
   - *A command that leaves its app in the background* and ends with status 0 within 20 seconds (VSCodium): the view stays while a process that it left has a library of the display loaded (`libX11`, `libxcb`, `libwayland-client`, read in `/proc/<pid>/maps`), whatever its name, and until that process ends. Such a process has 10 seconds to appear, from the end of the command or of the last one that had such a library. Then the view ends, with what is left in it (a `gpg-agent`, a D-Bus server), and a line in the log says so. A process that cannot be read does not count. Limits: an app that its command leaves in the background is closed when it talks to the display without these libraries, or when it hides itself from the other processes; a service that has loaded one of them (`at-spi-bus-launcher`) keeps the view as an app does. Any other
     end of the command ends the view, as for a built package. The status of such a start is 0, also when the app fails later: that failure is not told or counted. For this the inner stub stays above the app, with the filter of the app, and MUST NOT be
@@ -3668,7 +3674,8 @@ whitespace the parts may come from the person's arguments (a file name with spac
 it counts as "not on". `inspect` reads the same
 state from the running copies of the app; nothing is saved. A copy is the first process of a view, placed as above (for a converted app that has a process of Panpak above it, §7.9, that process), whose init has, in the environment that
 the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
-for its process title. It shows one line, and for some states a detail under it:
+for its process title. A copy with full access (§3.1.14) has no view: it is a process outside any view whose program is a file of the installed version, without `--type=` and with a child that has it; of the processes below it only
+those that the engine started count, through parents with `--type=`, so that a browser started from the shell of a terminal does not. It shows one line, and for some states a detail under it:
 
 | State | Line | Detail |
 |---|---|---|
@@ -3676,6 +3683,9 @@ for its process title. It shows one line, and for some states a detail under it:
 | some pages have the whole sandbox, or all have a part of it (a filter and no namespace of their own) | "Web page protection: only in part" | "Some pages of the app have only a part of it, or do not have it." |
 | no page has it: the system does not let it come on, or the app does not say why | "Web page protection: not on" | "Its web pages have only Panpak's protection." |
 | the app turned its own sandbox off | "Web page protection: off, turned off by the app" | "The app turned its own sandbox off: its web pages have only Panpak's protection." |
+| no page has it, in a copy with full access | "Web page protection: not on" | "The app has full access to the computer: its web pages have no protection." |
+| the app turned it off, in a copy with full access | "Web page protection: off, turned off by the app" | "The app turned its own sandbox off, and it has full access to the computer: its web pages have no protection." |
+| a copy with full access could not be read | "Web page protection: cannot be read for a copy of the app that is open" | none |
 | the person chose "Start without protection" | "Web page protection: off, turned off by you" | "You started it without its own sandbox. The question comes back at the next start." |
 | the system permission is missing (Ubuntu, below), and no copy is open or none has it | "Web page protection: off on this computer" | "It needs a system permission: panpak doctor explains how to give it." |
 | no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |

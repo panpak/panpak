@@ -1172,6 +1172,12 @@ msgstr "Vale dal prossimo avvio."
 msgid "{name} stays protected: the way it is made, it cannot run with full access."
 msgstr "{name} resta protetta: per come è fatta, non può funzionare con pieno accesso."
 
+msgid "{name} stays protected: on this computer its web pages could not be protected with full access."
+msgstr "{name} resta protetta: su questo computer, con pieno accesso, le sue pagine web non si possono proteggere."
+
+msgid "{name} is a terminal: the package will ask for full access to the computer. Who opens it decides, at the first start."
+msgstr "{name} è un terminale: il pacchetto chiederà pieno accesso al computer. Decide chi la apre, al primo avvio."
+
 msgid "Read, change and delete the files of your home folder, except keys and startup files"
 msgstr "Legge, cambia e cancella i file della tua cartella Home, tranne le chiavi e i file di avvio"
 
@@ -1831,3 +1837,12 @@ msgstr "Icona: il PNG dell'app, {side} pixel."
 
 msgid "Icon: the app has none, so it gets one with its initial."
 msgstr "Icona: l'app non ne ha una, quindi ne riceve una con la sua iniziale."
+
+msgid "The app turned its own sandbox off, and it has full access to the computer: its web pages have no protection."
+msgstr "L'app ha spento la sua protezione e ha pieno accesso al computer: le sue pagine web non hanno nessuna protezione."
+
+msgid "The app has full access to the computer: its web pages have no protection."
+msgstr "L'app ha pieno accesso al computer: le sue pagine web non hanno nessuna protezione."
+
+msgid "Web page protection: cannot be read for a copy of the app that is open"
+msgstr "Protezione delle pagine web: non si riesce a leggere per una copia aperta dell'app"

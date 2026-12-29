@@ -141,6 +141,46 @@ pub fn leave_out(man: &mut crate::Manifest) {
     }
 }
 
+/// Whether a package carries a web engine, from the names of its files: the data without which Chromium does not run, all in one folder; Electron by its app; CEF; the engine of Qt. An
+/// app with an engine and no `inner_sandbox` (an Electron app whose code shows no use of the sandbox) still starts its pages with it when the app does not turn it off.
+pub fn carries_engine<'a>(paths: impl Iterator<Item = &'a std::path::Path>) -> bool {
+    let mut data = std::collections::BTreeMap::new();
+    for p in paths {
+        let (Some(dir), Some(name)) = (p.parent(), p.file_name().and_then(|f| f.to_str())) else {
+            continue;
+        };
+        if name == "QtWebEngineProcess"
+            || name == "chrome-sandbox"
+            || name == "libcef.so"
+            || p.ends_with("resources/app.asar")
+        {
+            return true;
+        }
+        let part = data_of_engine(name);
+        if part != 0 {
+            let have: &mut u8 = data.entry(dir).or_default();
+            *have |= part;
+            if *have == ENGINE_DATA {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The parts of the data of Chromium, one bit each: all of them in one folder are the engine.
+pub const ENGINE_DATA: u8 = 7;
+
+/// Which part a file is, by its name (0: none).
+pub fn data_of_engine(name: &str) -> u8 {
+    match name {
+        "icudtl.dat" => 1,
+        "v8_context_snapshot.bin" | "snapshot_blob.bin" => 2,
+        _ if name.ends_with("_100_percent.pak") => 4,
+        _ => 0,
+    }
+}
+
 /// Whether the app starts, and stays open, where its own sandbox does not come on.
 pub fn goes_on(man: &crate::Manifest) -> bool {
     matches!(otherwise(man), Some(Else::AsItIs | Else::NoSandbox))
@@ -365,14 +405,15 @@ fn read_bounded(path: &str, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// The processes below `root` (its descendants, not `root` itself), read from `/proc`: `stat` for the parent, `status` for `NSpid` and
-/// `Seccomp_filters`, `cmdline` for the arguments. A process that ends while it is read is left out. A process whose state cannot be read is an
-/// error, and so are more than `MAX_PROCESSES` processes and arguments of more than `MAX_ARGS_BYTES`: the verification then fails closed.
-/// `/proc/<pid>/root` is never read.
-pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
+/// Whether an error of a read in `/proc` says that the process has ended.
+fn gone(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ESRCH))
+}
+
+/// The children of each process of the machine.
+fn children() -> std::io::Result<std::collections::HashMap<i32, Vec<i32>>> {
     use std::io::{Error, ErrorKind};
-    let gone = |e: &Error| matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ESRCH));
-    let mut parents: Vec<(i32, i32)> = Vec::new();
+    let mut children: std::collections::HashMap<i32, Vec<i32>> = std::collections::HashMap::new();
     for e in std::fs::read_dir("/proc")? {
         let Ok(e) = e else { continue };
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else {
@@ -386,12 +427,65 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
         };
         let ppid = ppid_of(&stat)
             .ok_or_else(|| Error::new(ErrorKind::InvalidData, format!("/proc/{pid}/stat")))?;
-        parents.push((pid, ppid));
+        children.entry(ppid).or_default().push(pid);
     }
-    let mut children: std::collections::HashMap<i32, Vec<i32>> = std::collections::HashMap::new();
-    for (pid, ppid) in &parents {
-        children.entry(*ppid).or_default().push(*pid);
-    }
+    Ok(children)
+}
+
+/// One process, read from `/proc`. None when it has ended.
+fn read_proc(pid: i32, ppid: i32) -> std::io::Result<Option<Proc>> {
+    use std::io::{Error, ErrorKind};
+    let status = match std::fs::read_to_string(format!("/proc/{pid}/status")) {
+        Ok(s) => s,
+        Err(e) if gone(&e) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let field = |name: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .map(str::trim)
+    };
+    let bad = |what: &str| {
+        Error::new(
+            ErrorKind::InvalidData,
+            format!("/proc/{pid}/status: no {what}"),
+        )
+    };
+    let nspid: Vec<&str> = field("NSpid:")
+        .ok_or_else(|| bad("NSpid"))?
+        .split_whitespace()
+        .collect();
+    let filters = field("Seccomp_filters:")
+        .and_then(|v| v.parse::<u32>().ok())
+        .ok_or_else(|| bad("Seccomp_filters"))?;
+    let (args, rewritten) = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES) {
+        Ok(b) => args_of(&b),
+        Err(e) if gone(&e) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let ns_pid = nspid
+        .last()
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| bad("NSpid"))?;
+    Ok(Some(Proc {
+        pid,
+        ppid,
+        depth: nspid.len(),
+        ns_pid,
+        filters,
+        args,
+        rewritten,
+    }))
+}
+
+/// The processes below `root` (its descendants, not `root` itself), read from `/proc`: `stat` for the parent, `status` for `NSpid` and
+/// `Seccomp_filters`, `cmdline` for the arguments. A process that ends while it is read is left out. A process whose state cannot be read is an
+/// error, and so are more than `MAX_PROCESSES` processes and arguments of more than `MAX_ARGS_BYTES`: the verification then fails closed.
+/// `/proc/<pid>/root` is never read.
+pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
+    use std::io::{Error, ErrorKind};
+    let children = children()?;
     let mut seen = std::collections::HashSet::new();
     let mut below: Vec<(i32, i32)> = Vec::new();
     let mut frontier = vec![root];
@@ -411,49 +505,7 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
     }
     let mut out = Vec::new();
     for (pid, ppid) in below {
-        let status = match std::fs::read_to_string(format!("/proc/{pid}/status")) {
-            Ok(s) => s,
-            Err(e) if gone(&e) => continue,
-            Err(e) => return Err(e),
-        };
-        let field = |name: &str| {
-            status
-                .lines()
-                .find_map(|l| l.strip_prefix(name))
-                .map(str::trim)
-        };
-        let bad = |what: &str| {
-            Error::new(
-                ErrorKind::InvalidData,
-                format!("/proc/{pid}/status: no {what}"),
-            )
-        };
-        let nspid: Vec<&str> = field("NSpid:")
-            .ok_or_else(|| bad("NSpid"))?
-            .split_whitespace()
-            .collect();
-        let filters = field("Seccomp_filters:")
-            .and_then(|v| v.parse::<u32>().ok())
-            .ok_or_else(|| bad("Seccomp_filters"))?;
-        let (args, rewritten) = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES)
-        {
-            Ok(b) => args_of(&b),
-            Err(e) if gone(&e) => continue,
-            Err(e) => return Err(e),
-        };
-        let ns_pid = nspid
-            .last()
-            .and_then(|n| n.parse().ok())
-            .ok_or_else(|| bad("NSpid"))?;
-        out.push(Proc {
-            pid,
-            ppid,
-            depth: nspid.len(),
-            ns_pid,
-            filters,
-            args,
-            rewritten,
-        });
+        out.extend(read_proc(pid, ppid)?);
     }
     Ok(out)
 }
@@ -588,9 +640,147 @@ pub fn running(profile: &Profile, id: &str) -> Vec<Running> {
     out
 }
 
+/// The states of the copies of an app that run outside the view (full access, PANPAK-FORMAT.md §3.1.14). `tree`: the files of the app. The main process of a copy is a program of
+/// the tree, in the namespaces of this process, whose arguments have no `--type=` and which has a child that does. Only a process whose program is in the tree is read, and
+/// what its engine started: a process that cannot be read elsewhere on the machine changes nothing. None for a copy that cannot be read.
+pub fn running_outside(profile: &Profile, tree: &std::path::Path) -> Vec<Option<Running>> {
+    // The kernel names a program by its real path: the home may be reached through a link.
+    let tree = match tree.canonicalize() {
+        Ok(t) => t,
+        // No files of the app: nothing runs from them.
+        Err(e) if gone(&e) => return Vec::new(),
+        Err(_) => return vec![None],
+    };
+    let Ok(children) = children() else {
+        return vec![None];
+    };
+    let Ok(Some(own)) = read_proc(std::process::id() as i32, 0) else {
+        return vec![None];
+    };
+    let mut out = Vec::new();
+    for pid in children.values().flatten() {
+        let of_the_app = std::fs::read_link(format!("/proc/{pid}/exe"));
+        if !of_the_app.is_ok_and(|exe| exe.starts_with(&tree)) {
+            continue;
+        }
+        let state = match read_proc(*pid, 0) {
+            Ok(Some(p)) if p.depth == own.depth && !of_engine(&p) => {
+                engine_below(p, &children, read_proc)
+                    .map(|procs| (procs.len() > 1).then(|| pages_of(profile, *pid, &procs)))
+            }
+            Ok(_) => Ok(None),
+            Err(e) => Err(e),
+        };
+        match state {
+            Ok(Some(s)) => out.push(Some(s)),
+            Ok(None) => {}
+            Err(_) => out.push(None),
+        }
+    }
+    out
+}
+
+/// Whether the engine started this process: its kind is among its arguments.
+fn of_engine(p: &Proc) -> bool {
+    p.args.iter().any(|a| a.starts_with("--type="))
+}
+
+/// `main` and the processes of its engine: down only through them, so that what the person starts from the shell of a terminal, another browser too, is not taken for a page of it.
+fn engine_below(
+    main: Proc,
+    children: &std::collections::HashMap<i32, Vec<i32>>,
+    read: impl Fn(i32, i32) -> std::io::Result<Option<Proc>>,
+) -> std::io::Result<Vec<Proc>> {
+    let mut frontier = vec![main.pid];
+    let mut seen = std::collections::HashSet::from([main.pid]);
+    let mut out = vec![main];
+    while let Some(up) = frontier.pop() {
+        for pid in children.get(&up).into_iter().flatten() {
+            if !seen.insert(*pid) {
+                continue;
+            }
+            if seen.len() > MAX_PROCESSES {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            if let Some(p) = read(*pid, up)?.filter(of_engine) {
+                frontier.push(*pid);
+                out.push(p);
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_outside_the_view_does_not_answer_for_what_its_shell_started() {
+        let p = |pid, ppid, depth, filters, args: &[&str]| Proc {
+            pid,
+            ppid,
+            depth,
+            ns_pid: pid,
+            filters,
+            args: args.iter().map(|a| a.to_string()).collect(),
+            rewritten: false,
+        };
+        let page = "--type=renderer";
+        let states = |all: Vec<Proc>| {
+            let mut children = std::collections::HashMap::<i32, Vec<i32>>::new();
+            for q in &all {
+                children.entry(q.ppid).or_default().push(q.pid);
+            }
+            let read = |pid, _| Ok(all.iter().find(|q| q.pid == pid).cloned());
+            let procs = engine_below(all[0].clone(), &children, read).unwrap();
+            pages_of(&CHROMIUM, all[0].pid, &procs)
+        };
+        // A terminal without the sandbox of its pages; from its shell a browser that has it.
+        let open = vec![
+            p(10, 1, 1, 0, &["/t/hyper"]),
+            p(11, 10, 1, 0, &["/t/hyper", page, "--no-sandbox"]),
+            p(12, 10, 1, 0, &["bash"]),
+            p(13, 12, 1, 0, &["chrome"]),
+            p(14, 13, 2, 2, &["chrome", page]),
+        ];
+        assert_eq!(states(open), Running::OffByApp);
+        // The contrary: the terminal has it, and what its shell started turned it off.
+        let closed = vec![
+            p(10, 1, 1, 0, &["/t/wave"]),
+            p(11, 10, 2, 0, &["/t/wave", "--type=zygote"]),
+            p(15, 11, 2, 2, &["/t/wave", page]),
+            p(12, 10, 1, 0, &["bash"]),
+            p(13, 12, 1, 0, &["code", "--no-sandbox"]),
+            p(14, 13, 1, 0, &["code", page, "--no-sandbox"]),
+        ];
+        assert_eq!(states(closed), Running::On);
+        let unreadable = |_: i32, _: i32| Err(std::io::ErrorKind::InvalidData.into());
+        let children = std::collections::HashMap::from([(10, vec![11])]);
+        assert!(engine_below(p(10, 1, 1, 0, &["x"]), &children, unreadable).is_err());
+    }
+
+    #[test]
+    fn a_web_engine_is_known_by_its_files_in_one_folder() {
+        let has = |f: &[&str]| carries_engine(f.iter().map(std::path::Path::new));
+        assert!(has(&[
+            "a/icudtl.dat",
+            "a/snapshot_blob.bin",
+            "a/chrome_100_percent.pak"
+        ]));
+        assert!(!has(&[
+            "a/icudtl.dat",
+            "b/snapshot_blob.bin",
+            "a/chrome_100_percent.pak"
+        ]));
+        assert!(!has(&["a/icudtl.dat", "a/snapshot_blob.bin", "a/app"]));
+        assert!(
+            has(&["usr/libexec/QtWebEngineProcess"])
+                && has(&["x/resources/app.asar"])
+                && has(&["x/libcef.so"])
+        );
+        assert!(!has(&["bin/alacritty", "share/icons/x.png"]));
+    }
 
     #[test]
     fn what_the_stub_says_of_a_copy_comes_before_its_pages() {

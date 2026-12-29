@@ -1259,7 +1259,7 @@ Status of the project: pre-beta.
   desktop file is treated as the other apps. A signer with a modified tool can write `[origin]` and leave out the closing: it gets no right that a package without `inner_sandbox`, or an app started with
   `--no-sandbox`, does not have. An update that keeps the key and takes the closing away is asked as a new permission; one that
   takes the key away too (an app that no longer says that it is a browser and has no sign) is not, since the app loses rights: its pages then have only Panpak's protection.
-  `inspect` looks, in the views of the app that are open, for the page processes of Chromium and Firefox and says when none, or only some, have a sandbox of their own. It is what the processes show at that
+  `inspect` looks, in the views of the app that are open and, for an app that asks for full access, among the processes of the session whose program (`/proc/<pid>/exe`) is a file of the app and what their engine started, for the page processes of Chromium and Firefox and says when none, or only some, have a sandbox of their own. It is what the processes show at that
   moment, not a watch: an app can hide them or imitate them, and WebKitGTK is not known to it.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
@@ -1860,3 +1860,8 @@ Status of the project: pre-beta.
   at login, for example), stay as they are after `panpak deny` and in protected mode, which hold for the next start through Panpak. A copy that detached itself is not seen as open
   (§3.1.14). An app that took a file or an address by itself, without declaring it (a desktop file that another program wrote for it), is not seen by Panpak. The programs
   of a converted app get the variables that its own start script sets, `LD_LIBRARY_PATH` included, as from the AppImage; Panpak adds none.
+  *A terminal made with web pages* (Electron) can have full access where the system lets its pages be protected outside the view. Panpak tries that before the start, with a process of its own: it says what the system allows, not what the app
+  does, and a rule of the system for the path of one program could answer differently for the other. Some of these apps turn the protection off for their own window; then a hostile text shown in the terminal that uses a defect of that
+  page reaches all that the person can, as with the AppImage. `panpak inspect` says it while the app is open (not of a copy that an update has replaced). On Ubuntu 24.04 and later the namespaces are refused to the programs of the
+  person, so where the view works these apps stay in it, without the shell of the person and without `sudo`; where it does not, the rule of §7.9 holds. A browser that `convert` recognises, or that
+  declares `inner_sandbox`, stays in the view. A package that does not say that it is a browser is treated as any other app: its signer gets no more than the full access that the person gives.

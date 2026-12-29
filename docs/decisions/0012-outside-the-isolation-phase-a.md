@@ -46,7 +46,7 @@ not, with less access, never with more.
 
 - An app with `host = "always"` that the person allows runs with the rights of the person, like a program of the system: the isolation no
   longer protects the person from it, and the trust is in the signed key and its domain.
-- Only packages whose programs need nothing of the view can start outside it: none under `/t`, no `inner_sandbox`, no variables of their own, no file type or address of their own. The others
+- Only packages whose programs need nothing of the view can start outside it: none under `/t`, no browser, no variables of their own, no file type or address of their own. The others
   stay in the view.
 - Outside the view the app sees the translations of the system only.
 - `inspect --json` has a new value of `isolation`, `none`, and a new level, `very-high` ("Very high risk").
@@ -56,6 +56,8 @@ not, with less access, never with more.
 - 2026-12-28 (maintainer): the start outside the view comes before the question at the first start; until then the person answers with `panpak allow` and `panpak deny`. The answer
   is bound to the key and ends with another file; a no is remembered. The request alone no longer makes the protection "Limited": the app opens protected.
 - 2026-12-29: the question at the first start is there. No is chosen, a closed window is no answer and the question comes back; a no is remembered.
+- 2026-12-29: `convert` writes `host = "always"` for a terminal, known by the category `TerminalEmulator`; before, it wrote none of the five fields. An app with web pages can start outside the view where the system lets
+  them be protected there, which is tried before the start; one that `convert` knows as a browser, or a built package with `inner_sandbox`, does not.
 
 ## Sources
 

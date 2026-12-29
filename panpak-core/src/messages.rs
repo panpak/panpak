@@ -158,6 +158,12 @@ pub const OWN_SANDBOX_PARTLY_DETAIL: &str =
     "Some pages of the app have only a part of it, or do not have it.";
 pub const OWN_SANDBOX_NOT_ON: &str = "Web page protection: not on";
 pub const OWN_SANDBOX_NOT_ON_DETAIL: &str = "Its web pages have only Panpak's protection.";
+/// The details for a copy with full access to the computer, which has nothing of Panpak around it.
+pub const OWN_SANDBOX_OFF_BY_APP_OUTSIDE: &str = "The app turned its own sandbox off, and it has full access to the computer: its web pages have no protection.";
+pub const OWN_SANDBOX_NOT_ON_OUTSIDE: &str =
+    "The app has full access to the computer: its web pages have no protection.";
+pub const OWN_SANDBOX_NOT_READ: &str =
+    "Web page protection: cannot be read for a copy of the app that is open";
 pub const OWN_SANDBOX_NO_PERMISSION: &str = "Web page protection: off on this computer";
 pub const OWN_SANDBOX_NO_PERMISSION_DETAIL: &str =
     "It needs a system permission: panpak doctor explains how to give it.";
@@ -611,6 +617,10 @@ pub const FULL_ACCESS_REFUSED: &str = "{name} opens protected. To change it: pan
 pub const FULL_ACCESS_NEXT_START: &str = "It takes effect at the next start.";
 pub const FULL_ACCESS_NOT_POSSIBLE: &str =
     "{name} stays protected: the way it is made, it cannot run with full access.";
+/// The same for `panpak allow` and at a start, where the web pages of the app could not be protected outside the view on this system.
+pub const FULL_ACCESS_PAGES: &str = "{name} stays protected: on this computer its web pages could not be protected with full access.";
+/// `convert`, for a terminal.
+pub const FULL_ACCESS_CONVERT: &str = "{name} is a terminal: the package will ask for full access to the computer. Who opens it decides, at the first start.";
 /// Below the row of the permission, only on the command line: before the person answered, and after a no.
 pub const FULL_ACCESS_WILL_ASK: &str = "Panpak will ask you at the first start.";
 pub const FULL_ACCESS_HOW: &str = "To give it: panpak allow {id}";
@@ -782,6 +792,9 @@ pub const ALL: &[&str] = &[
     OWN_SANDBOX_PARTLY_DETAIL,
     OWN_SANDBOX_NOT_ON,
     OWN_SANDBOX_NOT_ON_DETAIL,
+    OWN_SANDBOX_OFF_BY_APP_OUTSIDE,
+    OWN_SANDBOX_NOT_ON_OUTSIDE,
+    OWN_SANDBOX_NOT_READ,
     OWN_SANDBOX_NO_PERMISSION,
     OWN_SANDBOX_NO_PERMISSION_DETAIL,
     OWN_SANDBOX_CONVERTED_BEFORE,
@@ -967,6 +980,8 @@ pub const ALL: &[&str] = &[
     FULL_ACCESS_REFUSED,
     FULL_ACCESS_NEXT_START,
     FULL_ACCESS_NOT_POSSIBLE,
+    FULL_ACCESS_PAGES,
+    FULL_ACCESS_CONVERT,
     FULL_ACCESS_WILL_ASK,
     FULL_ACCESS_HOW,
     FULL_ACCESS_ASK,

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A converted terminal asks for full access.** `convert` writes `permissions.host = "always"` for an AppImage whose desktop file says `TerminalEmulator`, so the person is asked at the first start; its types of file and address are left
+  out. It holds for terminals with web pages too (Electron), where the system lets their pages be protected outside the view: Panpak tries it before the question and before every such start. On Ubuntu 24.04 and later it does not, and they stay
+  protected where the isolated view works. A browser that `convert` recognises never gets full access. `convert` also leaves out `chrome-sandbox`, which cannot work from a package. `panpak inspect` says how the web pages of an open app with full access are protected (PANPAK-FORMAT.md §3.1.14, §7.9).
 - **Full access to the computer, for a terminal and the like.** An app that asks for it (`permissions.host = "always"`) asks the person at its first start, in the terminal or in a
   window, with No chosen; `panpak allow <id>` gives it at any time. With it the app runs as a program of the system: the shell, the settings and the files of the person, `sudo`, `git`, `ssh`. `panpak deny <id>` takes it
   back before it checks anything else, also when the installed version cannot be read. It ends when another file is installed over the app, the key changes or a version no longer asks for it, and protected mode wins over it. `list`, `inspect` and `doctor` say it. `install` says that Panpak will ask only for an app that can have it: it looks at its programs first. What is left in the background of a
