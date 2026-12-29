@@ -920,9 +920,9 @@ fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
     let list = |m: &Manifest| -> Vec<String> {
         let all = m.permissions.iter().flat_map(|p| p.sockets_allow.iter());
         // One socket written in two ways is one socket.
-        let one = |s: &String| {
-            s.replace("${XDG_RUNTIME_DIR}", "$XDG_RUNTIME_DIR")
-                .replace("/var/run/", "/run/")
+        let one = |s: &String| match s.strip_prefix("/var/run/") {
+            Some(rest) => format!("/run/{rest}"),
+            None => s.replace("${XDG_RUNTIME_DIR}", "$XDG_RUNTIME_DIR"),
         };
         all.flatten().filter(|s| of(s)).map(one).collect()
     };

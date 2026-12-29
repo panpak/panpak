@@ -36,7 +36,7 @@ These apps ask for new permissions. Check them one at a time with:
 ```
 
 - An app that is running is not changed: its new version is downloaded and starts the next time you open it.
-- A version that asks for **new permissions** is downloaded and waits. `--all` never accepts permissions: you check them one app at a time with
+- A version that asks for **new permissions**, or that can do more than the one you have, is downloaded and waits. `--all` never accepts permissions: you check them one app at a time with
   `panpak update <id>`, which shows what the new version asks for. `--all --accept-new-permissions` is refused, and so are `--allow-downgrade`,
   `--switch-channel`, `--force-host` and `--despite-domain-mismatch`: they are choices for one app.
 - A version that needs a newer Panpak, an app without an update address, or an error on one app does not stop the others. The summary says which apps to
