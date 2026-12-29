@@ -31,7 +31,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import BIN  # noqa: E402
 
-ID = 'org.example.owner'
+# An id for each test that uses this lab. The copies of an app share a folder in /dev/shm that is named after the user and the id, and the lock that says that a copy is
+# alive is in the runtime folder, which each test has of its own: two tests with one id, run together, would each empty the folder of the other.
+ID = 'org.example.owner.' + Path(sys.argv[0]).stem.replace('_', '')
 APP = '''#!/bin/sh
 f="$HOME/.config/labels"
 mkdir -p "$HOME/.config"
