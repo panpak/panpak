@@ -240,7 +240,12 @@ def main():
             # one, whose file has no steps beside it: they are taken from the package before.
             _, rec_f = new_key('f')
             of_e = pack('v6e', 'e', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', '--recover-with', tmp / 'd.words', '--recovery', rec_f])
-            for n, two in enumerate((tmp / 'v5same.panpak', of_e)):
+            # Made first without the package before, then with it: the second time the steps are found.
+            alone = ['--recover-with', tmp / 'd.words', '--recovery', rec_f]
+            new_key('g')
+            pack('v7alone', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=alone)
+            again = pack('v7again', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', *alone])
+            for n, two in enumerate((tmp / 'v5same.panpak', of_e, again)):
                 late = tmp / f'late-{n}'
                 shutil.copytree(tmp / 'data', late / 'data', symlinks=True)
                 (late / '.local/bin').mkdir(parents=True)
@@ -248,7 +253,7 @@ def main():
                 serving(two)
                 run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], e_late)
                 now = (late / 'data/panpak/apps' / ID / 'trust').read_text()
-                assert f'recovery={(rec_e, rec_f)[n]}\n' in now and pub_t not in now, now
+                assert f'recovery={(rec_e, rec_f, rec_f)[n]}\n' in now and pub_t not in now, now
             print('an app from before two recoveries follows both, with the same key and with a new one PASS')
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
             serving(back)

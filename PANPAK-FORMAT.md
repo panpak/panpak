@@ -1095,8 +1095,10 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    the next commitment. A recovery step is valid from any pin that has that commitment, so it wins over a succession of the root that a thief made. The chain MUST end at the root and the
    commitment that the package names. No delay: a valid succession is accepted at once, and the client says so in one line. The pin changes atomically with the
    verified update (the record holds two `root` lines for the moment between the two links, and a start accepts either).
-   A Writer that adds a step MUST keep the steps that an earlier pin needs: with two recoveries, one after the other, the first stays also when the second keeps the root. Only
-   the steps of the root just before a recovery MAY go. The steps come from the file beside the key, or from the earlier package.
+   A Writer that adds a step MUST keep the steps before it that lead to it, the newest ones up to the limit of 8: with two recoveries, one after the other, the first stays also
+   when the second keeps the root. A step made again (the same kind, from the same key) takes the place of the one before. The steps of the root before a recovery MUST NOT be kept:
+   the recovery does not need them, and one made by a thief could stop an app. Steps that come from an earlier package MUST be checked (the signature, and that each leads to the next):
+   the package may be of the thief.
    A new root (a succession) is asked of the domain of the author too, before any of the new version is downloaded (§3.2.1).
 5. Without a valid chain a key change means that the person removes the app and installs it again. The data that stayed are then of the earlier key, and are given to the new one
    only when the person says so (§6.11).

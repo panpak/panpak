@@ -788,53 +788,43 @@ pub fn write_chain(path: &Path, app: &str, chain: &[Step]) -> Result<()> {
     crate::durable::write_file(path, text.as_bytes(), 0o644)
 }
 
-/// `kept`, the steps so far, with `step` after them: what the next package carries, so that an app that pins any of the keys before follows it. A step that is made
-/// again takes the place of the one before. A step of the recovery key starts from every pin with its commitment, so the steps of the root just before it are not
-/// needed (they may be of a thief). What does not lead to `step`, or does not hold, is left out.
-pub fn with_step(app_id: &str, mut kept: Vec<Step>, step: Step) -> Result<Vec<Step>> {
-    let by_recovery = step.by == "recovery";
-    while kept
-        .last()
-        .is_some_and(|l| l.by == step.by && l.from == step.from || by_recovery && l.by == "root")
-    {
-        kept.pop();
-    }
-    let commitment = commitment_of(&crate::parse_pubkey(&step.from)?);
-    let leads = |l: &Step| {
-        if by_recovery {
-            l.recovery == commitment
-        } else {
-            l.to == step.from
+/// The steps of `kept` that lead to `step`, and `step`: what the next package carries, so that an app that pins a key from before follows it. They are looked at from
+/// the last one back, and the first that does not lead to the one after it, or whose signature is not good, ends them: `kept` may come from a package of a thief.
+/// A step that is made again takes the place of the one before. A step of the recovery key starts from every pin with its commitment, so the steps of the root before
+/// it are not needed, and go: one that changes the commitment would stop an app that starts from it.
+pub fn with_step(app_id: &str, kept: &[Step], step: Step) -> Vec<Step> {
+    let mut back = vec![step];
+    for l in kept.iter().rev() {
+        let next = &back[back.len() - 1];
+        let by_recovery = next.by == "recovery";
+        if by_recovery && l.by == "root"
+            || back.len() == 1 && l.by == next.by && l.from == next.from
+        {
+            continue;
         }
-    };
-    if !kept.last().is_some_and(leads) || !holds(app_id, &kept) {
-        kept.clear();
+        let leads = if by_recovery {
+            crate::parse_pubkey(&next.from).is_ok_and(|k| commitment_of(&k) == l.recovery)
+        } else {
+            l.to == next.from && l.recovery == next.recovery
+        };
+        if !leads || !signed(app_id, l) {
+            break;
+        }
+        back.push(l.clone());
     }
-    kept.push(step);
-    Ok(kept)
+    back.reverse();
+    back
 }
 
-/// Whether an app that pins what the first step starts from follows all the steps.
-fn holds(app_id: &str, chain: &[Step]) -> bool {
-    let (Some(first), Some(last)) = (chain.first(), chain.last()) else {
-        return false;
+/// Whether the signature of a step is good.
+fn signed(app_id: &str, s: &Step) -> bool {
+    let check = || -> Result<bool> {
+        let (from, to) = (crate::parse_pubkey(&s.from)?, crate::parse_pubkey(&s.to)?);
+        let recovery = parse_commitment(&s.recovery)?;
+        let message = succession_message(app_id, s.by == "recovery", &from, &to, &recovery);
+        Ok(from.verify_strict(&message, &sig_of(&s.sig)?).is_ok())
     };
-    let Ok(from) = crate::parse_pubkey(&first.from) else {
-        return false;
-    };
-    let (root, recovery) = if first.by == "recovery" {
-        (String::new(), commitment_of(&from))
-    } else {
-        (first.from.clone(), first.recovery.clone())
-    };
-    let end = Trust {
-        root: vec![last.to.clone()],
-        threshold: 1,
-        recovery: last.recovery.clone(),
-        domain: None,
-        chain: chain.to_vec(),
-    };
-    follow(app_id, &Pin { root, recovery }, &end).is_ok_and(|n| n == chain.len())
+    check().unwrap_or(false)
 }
 
 /// A step, signed.
@@ -927,7 +917,7 @@ mod tests {
             root: pubkey(k),
             recovery: rec.into(),
         };
-        let with = |kept: &[Step], s: &Step| with_step(app, kept.to_vec(), s.clone()).unwrap();
+        let with = |kept: &[Step], s: &Step| with_step(app, kept, s.clone());
         let first = step(app, true, &r1, &k2, &c2);
         // A second recovery with the same key and new words, and one with a new key: a pin from before both follows them.
         for to in [&k2, &k3] {
@@ -954,6 +944,43 @@ mod tests {
         let mut bad = root;
         bad.sig = "00".repeat(64);
         assert_eq!(with(&[bad], &on), [on]);
+        // A key that comes back: an app that pins any of the three goes on.
+        let round = [
+            step(app, false, &k1, &k2, &c1),
+            step(app, false, &k2, &k1, &c1),
+        ];
+        let chain = with(&round, &step(app, false, &k1, &k3, &c1));
+        assert_eq!(chain.len(), 3);
+        let new = trust(&k3, &c1, chain);
+        for pin in [&k1, &k2] {
+            assert!(follow(app, &from(pin, &c1), &new).is_ok());
+        }
+    }
+
+    #[test]
+    fn the_steps_of_a_thief_do_not_stop_a_recovery() {
+        let app = "org.example.app";
+        let (k1, k3, thief, r1, r_thief) = (key(1), key(3), key(4), key(11), key(14));
+        let c = |k: &SigningKey| commitment_of(&k.verifying_key());
+        let (c1, c2, c_thief) = (c(&r1), c(&key(12)), c(&r_thief));
+        // With the key of the author, his own and a recovery key of his own: steps that name the commitment of the author at the end, and another one on the way.
+        let of_thief = [
+            step(app, false, &k1, &thief, &c_thief),
+            step(app, false, &thief, &thief, &c_thief),
+            step(app, true, &r_thief, &thief, &c1),
+            step(app, false, &thief, &thief, &c1),
+        ];
+        let back = step(app, true, &r1, &k3, &c2);
+        let chain = with_step(app, &of_thief, back);
+        assert!(chain.iter().all(|s| s.by == "recovery"), "{chain:?}");
+        let new = trust(&k3, &c2, chain);
+        for root in [&k1, &thief] {
+            let pin = Pin {
+                root: pubkey(root),
+                recovery: c1.clone(),
+            };
+            assert_eq!(follow(app, &pin, &new).unwrap(), 1);
+        }
     }
 
     #[test]
