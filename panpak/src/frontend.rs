@@ -152,6 +152,14 @@ pub struct FullAccess {
     pub without: String,
 }
 
+/// The first desktop files of a folder, a few.
+fn desktop_files(names: &[std::ffi::OsString]) -> Vec<&Path> {
+    (names.iter().map(Path::new))
+        .filter(|n| n.extension().is_some_and(|e| e == "desktop"))
+        .take(8)
+        .collect()
+}
+
 /// Whether the tree `root` is of a terminal, by the desktop file that an AppImage has at its root. `false` when it cannot be read. The files are of the package:
 /// a few are read, and the start of each.
 fn is_terminal(trees: &Path, root: &str) -> bool {
@@ -161,33 +169,27 @@ fn is_terminal(trees: &Path, root: &str) -> bool {
     };
     let names = tree.read_dir_at_most(Path::new("."), 10_000);
     let names = names.ok().flatten().unwrap_or_default();
-    (names.iter().map(Path::new))
-        .filter(|n| n.extension().is_some_and(|e| e == "desktop"))
-        .take(8)
-        .any(|n| {
-            let mut text = Vec::new();
-            tree.open_regular(n)
-                .and_then(|f| f.take(64 << 10).read_to_end(&mut text))
-                .is_ok()
-                && String::from_utf8_lossy(&text)
-                    .lines()
-                    .filter_map(|l| l.strip_prefix("Categories="))
-                    .any(|c| crate::webengine::says(c, "").terminal)
-        })
+    desktop_files(&names).into_iter().any(|n| {
+        let mut text = Vec::new();
+        tree.open_regular(n)
+            .and_then(|f| f.take(64 << 10).read_to_end(&mut text))
+            .is_ok()
+            && String::from_utf8_lossy(&text)
+                .lines()
+                .filter_map(|l| l.strip_prefix("Categories="))
+                .any(|c| crate::webengine::says(c, "").terminal)
+    })
 }
 
-/// `record`: the name of the installed record, which ends with the root of its tree.
-fn full_access(man: Option<&Manifest>, id: &str, name: &str, record: &str) -> Option<FullAccess> {
+/// `tree`: the name of the tree of the installed version.
+fn full_access(man: Option<&Manifest>, id: &str, name: &str, tree: &str) -> Option<FullAccess> {
     use panpak_core::fullaccess;
     let man = man.filter(|m| fullaccess::asks(m))?;
     crate::full_access_since(id)?;
     // `convert` gives this value to terminals; the author of a package, and who converts with a file of permissions, may give it to any app.
     let terminal = man.origin.is_some()
         && !fullaccess::on_request(man)
-        && record
-            .strip_suffix(".rec")
-            .and_then(|r| r.rsplit('@').next())
-            .is_some_and(|root| store_dir().is_ok_and(|s| is_terminal(&s.join("trees"), root)));
+        && store_dir().is_ok_and(|s| is_terminal(&s.join("trees"), tree));
     let (title, text) = if terminal {
         (m::FULL_ACCESS_TERMINAL, m::FULL_ACCESS_TERMINAL_WHY)
     } else {
@@ -602,10 +604,12 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
             None => String::new(),
         },
     };
+    let tree = opened.as_ref().map(|o| panpak_core::hex(&o.footer.root));
+    let tree = tree.unwrap_or_default();
     App {
         waiting,
         made,
-        full_access: full_access(man, &f.id, &name, &root),
+        full_access: full_access(man, &f.id, &name, &tree),
         id: f.id.clone(),
         name,
         version,
@@ -1191,10 +1195,8 @@ mod tests {
         big.extend(b"Categories=TerminalEmulator;\n");
         std::fs::write(bad.join("c.desktop"), big).unwrap();
         assert!(!is_terminal(&trees, "bad"));
-        for n in 0..100 {
-            std::fs::write(bad.join(format!("{n}.desktop")), "Name=x\n").unwrap();
-        }
-        assert!(!is_terminal(&trees, "bad"));
+        let many: Vec<_> = (0..100).map(|n| format!("{n}.desktop").into()).collect();
+        assert_eq!(desktop_files(&many).len(), 8);
         std::fs::remove_dir_all(&trees).unwrap();
     }
 

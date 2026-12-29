@@ -229,13 +229,16 @@ fn every_page() {
     page["data"]["permissions"]["protection"] =
         json!({ "key": "new", "text": "Another", "note": "Since today" });
     let doc = page.clone();
-    let one = list["data"]["apps"][0].clone();
+    let mut one = list["data"]["apps"][0].clone();
     let (mut two, mut three, mut gone) = (one.clone(), one.clone(), one.clone());
     two["id"] = json!("org.example.two");
     two["name"] = json!("<b>Two</b>");
     two["version_text"] = json!("9".repeat(300));
     two["problems"] = json!(["its files are missing"]);
     two["waiting"] = json!([{ "kind": "x", "text": "Two asks something", "actions": [] }]);
+    one["updates"]["state"] = json!("needs_newer_panpak");
+    one["waiting"] = json!([]);
+    three["waiting"] = json!([{ "kind": "x", "text": "Three asks too", "actions": [] }]);
     three["id"] = json!("org.example.three");
     three["name"] = json!("Three");
     let full =
@@ -260,9 +263,12 @@ fn every_page() {
     for t in [
         tr("Waiting for your answer"),
         "Two asks something",
+        tr("Panpak needs to be updated"),
+        "Three asks too",
+        "It was refused",
         tr("Your apps"),
         tr("Updates"),
-        tr("Other apps"),
+        tr("Updates"),
         "Contract",
         tr("Panpak protection not applied"),
         "It was refused",
@@ -331,8 +337,7 @@ fn every_page() {
     ui.search.set_text(" THREE");
     ui.wait("the search", || {
         let t = ui.texts();
-        t.iter().any(|t| t == "Three")
-            && !t.iter().any(|t| t == "Contract" || t == tr("Other apps"))
+        t.iter().any(|t| t == "Three") && !t.iter().any(|t| t == "Contract" || t == tr("Updates"))
     });
     ui.search.set_text("zzz");
     ui.wait_for(tr("No app with this name"));

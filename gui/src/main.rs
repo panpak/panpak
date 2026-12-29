@@ -739,7 +739,10 @@ impl Ui {
             content.append(&alone(&line, &["refused"]));
         }
         let update = match app.updates.state.as_str() {
-            "ready" => app.updates.text.as_str(),
+            // An answer that waits speaks of the same version.
+            "ready" if app.waiting.iter().all(|w| w.kind != "protected") => {
+                app.updates.text.as_str()
+            }
             "needs_newer_panpak" => tr("Panpak needs to be updated"),
             _ => "",
         };
