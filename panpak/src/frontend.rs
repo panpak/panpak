@@ -152,41 +152,42 @@ pub struct FullAccess {
     pub without: String,
 }
 
-/// Whether one of these trees is of a terminal, by the desktop file that an AppImage has at its root. `false` when it cannot be read.
-fn is_terminal(trees: &Path, roots: &[String]) -> bool {
+/// Whether the tree `root` is of a terminal, by the desktop file that an AppImage has at its root. `false` when it cannot be read. The files are of the package:
+/// a few are read, and the start of each.
+fn is_terminal(trees: &Path, root: &str) -> bool {
     use std::io::Read;
-    let says = |root: &String| -> Option<bool> {
-        let tree = panpak_core::treefs::Tree::open(&trees.join(root)).ok()?;
-        let names = tree.read_dir_at_most(Path::new("."), 10_000).ok()??;
-        Some(names.iter().map(Path::new).any(|n| {
+    let Ok(tree) = panpak_core::treefs::Tree::open(&trees.join(root)) else {
+        return false;
+    };
+    let names = tree.read_dir_at_most(Path::new("."), 10_000);
+    let names = names.ok().flatten().unwrap_or_default();
+    (names.iter().map(Path::new))
+        .filter(|n| n.extension().is_some_and(|e| e == "desktop"))
+        .take(8)
+        .any(|n| {
             let mut text = Vec::new();
-            n.extension().is_some_and(|e| e == "desktop")
-                && tree
-                    .open_regular(n)
-                    .and_then(|f| f.take(1 << 20).read_to_end(&mut text))
-                    .is_ok()
+            tree.open_regular(n)
+                .and_then(|f| f.take(64 << 10).read_to_end(&mut text))
+                .is_ok()
                 && String::from_utf8_lossy(&text)
                     .lines()
                     .filter_map(|l| l.strip_prefix("Categories="))
                     .any(|c| crate::webengine::says(c, "").terminal)
-        }))
-    };
-    roots.iter().any(|r| says(r) == Some(true))
+        })
 }
 
-fn full_access(
-    man: Option<&Manifest>,
-    id: &str,
-    name: &str,
-    roots: &[String],
-) -> Option<FullAccess> {
+/// `record`: the name of the installed record, which ends with the root of its tree.
+fn full_access(man: Option<&Manifest>, id: &str, name: &str, record: &str) -> Option<FullAccess> {
     use panpak_core::fullaccess;
     let man = man.filter(|m| fullaccess::asks(m))?;
     crate::full_access_since(id)?;
     // `convert` gives this value to terminals; the author of a package, and who converts with a file of permissions, may give it to any app.
     let terminal = man.origin.is_some()
         && !fullaccess::on_request(man)
-        && store_dir().is_ok_and(|s| is_terminal(&s.join("trees"), roots));
+        && record
+            .strip_suffix(".rec")
+            .and_then(|r| r.rsplit('@').next())
+            .is_some_and(|root| store_dir().is_ok_and(|s| is_terminal(&s.join("trees"), root)));
     let (title, text) = if terminal {
         (m::FULL_ACCESS_TERMINAL, m::FULL_ACCESS_TERMINAL_WHY)
     } else {
@@ -604,7 +605,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     App {
         waiting,
         made,
-        full_access: full_access(man, &f.id, &name, &f.roots),
+        full_access: full_access(man, &f.id, &name, &root),
         id: f.id.clone(),
         name,
         version,
@@ -704,8 +705,8 @@ pub fn permissions(
         let lines: Vec<String> = k.detail.split("\n\n").map(own_text).collect();
         k.detail = lines.join("\n\n");
     }
-    // On the page of an app "Good to know" says it, and its row does not say it again. Before an install each row says all of it.
-    let why = !installed || !know.iter().any(|k| k.key == "limited");
+    // On the page of an app its row does not say again that programs start outside the protection, when "Good to know" does. Before an install each row says all of it.
+    let why = !installed || !know.iter().any(|k| k.says_outside);
     Permissions {
         know,
         protection,
@@ -1178,11 +1179,54 @@ mod tests {
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("app.desktop"), text).unwrap();
         }
-        let is = roots
-            .each_ref()
-            .map(|r| is_terminal(&trees, std::slice::from_ref(r)));
+        let is = roots.each_ref().map(|r| is_terminal(&trees, r));
         assert_eq!(is, [true, false, false, false]);
+        // A hostile tree: a file that is no file, a link out, one that never ends, and too many.
+        let bad = trees.join("bad");
+        std::fs::create_dir_all(&bad).unwrap();
+        let fifo = std::ffi::CString::new(bad.join("a.desktop").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        std::os::unix::fs::symlink(trees.join("a/app.desktop"), bad.join("b.desktop")).unwrap();
+        let mut big = vec![b'\n'; 1 << 20];
+        big.extend(b"Categories=TerminalEmulator;\n");
+        std::fs::write(bad.join("c.desktop"), big).unwrap();
+        assert!(!is_terminal(&trees, "bad"));
+        for n in 0..100 {
+            std::fs::write(bad.join(format!("{n}.desktop")), "Name=x\n").unwrap();
+        }
+        assert!(!is_terminal(&trees, "bad"));
         std::fs::remove_dir_all(&trees).unwrap();
+    }
+
+    #[test]
+    fn the_page_of_an_app_says_once_why_its_protection_is_limited() {
+        let rows = |permission: &str, installed: bool| {
+            let man: Manifest = toml::from_str(&format!(
+                "[app]\nid='org.example.app'\nname='App'\nversion='1'\nentry='a'\n[permissions]\n{permission}\n[update]\nkey='ed25519:{}'\n",
+                "0".repeat(64)
+            ))
+            .unwrap();
+            let enf = perms::Enforced {
+                view: true,
+                abi: Some(landlock::ABI::V9),
+                seccomp: true,
+                sound: panpak_core::soundserver::Sound::Session,
+            };
+            let items = perms::items_in(None, &man);
+            let state = panpak_core::protection::of(None, &man, enf, false, None, None);
+            assert_eq!(state.key, "limited", "{permission}");
+            let p = permissions(&man, &items, enf, state, false, installed);
+            let outside = |t: &str| t.contains("outside the protection");
+            (
+                p.know.iter().any(|k| outside(&k.text)),
+                p.can.iter().any(|r| outside(&r.text)),
+            )
+        };
+        // Before an install the row says it too.
+        assert_eq!(rows("audio = true", false), (true, true));
+        assert_eq!(rows("audio = true", true), (true, false));
+        // Where the short reason does not say it, the row still does.
+        assert_eq!(rows("gvfs = true", true), (false, true));
     }
 
     #[test]

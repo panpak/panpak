@@ -192,6 +192,8 @@ struct Ui {
     /// In its band: how many apps there are, and the search.
     summary: gtk::Label,
     search: gtk::SearchEntry,
+    /// What the list says when the search finds nothing.
+    nothing: gtk::Label,
     /// The groups of the list: each with the names of its rows.
     groups: Rc<RefCell<Vec<Group>>>,
     /// How much of the protection this computer gives, once the list has said it, and the menu item that opens its page.
@@ -387,6 +389,8 @@ impl Ui {
                 self.group(titled.then_some(title), &apps);
             }
         }
+        self.nothing.set_visible(false);
+        self.first.append(&self.nothing);
     }
 
     fn group(&self, title: Option<&str>, apps: &[&App]) {
@@ -416,6 +420,7 @@ impl Ui {
     /// Leaves in the list the apps with these letters in their name.
     fn find(&self, letters: &str) {
         let letters = letters.trim().to_lowercase();
+        let mut found_one = false;
         for g in self.groups.borrow().iter() {
             let mut any = false;
             for (row, name) in &g.rows {
@@ -424,7 +429,10 @@ impl Ui {
                 any |= found;
             }
             g.whole.set_visible(any);
+            found_one |= any;
         }
+        self.nothing
+            .set_visible(!found_one && !self.groups.borrow().is_empty());
     }
 
     fn app_row(&self, app: &App) -> gtk::ListBoxRow {
@@ -442,9 +450,7 @@ impl Ui {
                 let mark = boxed(gtk::Orientation::Horizontal, 5);
                 mark.add_css_class("mark");
                 mark.set_valign(gtk::Align::Center);
-                mark.append(&gtk::Image::from_icon_name(
-                    "org.panpak.Panpak-dialog-warning-symbolic",
-                ));
+                mark.append(&warning_icon());
                 mark.append(&label(tr("Panpak protection not applied"), &[]));
                 let i = info(tr("About the protection"));
                 let (ui, of, full) = (self.clone(), app.clone(), full.clone());
@@ -478,26 +484,27 @@ impl Ui {
             let l = boxed(gtk::Orientation::Horizontal, 6);
             if bad {
                 l.add_css_class("error-line");
-                l.append(&gtk::Image::from_icon_name(
-                    "org.panpak.Panpak-dialog-warning-symbolic",
-                ));
+                l.append(&warning_icon());
             }
             l.append(&label(text, &["secondary"]));
             names.append(&l);
             l
         };
-        let refused = app.updates.refused.as_ref();
-        if let Some(w) = app.waiting.first() {
+        for w in &app.waiting {
             below(&w.text, false);
-        } else if let (Some(r), Some(l)) = (refused, app.lines.iter().find(|l| l.key == "refused"))
-        {
-            let l = below(&l.text, true);
+        }
+        if let Some(r) = &app.updates.refused {
+            let line = app.lines.iter().find(|l| l.key == "refused");
+            let l = below(line.map_or(&r.title, |l| &l.text), true);
             let i = info(tr("About the refused update"));
             let (ui, of, r) = (self.clone(), app.clone(), r.clone());
             i.connect_clicked(move |_| ui.why_refused(&of, &r));
             l.append(&i);
+        } else if !app.waiting.is_empty() {
         } else if app.updates.state == "ready" {
             below(&app.updates.text, false);
+        } else if app.updates.state == "needs_newer_panpak" {
+            below(tr("Panpak needs to be updated"), false);
         } else if !app.version_text.is_empty() {
             below(&app.version_text, false);
         }
@@ -581,12 +588,17 @@ impl Ui {
         let Some(p) = computer.as_ref().filter(|_| open.as_deref() != Some(TAG)) else {
             return;
         };
+        // An app that was asked for before does not open over this page.
+        self.asked.set(self.asked.get().wrapping_add(1));
+        self.window.set_cursor(None);
         let head = boxed(gtk::Orientation::Horizontal, 20);
         head.append(&logo(80, 72));
         let names = boxed(gtk::Orientation::Vertical, 5);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
-        names.append(&label(tr("Protection of this computer"), &["list-title"]));
+        let title = label(tr("Protection of this computer"), &["list-title"]);
+        title.set_accessible_role(gtk::AccessibleRole::Heading);
+        names.append(&title);
         if p.key == "none" {
             names.append(&not_applied("bad"));
         }
@@ -683,7 +695,9 @@ impl Ui {
         let names = boxed(gtk::Orientation::Vertical, 3);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
-        names.append(&short_title(&app.name, &["app-title"]));
+        let title = short_title(&app.name, &["app-title"]);
+        title.set_accessible_role(gtk::AccessibleRole::Heading);
+        names.append(&title);
         let version = plain_version(app);
         let size = label(version, &["head-text"]);
         size.set_visible(!version.is_empty());
@@ -723,15 +737,26 @@ impl Ui {
             let more = expander(&words, tr("Show details"), &r.detail);
             more.add_css_class("secondary");
             content.append(&alone(&line, &["refused"]));
-        } else if ["ready", "waits_for_you", "needs_newer_panpak"]
-            .contains(&app.updates.state.as_str())
-        {
-            let (line, _) = notice(
-                "org.panpak.Panpak-folder-download-symbolic",
-                &app.updates.text,
-                "",
-            );
-            content.append(&alone(&line, &[]));
+        }
+        let update = match app.updates.state.as_str() {
+            "ready" => app.updates.text.as_str(),
+            "needs_newer_panpak" => tr("Panpak needs to be updated"),
+            _ => "",
+        };
+        // What waits for an answer is said here too: the list does not follow the person.
+        for text in app.waiting.iter().map(|w| w.text.as_str()).chain([update]) {
+            if !text.is_empty() {
+                let icon = if app
+                    .waiting
+                    .iter()
+                    .any(|w| w.kind == "does_not_start" && w.text == text)
+                {
+                    "org.panpak.Panpak-dialog-warning-symbolic"
+                } else {
+                    "org.panpak.Panpak-folder-download-symbolic"
+                };
+                content.append(&alone(&notice(icon, text, "").0, &[]));
+            }
         }
         for text in others(app).map(|l| &l.text).chain(&app.problems) {
             let (line, _) = notice("org.panpak.Panpak-dialog-warning-symbolic", text, "");
@@ -768,8 +793,17 @@ impl Ui {
             }
             content.append(&section(tr("Permissions"), &group));
         }
-        if !permissions.know.is_empty() {
+        // Nothing is said of a protection that is whole. The rest is: a part of it, the yes to open without it, and a state that this window does not know.
+        let whole = p.key == "on" && p.note.is_empty();
+        let state = !open && !whole && p.key != "limited";
+        if state || !permissions.know.is_empty() {
             let group = rows();
+            if state {
+                let title = tr("Protection: {state}").replace("{state}", &p.text);
+                let (line, _) = notice("org.panpak.Panpak-security-low-symbolic", &title, &p.note);
+                line.add_css_class("know");
+                group.append(&row(&line, false));
+            }
             for k in &permissions.know {
                 group.append(&row(&good_to_know(k), false));
             }
@@ -805,13 +839,18 @@ fn short_title(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+/// The triangle beside words that say it all.
+fn warning_icon() -> gtk::Image {
+    let i = gtk::Image::from_icon_name("org.panpak.Panpak-dialog-warning-symbolic");
+    i.set_accessible_role(gtk::AccessibleRole::Presentation);
+    i
+}
+
 /// The warning in the band of a page.
 fn not_applied(level: &str) -> gtk::Box {
     let mark = boxed(gtk::Orientation::Horizontal, 7);
     mark.set_css_classes(&["head-mark", level]);
-    mark.append(&gtk::Image::from_icon_name(
-        "org.panpak.Panpak-dialog-warning-symbolic",
-    ));
+    mark.append(&warning_icon());
     mark.append(&label(tr("Panpak protection not applied"), &[]));
     mark
 }
@@ -1055,6 +1094,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         first,
         summary,
         search,
+        nothing: label(tr("No app with this name"), &["plain"]),
         groups: Rc::default(),
         computer: Rc::default(),
         protection,

@@ -772,6 +772,9 @@ pub struct Know {
     pub text: String,
     pub detail: String,
     pub more: String,
+    /// Whether `text` says that programs start outside the protection.
+    #[serde(skip)]
+    pub says_outside: bool,
 }
 
 /// What a person should know of an app that opens protected: why its protection is limited, in one line also when there are more reasons (the explanation has them all), and X11.
@@ -816,6 +819,7 @@ pub fn know(
             },
             detail: long.collect::<Vec<_>>().join("\n\n"),
             more: say(m::KNOW_MORE),
+            says_outside: matches!(first, Reason::Programs | Reason::Sound | Reason::Might),
         });
     }
     if let Some(i) = items.iter().find(|i| i.id == "x11") {
@@ -825,6 +829,7 @@ pub fn know(
             text: say(m::KNOW_X11_TEXT),
             detail: i.detail.clone(),
             more: say(m::KNOW_MORE),
+            says_outside: false,
         });
     }
     out

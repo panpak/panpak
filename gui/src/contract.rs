@@ -36,6 +36,7 @@ pub struct Protection {
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Waiting {
+    pub kind: String,
     pub text: String,
 }
 

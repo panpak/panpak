@@ -87,6 +87,12 @@ msgstr "Siti e servizi in rete"
 msgid "Search your apps"
 msgstr "Cerca tra le tue app"
 
+msgid "Protection: {state}"
+msgstr "Protezione: {state}"
+
+msgid "No app with this name"
+msgstr "Nessuna app con questo nome"
+
 msgid "Protection of this computer"
 msgstr "Protezione di questo computer"
 

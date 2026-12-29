@@ -574,12 +574,12 @@ pub const KNOW_X11: &str = "It can see other open apps.";
 pub const KNOW_X11_TEXT: &str =
     "It can also control some of them, and read what you copy. This cannot be turned off.";
 pub const KNOW_MORE: &str = "What this means";
-// An app that has full access.
 // Who made an app.
 pub const MADE_CONFIRMED: &str = "Confirmed by {domain}";
 pub const MADE_NOT_CONFIRMED: &str = "Not confirmed";
 pub const MADE_APPIMAGE: &str = "Not confirmed. Installed from an AppImage";
 pub const MADE_FROM: &str = "New versions from {host}";
+// An app that has full access.
 pub const FULL_ACCESS_TERMINAL: &str = "It is a terminal, and you gave it full access.";
 pub const FULL_ACCESS_TERMINAL_WHY: &str =
     "It needs it to use all your files and the commands of the computer.";

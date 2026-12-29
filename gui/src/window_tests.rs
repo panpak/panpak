@@ -223,6 +223,11 @@ fn every_page() {
     row["icon"] = json!("no-such-icon-symbolic");
     row["level"]["key"] = json!("normal");
     rows.push(row);
+    // What waits is said on the page too, and a state of the protection that this window does not know.
+    page["data"]["app"]["waiting"] =
+        json!([{ "kind": "does_not_start", "text": "It doesn't start", "actions": [] }]);
+    page["data"]["permissions"]["protection"] =
+        json!({ "key": "new", "text": "Another", "note": "Since today" });
     let doc = page.clone();
     let one = list["data"]["apps"][0].clone();
     let (mut two, mut three, mut gone) = (one.clone(), one.clone(), one.clone());
@@ -329,6 +334,8 @@ fn every_page() {
         t.iter().any(|t| t == "Three")
             && !t.iter().any(|t| t == "Contract" || t == tr("Other apps"))
     });
+    ui.search.set_text("zzz");
+    ui.wait_for(tr("No app with this name"));
     ui.search.set_text("");
     ui.wait_for("Contract");
 
@@ -348,6 +355,8 @@ fn every_page() {
     fits(&ui);
     let texts = ui.texts();
     let has = |t: &str| texts.iter().any(|x| x == t);
+    let state = tr("Protection: {state}").replace("{state}", "Another");
+    assert!(has("It doesn't start") && has(&state) && has("Since today"));
     let known: Vec<&str> = (doc["data"]["permissions"]["know"]
         .as_array()
         .unwrap()
