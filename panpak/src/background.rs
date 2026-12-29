@@ -81,82 +81,49 @@ pub fn verify_slice(
     })
 }
 
-/// The arguments of `org.freedesktop.portal.Notification.AddNotification (s id, a{sv} notification)`: the id that replaces an older notice of the same app, and the
-/// title and the body of the notice.
-pub fn notification_args(app_id: &str, name: &str, version: &str) -> Vec<panpak_core::dbus::Value> {
-    use panpak_core::dbus::Value;
-    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
-    let title = format!("{}: a security update is ready", clean(name));
+/// A notice of the job for the person.
+struct Notice {
+    /// For the portal: a later notice with the same id replaces it.
+    id: String,
+    title: String,
+    /// May be empty.
+    body: String,
+}
+
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// A security update that the next start applies.
+fn security_ready(app_id: &str, name: &str, version: &str) -> Notice {
     let what = match clean(version) {
         v if v.is_empty() => "The new version".to_string(),
         v => format!("Version {v}"),
     };
-    let body = format!("{what} is ready and is applied the next time {} is started. Close it and open it again to be protected now.", clean(name));
-    let entry = |k: &str, v: String| {
-        Value::Entry(
-            Box::new(Value::str(k)),
-            Box::new(Value::variant(Value::Str(v))),
-        )
-    };
-    vec![
-        Value::Str(format!("panpak-update-{app_id}")),
-        Value::Array(
-            "{sv}".into(),
-            vec![entry("title", title), entry("body", body)],
-        ),
-    ]
+    Notice {
+        id: format!("panpak-update-{app_id}"),
+        title: format!("{}: a security update is ready", clean(name)),
+        body: format!("{what} is ready and is applied the next time {} is started. Close it and open it again to be protected now.", clean(name)),
+    }
 }
 
-/// The same for a security update that waits for an answer of the person (it asks for a new permission): it replaces the other notice of the app, and has one sentence.
-pub fn security_waits_args(app_id: &str, name: &str) -> Vec<panpak_core::dbus::Value> {
-    use panpak_core::dbus::Value;
+/// The same for a security update that waits for an answer of the person (it asks for a new permission): one sentence.
+fn security_waits(app_id: &str, name: &str) -> Notice {
     use panpak_core::i18n::{fill, tr};
-    let name = name.chars().filter(|c| !c.is_control()).collect::<String>();
-    let title = fill(
-        &tr(panpak_core::messages::SECURITY_WAITS),
-        &[("name", name)],
-    );
-    vec![
-        Value::Str(format!("panpak-update-{app_id}")),
-        Value::Array(
-            "{sv}".into(),
-            vec![Value::Entry(
-                Box::new(Value::str("title")),
-                Box::new(Value::variant(Value::Str(title))),
-            )],
+    Notice {
+        id: format!("panpak-update-{app_id}"),
+        title: fill(
+            &tr(panpak_core::messages::SECURITY_WAITS),
+            &[("name", clean(name))],
         ),
-    ]
+        body: String::new(),
+    }
 }
 
-/// Show a notice through the notification portal, with the D-Bus client of panpak. False (and nothing fails) when there is no session bus or no portal.
-fn notify(args: Vec<panpak_core::dbus::Value>) -> bool {
-    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
-    else {
-        return false;
-    };
-    conn.call(
-        "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop",
-        "org.freedesktop.portal.Notification",
-        "AddNotification",
-        args,
-        vec![],
-    )
-    .is_ok()
-}
-
-/// The arguments of `AddNotification` for an update that needs a newer panpak: its own id (it does not replace the notice of a security update), the title
-/// and the body in the person's language.
-pub fn needs_newer_args(
-    app_id: &str,
-    name: &str,
-    version: &str,
-    installed: &str,
-) -> Vec<panpak_core::dbus::Value> {
-    use panpak_core::dbus::Value;
+/// An update that needs a newer panpak: its own id (it does not replace the notice of a security update), in the person's language.
+fn needs_newer(app_id: &str, name: &str, version: &str, installed: &str) -> Notice {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
-    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
     let version = if panpak_core::made_form(version) {
         ""
     } else {
@@ -168,28 +135,54 @@ pub fn needs_newer_args(
         ("installed", clean(installed)),
         ("how", tr(m::how_to_update()).into_owned()),
     ];
-    let entry = |k: &str, v: String| {
-        Value::Entry(
-            Box::new(Value::str(k)),
-            Box::new(Value::variant(Value::Str(v))),
+    Notice {
+        id: format!("panpak-needs-newer-{app_id}"),
+        title: fill(&tr(m::for_version(m::NEEDS_NEWER_TITLE, version)), &vals),
+        body: fill(&tr(m::for_version(m::NEEDS_NEWER_BODY, installed)), &vals),
+    }
+}
+
+impl Notice {
+    /// The arguments of `org.freedesktop.portal.Notification.AddNotification (s id, a{sv} notification)`.
+    fn portal_args(&self) -> Vec<panpak_core::dbus::Value> {
+        use panpak_core::dbus::Value;
+        let entries = [("title", &self.title), ("body", &self.body)]
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| {
+                Value::Entry(
+                    Box::new(Value::str(k)),
+                    Box::new(Value::variant(Value::str(v))),
+                )
+            })
+            .collect();
+        vec![Value::str(&self.id), Value::Array("{sv}".into(), entries)]
+    }
+
+    /// Show it: by the notification service of the desktop, and by the portal where there is no service (`dialog`, the same order as for a question: the portal says `ok` to a
+    /// process in no scope of an app and shows nothing). False when nobody could see it.
+    fn show(&self) -> bool {
+        if let Some(shown) = crate::dialog::tell(&self.title, &self.body) {
+            return shown;
+        }
+        if !crate::dialog::portal_knows_us() {
+            return false;
+        }
+        let Ok(mut conn) =
+            panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
+        else {
+            return false;
+        };
+        conn.call(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Notification",
+            "AddNotification",
+            self.portal_args(),
+            vec![],
         )
-    };
-    vec![
-        Value::Str(format!("panpak-needs-newer-{app_id}")),
-        Value::Array(
-            "{sv}".into(),
-            vec![
-                entry(
-                    "title",
-                    fill(&tr(m::for_version(m::NEEDS_NEWER_TITLE, version)), &vals),
-                ),
-                entry(
-                    "body",
-                    fill(&tr(m::for_version(m::NEEDS_NEWER_BODY, installed)), &vals),
-                ),
-            ],
-        ),
-    ]
+        .is_ok()
+    }
 }
 
 /// The name and the version of the installed version of an app (`current`), without control characters.
@@ -287,12 +280,7 @@ pub fn cmd_background(
                 st.set_needs(n);
                 if st.needs_notified != st.needs_version {
                     if let Some((name, installed)) = installed_name_version(&appdir) {
-                        notify(needs_newer_args(
-                            app_id,
-                            &name,
-                            &st.needs_version,
-                            &installed,
-                        ));
+                        needs_newer(app_id, &name, &st.needs_version, &installed).show();
                     }
                     st.needs_notified = st.needs_version.clone();
                 }
@@ -330,11 +318,12 @@ pub fn cmd_background(
                     && st.notified != root12
                     && (state.waits() || copy_runs(app_id))
                     // One that could not be shown is tried again by the next job: nothing else tells the person of an update that waits.
-                    && notify(if state.waits() {
-                        security_waits_args(app_id, name)
+                    && if state.waits() {
+                        security_waits(app_id, name)
                     } else {
-                        notification_args(app_id, name, panpak_core::version_said(&o.manifest))
-                    })
+                        security_ready(app_id, name, panpak_core::version_said(&o.manifest))
+                    }
+                    .show()
                 {
                     st.notified = root12;
                 }
@@ -511,7 +500,7 @@ mod tests {
     #[test]
     fn the_notice_has_the_shape_the_portal_wants() {
         use panpak_core::dbus::Value;
-        let a = notification_args("org.example.app", "A\nname", "1.2");
+        let a = security_ready("org.example.app", "A\nname", "1.2").portal_args();
         let sig: String = a.iter().map(Value::signature).collect();
         assert_eq!(sig, "sa{sv}");
         assert_eq!(a[0], Value::str("panpak-update-org.example.app"));
@@ -530,7 +519,7 @@ mod tests {
     #[test]
     fn the_notice_of_a_security_update_that_waits_is_one_sentence() {
         use panpak_core::dbus::Value;
-        let a = security_waits_args("org.example.app", "A\nname");
+        let a = security_waits("org.example.app", "A\nname").portal_args();
         let sig: String = a.iter().map(Value::signature).collect();
         assert_eq!(sig, "sa{sv}");
         assert_eq!(a[0], Value::str("panpak-update-org.example.app"));
@@ -547,7 +536,7 @@ mod tests {
     #[test]
     fn the_notice_of_an_update_that_needs_a_newer_panpak_says_what_to_do() {
         use panpak_core::dbus::Value;
-        let a = needs_newer_args("org.example.app", "A\nname", "2.0", "1.9");
+        let a = needs_newer("org.example.app", "A\nname", "2.0", "1.9").portal_args();
         let sig: String = a.iter().map(Value::signature).collect();
         assert_eq!(sig, "sa{sv}");
         assert_eq!(

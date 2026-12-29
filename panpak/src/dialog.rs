@@ -65,7 +65,7 @@ pub fn portal_knows_app(cgroup: &str) -> bool {
     })
 }
 
-fn portal_knows_us() -> bool {
+pub(crate) fn portal_knows_us() -> bool {
     #[cfg(debug_assertions)]
     if let Ok(c) = std::env::var("PANPAK_TEST_CGROUP") {
         return portal_knows_app(&c);
@@ -184,6 +184,19 @@ pub(crate) fn notice_args(
         ),
         Value::I32(-1),
     ]
+}
+
+/// Tell the person something that waits for them, by the notification service of the desktop: it stays in the list of notifications. None when there is no session bus or no
+/// service, else whether the service took it.
+pub(crate) fn tell(title: &str, body: &str) -> Option<bool> {
+    use panpak_core::dbus::{Connection, Value};
+    let mut conn = Connection::session(std::time::Duration::from_secs(3)).ok()?;
+    let owner = notification_owner(&mut conn)?;
+    let mut args = notice_args(title, body, None);
+    // Without `transient`.
+    args[6] = Value::Array("{sv}".into(), Vec::new());
+    let path = "/org/freedesktop/Notifications";
+    Some(conn.call(&owner, path, FDO, "Notify", args, vec![]).is_ok())
 }
 
 /// Show that notice through the notification service of the desktop and wait up to `wait` for the button. `true` when the button was pressed (and only by the service

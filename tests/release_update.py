@@ -22,17 +22,24 @@ from incremental import BIN, PUBLIC  # noqa: E402
 
 ID = 'org.example.release'
 
-# The notification portal on a bus of the test: one line for each notification, its id, title and body.
-PORTAL = r'''
+# The notification service of a desktop on a bus of the test, and a portal that says yes and shows nothing, as the real one does to a process in no scope of an app.
+SERVICE = r'''
+import sys
 from gi.repository import Gio, GLib
-XML = '<node><interface name="org.freedesktop.portal.Notification"><method name="AddNotification"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method></interface></node>'
-def on_call(conn, sender, path, iface, method, params, inv):
-    n, d = params.unpack()
-    print(n, d.get('title'), d.get('body'), sep='|', flush=True)
-    inv.return_value(None)
-def acquired(conn, name):
-    conn.register_object('/org/freedesktop/portal/desktop', Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], on_call, None, None)
-Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.portal.Desktop', Gio.BusNameOwnerFlags.NONE, acquired, lambda *_: print('ready', flush=True), None)
+FDO = '<node><interface name="org.freedesktop.Notifications"><method name="Notify">' + ''.join(f'<arg type="{t}" direction="in"/>' for t in ('s', 'u', 's', 's', 's', 'as', 'a{sv}', 'i')) + '<arg type="u" direction="out"/></method></interface></node>'
+PORTAL = '<node><interface name="org.freedesktop.portal.Notification"><method name="AddNotification"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method></interface></node>'
+def notify(conn, sender, path, iface, method, params, inv):
+    a = params.unpack()
+    print(a[0], a[3], a[4], a[6], sep='|', flush=True)
+    inv.return_value(GLib.Variant('(u)', (1,)))
+def silent(conn, sender, path, iface, method, params, inv):
+    inv.return_value(None) if sys.argv[2] == 'ok' else inv.return_dbus_error('org.example.No', 'no')
+def own(name, path, xml, call, then):
+    def acquired(conn, _):
+        conn.register_object(path, Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], call, None, None)
+    Gio.bus_own_name(Gio.BusType.SESSION, name, Gio.BusNameOwnerFlags.NONE, acquired, lambda *_: then(), None)
+service = lambda: own('org.freedesktop.Notifications', '/org/freedesktop/Notifications', FDO, notify, lambda: print('ready', flush=True))
+own('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', PORTAL, silent, service if sys.argv[1] == 'both' else lambda: print('ready', flush=True))
 GLib.MainLoop().run()
 '''
 
@@ -162,22 +169,43 @@ def main():
             address, log = f'unix:path={runtime}/notices', tmp / 'notices.txt'
             bus = subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            with_bus, portal = dict(env, DBUS_SESSION_BUS_ADDRESS=address), None
+            with_bus, desktop = dict(env, DBUS_SESSION_BUS_ADDRESS=address), None
+
+            # A runner in the scope of an app, as in a terminal of a desktop, is one that the portal knows: there it refuses aloud.
+            last = Path('/proc/self/cgroup').read_text().strip().rsplit('/', 1)[-1]
+            portal_says = 'no' if last.startswith('app-') else 'ok'
+
+            def job(where):
+                run([BIN / 'panpak', 'background', '--force', '--allow-insecure-http', ID], where)
+                state = (appdir / 'pending-state').read_text()
+                assert 'security=1' in state and 'needs_accept=1' in state, state
+
             try:
                 wait_for(lambda: Path(f'{runtime}/notices').exists())
-                portal = subprocess.Popen([sys.executable, '-c', PORTAL], env=with_bus, stdout=open(log, 'w'), stderr=subprocess.DEVNULL)
-                wait_for(log.read_text)
-                assert log.read_text() == 'ready\n', log.read_text()
                 serving(r3asks)
-                # The first job has no bus: a notice that nobody could see does not count as given.
-                for where in (env, with_bus, with_bus):
-                    run([BIN / 'panpak', 'background', '--force', '--allow-insecure-http', ID], where)
-                    state = (appdir / 'pending-state').read_text()
-                    assert 'security=1' in state and 'needs_accept=1' in state, state
+                # With no bus, and then with a portal that says yes and shows nothing: a notice that nobody could see does not count as given.
+                job(env)
+                for what, jobs in (('portal', 1), ('both', 2)):
+                    if desktop:
+                        desktop.terminate()
+                        desktop.wait(timeout=5)
+                    desktop = subprocess.Popen([sys.executable, '-c', SERVICE, what, portal_says], env=with_bus, stdout=open(log, 'w'), stderr=subprocess.DEVNULL)
+                    wait_for(log.read_text)
+                    assert log.read_text() == 'ready\n', log.read_text()
+                    if what == 'both':
+                        # A staged version that the author has withdrawn meanwhile is not announced.
+                        kept = {f: f.read_bytes() for f in (appdir / 'trust', *(store / 'userdata/.owners').iterdir()) if f.is_file()}
+                        isolation.set_floor(appdir, 9)
+                        run([BIN / 'panpak', 'background', '--force', '--allow-insecure-http', ID], with_bus, ok=None)
+                        assert log.read_text() == 'ready\n', log.read_text()
+                        for f, was in kept.items():  # the registry of the data keeps the floor too
+                            f.write_bytes(was)
+                    for _ in range(jobs):
+                        job(with_bus)
                 said = log.read_text().splitlines()[1:]
-                assert said == [f'panpak-update-{ID}|A security fix for Release is waiting for your answer.|None'], f'the notice of a security update that waits: {said}'
+                assert said == ['Panpak|A security fix for Release is waiting for your answer.||{}'], f'the notice of a security update that waits: {said}'
             finally:
-                for proc in (portal, bus):
+                for proc in (desktop, bus):
                     if proc:
                         proc.terminate()
                         proc.wait(timeout=5)
