@@ -364,11 +364,13 @@ question of the desktop that is open at that moment and writes its whole entry b
 - **Builds from source (`panpak build`).** The build runs in a user namespace of bubblewrap with one user id, no network (except the first run of a recipe that says `network = "fetch"`), the source
   read-only, and a memory cap. The commands of the recipe get an empty environment (only the variables the build sets; none of the user's) and their own terminal session (`--clearenv`, `--new-session`).
   The steps that fetch (`apt-get`, and the first Zig build with `network = "fetch"`) run with the network of the host, so a recipe must be trusted for those steps; a package name that starts with `-` is refused.
+  The packages of the image come from a dated archive over a connection whose server is not checked (plain http for Debian, https without certificates for Ubuntu): apt checks the signature of the archive, not its
+  day, so who controls the connection can give the signed packages of an earlier day, never packages that the distribution did not sign.
   What the build leaves in its output and what a source tarball unpacks is never followed: a link that would take a write out of the tree or of the source folder stops the build.
   It is a build sandbox, not a security boundary against a malicious build script: a recipe is code, and the commit or hash it pins is what the author vouches for.
   The build steps can write to the build image, which is kept in the cache and shared by the recipes that name the same image and packages: a
-  recipe can change what a later build of another recipe takes from that image (its compiler, its libraries, and the glibc family that every built
-  package carries, KL-35). Only recipes that the person trusts should be built with one cache.
+  recipe can change what a later build of another recipe takes from that image (its compiler, its libraries, and the glibc family that a package built on a Debian
+  image carries, KL-35). Only recipes that the person trusts should be built with one cache.
   The package records where the source and the image came from (`[provenance]`), and the libraries taken from the image instead of the pinned source are declared one by one.
 - **Pseudo-terminals.** Every app may open a pty (terminals, IDEs and editors with a terminal need one), so it is not a permission. What makes it safe is
   that the view has a devpts of its own: a pty of the app is not a terminal of the user, and the app cannot read the keys the user types in another terminal
@@ -1670,9 +1672,9 @@ Status of the project: pre-beta.
   `libwayland-client.so.0` exports more than the system's, where only it has what the files ask, or where the system has none. The package
   decides those cases, and an author can always make its copy the richer one. There, a security update of `libwayland` from the system does not reach the app until the author builds it
   again. `libwayland` talks to the compositor, which is trusted; where the system's copy has every symbol of the package's, the system's is
-  used, as before. The folder holds only the four members as files: `pack` refuses anything else (`PANPAK-E0013`), and the start takes only
+  used, as before. With full access to the computer (§3.1.14 of the specification) the package's Wayland copy is never used, and the other libraries of the package come before the system's. The folder holds only the four members as files: `pack` refuses anything else (`PANPAK-E0013`), and the start takes only
   those names as regular files from it, also from a package made by hand. `panpak floor-check` says which side each floor system gets.
-- **KL-35 The glibc of a built package is updated by its author where it is used.** A package built with `panpak build` carries the glibc
+- **KL-35 The glibc of a built package is updated by its author where it is used.** A package built with `panpak build` on a Debian image carries the glibc
   family of its image in `.panpak/glibc/` (the loader and the libraries of the closed list of §7.7 of the specification). The start uses it only where the system cannot run the
   files of the package: where the highest `GLIBC_x.y` of the system's `libc.so.6` is lower than `[host].glibc`, and the system is at least the
   floor of the runtime (glibc 2.39; below it `install` and `update` refuse, unless the person gives `--force-host`, and then the family is used

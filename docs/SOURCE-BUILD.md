@@ -194,7 +194,7 @@ commit = "6f40f0bf2d443471ecc0267e8e87d202b6d1ff6c"   # the full id: a tag can m
 # epoch = 1790000000         # SOURCE_DATE_EPOCH; default: the date of the commit (git) or the newest file of the tarball (url)
 
 [build]
-# image = "debian-13"        # default; the NAME of the image. Which one exactly is fixed in panpak.lock
+# image = "debian-13"        # default ("ubuntu-24.04" with permissions.host); the NAME of the image. Which one exactly is fixed in panpak.lock
 system = "meson"             # meson | cmake | zig | custom
 configure = ["--prefix=/usr", "--libdir=lib", "--buildtype=release"]
 packages = ["meson", "ninja-build", "libgtk-4-dev"]   # of the image, from its snapshot (the base tools are always there)
@@ -239,7 +239,7 @@ manifest_digest = "sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb51
 snapshot = "20261107T000000Z"
 ```
 
-**The glibc family and the interpreters (decision 0011; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection, after the strip, `build`:
+**The glibc family and the interpreters (decision 0011; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection on a Debian image, after the strip, `build`:
 - copies the glibc family of the image into `.panpak/glibc/`: the loader and the libraries of the closed list of §7.7 that the image has (15 files,
   4.6 MB on `debian-14`), as they are in the image, without the conversion modules and the locales;
 - rewrites, in that `libc.so.6`, the gconv folder of the image (the folder `gconv` next to its `libc.so.6`) and the path of its cache to
@@ -257,7 +257,7 @@ translations of English and of the languages of the person (PANPAK-FORMAT.md §7
 `pack` then writes `[host].glibc_carried` and `min_runtime = 2`. At each start the runtime uses the family only where the system's glibc is lower than
 `[host].glibc`, and the system's everywhere else; `install` accepts the package on a system with glibc 2.39 or later (the floor of the runtime).
 A package of `debian-14` (glibc 2.43) therefore runs on Ubuntu 24.04 and AlmaLinux 10 (measured 2026-12-06 with Text Editor 51.0 and a probe:
-the family's glibc, the system's Mesa and conversion modules). Every built package needs the isolated view (`PANPAK-E2009` without it), on every
+the family's glibc, the system's Mesa and conversion modules). Every package built on a Debian image needs the isolated view (`PANPAK-E2009` without it), on every
 system: on Ubuntu 24.04 that means the AppArmor profile of bubblewrap (docs/REQUIREMENTS.md).
 `panpak build` runs `bwrap`, `git`, `systemd-run` and `chmod` of the system only (THREAT-MODEL.md §2.7: `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`
 or `/run/current-system/sw/bin`, owned by root), never the ones of `PATH`: a `git` installed in `/usr/local/bin` or by Homebrew is not used.
@@ -272,7 +272,16 @@ or `/run/current-system/sw/bin`, owned by root), never the ones of `PATH`: a `gi
 
 **Images.** `debian-13` (trixie, the default: a stable base, GTK 4.18 and Qt 6.8) and `debian-14` (forky, the testing suite of Debian, for an app that needs what trixie does not have yet: GNOME Text Editor 51.0 needs GTK 4.19.4 and libadwaita 1.8; the snapshot of the image has GTK 4.24, libadwaita 1.10, Qt 6.11 and glibc 2.43, and `pack` writes the version that the files ask in `[host].glibc`; the package carries the glibc family of the image, below). The patch of GTK 4.18 that `debian-13` carries (defect 54) is not applied to `debian-14`, and whether GTK 4.24 needs one is not tested. The lock of a recipe names the image (`name = "debian-14"`).
 
-**Defaults.** `build.image` is `debian-13`; `desktop.sizes` is `[256, 128, 64, 48, 32]`; `build.jobs` is the number of processors (lowered by the memory); `build.network` is `none`.
+`ubuntu-24.04` (noble with its updates, glibc 2.39, GTK 4.14, Qt 6.4) is for an app that can have full access to the computer (`permissions.host = "always"` or `"on-request"`, PANPAK-FORMAT.md §3.1.14): its programs must start outside the isolated view, where
+`/t` does not exist. It is the default of such a recipe, and another image stops the build. A package built on it:
+- has no glibc family, and its programs keep the loader of the system (`/lib64/ld-linux-x86-64.so.2`): it needs glibc 2.39 or later;
+- says in each program and library where its own libraries are (`DT_RUNPATH`, relative to the file, written by the `patchelf` of the image): outside the view no variable names them. There the Wayland family comes from the system, and every library in `lib/` from the package, `libstdc++` and the dispatch libraries of the graphics (`libEGL`, `libGL`) included, also where the system's is newer. The graphics driver is the system's: one that asks for a newer `libstdc++` than the package's would not load (not seen in a trial);
+- keeps the folder of the translations of its libraries (`/usr/share/locale`): the texts of a library such as GTK are translated only where the system has them;
+- still cannot have full access when the build writes variables for its toolkit in `[env]` (`toolkit = "gtk4"` or `"qt6"`), which would reach every program that the person starts from it. A GTK 4 app that must be able to have full access uses `toolkit = "none"`: the build then collects no schemas and no plugins of the toolkit, which come from the system or from the recipe. Ghostty was built this way and opens in the isolated view and outside it (Silverblue 45 and Fedora KDE 45); no Qt app was tried.
+
+Its packages come from `snapshot.ubuntu.com`, which answers only on https. The image has no certificates, so the server is not checked; apt checks the signature of the archive, as it does on plain http for Debian. The date is not checked: who controls the connection can give the signed archive of an earlier day, and `[provenance]` would still name the day of the lock.
+
+**Defaults.** `build.image` is `debian-13`, or `ubuntu-24.04` with `permissions.host`; `desktop.sizes` is `[256, 128, 64, 48, 32]`; `build.jobs` is the number of processors (lowered by the memory); `build.network` is `none`.
 
 **The lock and the image name.** The recipe has the name; the lock has the digest of the image in the registry and the date of the package snapshot. Two builds of one recipe use one image until someone runs
 `--update-lock`. A lock for another name than the recipe's is an error that says so. The image of a recipe is kept in the cache under a key made of the lock and the packages.

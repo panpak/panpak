@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const DEFAULT_IMAGE: &str = "debian-13";
+/// The default of an app that can have full access to the computer: its programs must run outside the view.
+pub const OUTSIDE_IMAGE: &str = "ubuntu-24.04";
 pub const DEFAULT_SIZES: &[u32] = &[256, 128, 64, 48, 32];
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -144,7 +146,18 @@ pub struct Update {
 
 impl Recipe {
     pub fn image(&self) -> &str {
-        self.build.image.as_deref().unwrap_or(DEFAULT_IMAGE)
+        let default = if self.outside().is_some() {
+            OUTSIDE_IMAGE
+        } else {
+            DEFAULT_IMAGE
+        };
+        self.build.image.as_deref().unwrap_or(default)
+    }
+
+    /// `permissions.host`, when the app can have full access to the computer (PANPAK-FORMAT.md §3.1.14).
+    fn outside(&self) -> Option<&str> {
+        let host = self.permissions.as_ref()?.host.as_deref()?;
+        (host != "never").then_some(host)
     }
 
     pub fn sizes(&self) -> Vec<u32> {
@@ -204,6 +217,10 @@ impl Recipe {
                 );
             }
             _ => bail!("[source] needs exactly one of git (with commit) or url (with sha256)"),
+        }
+        if let Some(host) = self.outside() {
+            let image = super::image::known(self.image())?;
+            ensure!(!image.own_glibc, "permissions.host = {host:?} needs build.image = {OUTSIDE_IMAGE:?}: the programs built on {} start through their own C library, which only the isolated view gives", image.name);
         }
         let b = &self.build;
         ensure!(
@@ -410,6 +427,29 @@ why = "the system copy"
         assert_eq!(r.image(), "debian-13");
         assert_eq!(r.sizes(), [256, 128, 64, 48, 32]);
         assert!(!r.network_fetch());
+    }
+
+    #[test]
+    fn an_app_that_can_run_outside_the_view_gets_the_image_for_it() {
+        let recipe = |host: &str, image: &str| {
+            let t = GOOD.replace("[build]\n", &format!("[build]\n{image}"));
+            Recipe::parse(&format!("{t}[permissions]\n{host}"))
+        };
+        for host in ["host = \"always\"\n", "host = \"on-request\"\n"] {
+            assert_eq!(recipe(host, "").unwrap().image(), "ubuntu-24.04");
+            recipe(host, "image = \"ubuntu-24.04\"\n").unwrap();
+            let e = recipe(host, "image = \"debian-13\"\n")
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.contains("needs build.image = \"ubuntu-24.04\"") && e.contains("debian-13"),
+                "{e}"
+            );
+        }
+        for host in ["", "host = \"never\"\n"] {
+            assert_eq!(recipe(host, "").unwrap().image(), "debian-13");
+            recipe(host, "image = \"ubuntu-24.04\"\n").unwrap();
+        }
     }
 
     fn with(from: &str, to: &str) -> String {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The build image: a Debian root file system made without root. The base is the image of the registry at the digest of `panpak.lock`
+//! The build image: a Debian or Ubuntu root file system made without root. The base is the image of the registry at the digest of `panpak.lock`
 //! (the manifest digest and every layer digest are checked); the packages come from the dated snapshot of the lock (the main archive and
 //! the security archive of that day), so that two builds a year apart use the same packages. The result is kept in the cache, one folder
 //! per (digest, snapshot, packages).
@@ -15,8 +15,13 @@ pub struct Known {
     pub name: &'static str,
     /// The repository on Docker Hub.
     pub repo: &'static str,
-    /// The Debian suite.
+    /// The suite of the archive.
     pub suite: &'static str,
+    /// Where its dated packages come from.
+    pub archive: Archive,
+    /// A package gets the glibc of this image, and its programs start through it, which only the isolated view gives (PANPAK-FORMAT.md §7.4, §7.7). Without it the programs use
+    /// the glibc of the computer, so they also run outside the view.
+    pub own_glibc: bool,
     /// What a new lock gets today.
     pub manifest_digest: &'static str,
     pub snapshot: &'static str,
@@ -24,7 +29,30 @@ pub struct Known {
     pub patches: &'static [Patch],
 }
 
-/// A patch to a Debian source package.
+/// The dated archive of a distribution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Archive {
+    Debian,
+    Ubuntu,
+}
+
+impl Archive {
+    /// What follows `deb ` in the package sources, one line for each: the archive with its updates of that day.
+    fn sources(self, snapshot: &str, suite: &str) -> Vec<String> {
+        match self {
+            Archive::Debian => vec![
+                format!("http://snapshot.debian.org/archive/debian/{snapshot}/ {suite} main"),
+                format!("http://snapshot.debian.org/archive/debian-security/{snapshot}/ {suite}-security main"),
+            ],
+            Archive::Ubuntu => ["", "-updates", "-security"]
+                .iter()
+                .map(|s| format!("https://snapshot.ubuntu.com/ubuntu/{snapshot}/ {suite}{s} main universe"))
+                .collect(),
+        }
+    }
+}
+
+/// A patch to a source package.
 #[derive(Debug)]
 pub struct Patch {
     pub package: &'static str,
@@ -49,6 +77,8 @@ pub const KNOWN: &[Known] = &[
         name: "debian-13",
         repo: "library/debian",
         suite: "trixie",
+        archive: Archive::Debian,
+        own_glibc: true,
         // debian:trixie-slim for linux/amd64, 2026-11-05.
         manifest_digest: "sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392",
         snapshot: "20261107T000000Z",
@@ -63,11 +93,25 @@ pub const KNOWN: &[Known] = &[
         name: "debian-14",
         repo: "library/debian",
         suite: "forky",
+        archive: Archive::Debian,
+        own_glibc: true,
         // debian:forky-slim for linux/amd64, 2026-11-20 (debian:forky-slim is the testing suite of Debian: this image is for apps that need what trixie does not have yet,
         // GTK 4.19.4 or later and libadwaita 1.8 or later: GNOME Text Editor 51; the snapshot has GTK 4.24.1, libadwaita 1.10, glibc 2.43 and Qt 6.11).
         manifest_digest: "sha256:27b88700aef98dd3dd0b32538f8e5d662a88237ec8fbf969254c8d3c93dfdab1",
         snapshot: "20261119T000000Z",
         // No patch: the one of debian-13 is for GTK 4.18.6 (defect 54). Whether GTK 4.24 still needs something for a compositor with zwp_linux_dmabuf_v1 version 6 is not tested.
+        patches: &[],
+    },
+    Known {
+        name: "ubuntu-24.04",
+        repo: "library/ubuntu",
+        suite: "noble",
+        archive: Archive::Ubuntu,
+        own_glibc: false,
+        // ubuntu:24.04 for linux/amd64, 2026-12-14 (glibc 2.39, GTK 4.14, Qt 6.4): for apps that can run outside the view, as a terminal.
+        manifest_digest: "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
+        snapshot: "20261220T000000Z",
+        // GTK 4.14 has no code for version 6 of zwp_linux_dmabuf_v1 to patch (defect 54): not tested.
         patches: &[],
     },
 ];
@@ -98,6 +142,15 @@ pub const BASE_PACKAGES: &[&str] = &[
     "libgles1",
     "libgles2",
 ];
+
+/// The tools of an image: with those of every image, `patchelf` where the files say by themselves where their libraries are (`collect::run_paths`).
+fn base_packages(name: &str) -> impl Iterator<Item = &'static str> {
+    let own_glibc = known(name).map_or(true, |k| k.own_glibc);
+    BASE_PACKAGES
+        .iter()
+        .copied()
+        .chain((!own_glibc).then_some("patchelf"))
+}
 
 pub fn known(name: &str) -> Result<&'static Known> {
     KNOWN.iter().find(|k| k.name == name).with_context(|| {
@@ -301,11 +354,8 @@ fn make_owner_writable(root: &Path) {
 
 /// The key of an image in the cache: the lock and the packages (the base tools and the recipe's).
 pub fn image_key(lock: &Lock, packages: &[String]) -> String {
-    let mut p: Vec<&str> = BASE_PACKAGES
-        .iter()
-        .copied()
-        .chain(packages.iter().map(String::as_str))
-        .collect();
+    let mut p: Vec<&str> = base_packages(&lock.image.name).collect();
+    p.extend(packages.iter().map(String::as_str));
     p.sort();
     p.dedup();
     let mut h = Sha256::new();
@@ -358,14 +408,14 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     std::fs::create_dir_all(&scratch)?;
     pull_base(lock, k, &root, &scratch)?;
     let shim = sandbox::shim_in(cache)?;
-    // The package sources: the main archive and the security archive of the same day. Plain http: the archive is signed (apt checks it with
-    // the keyring of the base image) and the image has no certificates yet.
+    // The package sources: the archives of the same day (`write_sources`). They are signed (apt checks them with the keyring of the base image); the image has no
+    // certificates yet, so the server is not checked. One archive that does not answer stops the build: a part of the packages would be older than the lock says.
     let etc = root.join("etc/apt");
     let _ = std::fs::remove_dir_all(etc.join("sources.list.d"));
     std::fs::create_dir_all(etc.join("sources.list.d"))?;
     write_sources(&etc, lock, k, false)?;
     std::fs::create_dir_all(etc.join("apt.conf.d"))?;
-    std::fs::write(etc.join("apt.conf.d/99panpak"), "APT::Sandbox::User \"root\";\nAcquire::Check-Valid-Until \"false\";\nAPT::Install-Recommends \"false\";\nAcquire::Retries \"3\";\nDPkg::Options { \"--force-unsafe-io\"; };\n")?;
+    std::fs::write(etc.join("apt.conf.d/99panpak"), apt_conf(k))?;
     // The translations of the packages: the base image leaves `/usr/share/locale` out (`path-exclude` in `dpkg.cfg.d`); the build copies the
     // `.mo` files that the programs and libraries of a tree name (collect.rs, `translations_to_tree`). A later file of the folder wins.
     std::fs::create_dir_all(root.join("etc/dpkg/dpkg.cfg.d"))?;
@@ -374,14 +424,15 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         "path-include /usr/share/locale/*\n",
     )?;
     std::fs::create_dir_all(root.join("opt"))?;
-    let mut pk: Vec<String> = BASE_PACKAGES.iter().map(|s| s.to_string()).collect();
+    let mut pk: Vec<String> = base_packages(k.name).map(str::to_string).collect();
     for p in packages {
         if !pk.contains(p) {
             pk.push(p.clone());
         }
     }
     let log = scratch.join("apt.log");
-    let mut update = sandbox::Run::new(&root, &shim, &["apt-get", "update", "-q"]);
+    let mut update =
+        sandbox::Run::new(&root, &shim, &["apt-get", "update", "-q", "--error-on=any"]);
     update.net = true;
     update.run_logged(&log, "apt-get update")?;
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
@@ -453,12 +504,22 @@ fn installed(root: &Path, shim: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The package sources: the main archive and the security archive of the snapshot's day, and with `with_src` the source packages too.
+/// The settings of apt in the image. The Ubuntu snapshots answer only on https, and the image has no certificates to check the server with: apt checks the signature of the archive
+/// with the keyring of the base image, which is all that it has on plain http with Debian.
+fn apt_conf(k: &Known) -> String {
+    let mut t = "APT::Sandbox::User \"root\";\nAcquire::Check-Valid-Until \"false\";\nAPT::Install-Recommends \"false\";\nAcquire::Retries \"3\";\nDPkg::Options { \"--force-unsafe-io\"; };\n".to_string();
+    if k.archive == Archive::Ubuntu {
+        t += "Acquire::https::snapshot.ubuntu.com::Verify-Peer \"false\";\n";
+    }
+    t
+}
+
+/// The package sources: the archive and its updates of the snapshot's day, and with `with_src` the source packages too.
 fn write_sources(etc: &Path, lock: &Lock, k: &Known, with_src: bool) -> Result<()> {
-    let (s, suite) = (&lock.image.snapshot, k.suite);
-    let mut t = format!("deb http://snapshot.debian.org/archive/debian/{s}/ {suite} main\ndeb http://snapshot.debian.org/archive/debian-security/{s}/ {suite}-security main\n");
+    let from = k.archive.sources(&lock.image.snapshot, k.suite);
+    let mut t: String = from.iter().map(|l| format!("deb {l}\n")).collect();
     if with_src {
-        t.push_str(&format!("deb-src http://snapshot.debian.org/archive/debian/{s}/ {suite} main\ndeb-src http://snapshot.debian.org/archive/debian-security/{s}/ {suite}-security main\n"));
+        t.extend(from.iter().map(|l| format!("deb-src {l}\n")));
     }
     std::fs::write(etc.join("sources.list"), t)?;
     Ok(())
@@ -526,7 +587,7 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
     std::fs::create_dir_all(etc.join("sources.list.d"))?;
     write_sources(&etc, lock, k, true)?;
     std::fs::create_dir_all(etc.join("apt.conf.d"))?;
-    std::fs::write(etc.join("apt.conf.d/99panpak"), "APT::Sandbox::User \"root\";\nAcquire::Check-Valid-Until \"false\";\nAPT::Install-Recommends \"false\";\nAcquire::Retries \"3\";\nDPkg::Options { \"--force-unsafe-io\"; };\n")?;
+    std::fs::write(etc.join("apt.conf.d/99panpak"), apt_conf(k))?;
     let log = scratch.join("build.log");
     let step = |argv: &[&str], what: &str, mounts: bool| -> Result<()> {
         let mut r = sandbox::Run::new(&root, &shim, argv);
@@ -537,7 +598,11 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
         r.cwd = mounts.then(|| "/work".to_string());
         r.run_logged(&log, what)
     };
-    step(&["apt-get", "update", "-q"], "apt-get update", false)?;
+    step(
+        &["apt-get", "update", "-q", "--error-on=any"],
+        "apt-get update",
+        false,
+    )?;
     step(
         &[
             "apt-get",
@@ -659,6 +724,25 @@ mod tests {
     }
 
     #[test]
+    fn the_sources_are_those_of_the_day() {
+        let d = std::env::temp_dir().join(format!("panpak-sources-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let of = |name: &str, src: bool| {
+            let l = Lock::current_for(name).unwrap();
+            l.check().unwrap();
+            write_sources(&d, &l, known(name).unwrap(), src).unwrap();
+            std::fs::read_to_string(d.join("sources.list")).unwrap()
+        };
+        assert_eq!(of("debian-13", true), "deb http://snapshot.debian.org/archive/debian/20261107T000000Z/ trixie main\ndeb http://snapshot.debian.org/archive/debian-security/20261107T000000Z/ trixie-security main\ndeb-src http://snapshot.debian.org/archive/debian/20261107T000000Z/ trixie main\ndeb-src http://snapshot.debian.org/archive/debian-security/20261107T000000Z/ trixie-security main\n");
+        assert_eq!(of("ubuntu-24.04", false), "deb https://snapshot.ubuntu.com/ubuntu/20261220T000000Z/ noble main universe\ndeb https://snapshot.ubuntu.com/ubuntu/20261220T000000Z/ noble-updates main universe\ndeb https://snapshot.ubuntu.com/ubuntu/20261220T000000Z/ noble-security main universe\n");
+        std::fs::remove_dir_all(&d).unwrap();
+        for k in KNOWN {
+            let ubuntu = k.archive == Archive::Ubuntu;
+            assert_eq!(apt_conf(k).contains("Verify-Peer"), ubuntu, "{}", k.name);
+        }
+    }
+
+    #[test]
     fn snapshot_dates_and_patches() {
         assert_eq!(snapshot_epoch("20261107T000000Z").unwrap(), 1794009600);
         assert_eq!(snapshot_epoch("19700101T000001Z").unwrap(), 1);
@@ -682,7 +766,12 @@ mod tests {
         assert!(known("arch")
             .unwrap_err()
             .to_string()
-            .contains("debian-13, debian-14"));
+            .contains("debian-13, debian-14, ubuntu-24.04"));
+        assert_eq!(
+            KNOWN.iter().filter(|k| !k.own_glibc).count(),
+            1,
+            "the one for apps outside the view"
+        );
         let l = Lock::current_for("debian-13").unwrap();
         l.check().unwrap();
         let a = image_key(&l, &["libgtk-4-dev".to_string()]);

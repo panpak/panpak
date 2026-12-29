@@ -9,7 +9,7 @@ the glibc family. Only preparation: the check itself is `panpak floor-check`, wh
                                    the same, and write the lists of installed packages next to this script (to change a snapshot or a package)
   prepare.py package <out>         the tree of the test package (tests/floor/probe.c built in the debian-13 build image), to pack
   prepare.py family-libc <out>     <out>/libc.so.6 of debian-14, from the libc6 package checked against its SHA-256
-  prepare.py recipe <out>          <out>/recipe/panpak.toml, a recipe that builds tests/floor/probe.c in the debian-14 build image, and
+  prepare.py recipe <out>          <out>/recipe/panpak.toml, a recipe that builds tests/floor/probe.c in the debian-14 build image (or --image), and
                                    <out>/probe.tar.gz, its source, for `panpak build --source-file` (the family and the interpreters are made
                                    by panpak build, PANPAK-FORMAT.md §7.4 and §7.7)
 
@@ -197,8 +197,8 @@ def family_libc(out):
     print(f'family libc.so.6: {out / "libc.so.6"}')
 
 
-def recipe(out):
-    """A recipe for `panpak build`: tests/floor/probe.c built in the debian-14 build image. The source is a tarball made here, the same bytes
+def recipe(out, image):
+    """A recipe for `panpak build`: tests/floor/probe.c built in a build image, debian-14 when none is named (on ubuntu-24.04 with the permission that this image is for). The source is a tarball made here, the same bytes
     every time (fixed dates and names), whose SHA-256 the recipe names; `source.url` is never fetched (`--source-file`)."""
     data = (ROOT / 'tests/floor/probe.c').read_bytes()
     buf = io.BytesIO()
@@ -221,7 +221,7 @@ url = "https://example.invalid/floor-probe.tar.gz"
 sha256 = "{hashlib.sha256(tarball).hexdigest()}"
 
 [build]
-image = "debian-14"
+image = "{image}"
 system = "custom"
 packages = [{packages}]
 jobs = 2
@@ -229,7 +229,7 @@ steps = [
   ["mkdir", "-p", "/out/usr/bin"],
   ["gcc", "-O2", "-o", "/out/usr/bin/floor-probe", "/src/probe.c", "-lwayland-client", "-lEGL", "-lm"],
 ]
-''')
+''' + ('\n[permissions]\nhost = "on-request"\n' if image == 'ubuntu-24.04' else ''))
     print(f'recipe: {out / "recipe"}, source: {out / "probe.tar.gz"}')
 
 
@@ -238,8 +238,9 @@ def main():
     ap.add_argument('what', choices=['systems', 'package', 'family-libc', 'recipe'])
     ap.add_argument('out', type=Path)
     ap.add_argument('--write-lists', action='store_true')
+    ap.add_argument('--image', default='debian-14', help='the build image of the recipe')
     a = ap.parse_args()
-    {'systems': lambda: systems(a.out, a.write_lists), 'package': lambda: package(a.out), 'family-libc': lambda: family_libc(a.out), 'recipe': lambda: recipe(a.out)}[a.what]()
+    {'systems': lambda: systems(a.out, a.write_lists), 'package': lambda: package(a.out), 'family-libc': lambda: family_libc(a.out), 'recipe': lambda: recipe(a.out, a.image)}[a.what]()
 
 
 if __name__ == '__main__':

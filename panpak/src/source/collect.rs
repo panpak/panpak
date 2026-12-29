@@ -208,6 +208,8 @@ pub struct Inputs<'a> {
     pub tree: &'a Path,
     pub shim: &'a Path,
     pub log: &'a Path,
+    /// `image::Known::own_glibc`.
+    pub own_glibc: bool,
 }
 
 /// A glob with `*` anywhere (it matches any run of characters, `/` included).
@@ -673,6 +675,186 @@ fn copy_glibc(
     Ok((n, programs))
 }
 
+/// Write in every program and library of the tree where its own libraries are (`run_path`), with the `patchelf` of the image. In the view the library path of the runtime is
+/// looked at first, so nothing changes there; the families that the start takes from one side (`.panpak/`) are left to it, and to the system outside.
+fn run_paths(i: &Inputs) -> Result<()> {
+    for (path, files) in run_path_groups(i.tree)? {
+        for chunk in files.chunks(200) {
+            let mut argv = vec!["patchelf", "--set-rpath", &path];
+            argv.extend(chunk.iter().map(String::as_str));
+            sandbox_run(i, &argv, "patchelf")?;
+        }
+    }
+    Ok(())
+}
+
+/// The files of the tree by the library path that each one gets. A file that cannot be read, or that starts with another loader than the system's, stops the build.
+fn run_path_groups(tree: &Path) -> Result<BTreeMap<String, Vec<String>>> {
+    use panpak_core::abi::SYSTEM_LOADER;
+    let mut files = Vec::new();
+    walk_files(tree, &mut files);
+    files.sort();
+    let mut folders: BTreeMap<String, BTreeSet<PathBuf>> = BTreeMap::new();
+    let mut moved = BTreeSet::new();
+    library_names(tree, Path::new(""), &mut folders, &mut moved)?;
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for f in files.iter().filter(|f| is_elf(f)) {
+        let rel = f.strip_prefix(tree).unwrap_or(f);
+        if panpak_core::abi::in_reserved(rel) {
+            continue;
+        }
+        if let Some(l) = panpak_core::interp::read(&std::fs::File::open(f)?)? {
+            let l = String::from_utf8_lossy(&l.path).into_owned();
+            ensure!(l == SYSTEM_LOADER, "{}: its interpreter is {l}, not the loader of the system ({SYSTEM_LOADER}): it would not start outside the isolated view", rel.display());
+        }
+        let src = panpak_core::elfsym::FileSource::open(f)?;
+        let Some(links) = panpak_core::elfsym::dynamic_links_of(src) else {
+            // A static program, or a file without section headers, which is read whole.
+            ensure!(
+                f.metadata()?.len() <= 1 << 30,
+                "{}: too large to be read",
+                rel.display()
+            );
+            let needs =
+                panpak_core::elf_needs(f).with_context(|| format!("read {}", rel.display()))?;
+            ensure!(
+                needs.is_empty(),
+                "{}: its library path cannot be written (no section headers)",
+                rel.display()
+            );
+            continue;
+        };
+        let old = if links.runpath.is_empty() {
+            &links.rpath
+        } else {
+            &links.runpath
+        };
+        // A static program that can be loaded anywhere has a dynamic section too, and nothing to find.
+        if links.needs.is_empty() && old.is_empty() {
+            continue;
+        }
+        for n in &links.needs {
+            // The loader takes a name with a slash as a path, from the folder where the person starts the app.
+            ensure!(!n.contains('/'), "{}: it needs the library {n} by its path: link it with a library that has a name (SONAME)", rel.display());
+            ensure!(!moved.contains(n), "{}: it needs {n}, which is a link to a file of another folder: outside the isolated view that file would not find its own libraries. Install the file itself there", rel.display());
+        }
+        let path = run_path(tree, rel, old, &links.needs, &folders);
+        groups
+            .entry(path)
+            .or_default()
+            .push(format!("/tree/{}", rel.display()));
+    }
+    Ok(groups)
+}
+
+/// The folders of the tree that have each file name. The names of links that lead to another folder go to `moved`: the loader takes `$ORIGIN` from the path that it opened, not
+/// from where the file is. A folder whose name cannot stand in a library path is left out.
+fn library_names(
+    tree: &Path,
+    rel: &Path,
+    out: &mut BTreeMap<String, BTreeSet<PathBuf>>,
+    moved: &mut BTreeSet<String>,
+) -> Result<()> {
+    for e in std::fs::read_dir(tree.join(rel))? {
+        let e = e?;
+        let at = rel.join(e.file_name());
+        let name = e.file_name().to_string_lossy().into_owned();
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            if !panpak_core::abi::in_reserved(&at) && in_a_library_path(&at) {
+                library_names(tree, &at, out, moved)?;
+            }
+            continue;
+        }
+        if kind.is_symlink() {
+            let Some(to) = std::fs::canonicalize(e.path()).ok().filter(|t| t.is_file()) else {
+                continue;
+            };
+            if to.parent() != Some(&*std::fs::canonicalize(tree.join(rel))?) {
+                moved.insert(name);
+                continue;
+            }
+        }
+        out.entry(name).or_default().insert(rel.to_path_buf());
+    }
+    Ok(())
+}
+
+/// `:` ends a folder of a library path and `$` starts a name that the loader replaces.
+fn in_a_library_path(p: &Path) -> bool {
+    !p.to_string_lossy().contains([':', '$'])
+}
+
+/// The library path of the file `rel`, each folder relative to its own (`$ORIGIN`): the folders of the tree that its build wrote in it (`/usr` is the root of the tree), those that
+/// have a library it needs, and `lib/`. Every other folder of the old path is dropped: one of the build, of the system, or of where the person starts the app.
+fn run_path(
+    tree: &Path,
+    rel: &Path,
+    old: &[String],
+    needs: &[String],
+    folders: &BTreeMap<String, BTreeSet<PathBuf>>,
+) -> String {
+    let from = rel.parent().unwrap_or(Path::new(""));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for o in old {
+        let at = match (
+            o.strip_prefix("$ORIGIN")
+                .or_else(|| o.strip_prefix("${ORIGIN}")),
+            o.strip_prefix("/usr/"),
+        ) {
+            (Some(r), _) if r.is_empty() || r.starts_with('/') => {
+                inside(&from.join(r.trim_start_matches('/')))
+            }
+            (None, Some(r)) => inside(Path::new(r)),
+            _ => None,
+        };
+        if let Some(d) = at.filter(|d| {
+            in_a_library_path(d) && tree.join(d).is_dir() && !panpak_core::abi::in_reserved(d)
+        }) {
+            if !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+    }
+    let lib = PathBuf::from("lib");
+    for has in needs.iter().filter_map(|n| folders.get(n)) {
+        if !dirs.iter().any(|d| has.contains(d)) {
+            let own = has
+                .get(from)
+                .or_else(|| has.get(&lib))
+                .or_else(|| has.first());
+            dirs.extend(own.cloned());
+        }
+    }
+    if !dirs.contains(&lib) {
+        dirs.push(lib);
+    }
+    let up = "../".repeat(from.components().count());
+    let one = |d: &PathBuf| match d == from {
+        true => "$ORIGIN".to_string(),
+        false => format!("$ORIGIN/{up}{}", d.display()),
+    };
+    dirs.iter().map(one).collect::<Vec<_>>().join(":")
+}
+
+/// `p`, a path from the root of the tree, without `.` and `..`: `None` when it leaves the tree.
+fn inside(p: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::Normal(n) => out.push(n),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
 /// The folder of the translations that a program or a library of the build image has compiled into it (`bindtextdomain`), and the same folder
 /// in the tree, as `/t` shows it in the view (PANPAK-FORMAT.md §7.4): the same length, so the rest of the file stays where it is.
 const LOCALEDIR: &str = "/usr/share/locale";
@@ -1081,14 +1263,19 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     }
     // 6b. The glibc family of the image and the interpreters of the programs, after the strip so that the files of the family are those of the
     // image (but for the gconv paths) and the interpreters are written last.
-    let (n, _) = copy_glibc(i.root, &dirs, i.tree, &mut origin)?;
-    libs += n;
-    // 6c. The translations: the programs and libraries that name a translation domain look for it in the tree, with the `.mo` files of the image.
-    let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree, &mut origin)?;
-    if files > 0 {
-        notes.push(format!(
-            "translations: {mo} .mo files copied from the image ({mo_bytes} bytes); {files} files now look for them in the tree"
-        ));
+    if i.own_glibc {
+        let (n, _) = copy_glibc(i.root, &dirs, i.tree, &mut origin)?;
+        libs += n;
+        // 6c. The translations: the programs and libraries that name a translation domain look for it in the tree, with the `.mo` files of the image.
+        let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree, &mut origin)?;
+        if files > 0 {
+            notes.push(format!(
+                "translations: {mo} .mo files copied from the image ({mo_bytes} bytes); {files} files now look for them in the tree"
+            ));
+        }
+    } else {
+        // Nothing of `/t`, which only the view has. Outside it no variable names the libraries of the package either, so each file says where they are.
+        run_paths(i)?;
     }
     // 7. Icons.
     let mut icons = Vec::new();
@@ -1388,6 +1575,164 @@ mod tests {
                 "{e}"
             );
         }
+    }
+
+    #[test]
+    fn the_run_path_leads_to_the_libraries_of_the_tree() {
+        let tree = std::env::temp_dir().join(format!("panpak-runpath-{}", std::process::id()));
+        for f in [
+            "bin/app",
+            "lib/liba.so.1",
+            "lib/libc.so.6",
+            "lib/app/libprivate.so",
+            "lib/qt6/plugins/p.so",
+            "lib/a:b/libodd.so",
+            "lib/app/libreal.so.1.2",
+        ] {
+            std::fs::create_dir_all(tree.join(f).parent().unwrap()).unwrap();
+            std::fs::write(tree.join(f), "x").unwrap();
+        }
+        std::os::unix::fs::symlink("app/libreal.so.1.2", tree.join("lib/libmoved.so.1")).unwrap();
+        std::os::unix::fs::symlink("libreal.so.1.2", tree.join("lib/app/libreal.so.1")).unwrap();
+        let (mut folders, mut moved) = (BTreeMap::new(), BTreeSet::new());
+        library_names(&tree, Path::new(""), &mut folders, &mut moved).unwrap();
+        assert_eq!(moved, BTreeSet::from(["libmoved.so.1".to_string()]));
+        let of = |rel: &str, old: &[&str], needs: &[&str]| {
+            let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+            run_path(&tree, Path::new(rel), &s(old), &s(needs), &folders)
+        };
+        assert_eq!(of("bin/app", &[], &["liba.so.1"]), "$ORIGIN/../lib");
+        assert_eq!(of("app", &[], &[]), "$ORIGIN/lib");
+        assert_eq!(of("lib/liba.so.1", &[], &["libm.so.6"]), "$ORIGIN");
+        assert_eq!(
+            of("lib/qt6/plugins/p.so", &[], &["liba.so.1"]),
+            "$ORIGIN/../../../lib"
+        );
+        // A private folder, named by the build or not.
+        for old in [
+            &["$ORIGIN/../lib/app"][..],
+            &["/usr/lib/app"],
+            &["${ORIGIN}/../lib/./app/"],
+            &[],
+        ] {
+            assert_eq!(
+                of("bin/app", old, &["libprivate.so", "liba.so.1"]),
+                "$ORIGIN/../lib/app:$ORIGIN/../lib"
+            );
+        }
+        assert_eq!(
+            of("bin/app", &[], &["libreal.so.1"]),
+            "$ORIGIN/../lib/app:$ORIGIN/../lib"
+        );
+        assert_eq!(
+            of("bin/app", &["/usr/lib/a:b"], &["libodd.so"]),
+            "$ORIGIN/../lib"
+        );
+        // Nothing of the build, of the system, of the folder of the start or out of the tree is kept.
+        let bad = [
+            "",
+            ".",
+            "lib",
+            "/work/build",
+            "/usr/lib/x86_64-linux-gnu",
+            "$ORIGIN/../../lib",
+            "$ORIGINAL/lib",
+            "$LIB",
+            "/usr/../lib",
+        ];
+        assert_eq!(of("bin/app", &bad, &["libc.so.6"]), "$ORIGIN/../lib");
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+
+    /// A library that needs `needs`, with the library path `path`.
+    fn elf_linking(needs: &[&str], path: &str) -> Vec<u8> {
+        let (mut strs, mut dynamic) = (vec![0u8], Vec::new());
+        for (tag, s) in needs.iter().map(|n| (1u64, *n)).chain([(29, path)]) {
+            dynamic.extend([tag.to_le_bytes(), (strs.len() as u64).to_le_bytes()].concat());
+            strs.extend([s.as_bytes(), b"\0"].concat());
+        }
+        dynamic.extend([0; 16]);
+        let mut b = vec![0u8; 64];
+        b[..4].copy_from_slice(b"\x7fELF");
+        (b[4], b[5], b[6]) = (2, 1, 1);
+        let mut heads = vec![0u8; 64];
+        for (kind, body, link) in [(6u32, &dynamic, 2u32), (3, &strs, 0)] {
+            let mut h = [0u8; 64];
+            h[4..8].copy_from_slice(&kind.to_le_bytes());
+            h[0x18..0x20].copy_from_slice(&(b.len() as u64).to_le_bytes());
+            h[0x20..0x28].copy_from_slice(&(body.len() as u64).to_le_bytes());
+            h[0x28..0x2c].copy_from_slice(&link.to_le_bytes());
+            heads.extend(h);
+            b.extend(body);
+        }
+        let at = b.len() as u64;
+        b.extend(heads);
+        b[0x28..0x30].copy_from_slice(&at.to_le_bytes());
+        b[0x3a..0x3c].copy_from_slice(&64u16.to_le_bytes());
+        b[0x3c..0x3e].copy_from_slice(&3u16.to_le_bytes());
+        b
+    }
+
+    #[test]
+    fn every_program_and_library_gets_a_path_of_the_tree() {
+        let tree = std::env::temp_dir().join(format!("panpak-paths-{}", std::process::id()));
+        std::fs::create_dir_all(tree.join("bin")).unwrap();
+        std::fs::create_dir_all(tree.join("lib/app")).unwrap();
+        std::fs::write(
+            tree.join("lib/app/libp.so"),
+            elf_linking(&["libc.so.6"], ".:/work/lib"),
+        )
+        .unwrap();
+        let program = |needs: &[&str]| {
+            std::fs::write(tree.join("bin/app"), elf_linking(needs, "")).unwrap();
+            run_path_groups(&tree)
+        };
+        let want = [
+            ("$ORIGIN/../../lib", "/tree/lib/app/libp.so"),
+            ("$ORIGIN/../lib/app:$ORIGIN/../lib", "/tree/bin/app"),
+        ]
+        .map(|(p, f)| (p.to_string(), vec![f.to_string()]));
+        assert_eq!(program(&["libp.so"]).unwrap(), BTreeMap::from(want));
+        // A library by its path would be looked for where the person starts the app; one behind a link to another folder would not find its own.
+        let e = program(&["build/libx.so"]).unwrap_err().to_string();
+        assert!(e.contains("build/libx.so"), "{e}");
+        std::os::unix::fs::symlink("app/libp.so", tree.join("lib/libq.so")).unwrap();
+        let e = program(&["libq.so"]).unwrap_err().to_string();
+        assert!(e.contains("libq.so"), "{e}");
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_must_be_read_whole_has_a_size_limit() {
+        let tree = std::env::temp_dir().join(format!("panpak-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&tree).unwrap();
+        let f = std::fs::File::create(tree.join("app")).unwrap();
+        std::io::Write::write_all(&mut &f, b"\x7fELF\x02\x01\x01").unwrap();
+        // A sparse file: nothing is written on the disk, and nothing is read.
+        f.set_len((1 << 30) + 1).unwrap();
+        let e = run_path_groups(&tree).unwrap_err().to_string();
+        assert!(e.contains("app: too large"), "{e}");
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+
+    #[test]
+    fn a_program_with_another_loader_stops_a_build_for_outside_the_view() {
+        use panpak_core::abi::SYSTEM_LOADER;
+        let tree = std::env::temp_dir().join(format!("panpak-loader-{}", std::process::id()));
+        std::fs::create_dir_all(tree.join("bin")).unwrap();
+        std::fs::write(tree.join("bin/app"), elf_with_interp(b"/t/.farm/loader\0")).unwrap();
+        let e = run_path_groups(&tree).unwrap_err().to_string();
+        assert!(
+            e.contains("bin/app") && e.contains("/t/.farm/loader"),
+            "{e}"
+        );
+        std::fs::write(
+            tree.join("bin/app"),
+            elf_with_interp(format!("{SYSTEM_LOADER}\0").as_bytes()),
+        )
+        .unwrap();
+        assert!(run_path_groups(&tree).unwrap().is_empty());
+        std::fs::remove_dir_all(&tree).unwrap();
     }
 
     /// An ELF64 whose interpreter is `interp`, as in panpak-core's tests of `interp`.

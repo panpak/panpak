@@ -1400,7 +1400,7 @@ The stub MUST refuse packages with `min_runtime` above its own
 the entry `loader` of the farm, the interpreter `/t/.farm/loader` (§7.4), the choice of the side of the glibc and Wayland families and
 `[host].glibc_carried`. `panpak pack` MUST write `min_runtime = 2` (or the higher value given) for a tree with at least one program whose
 interpreter is `/t/.farm/loader`: a runtime of level 1 does not make the entry `loader`. Today these are the trees that have `.panpak/glibc/`,
-because `panpak build` always copies the family. The
+because `panpak build` rewrites the interpreters where it copies the family (§7.4). The
 launcher MUST run the package only through the installed runtime;
 direct execution of the `.panpak` file is allowed but MUST be limited
 to showing the key fingerprint (no trust assumed).
@@ -1945,7 +1945,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
 - **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree; a converted tree whose glibc the system's is
   enough for is not in world B, §7.9): everything in the bundle comes
   from the bundle, loader included (`ld-linux` run with
-  `--library-path`). A package made by `panpak build` is never in world B: its glibc is the family of §7.7. The glibc family (loader+libc+libm+...) is
+  `--library-path`). A package made by `panpak build` is never in world B: its glibc is the family of §7.7, or the system's (§7.4, "A package for outside the view"). The glibc family (loader+libc+libm+...) is
   atomic: mixing builds dies with `GLIBC_PRIVATE` or
   `version GLIBC_X.YY not found` (both observed in tests). Only
   `prefer_host` (e.g. libGL) and SONAMEs missing from the bundle come
@@ -2165,6 +2165,12 @@ layout and the rest of the file are the same, and the same input gives the same 
 with its name. The interpreter of a built program is therefore always `/t/.farm/loader`, on every system: what changes from one system to another
 is only where the link `loader` leads (§7.7).
 
+**A package for outside the view.** An app that can have full access (`permissions.host`, §3.1.14) MUST have programs that start where `/t` does not exist. `panpak build` makes it on an image for this
+(`ubuntu-24.04`; a recipe with `permissions.host` that names another image stops the build): the package has no `.panpak/glibc/`, its programs keep the loader of the system, its translations are not rewritten, and
+`min_runtime` stays 1. So that they find the libraries of the package with no variable, every program and library of the tree (outside the reserved folders) that needs a library gets a `DT_RUNPATH` with
+folders of the tree only, relative to its own (`$ORIGIN`): those that its build wrote in it, those that have a library it needs, and `lib/`. A program with another loader than the system's, a library needed by its path and one behind a link to another folder stop the build. In the view the library path
+of the runtime comes first, as for any package. Outside it the comparisons of §7 do not apply: a library of the package comes before the system's. The two rules below and the one above are for the other images.
+
 **The translations of a built package.** gettext looks for the translations of a program or a library only in the folder compiled into it,
 `/usr/share/locale` for the build image, which in the view is the system's: there a built app and the libraries it carries (GTK, libadwaita,
 GLib) find no translation, or those of another version. `panpak build` therefore, before the package is signed, for every ELF file of the tree
@@ -2187,7 +2193,7 @@ a start in the view reads nothing. `pack` names, in a warning, an interpreter un
 which the runtime makes. `convert` says how many interpreters it rewrote.
 
 **The isolated view is required for every package that is not converted.** Every program of a package made by `panpak build` has its interpreter
-under `/t/`, so the rule above applies to all of them, also where the system's glibc would be enough; and a package without `[origin]`, built or
+under `/t/` (but for a package for outside the view), so the rule above applies to all of them, also where the system's glibc would be enough; and a package without `[origin]`, built or
 packed by hand, does not start without the view in any case (§9.2). When the view does not work on the machine, `install` and `update` MUST say so
 for such a package at the end, only when they succeeded, in a warning and not a refusal: the package is installed, and the warning MUST say that the
 app cannot start yet because it needs a permission from the system, and that `panpak doctor` tells how to give it. `doctor` says it for each such

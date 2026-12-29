@@ -327,6 +327,7 @@ pub fn cmd_build(a: BuildArgs) -> Result<PathBuf> {
         tree: &tree,
         shim: &shim,
         log: &log,
+        own_glibc: image::known(&lk.image.name)?.own_glibc,
     })?;
     for n in &col.notes {
         super::say(&format!("NOTE: {n}"));

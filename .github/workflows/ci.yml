@@ -993,7 +993,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.floor == 'true' }}
     runs-on: ubuntu-24.04
-    # A cold run builds panpak (11 minutes at most), the three systems (15) and the debian-14 image of panpak build (several minutes).
+    # A cold run builds panpak (11 minutes at most), the three systems (15) and two images of panpak build (several minutes each).
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1104,6 +1104,25 @@ jobs:
           cat "$work/floor14.txt"
           printf '### Floor check of the package built on debian-14\n```\n%s\n```\n' "$(cat "$work/floor14.txt")" >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+      - name: Build the test package on ubuntu-24.04 with panpak build (no glibc family, for an app that can have full access) and check it against the three floor systems
+        timeout-minutes: 10
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release
+          work="$RUNNER_TEMP/floor-build24"
+          mkdir -p "$work"
+          export HOME="$work" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" LC_ALL=C
+          python3 tools/floor/prepare.py recipe "$work" --image ubuntu-24.04
+          "$bin/panpak" keygen -o "$work/key"
+          "$bin/panpak" build "$work/recipe" --source-file "$work/probe.tar.gz" --stub "$bin/panpak-stub" --secret-file "$work/key" \
+            -o "$work/probe24.panpak"
+          grep -aq '^glibc = "2\.' "$work/probe24.panpak"
+          if grep -aq '^glibc_carried = ' "$work/probe24.panpak"; then echo "the package carries a glibc"; exit 1; fi
+          # Outside the isolated view the program finds the libraries of the package by itself.
+          "$bin/panpak" install --yes --trust-first-key "$work/probe24.panpak"
+          readelf -d "$work"/data/panpak/trees/*/bin/floor-probe | tee "$work/dynamic.txt"
+          grep -F '(RUNPATH)' "$work/dynamic.txt" | grep -qF '[$ORIGIN/../lib]'
+          f="$RUNNER_TEMP/floor/systems"
+          "$bin/panpak" floor-check "$work/probe24.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10"
 
   distro:
     needs: [build-test, changes]
