@@ -3,7 +3,7 @@
 """`panpak convert` of a terminal asks for full access to the computer (PANPAK-FORMAT.md §3.1.14, §7.9), with real binaries.
 
 The kind of app is read from its desktop file (`TerminalEmulator`), never from its name. Checked: a terminal asks, and loses its types of file and address; an app that is no
-terminal does not ask and keeps them; a browser never asks, not even with a file of permissions; a terminal whose programs name their loader below `/t` does not ask; the file of
+terminal does not ask and keeps them; a browser never asks, not even with a file of permissions; a terminal whose programs name their loader below `/t` does not ask; an editor (`IDE`) can have it on request and keeps its types; the file of
 permissions decides when there is one; `chrome-sandbox` is left out of every conversion; a terminal with web pages starts outside the view after a yes only where the namespaces of
 its engine can be made there, and says why it does not elsewhere.
 Build release binaries before. An isolated home.
@@ -74,13 +74,15 @@ def main():
 
         asks, mime = b'host = "always"', b'mime_types = '
         said, pkg = convert('term', 'System;TerminalEmulator;')
-        assert asks in pkg and mime not in pkg and b'ssh' not in pkg.split(b'[origin]')[0][-400:], said
+        assert asks in pkg and b'on-request' not in pkg and mime not in pkg and b'ssh' not in pkg.split(b'[origin]')[0][-400:], said
         assert 'Some App is a terminal: the package will ask for full access to the computer.' in said and 'are left out' in said, said
         said, pkg = convert('editor', 'Development;IDE;NotATerminalEmulator;', ENGINE)
-        assert asks not in pkg and mime in pkg and 'is a terminal' not in said, said
+        assert asks not in pkg and b'host = "on-request"' in pkg and mime in pkg and 'is a terminal' not in said, said
         assert 'left out chrome-sandbox' in said, said
         said, pkg = convert('web', 'Network;WebBrowser;TerminalEmulator;', ENGINE)
-        assert asks not in pkg and b'inner_sandbox_else = "ask"' in pkg, said
+        assert asks not in pkg and b'on-request' not in pkg and b'inner_sandbox_else = "ask"' in pkg, said
+        said, pkg = convert('webide', 'Development;IDE;Network;WebBrowser;', ENGINE)
+        assert b'on-request' not in pkg, said
         full = '[permissions]\nnetwork = true\nx11 = true\nhost = "always"\n'
         said, _ = convert('webfull', 'Network;WebBrowser;', ENGINE, full, ok=False)
         assert 'a web browser does not get full access' in said, said

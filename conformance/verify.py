@@ -396,7 +396,7 @@ def check_inner_sandbox_else(man):
         raise Fail(f"permissions.inner_sandbox_else {v!r} is not implemented by this reader: update panpak")
 
 
-HOST_VALUES = {"never", "always"}
+HOST_VALUES = {"never", "always", "on-request"}
 
 
 def check_outside(man):

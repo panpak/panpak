@@ -193,6 +193,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | Level | What the app may do | What it means |
 |---|---|---|
 | \[!!!\] Very high risk | Asks to run with full access to the computer, like a normally installed program. |  |
+| \[!\] Attention | Can have full access to the computer, only if you give it. |  |
 | \[!!!\] Very high risk | **Desktop services.** It can talk to every service of your session. | It can talk to every service of your session, also to start programs and to read what other apps publish. |
 | \[!!\] High risk | **Old-style windows (X11).** It can see and control other apps of this kind, and read what you copy at any time. | X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows. |
 | \[!!\] High risk | **Session sound and video.** It can see and record every sound and video stream, cameras and shared screens included, without asking. | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |

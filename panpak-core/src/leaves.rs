@@ -182,7 +182,7 @@ fn decided(id: &str, subjects: &[String], sound: Sound) -> Option<Leaves> {
     Some(match id {
         "desktop-bus" => Leaves::Yes,
         // A request: the app opens in the view until the person gives it full access, and then the row "Protection" says that it is off.
-        "outside" => Leaves::No,
+        "outside" | "outside-on-request" => Leaves::No,
         "x11" => Leaves::No,
         // Not a permission: where the protection is missing, the row "Protection" says that.
         "no-view" => Leaves::No,

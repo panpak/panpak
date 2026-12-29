@@ -148,6 +148,9 @@ msgstr ""
 msgid "Can access the camera without requiring additional confirmation each time it is used."
 msgstr ""
 
+msgid "Can have full access to the computer, only if you give it."
+msgstr ""
+
 msgid "Can protect the web pages it opens, isolating them from the rest of the app and of the computer."
 msgstr ""
 
@@ -1226,6 +1229,9 @@ msgid "With \"no\" it does not start."
 msgstr ""
 
 msgid "With No it opens protected: it does not see all your files, and commands such as sudo do not work."
+msgstr ""
+
+msgid "With full access, {name} no longer opens files with a double click: open them from inside the app."
 msgstr ""
 
 msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."

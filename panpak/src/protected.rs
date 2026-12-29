@@ -164,7 +164,7 @@ impl Reach {
         if view_usable {
             let mut items = p::items_with(None, man, documents);
             // In protected mode the app opens in the view, also when it was given full access.
-            items.retain(|i| i.id != "outside");
+            items.retain(|i| !i.id.starts_with("outside"));
             if p::top_level(&items) == Some(p::Level::NotIsolated) {
                 Reach::NotIsolated
             } else if items.iter().all(|i| KEEPS_IN.contains(&i.id)) {
@@ -195,6 +195,8 @@ const KEEPS_IN: &[&str] = &[
     "url-scheme",
     "devices",
     "inner-sandbox",
+    // An app in protected mode starts in the view, whatever was answered.
+    "outside-on-request",
 ];
 
 /// The rows that may reach programs on this computer that can reach the internet, which protected mode does not cut. Not used to decide (a row missing from

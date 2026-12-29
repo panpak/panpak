@@ -589,8 +589,8 @@ pub struct Permissions {
     pub inner_sandbox: Option<String>,
     /// What a converted app does where its own sandbox does not come on (PANPAK-FORMAT.md §3.1.13): one of `inner_sandbox::Else`.
     pub inner_sandbox_else: Option<String>,
-    /// Outside the isolation (PANPAK-FORMAT.md §3.1.14): `"never"` (the default) or `"always"`, the app asks to run with full access to the
-    /// computer, which the person grants or refuses at its first start. A string, not an enum, so that a value this panpak does not know is
+    /// Outside the isolation (PANPAK-FORMAT.md §3.1.14): `"never"` (the default), `"always"`, the app asks to run with full access to the
+    /// computer, which the person grants or refuses at its first start, or `"on-request"`, it can have it and nobody is asked. A string, not an enum, so that a value this panpak does not know is
     /// refused with "update panpak" and not as a manifest that does not read.
     pub host: Option<String>,
     /// The whole home folder, `"ro"` or `"rw"`, with the places that run code at login read-only and the places of keys hidden (§3.1.14).

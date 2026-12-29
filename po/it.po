@@ -38,6 +38,9 @@ msgstr "Essere controllata dai tasti multimediali"
 msgid "Be told when devices are plugged in or removed ({subject})"
 msgstr "Essere avvisata quando si collegano o si scollegano dispositivi ({subject})"
 
+msgid "Can have full access to the computer, only if you give it."
+msgstr "Può avere pieno accesso al computer, solo se glielo dai tu."
+
 msgid "Can use the network without limits."
 msgstr "Può usare la rete senza limiti."
 
@@ -250,6 +253,9 @@ msgstr "Cosa non può fare:"
 
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr "Quando l'app chiede di aprire o salvare un file, il tuo desktop mostra la sua finestra. L'app riceve solo i file e le cartelle che scegli lì, e li mantiene finché non viene rimossa."
+
+msgid "With full access, {name} no longer opens files with a double click: open them from inside the app."
+msgstr "Con pieno accesso, {name} non apre più i file con un doppio clic: aprili da dentro l'app."
 
 msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
 msgstr "X11 non ha muri tra le app: questa app può vedere le finestre delle altre app X11, leggere cosa ci scrivi e comandarle. Può anche leggere ciò che copi in qualsiasi app, comprese quelle Wayland, in qualsiasi momento. Le finestre Wayland non le vede."

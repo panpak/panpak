@@ -453,9 +453,15 @@ pub fn permissions(
     items: &[perms::Item],
     enf: perms::Enforced,
     protection: panpak_core::protection::State,
+    full: bool,
 ) -> Permissions {
     let lang = panpak_core::i18n::current();
-    let cannot = perms::cannot(lang, man, enf);
+    // Nothing is out of the reach of an app that has full access.
+    let cannot = if full {
+        Vec::new()
+    } else {
+        perms::cannot(lang, man, enf)
+    };
     Permissions {
         protection,
         can: perms::short_rows(

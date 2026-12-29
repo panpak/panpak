@@ -619,6 +619,8 @@ pub const FULL_ACCESS_NOT_POSSIBLE: &str =
     "{name} stays protected: the way it is made, it cannot run with full access.";
 /// The same for `panpak allow` and at a start, where the web pages of the app could not be protected outside the view on this system.
 pub const FULL_ACCESS_PAGES: &str = "{name} stays protected: on this computer its web pages could not be protected with full access.";
+/// After FULL_ACCESS_GIVEN, for an app with types of file or address.
+pub const FULL_ACCESS_NO_FILES: &str = "With full access, {name} no longer opens files with a double click: open them from inside the app.";
 /// `convert`, for a terminal.
 pub const FULL_ACCESS_CONVERT: &str = "{name} is a terminal: the package will ask for full access to the computer. Who opens it decides, at the first start.";
 /// Below the row of the permission, only on the command line: before the person answered, and after a no.
@@ -984,6 +986,7 @@ pub const ALL: &[&str] = &[
     FULL_ACCESS_NEXT_START,
     FULL_ACCESS_NOT_POSSIBLE,
     FULL_ACCESS_PAGES,
+    FULL_ACCESS_NO_FILES,
     FULL_ACCESS_CONVERT,
     FULL_ACCESS_WILL_ASK,
     FULL_ACCESS_HOW,

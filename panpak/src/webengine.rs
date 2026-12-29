@@ -30,6 +30,8 @@ pub struct Says {
     pub browser: bool,
     /// The category `TerminalEmulator`.
     pub terminal: bool,
+    /// The category `IDE`.
+    pub ide: bool,
     /// It opens web addresses. Apps that only take links from others say so too: it is enough only for Chromium by itself.
     pub web_links: bool,
 }
@@ -39,6 +41,7 @@ pub fn says(categories: &str, mime_types: &str) -> Says {
     Says {
         browser: has(categories, &["WebBrowser"]),
         terminal: has(categories, &["TerminalEmulator"]),
+        ide: has(categories, &["IDE"]),
         web_links: has(
             mime_types,
             &["x-scheme-handler/http", "x-scheme-handler/https"],

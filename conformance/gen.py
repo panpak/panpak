@@ -405,6 +405,7 @@ def main():
             EXPECTED[name]["code"] = code
 
     outside("valid-outside-always.panpak", 'host = "always"\nhome = "rw"\nprocesses = true\nhost_files = "ro"\nssh_agent = true', True)
+    outside("valid-outside-on-request.panpak", 'host = "on-request"', True)
     outside("valid-outside-never.panpak", 'host = "never"\nhome = "ro"', True)
     outside("invalid-host-unknown.panpak", 'host = "ask"', False, "update panpak", "PANPAK-E0002")
     outside("invalid-host-malformed.panpak", 'host = "Always"', False, "permissions.host", "PANPAK-E0007")

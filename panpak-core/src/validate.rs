@@ -168,8 +168,8 @@ fn check_devices(list: &[String]) -> Result<()> {
 }
 
 /// The values of `permissions.host` that this panpak implements (PANPAK-FORMAT.md §3.1.14). A value of the right form that is not here
-/// needs a newer panpak: `"ask"` is expected to come so.
-pub const HOST_VALUES: &[&str] = &["never", "always"];
+/// needs a newer panpak.
+pub const HOST_VALUES: &[&str] = &["never", "always", "on-request"];
 
 /// `permissions.host`, `permissions.home` and `permissions.host_files` (§3.1.14). A malformed `host` is a bad field; a well formed one that this
 /// panpak does not implement is "update panpak", as for `inner_sandbox`. `host_files = "rw"` is reserved for a later version.

@@ -22,14 +22,35 @@ pub enum Answer {
     No,
 }
 
-/// Whether the package asks for it.
+fn host(man: &Manifest) -> Option<&str> {
+    man.permissions.as_ref()?.host.as_deref()
+}
+
+/// Whether the package asks for it, with a question or without one.
 pub fn asks(man: &Manifest) -> bool {
-    (man.permissions.as_ref()).is_some_and(|p| p.host.as_deref() == Some("always"))
+    host(man) == Some("always") || on_request(man)
+}
+
+/// Whether nobody is asked: the person gives it by `panpak allow`, or never thinks of it (an editor).
+pub fn on_request(man: &Manifest) -> bool {
+    host(man) == Some("on-request")
+}
+
+/// The flag of the runtime in every menu entry, before `%U`: what follows it was added by the desktop (a double click, an address), so it may be the choice of another app.
+/// A start outside the view drops it, whatever the app. The launcher takes the flag off and passes it on as [`FROM_DESKTOP_ENV`], which a runtime that does not know it
+/// ignores: as an argument it would reach the app.
+pub const FROM_DESKTOP: &str = "--panpak-from-desktop";
+pub const FROM_DESKTOP_ENV: &str = "PANPAK_FROM_DESKTOP";
+
+/// Whether the menu entry of the app, installed in `appdir`, leaves out its types of file and address: an app with `on-request` and a yes, which gets none from the desktop
+/// ([`FROM_DESKTOP`]). So a double click opens another app.
+pub fn no_files(appdir: &Path, man: &Manifest) -> bool {
+    on_request(man) && matches!(answer(appdir, man), Some(Answer::Yes(_)))
 }
 
 /// The part of [`possible`] that the manifest alone decides. A browser stays in the view: a converted one is known by what it does without its sandbox, and a package that is not
 /// converted does not say whether it is one. So does an app that opens files or addresses for the
-/// desktop: a protected app could have it open what it likes, with no gesture of the person. And one with variables of its own
+/// desktop: a protected app could have it open what it likes, with no gesture of the person (one with `on-request` gets none from the desktop with the yes: [`FROM_DESKTOP`]). And one with variables of its own
 /// (`[env]`, `[launch.env]`): they would go to every program that the person starts from it. In a conversion `[launch.env]` is of `convert`, not of the AppImage, and is left out
 /// of a start outside.
 pub fn may_be_given(man: &Manifest) -> bool {
@@ -40,8 +61,9 @@ pub fn may_be_given(man: &Manifest) -> bool {
         && man.env.as_ref().is_none_or(|e| e.is_empty())
         && (man.origin.is_some()
             || (man.launch.as_ref().and_then(|l| l.env.as_ref())).is_none_or(|e| e.is_empty()))
-        && none(desktop.and_then(|d| d.schemes.as_ref()))
-        && none(desktop.and_then(|d| d.mime_types.as_ref()))
+        && (on_request(man)
+            || none(desktop.and_then(|d| d.schemes.as_ref()))
+                && none(desktop.and_then(|d| d.mime_types.as_ref())))
 }
 
 /// Whether the app can start outside the view: `under_t` programs (`interp::programs_in_tree`) look for their loader at a place that only the view has, and `pages` says whether
@@ -229,6 +251,14 @@ mod tests {
                 false,
             ),
             (
+                "[desktop]\nschemes=[\"ssh\"]\nmime_types=[\"text/plain\"]\n[permissions]\nhost=\"on-request\"\n",
+                true,
+            ),
+            (
+                "[env]\nX=\"1\"\n[permissions]\nhost=\"on-request\"\n",
+                false,
+            ),
+            (
                 "[desktop]\nwm_class=\"X\"\nmime_types=[]\n[permissions]\nhost=\"always\"\n",
                 true,
             ),
@@ -247,6 +277,23 @@ mod tests {
             let m = man("ed25519:aa", &format!("{origin}\"{}\"\n", otherwise.name()));
             assert_eq!(may_be_given(&m), can, "{}", otherwise.name());
         }
+    }
+
+    #[test]
+    fn only_an_editor_with_a_yes_gets_no_files() {
+        let d = std::env::temp_dir().join(format!("panpak-nofiles-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let editor = man("ed25519:aa", "[permissions]\nhost=\"on-request\"\n");
+        let terminal = man("ed25519:aa", "[permissions]\nhost=\"always\"\n");
+        assert!(asks(&editor) && on_request(&editor) && !on_request(&terminal));
+        assert!(!no_files(&d, &editor), "no answer");
+        give(&d, &editor).unwrap();
+        assert!(no_files(&d, &editor) && !no_files(&d, &terminal));
+        let other = man("ed25519:bb", "[permissions]\nhost=\"on-request\"\n");
+        assert!(!no_files(&d, &other), "a yes for another key");
+        refuse(&d).unwrap();
+        assert!(!no_files(&d, &editor), "a no");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

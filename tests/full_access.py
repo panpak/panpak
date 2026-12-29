@@ -22,6 +22,7 @@ the real launcher, stub and view.
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import socket
 import subprocess
@@ -153,7 +154,7 @@ class Lab:
     def install(self, pkg, ok=True):
         return self.cli('install', '--yes', '--trust-first-key', pkg, ok=ok)
 
-    def update(self, pkg):
+    def update(self, pkg, id=ID):
         """An update from the address that the packages name."""
         serve = self.work / 'serve'
         serve.mkdir(exist_ok=True)
@@ -165,7 +166,7 @@ class Lab:
                     if s.connect_ex(('127.0.0.1', self.port)) == 0:
                         break
                 time.sleep(0.05)
-            return self.cli('update', '--yes', '--accept-new-permissions', '--allow-insecure-http', ID)
+            return self.cli('update', '--yes', '--accept-new-permissions', '--allow-insecure-http', id)
         finally:
             server.kill()
             server.wait()
@@ -469,6 +470,64 @@ def not_for_these(lab):
     print('ok: refused for the packages that cannot have it')
 
 
+def an_editor(lab):
+    """`on-request`: nobody is asked, a yes takes its types of file out of the menu entry, and a file that the desktop adds all the same does not reach it."""
+    id = 'org.example.editor'
+    more = '[desktop]\nmime_types = ["text/plain"]\nschemes = ["x-full"]\n'
+    said = lab.install(lab.pack(1, id=id, permissions='host = "on-request"\n', more=more))
+    need('Can have full access to the computer, only if you give it.' in said and f'For full access: panpak allow {id}' in said, said)
+    need('will ask you' not in said and 'What it cannot do' in said, said)
+    entry = lab.home / f'.local/share/applications/panpak.{id}.desktop'
+    line = lambda key: next((l.split('=', 1)[1] for l in entry.read_text().splitlines() if l.startswith(key + '=')), None)
+    usual, exec_line = entry.read_text(), line('Exec')
+    need(line('MimeType') == 'x-scheme-handler/x-full;text/plain;' and line('Exec').endswith(' %U'), usual)
+    r = lab.start(id=id)
+    need(not r['outside'] and 'stays protected' not in r['said'], r)
+    need('With full access, Full no longer opens files with a double click: open them from inside the app.' in lab.cli('allow', id), 'allow says it')
+    need(line('MimeType') is None and line('Exec') == exec_line, entry.read_text())
+    secret = str(lab.home / 'secret.txt')
+    command = shlex.split(exec_line.removesuffix(' %U'))
+    for added in ([], [secret], [secret, 'x-full:do']):
+        r = lab.start(cmd=command + added)
+        need(r['outside'] and r['args'] == [f'{lab.home}/.config/x'], r)
+        need(('no longer opens files with a double click' in r['said']) == bool(added) and 'PANPAK_FROM_DESKTOP' not in r['env'], r)
+    # A file with the name of the mark, in the folder where the desktop starts the app.
+    (lab.home / '--panpak-from-desktop').write_text('x')
+    r = lab.start(cmd=command)
+    need(r['outside'] and r['args'] == [f'{lab.home}/.config/x'] and 'double click' not in r['said'], r)
+    # From a terminal the person names the file.
+    r = lab.start(secret, id=id)
+    need(r['outside'] and r['args'][-1] == secret, r)
+    seen = json.loads(lab.cli('inspect', '--json', id))['data']['permissions']
+    need(seen['cannot'] == [] and seen['protection']['key'] == 'off', seen)
+    lab.cli('hide', id)
+    need('NoDisplay=true' in entry.read_text() and line('MimeType') is None, entry.read_text())
+    lab.cli('hide', '--undo', id, ok=None)
+    lab.cli('deny', id)
+    need(line('MimeType') and line('Exec').endswith(' %U'), entry.read_text())
+    need(not lab.start(id=id)['outside'], 'after a no')
+    # A next version that asks (`always`) and has no types keeps the yes; the person may still have chosen it for a type of file (mimeapps.list).
+    # The entry and the launcher of an older Panpak are both brought up by the yes.
+    launcher = lab.home / f'.local/bin/{id}'
+    new = launcher.read_text(), entry.read_text().replace('MimeType=x-scheme-handler/x-full;text/plain;\n', '')
+    entry.write_text(entry.read_text().replace('--panpak-from-desktop ', '').replace('Desktop-Version=3', 'Desktop-Version=2'))
+    launcher.write_text(launcher.read_text().replace('--panpak-from-desktop', '--none').replace('Desktop-Version: 3', 'Desktop-Version: 2'))
+    lab.cli('allow', id)
+    need((launcher.read_text(), entry.read_text()) == new, entry.read_text())
+    lab.update(lab.pack(2, id=id), id)
+    need(line('Exec') == exec_line and line('MimeType') is None, entry.read_text())
+    r = lab.start(cmd=command + [secret])
+    need(r['outside'] and secret not in r['args'], r)
+    lab.cli('deny', id)
+    need(lab.start(cmd=command + [secret])['args'][-1].endswith('secret.txt'), 'a protected app gets the file')
+    # An entry that is not of Panpak: no yes for an editor, and no file from the desktop either way.
+    entry.write_text('[Desktop Entry]\nName=Of the person\n')
+    lab.cli('allow', id, ok=None)
+    r = lab.start(cmd=command + [secret])
+    need(not r['outside'] or secret not in r['args'], r)
+    print('ok: an editor is not asked about, and with a yes the desktop hands it no files')
+
+
 def the_roads(lab):
     """The app with full access is installed and allowed; another app, protected, tries."""
     entry = (lab.home / f'.local/share/applications/panpak.{ID}.desktop').read_text()
@@ -511,6 +570,7 @@ def main():
         the_roads(lab)
         in_doubt(lab)
         not_for_these(lab)
+        an_editor(lab)
         protected_mode(lab)
         the_removal(lab)
     finally:

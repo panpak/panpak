@@ -84,6 +84,9 @@ pub static ROWS: &[Row] = &[
     row("outside", Level::NotIsolated, "security-low-symbolic", "\u{26a0}",
         "Asks to run with full access to the computer, like a normally installed program.",
         ""),
+    row("outside-on-request", Level::Attention, "security-low-symbolic", "\u{26a0}",
+        "Can have full access to the computer, only if you give it.",
+        ""),
     row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish."),
     row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See and control other X11 apps, what you type in them, and what you copy (X11)",
@@ -345,6 +348,9 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     // §3.1.14: "never" is the same as no key.
     if p.host.as_deref() == Some("always") {
         out.push(item(lang, "outside", vec![]));
+    }
+    if p.host.as_deref() == Some("on-request") {
+        out.push(item(lang, "outside-on-request", vec![]));
     }
     match p.home.as_deref() {
         Some("rw") => out.push(item(lang, "home-wide-write", vec![])),
@@ -779,6 +785,7 @@ const SHORT_TEXTS: &[&str] = &[
 /// The row that makes `id` unnecessary when the old version had it for the same subject.
 fn covered_by(id: &str) -> Option<&'static str> {
     match id {
+        "outside-on-request" => Some("outside"),
         "folder-read" => Some("folder-write"),
         "home-path-read" => Some("home-path-write"),
         "home-secret-read" => Some("home-secret-write"),
@@ -946,7 +953,8 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
     // An app that is "Limited" can start programs outside its view, or might, and one that asks for full access may get it: no sentence about what it cannot do holds.
-    if crate::fullaccess::asks(man)
+    // One that has it on request does not ask: the sentences hold until it has it, which the caller knows.
+    if (crate::fullaccess::asks(man) && !crate::fullaccess::on_request(man))
         || crate::leaves::any(&items_in(None, man), sound_of(man, enf)) != crate::leaves::Leaves::No
     {
         return Vec::new();
@@ -1199,7 +1207,7 @@ pub fn render_block(
             if explain && !i.detail.is_empty() {
                 out.push(format!("        {}", i.detail));
             }
-            if let (true, None, Some(how)) = (i.id == "outside", full, full_how) {
+            if let (true, None, Some(how)) = (i.id.starts_with("outside"), full, full_how) {
                 let how = tr_in(lang, how);
                 let how = fill(&how, &[("id", man.app.id.clone())]);
                 out.push(format!("        {how}"));
@@ -1207,7 +1215,7 @@ pub fn render_block(
         }
     }
     let no = cannot(lang, man, enf);
-    if !no.is_empty() {
+    if !no.is_empty() && full.is_none() {
         out.push(tr_in(lang, "What it cannot do:").into_owned());
         out.extend(no.iter().map(|s| format!("  - {s}")));
     }
@@ -1369,6 +1377,7 @@ mod tests {
             ("printing", "printing = true"),
             ("inner_sandbox", "inner_sandbox = \"chromium\""),
             ("host", "host = \"always\""),
+            ("host, on request", "host = \"on-request\""),
             ("home, rw", "home = \"rw\""),
             ("home, ro", "home = \"ro\""),
             ("processes", "processes = true"),
@@ -1898,6 +1907,22 @@ mod tests {
         assert!(cannot(None, &m, ALL).is_empty());
         // "never" is the same as no key.
         assert!(items_in(None, &man("[permissions]\nhost=\"never\"\n")).is_empty());
+        // On request: the app opens protected and asks nobody, so it has a row of its own and what it cannot do still holds.
+        let editor = man("[permissions]\nhost=\"on-request\"\n");
+        assert_eq!(
+            items_in(None, &editor)
+                .iter()
+                .map(|i| (i.id, i.level))
+                .collect::<Vec<_>>(),
+            [("outside-on-request", Level::Attention)]
+        );
+        assert!(!cannot(None, &editor, ALL).is_empty());
+        let always = man("[permissions]\nhost=\"always\"\n");
+        assert!(
+            added_in(None, &always, &editor).is_empty(),
+            "it asks for less"
+        );
+        assert_eq!(added_in(None, &editor, &always)[0].id, "outside");
         let ids = |old: &str| {
             added_in(None, &man(old), &m)
                 .iter()

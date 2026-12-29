@@ -13,10 +13,11 @@ bought by removing features that other formats provide").
 
 ## Decision
 
-**A knob, `permissions.host`, with the values `"never"` (the default) and `"always"`** (PANPAK-FORMAT.md §3.1.14). With `"always"` the
+**A knob, `permissions.host`, with the values `"never"` (the default), `"always"` and `"on-request"`** (PANPAK-FORMAT.md §3.1.14). With `"always"` the
 app asks to run with full access to the computer, like a program installed by the system. The author asks, the person decides: at the first
 start a question, whose default answer is No; with No the app starts isolated, in the wide view (the whole home folder, with start-up places
-read-only and places of keys hidden). A value for an app that asks only when it needs the computer comes in a later phase; the list of values
+read-only and places of keys hidden). With `"on-request"` the app can have the same, and nobody is asked: it starts isolated, and
+the person gives it by a command (an editor); with a yes the desktop no longer hands it files. The list of values
 is closed, and a value of the right form that a Reader does not implement is "update panpak" (`PANPAK-E0002`), so that a newer value never
 runs as an older one.
 
@@ -46,7 +47,7 @@ not, with less access, never with more.
 
 - An app with `host = "always"` that the person allows runs with the rights of the person, like a program of the system: the isolation no
   longer protects the person from it, and the trust is in the signed key and its domain.
-- Only packages whose programs need nothing of the view can start outside it: none under `/t`, no browser, no variables of their own, no file type or address of their own. The others
+- Only packages whose programs need nothing of the view can start outside it: none under `/t`, no browser, no variables of their own; and, but for `"on-request"`, no file type or address of their own. A start outside gets no file or address from the desktop. The others
   stay in the view.
 - Outside the view the app sees the translations of the system only.
 - `inspect --json` has a new value of `isolation`, `none`, and a new level, `very-high` ("Very high risk").

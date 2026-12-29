@@ -199,7 +199,7 @@ so the user can judge.
 The first line says the protection of the app here, by one decision (`panpak_core::protection`) that the window and the `protection` field of `inspect --json` use too. It is
 "Limited" for an app with a permission that can get around the protection, by the list of `panpak_core::leaves`: the bus of the whole desktop, writing in the whole
 home, in a place of passwords, keys or startup files or in another one that starts programs, a service such as Docker or the systemd of the user, an agent of the keys (one of SSH loads a library of the system for whoever talks to it), a service or a hidden place of the home that Panpak does not know, GVfs, the
-native socket of PipeWire, and sound where the sound server can still load modules (KL-30). The warning of that permission says why and comes first. The request for full access (`host = "always"`) is not in the list: the app opens in the view until the person gives it, and then the line is "Off, by your choice". X11 is not in that list: nearly
+native socket of PipeWire, and sound where the sound server can still load modules (KL-30). The warning of that permission says why and comes first. The request for full access (`host = "always"` or `"on-request"`) is not in the list: the app opens in the view until the person gives it, and then the line is "Off, by your choice". X11 is not in that list: nearly
 every converted app has it, so the line says "On" and what X11 opens is said only by its warning ("Old-style windows (X11)"), which is always shown; "On" is therefore not
 a promise that an app with X11 cannot act through the other X11 windows (KL-1). With the view on a kernel below Landlock V6 the line is
 "Partial on this computer", with what is missing. Without the isolated view only a package converted from an AppImage starts, after the person allowed it (KL-4): the line is "Off, by
@@ -1851,14 +1851,14 @@ Status of the project: pre-beta.
   signature is checked at every start, the answer starts as No, only the chosen word is a yes (docs/DIALOGS.md; on X11 another X11 app can press a button of the window, as of any window), `--yes` does not give it, it ends with another key, another file or a version that does not ask, and protected mode wins over it.
   *The roads from a protected app to one with full access*, which could make it run a command or open a file with no gesture of the person: (1) an app opens
   addresses only through the opener of Panpak (the portal `OpenURI` is never given, §2.6), and the desktop chooses among the apps that declare types or schemes: such an app cannot have
-  full access; (2) Panpak writes no D-Bus service and no
+  full access, or, with `"on-request"`, stops declaring them with the yes; and for every app the runtime drops, at a start outside the view, what the desktop added to the command of the menu entry (also of one that the person once chose for a type of file); (2) Panpak writes no D-Bus service and no
   `DBusActivatable` for any app, and the filtered bus does not reach the names of the others; (3) the menu entry, the launcher, `panpak` and `apps/<id>/full-access` are not in the
   view of a protected app; one that may write in the whole home, or that has the bus of the desktop, can change or use them, and is "Limited" for that (KL-14); (4) `panpak start`
   and `panpak open` are commands of the person, outside the view. Tested by `tests/full_access.py`, except the portal and the bus, which are deduced.
   *What stays open:* **X11.** An app with `x11`, as nearly every converted one, can type in the windows of the other X11 programs (KL-1), a terminal with full access included, when that
   one has its window on X11 or Xwayland; the same holds for a terminal of the system. Copies that run already, and what the app wrote while it had full access (an entry that starts
   at login, for example), stay as they are after `panpak deny` and in protected mode, which hold for the next start through Panpak. A copy that detached itself is not seen as open
-  (§3.1.14). An app that took a file or an address by itself, without declaring it (a desktop file that another program wrote for it), is not seen by Panpak. The programs
+  (§3.1.14). An app that took a file or an address by itself, without declaring it (a desktop file that another program, or an editor of the menu, wrote for it without the mark of Panpak's own), is not seen by Panpak. The programs
   of a converted app get the variables that its own start script sets, `LD_LIBRARY_PATH` included, as from the AppImage; Panpak adds none.
   *A terminal made with web pages* (Electron) can have full access where the system lets its pages be protected outside the view. Panpak tries that before the start, with a process of its own: it says what the system allows, not what the app
   does, and a rule of the system for the path of one program could answer differently for the other. Some of these apps turn the protection off for their own window; then a hostile text shown in the terminal that uses a defect of that

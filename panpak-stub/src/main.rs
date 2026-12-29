@@ -2711,7 +2711,9 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
     let mut open_readonly = false;
     let mut open_rename = false;
     let mut app_args = Vec::with_capacity(args.len());
-    let mut it = args.into_iter();
+    let mut it = args.into_iter().peekable();
+    // The mark of the menu entry, always the first: `start_outside` reads it.
+    it.next_if(|a| a == panpak_core::fullaccess::FROM_DESKTOP);
     while let Some(a) = it.next() {
         if a == "--network-unfiltered" {
             allow_unfiltered = true;
@@ -2878,6 +2880,7 @@ fn refresh_menu_entry(store: &Path, tree: &Path, man: &panpak_core::Manifest) {
         class,
         icon.as_deref(),
         twin,
+        panpak_core::fullaccess::no_files(&store.join("apps").join(&man.app.id), man),
     ) {
         Ok(Refresh::Rewritten) if panpak_core::debug_enabled() => eprintln!(
             "panpak: debug: the menu entry of {} was older and is rewritten",
@@ -2954,8 +2957,13 @@ fn main() {
     // another app) inherits the choice: it is for this start only.
     let _ = ASKED_WITHOUT_OWN_SANDBOX
         .set(std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"));
+    let from = panpak_core::fullaccess::FROM_DESKTOP_ENV;
+    let _ = FROM_DESKTOP.set(std::env::var_os(from).is_some());
     // SAFETY: the first thing of `main`, before any thread of this process exists.
-    unsafe { std::env::remove_var(WITHOUT_OWN_SANDBOX) };
+    unsafe {
+        std::env::remove_var(WITHOUT_OWN_SANDBOX);
+        std::env::remove_var(from);
+    }
     if let Err(mut e) = real_main() {
         if let Ok(store) = panpak_core::desktop::store_dir() {
             e = panpak_core::writable::explain(&store, e);
@@ -3001,10 +3009,11 @@ fn tell_blocked_start(text: &str, names_no_file: bool) {
     // A start with one of the stub's own flags (a file to open, the licenses) is not told this way: the error text of such a start can carry the name of a file that the
     // person chose, and these are not the plain start that the notice is for.
     if !names_no_file
-        && args
-            .iter()
-            .skip(2)
-            .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
+        && args.iter().skip(2).any(|a| {
+            a.to_str().is_some_and(|s| {
+                s.starts_with("--panpak-") && s != panpak_core::fullaccess::FROM_DESKTOP
+            })
+        })
     {
         return;
     }
@@ -3815,6 +3824,11 @@ fn real_main() -> Result<()> {
     }
     // Stub flags (never the app's), removed before exec:
     // --network-unfiltered, --panpak-open <path> [--panpak-open-readonly|--panpak-open-rename].
+    // The flag itself comes when the launcher is older than the entry.
+    let from_desktop = FROM_DESKTOP.get() == Some(&true)
+        || app_args
+            .first()
+            .is_some_and(|a| a == panpak_core::fullaccess::FROM_DESKTOP);
     let (allow_unfiltered, open_file, app_args) = split_stub_flags(app_args)?;
     // The desktop's dark preference is asked of `gsettings` now and read at the end of the preparation: the
     // two programs run while this one verifies the package and builds the view. Before Landlock: `gsettings` and
@@ -3932,7 +3946,9 @@ fn real_main() -> Result<()> {
             &pkg,
             &ft.root,
             &raw_index,
-            &app_args,
+            // What the desktop added may be the choice of a protected app: an app with full access does not get it.
+            open_file.is_some() || !app_args.is_empty(),
+            if from_desktop { None } else { Some(&app_args) },
             state,
             early.as_ref(),
             &mut theme_query,
@@ -4469,7 +4485,8 @@ fn installed_start_checks(
 }
 
 /// The start outside the view, for the installed app to which the person gave full access (`direct`); it does not come back. Any other app comes back at once, and so does one
-/// that got the yes and cannot start outside any more: it opens protected, and that is said.
+/// that got the yes and cannot start outside any more: it opens protected, and that is said. `app_args` is None for what the desktop added (`named`: a file or an address): it
+/// is left out, and that is said too.
 #[allow(clippy::too_many_arguments)] // what the start has read of the app so far
 fn start_outside(
     man: &panpak_core::Manifest,
@@ -4477,12 +4494,13 @@ fn start_outside(
     pkg: &Path,
     root: &[u8; 32],
     raw_index: &[u8],
-    app_args: &[String],
+    named: bool,
+    app_args: Option<&[String]>,
     state: &panpak_core::trust::State,
     lock: Option<&File>,
     theme: &mut Option<InterfaceQuery>,
 ) -> Result<()> {
-    use panpak_core::fullaccess::{answer, asks, may_be_given, possible, Answer};
+    use panpak_core::fullaccess::{answer, asks, may_be_given, on_request, possible, Answer};
     let appdir = store.join("apps").join(&man.app.id);
     // Only the version that the store names as the installed one: the yes is not for a record or a package started by its own path.
     let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
@@ -4503,7 +4521,7 @@ fn start_outside(
     }
     let given = || matches!(answer(&appdir, man), Some(Answer::Yes(_)));
     // The question says that a no opens the app in the view: without the view only `panpak allow` answers.
-    if !given() && !(may_be_given(man) && panpak_core::view_status().usable()) {
+    if !given() && !(may_be_given(man) && !on_request(man) && panpak_core::view_status().usable()) {
         return Ok(());
     }
     let tree = existing_tree(store, root)?;
@@ -4556,7 +4574,18 @@ fn start_outside(
     identity_check(store, &man.app.id);
     // The entry is checked through the tree before it is started, as for a start in the view.
     is_elf(&tree, Path::new(&man.app.entry), &man.app.id)?;
-    let mut cmd = direct::command(man, &tree, &direct::own_dirs()?, app_args)?;
+    if app_args.is_none() && named {
+        let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+        let text = panpak_core::i18n::tr(panpak_core::messages::FULL_ACCESS_NO_FILES);
+        let say = |name: String| panpak_core::i18n::fill(&text, &[("name", name)]);
+        eprintln!("panpak: {}", say(name.clone()));
+        if !stderr_is_terminal() {
+            let body = say(panpak_core::droprule::clean_text(&name));
+            panpak_core::chooserhost::notify(&name, &body);
+        }
+    }
+    let args = app_args.unwrap_or_default();
+    let mut cmd = direct::command(man, &tree, &direct::own_dirs()?, args)?;
     cmd.env_remove(WITHOUT_OWN_SANDBOX)
         .env_remove("PANPAK_SOCKET_PROBE");
     // Only the view uses the answer: the two queries end here.
@@ -4915,6 +4944,8 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
 const WITHOUT_OWN_SANDBOX: &str = "PANPAK_WITHOUT_OWN_SANDBOX";
 /// Whether this start came with `WITHOUT_OWN_SANDBOX`, read by `main` before anything else.
 static ASKED_WITHOUT_OWN_SANDBOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// Whether the arguments of this start were added by the desktop (`fullaccess::FROM_DESKTOP_ENV`), read by `main` before anything else.
+static FROM_DESKTOP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 /// The mark in the environment of an app started without its own sandbox, for `inspect`.
 use panpak_core::inner_sandbox::{MARK as OWN_SANDBOX_MARK, MARK_BY_YOU, MARK_NOT_HERE};
 
@@ -4974,11 +5005,12 @@ fn own_sandbox_closed(answer: Option<i32>) -> &'static str {
 fn start_again_without_own_sandbox() -> ! {
     let mut args = std::env::args_os();
     let arg0 = args.next().unwrap_or_default();
-    let err = Command::new("/proc/self/exe")
-        .arg0(arg0)
-        .args(args)
-        .env(WITHOUT_OWN_SANDBOX, "1")
-        .exec();
+    let mut cmd = Command::new("/proc/self/exe");
+    cmd.arg0(arg0).args(args).env(WITHOUT_OWN_SANDBOX, "1");
+    if FROM_DESKTOP.get() == Some(&true) {
+        cmd.env(panpak_core::fullaccess::FROM_DESKTOP_ENV, "1");
+    }
+    let err = cmd.exec();
     eprintln!("panpak: cannot start again: {err}");
     std::process::exit(1);
 }
@@ -9623,6 +9655,11 @@ mod tests {
             "x".to_string(),
         ];
         let (unfiltered, open, app) = split_stub_flags(args).unwrap();
+        // The mark of the menu entry never reaches the app; a file of that name, after it, does.
+        let mark = panpak_core::fullaccess::FROM_DESKTOP;
+        let (_, none, kept) =
+            split_stub_flags([mark, "/home/u/x", mark].map(String::from).to_vec()).unwrap();
+        assert!(none.is_none() && kept == ["/home/u/x", mark]);
         assert!(unfiltered);
         assert_eq!(
             open,

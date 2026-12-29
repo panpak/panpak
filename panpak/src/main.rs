@@ -1461,6 +1461,7 @@ fn apply_staged(
             manifest_wm_class(man),
             new_icon.as_deref(),
             twin,
+            panpak_core::fullaccess::no_files(&appdir, man),
         )?;
         let before = fs::read_to_string(&desktop).ok();
         write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| {
@@ -2794,6 +2795,8 @@ fn cmd_open(app_id: &str, file: Option<&str>, readonly: bool, rename: bool) -> R
     let (best_abi, runtime) = best_runtime(&store)?;
     let _ = best_abi;
     let mut cmd = std::process::Command::new(&runtime);
+    // The person names the file.
+    cmd.env_remove(panpak_core::fullaccess::FROM_DESKTOP_ENV);
     // The link of the installed app, as its launcher gives it: this is a start like the one from the menu (the question of protected mode, the update that is
     // ready, the lock of the copies, the count of the starts).
     cmd.arg("run")
@@ -5924,6 +5927,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let under_t =
         !(interp_rewritten.is_empty() && interp_farm.is_empty() && interp_writable.is_empty());
     let asks_full_access = terminal && !browser && !under_t;
+    // An editor is not asked about: the person gives it full access when they want its terminal to be the one of the system.
+    let editor =
+        says.ide && !says.terminal && !says.browser && !browser && !under_t && perms_ov.is_none();
     let only = if asks_full_access {
         "only the protection of Panpak, and none after a yes to full access"
     } else {
@@ -6157,6 +6163,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 "{}",
                 panpak_core::i18n::fill(&text, &[("name", remove::clean(&name))])
             );
+        } else if editor {
+            toml.push_str("host = \"on-request\"\n");
         } else if terminal && under_t {
             println!("convert: NOTE: a terminal that stays in the isolated view, since its programs find their loader only there: its shell does not see all the files of the person, and commands such as sudo do not work");
         }
@@ -7172,12 +7180,16 @@ fn reconcile_app(store: &Path, stub: &Path, id: &str, keep_copy: bool) -> Result
         class,
         icon.as_deref(),
         twin,
+        panpak_core::fullaccess::no_files(&store.join("apps").join(id), man),
         true,
     )?;
     if matches!(done, dsk::Refresh::Rewritten) && (!schemes.is_empty() || !mimes.is_empty()) {
         refresh_desktop_database(&dir);
     }
-    eprintln!("panpak: {id}: the launcher and the menu entry named another place for the store; they are written again for {}", store.display());
+    // One of an older Panpak names the same place: nothing to say.
+    if !have.contains(&*store.to_string_lossy()) {
+        eprintln!("panpak: {id}: the launcher and the menu entry named another place for the store; they are written again for {}", store.display());
+    }
     Ok(())
 }
 
@@ -7193,6 +7205,7 @@ fn entry_text(
     wm_class: Option<&str>,
     icon: Option<&Path>,
     twin: bool,
+    no_files: bool,
 ) -> Result<String> {
     let panpak = dsk::stable_panpak(store);
     let panpak = panpak.is_file().then_some(panpak);
@@ -7208,6 +7221,7 @@ fn entry_text(
         twin,
         protected: panpak_core::release::menu_state(&store.join("apps").join(app_id)),
         hidden: dsk::is_menu_hidden(&store.join("apps").join(app_id)),
+        no_files,
     })
 }
 
@@ -7267,35 +7281,54 @@ fn current_icon(store: &Path, app_id: &str) -> Option<PathBuf> {
 /// Write the menu entry of an installed app again (protected mode adds or takes away an action of it). Nothing is said and nothing fails: an entry that is
 /// not there, or not ours, is left alone.
 fn refresh_menu_entry(app_id: &str) {
-    let done = (|| -> Result<()> {
-        let store = store_dir()?;
-        let man = installed_manifest(&store.join("apps").join(app_id)).context("not installed")?;
-        let desktop = desktop_path(app_id)?;
-        if !desktop.exists() {
-            return Ok(());
-        }
-        let launcher = dirs::home_dir()
-            .context("no home dir")?
-            .join(".local/bin")
-            .join(app_id);
-        let wm_class = manifest_wm_class(&man);
-        let twin = dsk::twin_of(&man.app.id, wm_class).is_some();
-        let text = entry_text(
-            &store,
-            app_id,
-            &man.app.name,
-            &launcher,
-            &manifest_schemes(&man),
-            &manifest_mime_types(&man),
-            wm_class,
-            current_icon(&store, app_id).as_deref(),
-            twin,
-        )?;
-        write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| {
-            desktop_is_ours(s, app_id, &launcher)
-        })
-    })();
-    let _ = done;
+    let _ = write_menu_entry(app_id, false);
+}
+
+/// The same, with its errors; `no_files`: as for an app with `on-request` and a yes, before the yes is written.
+fn write_menu_entry(app_id: &str, no_files: bool) -> Result<()> {
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(app_id);
+    let man = installed_manifest(&appdir).context("not installed")?;
+    let no_files = no_files || panpak_core::fullaccess::no_files(&appdir, &man);
+    let desktop = desktop_path(app_id)?;
+    if !desktop.exists() {
+        return Ok(());
+    }
+    let launcher = dirs::home_dir()
+        .context("no home dir")?
+        .join(".local/bin")
+        .join(app_id);
+    let wm_class = manifest_wm_class(&man);
+    let twin = dsk::twin_of(&man.app.id, wm_class).is_some();
+    let text = entry_text(
+        &store,
+        app_id,
+        &man.app.name,
+        &launcher,
+        &manifest_schemes(&man),
+        &manifest_mime_types(&man),
+        wm_class,
+        current_icon(&store, app_id).as_deref(),
+        twin,
+        no_files,
+    )?;
+    // The launcher first: the entry must never name one that is older than itself.
+    let ours = |s: &str| launcher_is_ours(s, app_id);
+    if fs::read_to_string(&launcher).is_ok_and(|s| ours(&s)) {
+        let sh = dsk::launcher_sh(app_id, &dsk::stable_stub(&store), &appdir.join("current"))?;
+        write_replacing(&launcher, &sh, 0o755, "launcher", &ours)?;
+    }
+    write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| {
+        desktop_is_ours(s, app_id, &launcher)
+    })?;
+    if man
+        .permissions
+        .as_ref()
+        .is_some_and(|p| p.host.as_deref() == Some("on-request"))
+    {
+        refresh_desktop_database(desktop.parent().unwrap());
+    }
+    Ok(())
 }
 
 /// Put the menu entry and the launcher of an installed app where they are missing, and write the entry again as the state of Panpak says: visible, or with
@@ -7328,6 +7361,7 @@ fn restore_menu_entry(app_id: &str) -> Result<()> {
         wm_class,
         current_icon(&store, app_id).as_deref(),
         twin,
+        panpak_core::fullaccess::no_files(&appdir, &man),
     )?;
     write_replacing(&desktop, &text, 0o644, "desktop entry", &|t| {
         desktop_is_ours(t, app_id, &launcher)
@@ -7436,6 +7470,7 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     let say = |text| fill(&tr(text), &vals);
     if full && !allow {
         panpak_core::fullaccess::refuse(&appdir)?;
+        refresh_menu_entry(app_id);
         settled?;
         println!("{}", say(m::FULL_ACCESS_REFUSED));
         if app_is_open(app_id) {
@@ -7493,8 +7528,18 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
                 ErrorCode::E1004,
                 "a change of the author's key of {app_id} is not finished, so nothing was changed: open the app once, or run `panpak update {app_id}`, and try again"
             );
+            // First the entry of the menu, then the yes: an entry that is not Panpak's stops here, with the app protected.
+            let opens = !manifest_schemes(&man).is_empty() || !manifest_mime_types(&man).is_empty();
+            if panpak_core::fullaccess::on_request(&man) {
+                write_menu_entry(app_id, true)?;
+            } else {
+                refresh_menu_entry(app_id); // one of an older Panpak has no mark on what the desktop adds
+            }
             panpak_core::fullaccess::give(&appdir, &man)?;
             println!("{}", say(m::FULL_ACCESS_GIVEN));
+            if panpak_core::fullaccess::on_request(&man) && opens {
+                println!("{}", say(m::FULL_ACCESS_NO_FILES));
+            }
             if protected::status_of(app_id)?.is_some() {
                 println!("{}", say(m::OWN_PROGRAMS_PROTECTED));
             } else if app_is_open(app_id) {
@@ -8594,11 +8639,13 @@ fn full_access_how(
     let refused = store_dir()
         .is_ok_and(|s| answer(&s.join("apps").join(&man.app.id), man) == Some(Answer::No));
     let protected = protected::status_of(&man.app.id).is_ok_and(|s| s.is_some());
-    Some(if refused || protected {
-        panpak_core::messages::FULL_ACCESS_HOW
-    } else {
-        panpak_core::messages::FULL_ACCESS_WILL_ASK
-    })
+    Some(
+        if refused || protected || panpak_core::fullaccess::on_request(man) {
+            panpak_core::messages::FULL_ACCESS_HOW
+        } else {
+            panpak_core::messages::FULL_ACCESS_WILL_ASK
+        },
+    )
 }
 
 /// `panpak full-access-ask <app-id>`, run by the stub at a start and waited for: the question of an app that asks for full access to the computer and that nobody answered yet
@@ -8607,7 +8654,7 @@ fn full_access_how(
 fn cmd_full_access_ask(app_id: &str) -> Result<()> {
     use crate::dialog::{ask_choice_in_a_window, Choice};
     use panpak_core::{
-        fullaccess::{answer, give, may_be_given, refuse},
+        fullaccess::{answer, give, may_be_given, on_request, refuse},
         i18n::{fill, is_yes, tr},
         messages as m,
     };
@@ -8619,6 +8666,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
         return Ok(());
     };
     if !may_be_given(&man)
+        || on_request(&man)
         || answer(&appdir, &man).is_some()
         || protected::status_of(app_id)?.is_some()
     {
@@ -9529,7 +9577,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             } else {
                 frontend::one(&man.app.id)?
             },
-            permissions: frontend::permissions(&man, &items, enf, protection),
+            permissions: frontend::permissions(&man, &items, enf, protection, full.is_some()),
             modules_not_available: unavailable
                 .iter()
                 .map(|u| json::third_party(&u.lib))
@@ -11481,6 +11529,7 @@ fn cmd_install(
         manifest_wm_class(&man),
         install_icon(&store, &man, &ft.root).as_deref(),
         twin,
+        panpak_core::fullaccess::no_files(&store.join("apps").join(&man.app.id), &man),
     )?;
     let before = fs::read_to_string(&desktop).ok();
     write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| {
@@ -13750,7 +13799,7 @@ fn real_main() -> Result<()> {
                 for r in panpak_core::permissions::ROWS {
                     let word = r.level.word(lang);
                     let pad = " ".repeat(width - word.chars().count());
-                    println!("{:<16} {word}{pad} {}", r.id, panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
+                    println!("{:<18} {word}{pad} {}", r.id, panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
                 }
                 Ok(())
             }
@@ -16344,6 +16393,7 @@ mod tests {
             twin: false,
             protected: None,
             hidden: false,
+            no_files: false,
         })
         .unwrap();
         assert!(desktop_is_ours(&d, "org.x", l));

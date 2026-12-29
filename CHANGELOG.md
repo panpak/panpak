@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An editor can have full access without a question.** `permissions.host = "on-request"`: the app starts protected and nobody is asked; `panpak allow <id>` gives it full access and `panpak deny <id>` takes it back. With full access it no longer opens files from the
+  desktop, since a protected app could have it open what it likes (this holds for every app with full access: the menu entries mark what the desktop adds, and are rewritten at the next start); after the no the double click comes back. `convert` writes it for an app of the category `IDE` (PANPAK-FORMAT.md §3.1.14, §7.9).
 - **A converted terminal asks for full access.** `convert` writes `permissions.host = "always"` for an AppImage whose desktop file says `TerminalEmulator`, so the person is asked at the first start; its types of file and address are left
   out. It holds for terminals with web pages too (Electron), where the system lets their pages be protected outside the view: Panpak tries it before the question and before every such start. On Ubuntu 24.04 and later it does not, and they stay
   protected where the isolated view works; if the person had said yes, a notification says why, once. A browser that `convert` recognises never gets full access. `convert` also leaves out `chrome-sandbox`, which cannot work from a package. `panpak inspect` says how the web pages of an open app with full access are protected (PANPAK-FORMAT.md §3.1.14, §7.9).

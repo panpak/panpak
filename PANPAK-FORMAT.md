@@ -260,7 +260,7 @@ gvfs = false                   # §3.1.5: the file services of the system (GVfs)
 printing = false               # §3.1.5: print on the printers set up on this computer, through the print filter of the router
 remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
 inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
-host = "never"                 # §3.1.14: "never" (the default) or "always": the app asks to run with full access to the computer
+host = "never"                 # §3.1.14: "never" (the default), "always": the app asks to run with full access to the computer, or "on-request": it can have it, and nobody is asked
 home = "ro"                    # §3.1.14: the whole home folder, "ro" or "rw", with start-up places read-only and places of keys hidden
 processes = false              # §3.1.14: see the programs of the person, with their command lines, and end them
 host_files = "ro"              # §3.1.14: read the disks the person connects and the shared folders of the system
@@ -463,7 +463,7 @@ lowercase letter and has only lowercase letters, digits, `+`, `.` and `-`. These
 `http`, `https`, `file`, `ftp`, `ftps`, `sftp`, `ssh`, `mailto`, `javascript`, `data`,
 `about`, `blob`, `ws`, `wss`, `chrome`, `view-source`, `vbscript`, `ms-msdt`,
 `search-ms`, `x-scheme-handler`. `install` MUST show the schemes, and writes them into the
-desktop entry as `MimeType=x-scheme-handler/<scheme>;` with `Exec=` the launcher and `%U` (the
+desktop entry as `MimeType=x-scheme-handler/<scheme>;` with `Exec=` the launcher, `--panpak-from-desktop` (§3.1.14) and `%U` (the
 address arrives as an argument of the launcher). It then runs `update-desktop-database` on the
 folder of the entry, when the tool exists at `/usr/bin` or `/bin`; a failure is only a note.
 
@@ -646,7 +646,7 @@ app that has the same upstream id. `install` and `update` MUST remove `<app.id>.
 *Content of the entry.* The entry is made from a fixed template, never from a `.desktop` file of the package. The package
 contributes `Name` (`app.name`, escaped as a Desktop Entry string), `StartupWMClass` (`desktop.wm_class`) and the
 `x-scheme-handler/<scheme>` items of `MimeType` (`desktop.schemes`) and the other items of `MimeType` (`desktop.mime_types`); everything else is fixed or derived from the store:
-`Type`, `Exec` (the launcher, with `%U`), `Icon`, `Terminal`, `Categories`, `Actions` and the group `Uninstall`
+`Type`, `Exec` (the launcher, with `--panpak-from-desktop %U`), `Icon`, `Terminal`, `Categories`, `Actions` and the group `Uninstall`
 (`Exec` is `<store>/bin/panpak remove --ask <app.id>`, §9.6), and the two keys `X-Panpak-Desktop-Version` and
 `X-Panpak-App-Id`. No other key is ever written (`TryExec`, `Path`, `DBusActivatable`, `X-GNOME-Autostart-*`, `Hidden`,
 `NoDisplay`, `OnlyShowIn`, extra actions or any other `MimeType`).
@@ -941,13 +941,14 @@ It has no row of its own. An update from an app that is closed when its sandbox 
 
 Five critical fields of `[permissions]` for programs that need more of the computer than an isolated app: a file manager, a system
 monitor, a shell, a terminal, a development environment. Each is shown by `install` and `update` with the level and the sentence below, and an
-update that adds one, or raises one, counts it as a new permission. A package that declares them still has what its other permissions give whenever it
-runs in the isolated view. `convert` writes only `host`, and only for a terminal (§7.9).
+update that adds one, or raises one, counts it as a new permission. `host = "on-request"` is of the level Attention: "Can have full access to the computer, only if you give it." A package that declares them still has what its other permissions give whenever it
+runs in the isolated view. `convert` writes only `host`, and only for a terminal and for an editor (§7.9).
 
 **`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
 with full access to the computer, like a program installed by the system. The person decides; without an answer, and with No, the app still starts, isolated, in the wide view
-(below). The values are a
-closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
+(below). `"on-request"`: the app can have the same full access, but
+nobody is asked: it starts isolated until the person gives it by `panpak allow <id>`. It is for an app that works well isolated and that some want outside, as an editor with a terminal in it.
+All that this section says of a yes and of a no holds for it too. The values are a closed list; this version defines these three. A Reader MUST
 refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
 that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key.
 
@@ -971,10 +972,14 @@ view, is another one and MUST NOT count as this.
 when it carries the engine of Chromium (also in Electron, CEF or Qt), or has `inner_sandbox`, and the system does not let a process outside the view make the namespaces that protect its pages, which MUST be tried before each such start and before the question (the package may still
 turn that protection off, as in the view; the runtime never does); when one of its programs names its
 interpreter under `/t` (§7.4), which only the view has; when it has variables of its own (`[env]`, or `[launch.env]` of a package that is not converted), which would reach every program that the person starts from it; and when it declares
-`desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app in
+`desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app with `"on-request"` may
+declare them: with a yes its menu entry has no `MimeType`, and `panpak allow` says that a double click no longer opens files in it. The guard does not depend on what the entry declares, since a desktop also uses an entry that the
+person once chose for a type: every menu entry marks what the desktop adds to its command (`Exec` is the launcher with `--panpak-from-desktop %U`; the launcher takes the flag off and gives it to the runtime as `PANPAK_FROM_DESKTOP=1`, which the runtime takes out of the environment
+before it starts anything), and a start outside the view, of any app, MUST drop the files and addresses that come with that mark, and SHOULD say so. An entry written before this rule has no mark until `panpak allow` or the next start
+rewrites it, and a runtime before this rule ignores the mark. After a no the entry has its `MimeType` again. An app in
 protected mode (§3.1.10) MUST start in the view too.
 
-*The start outside.* An app that has a yes and stays in the view because of the way it is made, or because its web pages cannot be protected outside on this system, says so on the standard error, and, when that is not a terminal, once for each answer in a notification: one that could not be shown is tried again at the next start. In protected mode, and while a change of the key is not finished, nothing is said of it. For an app that can have full access the runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
+*The start outside.* An app that has a yes and stays in the view because of the way it is made, or because its web pages cannot be protected outside on this system, says so on the standard error, and, when that is not a terminal, once for each answer in a notification: one that could not be shown is tried again at the next start. In protected mode, and while a change of the key is not finished, nothing is said of it. For an app that has a yes and can have full access the runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
 placeholders are the real folders of the person. The `[launch.env]` of a conversion is of `convert`, not of the AppImage, and is left out. It adds no variable of its own, `LD_LIBRARY_PATH` included, no filter, no Landlock and no filtered bus: a shell in the app is the
 shell of the person, and the app keeps its settings where a program of the system does, not in its private folders. The programs of the package must find their libraries by
 themselves or in the system. While a change of the key is not finished (two roots in `trust`, §3.2) the app
@@ -2572,6 +2577,7 @@ here, so that they can go together with `convert`:
 - **Terminals.** Without `--permissions`, an AppImage whose desktop file has the category `TerminalEmulator` and not `WebBrowser` gets `host = "always"` (§3.1.14), and `convert` says so: a terminal has to
   run the shell and the programs of the person. Its types of file and address are left out, since an app that declares them cannot have full access. A terminal with programs whose
   loader `convert` moves below `/t` does not get it, for it could never have it. The name of the app plays no part. With `--permissions` the file decides, and `convert` warns when the types of the desktop file make full access impossible; for a browser `host` is refused.
+- **Editors.** In the same conditions an AppImage with the category `IDE`, and neither `TerminalEmulator` nor `WebBrowser`, gets `host = "on-request"` and keeps its types of file and address (§3.1.14): it works isolated, and nobody is asked.
 - **`chrome-sandbox` is left out** of every conversion. It works only when it belongs to root with the setuid bit, which no file of a package has. Chromium looks for it beside its program and in `CHROME_DEVEL_SANDBOX`, which Panpak does not set.
 - **Starts that need a hand.** Three rules make original starts work in the view.
   - *A command that leaves its app in the background* and ends with status 0 within 20 seconds (VSCodium): the view stays while a process that it left has a library of the display loaded (`libX11`, `libxcb`, `libwayland-client`, read in `/proc/<pid>/maps`), whatever its name, and until that process ends. Such a process has 10 seconds to appear, from the end of the command or of the last one that had such a library. Then the view ends, with what is left in it (a `gpg-agent`, a D-Bus server), and a line in the log says so. A process that cannot be read does not count. Limits: an app that its command leaves in the background is closed when it talks to the display without these libraries, or when it hides itself from the other processes; a service that has loaded one of them (`at-spi-bus-launcher`) keeps the view as an app does. Any other

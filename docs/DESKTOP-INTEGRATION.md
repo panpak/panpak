@@ -215,11 +215,11 @@ link in the same directory tree; one more `readlink` inside the kernel path walk
 
 ```
 [Desktop Entry]
-X-Panpak-Desktop-Version=1
+X-Panpak-Desktop-Version=3
 X-Panpak-App-Id=<id>
 Type=Application
 Name=<from the package>
-Exec="<home>/.local/bin/<id>" %U
+Exec="<home>/.local/bin/<id>" --panpak-from-desktop %U
 Icon=<store>/apps/<id>/icon.png     (or icon.svg, the initial)
 Terminal=false
 Categories=Utility;
@@ -235,7 +235,9 @@ Exec="<store>/bin/panpak" remove --ask <id>
 
 - The two `X-Panpak-*` lines come right after the group header, so the stub reads the version from the first
   128 bytes.
-- `Exec` is the launcher in `~/.local/bin` (it handles "open this one file"). The launcher itself gets a
+- `Exec` is the launcher in `~/.local/bin` (it handles "open this one file"). The flag
+  `--panpak-from-desktop` before `%U` marks what the desktop adds; the launcher takes it off and gives it to the runtime in the environment
+  (PANPAK-FORMAT.md §3.1.14). The launcher itself gets a
   header `# X-Panpak-Launcher-Version: <n>` with the same rule as the entry, so the two stay thin and
   replaceable.
 - The window class stays optional. Without it the desktop may not group windows under the entry; `convert`
