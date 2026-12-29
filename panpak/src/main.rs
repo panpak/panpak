@@ -4012,8 +4012,8 @@ fn pack_files(
                 .to_bytes(),
             ),
         };
-        // The steps so far: beside this key, or beside the one that signs the step. The recovery key has no file beside it, and a new key neither: then they are
-        // in the earlier package.
+        // The steps so far: beside this key, or beside the one that signs the step. The recovery key has no file beside it, and a new key neither, and a
+        // file can be lost: then they are in the earlier package.
         let with = |kept: &[_]| panpak_core::trust::with_step(&man.app.id, kept, step.clone());
         chain = with(&chain);
         if let (Some(o), None) = (&trust.chain_file_old, &trust.command) {

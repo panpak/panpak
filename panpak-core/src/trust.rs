@@ -278,6 +278,9 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
     let mut recovered = false;
     for s in &new.chain {
         let from = crate::parse_pubkey(&s.from)?;
+        // The form of every step, also of the ones that are skipped as history.
+        crate::parse_pubkey(&s.to)?;
+        parse_commitment(&s.recovery)?;
         let by_recovery = s.by == "recovery";
         let starts_here = if by_recovery {
             commitment_of(&from) == recovery
