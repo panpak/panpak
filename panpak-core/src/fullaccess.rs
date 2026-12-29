@@ -156,6 +156,11 @@ mod tests {
         assert!(first_time_protected(&d) && !first_time_protected(&d));
         refuse(&d).unwrap();
         assert!(first_time_protected(&d), "a new answer");
+        // A link in its place is not followed, and is no first time.
+        std::fs::remove_file(d.join(TOLD)).unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere"), d.join(TOLD)).unwrap();
+        assert!(!first_time_protected(&d) && !d.join("elsewhere").exists());
+        std::fs::remove_file(d.join(TOLD)).unwrap();
         assert_eq!(
             (answer(&d, &a), answer(&d, &b)),
             (Some(Answer::No), Some(Answer::No))

@@ -11508,6 +11508,13 @@ fn cmd_install(
         if let Some(how) =
             full_access_how(&man, under_t_in_store(&ft.root, &raw_index), &idx_entries)
         {
+            use panpak_core::messages::{FULL_ACCESS_HOW, FULL_ACCESS_NOT_ASKED_HOW};
+            // Here the line stands alone, not under the row of the permission.
+            let how = if how == FULL_ACCESS_HOW {
+                FULL_ACCESS_NOT_ASKED_HOW
+            } else {
+                how
+            };
             let vals = [("id", man.app.id.clone())];
             println!(
                 "{}",

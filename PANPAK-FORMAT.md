@@ -974,7 +974,7 @@ interpreter under `/t` (§7.4), which only the view has; when it has variables o
 `desktop.schemes` or `desktop.mime_types`: another app, isolated, could ask the desktop to open a file or an address of its choice in it, with no gesture of the person. An app in
 protected mode (§3.1.10) MUST start in the view too.
 
-*The start outside.* An app that has a yes and stays in the view all the same (above) says why on the standard error, and, when that is not a terminal, once for each answer in a notification. Else the runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
+*The start outside.* An app that has a yes and stays in the view because of the way it is made, or because its web pages cannot be protected outside on this system, says so on the standard error, and, when that is not a terminal, once for each answer in a notification. In protected mode, and while a change of the key is not finished, nothing is said of it. For an app that can have full access the runtime verifies the installed version as for any start, and then runs the entry with the arguments of `[launch]`, where the
 placeholders are the real folders of the person. The `[launch.env]` of a conversion is of `convert`, not of the AppImage, and is left out. It adds no variable of its own, `LD_LIBRARY_PATH` included, no filter, no Landlock and no filtered bus: a shell in the app is the
 shell of the person, and the app keeps its settings where a program of the system does, not in its private folders. The programs of the package must find their libraries by
 themselves or in the system. While a change of the key is not finished (two roots in `trust`, §3.2) the app

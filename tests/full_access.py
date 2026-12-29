@@ -126,7 +126,7 @@ class Lab:
         need(ok is None or (p.returncode == 0) == ok, f'{args}: {p.returncode} {p.stdout}{p.stderr}')
         return p.stdout + p.stderr
 
-    def pack(self, revision, id=ID, release='', permissions='host = "always"\n', more='', app=APP):
+    def pack(self, revision, id=ID, release='', permissions='host = "always"\n', more='', app=APP, name='Full'):
         self.n += 1
         tree = self.work / f'tree{self.n}'
         (tree / 'bin').mkdir(parents=True)
@@ -138,7 +138,7 @@ class Lab:
         for f in ('app', 'keeper', 'keeper.sh'):
             (tree / 'bin' / f).chmod(0o755)
         (tree / 'panpak.toml').write_text(
-            f'[app]\nid = "{id}"\nname = "Full"\nversion = "{revision}.0"\nentry = "bin/app"\n[release]\nrevision = {revision}\n{release}'
+            f'[app]\nid = "{id}"\nname = "{name}"\nversion = "{revision}.0"\nentry = "bin/app"\n[release]\nrevision = {revision}\n{release}'
             f'[launch]\nargs = ["${{XDG_CONFIG_HOME}}/x"]\n{more}[permissions]\n{permissions}[update]\nkey = "{self.pub}"\nurl = "http://127.0.0.1:{self.port}/full.panpak"\n')
         pkg = self.work / f'p{self.n}.panpak'
         args = ('pack', tree, '--stub', REL / 'panpak-stub', '--secret-file', self.key, '-o', pkg)
@@ -428,8 +428,8 @@ def told_once(lab, id):
         lab.env['DBUS_SESSION_BUS_ADDRESS'] = address
         for _ in range(2):
             r = lab.start(id=id)
-            need(not r['outside'] and 'Full stays protected' in r['said'], r)
-        need(log.read_text() == 'ready\nFull|Full stays protected: the way it is made, it cannot run with full access.\n', log.read_text())
+            need(not r['outside'] and 'Full <i>& co</i> stays protected' in r['said'], r)
+        need(log.read_text() == 'ready\nFull <i>& co</i>|Full &lt;i&gt;&amp; co&lt;/i&gt; stays protected: the way it is made, it cannot run with full access.\n', log.read_text())
     finally:
         lab.env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         for p in (desktop, bus):
@@ -447,10 +447,11 @@ def not_for_these(lab):
         ('variables', 'host = "always"\n', '[env]\nGSETTINGS_SCHEMA_DIR = "${PANPAK_ROOT}/bin"\n'),
     ]:
         id = f'org.example.n{lab.n}'
-        said = lab.install(lab.pack(1, id=id, permissions=permissions, more=more))
-        need('To give it' not in said and 'will ask you' not in said, said)
+        title = 'Full <i>& co</i>' if name == 'files' else 'Full'  # a notification may read markup
+        said = lab.install(lab.pack(1, id=id, permissions=permissions, more=more, name=title))
+        need('panpak allow' not in said and 'will ask you' not in said, said)
         said = lab.cli('allow', id, ok=False)
-        need('Full stays protected: the way it is made, it cannot run with full access.' in said, said)
+        need(f'{title} stays protected: the way it is made, it cannot run with full access.' in said, said)
         # A yes that is there all the same (an earlier version could have it).
         (lab.store / 'apps' / id / 'full-access').write_text(f'yes 1766000000 {lab.pub}\n')
         if name == 'files':

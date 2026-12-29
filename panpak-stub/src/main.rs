@@ -4539,11 +4539,13 @@ fn start_outside(
         } else {
             panpak_core::messages::FULL_ACCESS_NOT_POSSIBLE
         });
-        let text = panpak_core::i18n::fill(&text, &[("name", name.clone())]);
-        eprintln!("panpak: {text}");
+        let say = |name: String| panpak_core::i18n::fill(&text, &[("name", name)]);
+        eprintln!("panpak: {}", say(name.clone()));
         // Who opens it from the menu does not see that line.
         if !stderr_is_terminal() && panpak_core::fullaccess::first_time_protected(&appdir) {
-            panpak_core::chooserhost::notify(&name, &text);
+            // The body may be read as markup.
+            let body = say(panpak_core::droprule::clean_text(&name));
+            panpak_core::chooserhost::notify(&name, &body);
         }
         return Ok(());
     }
