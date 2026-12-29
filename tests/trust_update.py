@@ -4,6 +4,7 @@
 (by the old key, and by the recovery key whose 24 words the author kept), what a thief of the signing key can and cannot do, and the note for a change of channel
 that takes the same revision with other bytes; going back to an earlier version across a change of the key. Real binaries (build the release first), an isolated store, a local server with Range support.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -155,6 +156,8 @@ def main():
             assert 'changed their signing key in the regular way' in p.stderr + p.stdout, p.stdout + p.stderr
             st = state()
             assert st['root'] == pub_b and st['recovery'] == rec_a, st
+            changes = json.loads(run([BIN / 'panpak', 'inspect', '--json', ID], env).stdout)['data']['app']['updates']['changes']
+            assert int(st['key_changed']) > 0 and [c['key'] for c in changes] == ['key'], (st, changes)
             print('a succession by the old key moves the pin, the recovery commitment stays, and later releases carry the chain with no option PASS')
 
             # 3b. The versions before the change of the key would be refused at every start: going back to one is refused before a link moves, with the reason.

@@ -266,6 +266,7 @@ pub fn cmd_background(
                 st.last_check = now;
                 st.next_check = now + bgstate::DAY;
                 st.clear_needs();
+                st.note(None, now);
             }
             // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (a day while the person was not told; only the end, the
             // manifest and the signature are read). The person is told once per version.
@@ -289,6 +290,7 @@ pub fn cmd_background(
             Err(e) => {
                 st.failures += 1;
                 st.next_check = now + bgstate::backoff(st.failures);
+                st.note(Some(panpak_core::code_of(&e, ErrorCode::E4000)), now);
                 eprintln!(
                     "panpak: the check for an update of {app_id} failed: {}",
                     panpak_core::err_text(&e)
@@ -353,7 +355,7 @@ pub fn cmd_background(
 }
 
 /// The lock of the job of one app: `<store>/locks/<id>.bg`, taken without waiting. `None` when another job holds it.
-fn job_lock(store: &Path, app_id: &str) -> Result<Option<File>> {
+pub(crate) fn job_lock(store: &Path, app_id: &str) -> Result<Option<File>> {
     use std::os::unix::io::AsRawFd;
     let dir = store.join("locks");
     fs::create_dir_all(&dir)?;

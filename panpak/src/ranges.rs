@@ -177,7 +177,10 @@ impl Pace {
         loop {
             let until = self.not_before.lock().ok().and_then(|g| *g);
             match until {
-                Some(t) if t > Instant::now() => std::thread::sleep(t - Instant::now()),
+                // In short pieces: the person may cancel while the server makes us wait (`fetch` says it).
+                Some(t) if t > Instant::now() && crate::json::stop_if_asked().is_ok() => {
+                    std::thread::sleep((t - Instant::now()).min(Duration::from_millis(250)))
+                }
                 _ => return,
             }
         }

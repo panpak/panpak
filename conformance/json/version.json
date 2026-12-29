@@ -5,7 +5,11 @@
       "list",
       "inspect",
       "icon",
+      "sizes",
       "start",
+      "update",
+      "rollback",
+      "remove",
       "verify",
       "protected"
     ],

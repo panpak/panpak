@@ -17,14 +17,22 @@ const COMMANDS: &[&str] = &[
     "list",
     "inspect",
     "icon",
+    "sizes",
     "start",
+    "update",
+    "rollback",
+    "remove",
     "verify",
     "protected",
 ];
 
+/// Those that do something: one line for each event, and the last line is `end` or an error.
+const OPERATIONS: &[&str] = &["start", "update", "rollback", "remove"];
+
 /// The options that go with `--json`. Any other is refused, also one that is added later: an option may answer in the place of the person (`--yes`,
 /// `--trust-first-key`), and with a front end the answers come from the person only.
-const WITH_JSON: &[&str] = &["--"];
+/// `--allow-insecure-http` answers nothing: it lets an address of this computer itself be asked without TLS, for the tests.
+const WITH_JSON: &[&str] = &["--", "--allow-insecure-http"];
 
 /// Longest text of a third party (a name, a version, a file) in a document, in characters.
 const MAX_TEXT: usize = 300;
@@ -66,6 +74,11 @@ struct Problem {
     text: String,
     technical: String,
     retry: bool,
+    /// For an operation: a few words above `text`, and the explanation behind "Show details".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     supported: Option<Supported>,
 }
@@ -121,6 +134,14 @@ pub fn prepare(args: &mut Vec<String>) -> Result<()> {
             third_party(a)
         );
     }
+    if OPERATIONS.contains(&command.as_str()) {
+        ensure_code!(
+            end == args.len(),
+            ErrorCode::E5001,
+            "with --json `{command}` takes the id of an app, not a file"
+        );
+        begin()?;
+    }
     if end < args.len() {
         args.remove(end);
         // `inspect <id> --`: nothing follows, so what came before is still an id.
@@ -156,7 +177,21 @@ pub fn print_error(e: &anyhow::Error, generic: ErrorCode) {
     if WRITTEN.load(Ordering::Relaxed) {
         return;
     }
-    let problem = problem(e, generic);
+    if e.is::<Cancelled>() {
+        return end(
+            "cancelled",
+            panpak_core::i18n::tr(panpak_core::messages::OPERATION_CANCELLED).into_owned(),
+        );
+    }
+    let mut problem = problem(e, generic);
+    if let Some(s) = OPERATION
+        .get()
+        .and_then(|_| crate::frontend::explain(problem.class))
+    {
+        problem.text = s.text;
+        problem.title = Some(s.title);
+        problem.detail = Some(s.detail).filter(|d| !d.is_empty());
+    }
     let _ = write(&Envelope::<()> {
         panpak_json: if problem.supported.is_some() {
             0
@@ -170,10 +205,231 @@ pub fn print_error(e: &anyhow::Error, generic: ErrorCode) {
     });
 }
 
+/// An operation: where its events go, what was printed for people, and whether it may still be cancelled.
+struct Operation {
+    out: std::sync::mpsc::SyncSender<(String, Option<std::sync::mpsc::Sender<()>>)>,
+    /// What this command and its children print for people, in memory: a file that never blocks and never fails because a front end went away.
+    said: File,
+    /// `OPEN`, `ASKED_TO_STOP` or `TOO_LATE`: one step only, so a request that comes while the last point is passed is either honoured or ignored.
+    cancel: std::sync::atomic::AtomicU8,
+    /// The last numbers of the download that were written, and when.
+    told: std::sync::Mutex<Option<(std::time::Instant, u64, u64)>>,
+    /// The version that the operation is about, once its signature was checked.
+    version: std::sync::OnceLock<String>,
+}
+const OPEN: u8 = 0;
+const ASKED_TO_STOP: u8 = 1;
+const TOO_LATE: u8 = 2;
+/// How long the last line waits for a front end that does not read.
+const LAST_LINE: std::time::Duration = std::time::Duration::from_secs(5);
+static OPERATION: std::sync::OnceLock<Operation> = std::sync::OnceLock::new();
+
+pub fn operation() -> bool {
+    OPERATION.get().is_some()
+}
+
+/// The person cancelled the operation, and nothing of the installed app was changed.
+#[derive(Debug)]
+pub struct Cancelled;
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+impl std::error::Error for Cancelled {}
+
+/// Starts an operation: from here on standard output carries events only, written by a thread of their own, so that a front end that does not read, or that went away, never
+/// stops the work half way. A line `cancel` on standard input asks to stop; its end does not.
+fn begin() -> Result<()> {
+    use std::io::Write;
+    use std::os::fd::FromRawFd;
+    // SAFETY: plain calls on the standard descriptors, which the runtime of Rust keeps open; the two new ones are owned by the files made here and no child gets them.
+    let (mut out, said) = unsafe {
+        let out = libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3);
+        let said = libc::memfd_create(c"panpak-said".as_ptr(), libc::MFD_CLOEXEC);
+        ensure!(
+            out >= 0 && said >= 0 && libc::dup2(said, 1) == 1 && libc::dup2(said, 2) == 2,
+            "standard output: {}",
+            std::io::Error::last_os_error()
+        );
+        (File::from_raw_fd(out), File::from_raw_fd(said))
+    };
+    let (send, lines) =
+        std::sync::mpsc::sync_channel::<(String, Option<std::sync::mpsc::Sender<()>>)>(16);
+    std::thread::spawn(move || {
+        for (line, written) in lines {
+            let _ = writeln!(out, "{line}");
+            if let Some(w) = written {
+                let _ = w.send(());
+            }
+        }
+    });
+    let _ = OPERATION.set(Operation {
+        out: send,
+        said,
+        cancel: std::sync::atomic::AtomicU8::new(OPEN),
+        told: std::sync::Mutex::new(None),
+        version: std::sync::OnceLock::new(),
+    });
+    std::thread::spawn(|| {
+        use std::io::{BufRead, Read};
+        for line in std::io::stdin().lock().take(4096).lines() {
+            match (line, OPERATION.get()) {
+                (Ok(l), Some(op)) if l.trim() == "cancel" => {
+                    let _ = op.cancel.compare_exchange(
+                        OPEN,
+                        ASKED_TO_STOP,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
+                }
+                (Ok(_), Some(_)) => {}
+                _ => return,
+            }
+        }
+    });
+    Ok(())
+}
+
+/// An error when the person asked to stop: called where stopping leaves the installed app as it was.
+pub fn stop_if_asked() -> Result<()> {
+    match OPERATION.get() {
+        Some(op) if op.cancel.load(Ordering::SeqCst) == ASKED_TO_STOP => Err(Cancelled.into()),
+        _ => Ok(()),
+    }
+}
+
+/// The last point where the operation can be cancelled: a request that comes later is ignored.
+pub fn last_chance_to_stop() -> Result<()> {
+    if let Some(op) = OPERATION.get() {
+        let _ = op
+            .cancel
+            .compare_exchange(OPEN, TOO_LATE, Ordering::SeqCst, Ordering::SeqCst);
+    }
+    stop_if_asked()
+}
+
+/// The end of what was printed for people so far (a child that failed says why there), at most 2000 bytes.
+pub fn said() -> String {
+    use std::os::unix::fs::FileExt;
+    let Some(op) = OPERATION.get() else {
+        return String::new();
+    };
+    let len = op.said.metadata().map_or(0, |m| m.len());
+    let last = len.min(2000);
+    let mut buf = vec![0; last as usize];
+    let n = op.said.read_at(&mut buf, len - last);
+    String::from_utf8_lossy(&buf[..n.unwrap_or(0)]).into_owned()
+}
+
+/// The version that the operation is about. Only one whose signature was checked: the text of another one is of who made the file.
+pub fn about_version(v: &str) {
+    if let Some(op) = OPERATION.get() {
+        let _ = op.version.set(third_party(v));
+    }
+}
+
+pub fn version() -> Option<&'static str> {
+    OPERATION.get()?.version.get().map(String::as_str)
+}
+
+#[derive(Serialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+enum Event<'a> {
+    Progress {
+        phase: &'a str,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        done: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+        cancellable: bool,
+    },
+    End {
+        result: &'a str,
+        text: String,
+    },
+}
+
+/// Writes an event that is not the last one: when the front end does not read, it is dropped.
+fn tell(op: &Operation, event: Event<'_>) {
+    let line = serde_json::to_string(&Envelope {
+        panpak_json: CONTRACT,
+        panpak: env!("CARGO_PKG_VERSION"),
+        lang: lang(),
+        data: Some(event),
+        error: None,
+    });
+    if let Ok(line) = line {
+        let _ = op.out.try_send((line, None));
+    }
+}
+
+/// A step of the operation began. Nothing for a command without `--json`.
+pub fn phase(phase: &str, text: &'static str) {
+    if let Some(op) = OPERATION.get() {
+        let event = Event::Progress {
+            phase,
+            text: panpak_core::i18n::tr(text).into_owned(),
+            done: None,
+            total: None,
+            cancellable: op.cancel.load(Ordering::SeqCst) == OPEN,
+        };
+        tell(op, event);
+    }
+}
+
+/// How much of the download came: at most ten times a second, and always the last one. The numbers never go back: a second download (what a patch did not give) says nothing.
+pub fn downloaded(done: u64, total: u64) {
+    let Some(op) = OPERATION.get() else { return };
+    let Ok(mut told) = op.told.lock() else { return };
+    if let Some((when, before, all)) = *told {
+        let soon = when.elapsed() < std::time::Duration::from_millis(100);
+        if total != all || done <= before || (soon && done < total) {
+            return;
+        }
+    }
+    *told = Some((std::time::Instant::now(), done, total));
+    let event = Event::Progress {
+        phase: "download",
+        text: panpak_core::i18n::tr(panpak_core::messages::STEP_DOWNLOAD).into_owned(),
+        done: Some(done),
+        total: Some(total),
+        cancellable: op.cancel.load(Ordering::SeqCst) == OPEN,
+    };
+    // Sent while the lock is held: two threads never send their numbers in the wrong order.
+    tell(op, event);
+}
+
+/// The last line of an operation that did not fail.
+pub fn end(result: &str, text: String) {
+    if OPERATION.get().is_some() {
+        let _ = print(Event::End {
+            result,
+            text: own_text(&text),
+        });
+    }
+}
+
 fn write<T: Serialize>(doc: &T) -> Result<()> {
     use std::io::Write;
     let text = serde_json::to_string(doc).context("write the JSON document")?;
     WRITTEN.store(true, Ordering::Relaxed);
+    if let Some(op) = OPERATION.get() {
+        // The last line: it waits for its turn and until it is written, but not for ever.
+        let (sender, written) = std::sync::mpsc::channel();
+        let start = std::time::Instant::now();
+        let mut line = (text, Some(sender));
+        while let Err(std::sync::mpsc::TrySendError::Full(back)) = op.out.try_send(line) {
+            if start.elapsed() > LAST_LINE {
+                return Ok(());
+            }
+            line = back;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = written.recv_timeout(LAST_LINE);
+        return Ok(());
+    }
     let mut out = std::io::stdout().lock();
     writeln!(out, "{text}").context("write to standard output")
 }
@@ -185,8 +441,16 @@ fn lang() -> &'static str {
 fn problem(e: &anyhow::Error, generic: ErrorCode) -> Problem {
     let code = panpak_core::code_of(e, generic);
     let full = panpak_core::is_storage_full(e);
-    let class = if full { "space" } else { class_of(code) };
+    let class = if full {
+        "space"
+    } else if panpak_core::needs_newer(e).is_some() {
+        "newer_panpak"
+    } else {
+        class_of(code)
+    };
     Problem {
+        title: None,
+        detail: None,
         code: code.to_string(),
         class,
         text: own_text(&panpak_core::err_text(e)),
@@ -197,7 +461,7 @@ fn problem(e: &anyhow::Error, generic: ErrorCode) -> Problem {
 }
 
 /// What kind of trouble a code is, for the front end to choose how to show it (an open list: docs/JSON.md).
-fn class_of(code: ErrorCode) -> &'static str {
+pub fn class_of(code: ErrorCode) -> &'static str {
     use ErrorCode::*;
     match code {
         E5010 => "contract",

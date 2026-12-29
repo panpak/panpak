@@ -1354,10 +1354,10 @@ Reference-implementation layout (paths under
   apps/<id>/own-programs      # the person allowed this converted app to start the programs that it wrote (§3.1.8)
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), key_changed (when the author last changed the key, in seconds since 1970) and host_changed (the last time that the address of the updates changed host: when, the old host, the new one), which are only shown, space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
   apps/<id>/full-access     # what the person answered to an app that asks for full access to the computer (§3.1.14)
   apps/<id>/full-access-told  # a notification that was shown said that the app stays protected in spite of a yes; goes with a new answer
-  apps/<id>/update.url      # update URL (if declared)
+  apps/<id>/update.url      # a copy of the update URL of the installed version (empty or missing: none)
   apps/<id>/xdg-dirs        # user folders fixed at install (§3.1.4)
   removing/<id>.<n>/        # a removal in progress or interrupted (§9.6)
   userdata/                 # the private homes of the apps, and whose they are (§6.11)
@@ -1578,7 +1578,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
    too, and is read again from the disk. When the state of the cache cannot be known (a file of another user), nothing is dropped. The verification of `install`, `update` and `repair` keeps the cache: the files are used next.
 
 `update-state` is a text file of `key=value` lines (`last_check`, `next_check`, `failures`, `cursor`, `verify_day`, `verified_bytes`, `last_round`, `damaged`, `damaged_first`, `notified`, `needs_version`,
-`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`); a reader treats an
+`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`, `refused_at`, `refused_code`: when a check last refused a package that is not of the author, or that does not continue the installed version, and the code of the error; emptied by a check that ends well); a reader treats an
 unknown line as absent and a bad number as 0, and nothing in it is trusted for anything but the schedule of the job and what to tell the user.
 
 The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, `[translations] languages = "<groups>"` (the languages whose translations are written, §7.8; none by default), and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.

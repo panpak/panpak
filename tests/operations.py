@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""The operations of a front end (docs/JSON.md): `update`, `rollback` and `remove` with `--json`, over HTTP. The events, one per line; a cancel; a front end that goes away in the
+middle; the version that was offered and no other; the refusals and what the list remembers of them; the new address of the updates. Real binaries (build the release
+first), an isolated store, a local server.
+"""
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import isolation
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from incremental import BIN, PUBLIC  # noqa: E402
+
+ID = 'org.example.operations'
+
+
+class Server(http.server.BaseHTTPRequestHandler):
+    body, mode, asked, left = b'', 'normal', 0, 0
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        Server.asked += 1
+        if Server.mode == 'slow':
+            time.sleep(0.4)
+        size, m = len(self.body), re.fullmatch(r'bytes=(\d*)-(\d*)', self.headers.get('Range', ''))
+        a, b = (int(m[1]), min(int(m[2] or size - 1), size - 1)) if m and m[1] else (max(0, size - int(m[2])) if m else 0, size - 1)
+        self.send_response(206 if m else 200)
+        if m:
+            self.send_header('Content-Range', f'bytes {a}-{b}/{size}')
+        self.send_header('Content-Length', str(b - a + 1))
+        self.end_headers()
+        # `cut`: after `left` answers only a part arrives.
+        Server.left -= 1
+        whole = Server.mode != 'cut' or Server.left >= 0
+        try:
+            self.wfile.write(self.body[a:b + 1] if whole else self.body[a:a + (b - a) // 2])
+        except OSError:
+            pass
+        if not whole:
+            self.close_connection = True
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='panpak-operations-') as tmp:
+        tmp = Path(tmp)
+        isolation.require_isolated_home(tmp, tmp)
+        runtime = isolation.runtime_dir('operations-rt-')
+        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'),
+                   XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', DBUS_SESSION_BUS_ADDRESS='unix:path=/nonexistent/panpak-test-no-bus')
+        for v in ('WAYLAND_DISPLAY', 'DISPLAY', 'LANGUAGE'):
+            env.pop(v, None)
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        port = server.server_address[1]
+        for name, byte in (('secret', 41), ('other', 43)):
+            (tmp / f'{name}.key').write_text((bytes([byte]) * 32).hex() + '\n')
+            (tmp / f'{name}.key').chmod(0o600)
+
+        def run(*args, ok=True):
+            p = subprocess.run([str(BIN / 'panpak'), *map(str, args)], env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            assert ok is None or (p.returncode == 0) == ok, (args, p.stdout, p.stderr)
+            return p
+
+        def pack(version, release='', previous=None, key='secret', host='127.0.0.1', extra=''):
+            tree = tmp / f'tree-{version}-{key}'
+            tree.mkdir()
+            (tree / 'hello').write_text(f'#!/bin/sh\necho "{version}"\n')
+            (tree / 'hello').chmod(0o755)
+            pin = f'key="ed25519:{PUBLIC}"\n' if key == 'secret' else ''
+            (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Operations"\nversion="{version}"\nentry="hello"\n{release}'
+                                              f'[update]\nurl="http://{host}:{port}/remote.panpak"\n{pin}{extra}')
+            out = tmp / f'{version}-{key}.panpak'
+            run('pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / f'{key}.key', '-o', out, *(('--previous', previous) if previous else ()))
+            return out
+
+        def events(p):
+            """Every line is a document; the last one, and no other, is the end or an error."""
+            lines = [json.loads(x) for x in p.stdout.splitlines()]
+            assert lines, p
+            for d in lines[:-1]:
+                assert d['data']['event'] == 'progress' and d['data']['text'], d
+            last = lines[-1]
+            assert 'error' in last or last['data']['event'] == 'end', last
+            assert ('error' in last) == (p.returncode != 0), (p.returncode, last)
+            return [d['data'] for d in lines[:-1]], last
+
+        def update(*offer, ok=True):
+            return events(run('update', '--json', '--allow-insecure-http', ID, *offer, ok=ok))
+
+        def app():
+            d = json.loads(run('list', '--json').stdout)
+            return next(a for a in d['data']['apps'] if a['id'] == ID)
+
+        r1 = pack('1.0')
+        r2 = pack('2.0', previous=r1)
+        r3 = pack('3.0', previous=r2)
+        r4 = pack('4.0', previous=r3)
+        moved = pack('5.0', previous=r4, host='localhost')
+        fork = pack('2.0b', '[release]\nrevision = 2\n', previous=r1)
+        asks = pack('6.0', '[release]\nrevision = 6\n', previous=moved, host='localhost', extra='[permissions]\nnetwork = true\n')
+        stranger = pack('9.9', '[release]\nrevision = 9\n', key='other')
+        appdir = tmp / 'data/panpak/apps' / ID
+
+        def serve(p, mode='normal', left=1):
+            Server.body, Server.mode, Server.left = Path(p).read_bytes(), mode, left
+
+        run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', r1)
+
+        # 1. The connection stops, before the signature is checked and then after: nothing changes, trying again makes sense, and only a version that was signed is named.
+        titles = []
+        for left in range(1, 9):
+            serve(r2, 'cut', left)
+            steps, last = update(ok=False)
+            e = last['error']
+            assert (e['class'], e['retry']) == ('network', True), e
+            assert e['text'] == 'The connection was interrupted. Version 1.0 stays.', e
+            titles.append(e['title'])
+            if steps[-1]['phase'] == 'download':
+                break
+        assert titles[0] == 'The update did not succeed' and titles[-1] == 'The update to 2.0 did not succeed', titles
+        assert app()['version'] == '1.0' and app()['updates']['refused'] is None
+        print('a connection that stops PASS')
+
+        # 2. A cancel while it downloads: nothing changes, and it is not an error.
+        serve(r2, 'slow')
+        p = subprocess.Popen([BIN / 'panpak', 'update', '--json', '--allow-insecure-http', ID], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        for line in p.stdout:
+            d = json.loads(line)['data']
+            assert d['event'] == 'progress' and d['cancellable'], d
+            if d['phase'] == 'download':
+                break
+        p.stdin.write('cancel\n')
+        p.stdin.flush()
+        last = json.loads(p.stdout.read().splitlines()[-1])
+        assert p.wait(30) == 0 and last['data']['result'] == 'cancelled', last
+        assert app()['version'] == '1.0' and app()['updates']['ready'] is None
+        print('a cancel PASS')
+
+        # 3. The same update, whole: the steps in their order, the numbers of the download never go back.
+        serve(r2)
+        steps, last = update()
+        phases = list(dict.fromkeys(s['phase'] for s in steps))
+        assert phases == ['check', 'download', 'prepare', 'apply'], phases
+        done = [s['done'] for s in steps if s.get('done') is not None]
+        assert done == sorted(done), done
+        assert not steps[-1]['cancellable'], steps
+        assert last['data']['result'] == 'done' and last['data']['text'] == 'Operations is updated to version 2.0.', last
+        assert app()['version'] == '2.0'
+        _, last = update()
+        assert last['data']['result'] == 'done' and last['data']['text'] == 'Operations is up to date.', last
+        print('an update and its steps PASS')
+
+        # 4. A package of another key, and one that does not continue the installed version: refused, without the number of a file that nobody signed; the list remembers it
+        # until a check ends well.
+        for package, cls, text in ((stranger, 'trust', 'It does not have the signature of who made Operations. Version 2.0 stays.'),
+                                   (fork, 'version', 'It does not continue the version that you have. Version 2.0 stays.')):
+            serve(package)
+            _, last = update(ok=False)
+            e = last['error']
+            assert (e['class'], e['retry'], e['text']) == (cls, False, text) and e['detail'], e
+            assert '9.9' not in json.dumps(last), last
+            a = app()
+            assert a['version'] == '2.0' and a['updates']['refused']['text'] == text and a['updates']['refused']['title'] == 'Update refused', a
+            assert a['lines'][0]['key'] == 'refused', a
+            # No network is no news: the refusal is still there.
+            Server.mode, Server.left = 'cut', 0
+            update(ok=False)
+            assert app()['updates']['refused'] is not None
+        serve(r2)
+        update()
+        assert app()['updates']['refused'] is None
+        print('the refusals PASS')
+
+        # 5. The front end goes away in the middle: the update goes on to its end.
+        serve(r3, 'slow')
+        p = subprocess.Popen([BIN / 'panpak', 'update', '--json', '--allow-insecure-http', ID], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdout.readline()
+        for f in (p.stdin, p.stdout, p.stderr):
+            f.close()
+        p.wait(60)
+        assert app()['version'] == '3.0', app()
+        print('a front end that goes away PASS')
+
+        # 6. A version that the daily job made ready: only the offer of the list enters, with no network.
+        serve(r4)
+        run('background', '--force', '--allow-insecure-http', ID)
+        a = app()
+        offer = a['updates']['offer']
+        assert a['updates']['ready'] == '4.0' and offer, a
+        _, last = update('0' * 64 + ':' + '0' * 64, ok=False)
+        assert last['error']['class'] == 'busy' and app()['version'] == '3.0', last
+        asked = Server.asked
+        steps, last = update(offer)
+        assert last['data']['result'] == 'done' and app()['version'] == '4.0' and Server.asked == asked, last
+        assert app()['updates']['offer'] is None
+        # The same button pressed again: it is already there.
+        _, last = update(offer)
+        assert last['data']['result'] == 'done' and app()['version'] == '4.0', last
+        print('the version that was offered PASS')
+
+        # 7. The updates come from another address: said with the one of before.
+        assert app()['updates']['changes'] == []
+        serve(moved)
+        _, last = update()
+        assert last['data']['result'] == 'done' and app()['version'] == '5.0', (last, (appdir / 'trust').read_text())
+        changes = app()['updates']['changes']
+        assert [c['key'] for c in changes] == ['host'] and 'from localhost.' in changes[0]['text'] and 'from 127.0.0.1.' in changes[0]['text'], changes
+        print('a new address PASS')
+
+        # 8. A new permission waits for the person: nothing enters.
+        serve(asks)
+        _, last = update()
+        assert last['data']['result'] == 'unanswered' and app()['version'] == '5.0' and app()['updates']['offer'] is None, last
+        print('a question that nobody answered PASS')
+
+        # 9. Back, and away: the data stays. No option answers in the place of the person.
+        for args in (('update', '--json', '--yes', ID), ('remove', '--json', '--purge-data', ID), ('rollback', '--json', '--yes', ID)):
+            p = run(*args, ok=False)
+            assert json.loads(p.stdout)['error']['code'] == 'PANPAK-E5012', p.stdout
+        _, last = events(run('rollback', '--json', ID))
+        assert last['data']['result'] == 'done' and '4.0' in last['data']['text'] and app()['version'] == '4.0', last
+        assert app()['updates']['changes'] == [], 'the address is the one of before again'
+        sizes = json.loads(run('sizes', '--json', ID).stdout)['data']
+        assert sizes['app']['bytes'] > 0 and sizes['app']['text'].endswith('B') and set(sizes) == {'app', 'data', 'cache'}, sizes
+        _, last = events(run('remove', '--json', ID))
+        assert last['data']['result'] == 'done' and 'settings and data stay' in last['data']['text'], last
+        assert not (appdir / 'current').exists()
+        _, last = events(run('remove', '--json', ID + 'x', ok=False))
+        assert last['error']['class'] == 'not_installed', last
+        print('back and away PASS')
+        server.shutdown()
+
+
+if __name__ == '__main__':
+    main()

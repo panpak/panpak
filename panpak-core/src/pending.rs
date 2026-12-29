@@ -60,8 +60,8 @@ pub fn read_state(appdir: &Path) -> Option<State> {
     })
 }
 
-/// The staged and the installed record, by their hashes: what a yes is given for.
-fn versions(appdir: &Path) -> Option<String> {
+/// The staged and the installed record, by their hashes: what a yes is given for, and what a front end offers.
+pub fn versions(appdir: &Path) -> Option<String> {
     let hash = |link: &str| {
         let rec = crate::durable::resolve_link(&appdir.join(link)).ok()?;
         Some(blake3::hash(&std::fs::read(rec).ok()?).to_hex())

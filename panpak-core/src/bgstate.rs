@@ -40,12 +40,27 @@ pub struct BgState {
     pub needs_stamp: String,
     /// The version of such an update that the user was told about, so that the notice is given once per version.
     pub needs_notified: String,
+    /// When an update was refused because it is not of the author of the app, and the code of the error; 0 and empty after a check that ended well.
+    pub refused_at: u64,
+    pub refused_code: String,
 }
 
 /// A week: how often an update that needs a newer panpak is checked again while this panpak does not change.
 pub const WEEK: u64 = 7 * DAY;
 
 impl BgState {
+    /// Note how a check for an update ended. Only what a person must know is kept: a package that the author did not sign, or one that does not continue the installed version. No
+    /// network, or a server that is busy, is no news, and does not take the last refusal away.
+    pub fn note(&mut self, code: Option<crate::ErrorCode>, now: u64) {
+        use crate::ErrorCode::*;
+        match code {
+            None => (self.refused_at, self.refused_code) = (0, String::new()),
+            Some(c @ (E1001 | E1004 | E1005 | E4004 | E4006)) => {
+                (self.refused_at, self.refused_code) = (now, c.to_string());
+            }
+            Some(_) => {}
+        }
+    }
     /// Note an update that needs a newer panpak.
     pub fn set_needs(&mut self, n: &crate::NeedsNewer) {
         self.needs_version = clean_word(&n.version, 64);
@@ -134,6 +149,8 @@ pub fn parse(text: &str) -> BgState {
                     .collect()
             }
             "needs_notified" => s.needs_notified = clean_word(v, 64),
+            "refused_at" => s.refused_at = n(),
+            "refused_code" => s.refused_code = clean_word(v, 12),
             "notified" => {
                 s.notified = v
                     .trim()
@@ -155,9 +172,10 @@ pub fn render(s: &BgState) -> String {
         .filter(|c| !c.is_control())
         .collect();
     format!(
-        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\nneeds_version={}\nneeds_kind={}\nneeds_level={}\nneeds_have={}\nneeds_stamp={}\nneeds_notified={}\n",
+        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\nneeds_version={}\nneeds_kind={}\nneeds_level={}\nneeds_have={}\nneeds_stamp={}\nneeds_notified={}\nrefused_at={}\nrefused_code={}\n",
         s.last_check, s.next_check, s.failures, s.cursor, s.verify_day, s.verified_bytes, s.last_round, s.damaged, first, s.notified,
-        clean_word(&s.needs_version, 64), s.needs_kind, s.needs_level, s.needs_have, s.needs_stamp, clean_word(&s.needs_notified, 64)
+        clean_word(&s.needs_version, 64), s.needs_kind, s.needs_level, s.needs_have, s.needs_stamp, clean_word(&s.needs_notified, 64),
+        s.refused_at, clean_word(&s.refused_code, 12)
     )
 }
 
@@ -209,6 +227,8 @@ mod tests {
             needs_have: 1,
             needs_stamp: "a1b2c3d4e5f6".into(),
             needs_notified: "2.0 beta".into(),
+            refused_at: 1_798_000_000,
+            refused_code: "PANPAK-E1001".into(),
         };
         assert_eq!(parse(&render(&s)), s);
         let junk = parse("next_check=banana\n\0\nfailures=99999999999\ndamaged_first=a\x1b[31mb\nnotified=zz12\n=\nx");

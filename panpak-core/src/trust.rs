@@ -387,6 +387,10 @@ pub struct State {
     pub hold: Option<String>,
     /// The domain that confirmed the pinned key at the first install (`https://<domain>/…`); none after a change of the key.
     pub confirmed: Option<String>,
+    /// When the author changed the key (seconds since 1970); 0 when it never happened here.
+    pub key_changed: u64,
+    /// The last time that the updates began to come from another place: when, the host of before and the new one.
+    pub host_changed: Option<(u64, String, String)>,
     extra: Vec<String>,
 }
 
@@ -423,6 +427,18 @@ impl State {
                 "switch_note" if !v.is_empty() => s.switch_note = Some(v.to_string()),
                 "hold" if !v.is_empty() => s.hold = Some(v.to_string()),
                 "confirmed" if !v.is_empty() => s.confirmed = Some(v.to_string()),
+                "key_changed" => s.key_changed = v.parse().unwrap_or(0),
+                "host_changed" => {
+                    let mut parts = v.split(' ');
+                    if let (Some(Ok(when)), Some(old), Some(new), None) = (
+                        parts.next().map(str::parse),
+                        parts.next(),
+                        parts.next(),
+                        parts.next(),
+                    ) {
+                        s.host_changed = Some((when, old.to_string(), new.to_string()));
+                    }
+                }
                 "root" | "recovery" | "source" | "switch_note" | "hold" | "confirmed"
                 | "floor_version" | "space" => {}
                 _ => s.extra.push(line.to_string()),
@@ -462,6 +478,12 @@ impl State {
             if let Some(v) = v {
                 out.push_str(&format!("{k}={v}\n"));
             }
+        }
+        if self.key_changed > 0 {
+            out.push_str(&format!("key_changed={}\n", self.key_changed));
+        }
+        if let Some((when, old, new)) = &self.host_changed {
+            out.push_str(&format!("host_changed={when} {old} {new}\n"));
         }
         for e in &self.extra {
             out.push_str(e);

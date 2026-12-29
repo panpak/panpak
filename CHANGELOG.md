@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A front end can update an app, go back and remove it** (`panpak update|rollback|remove --json`, docs/JSON.md). The steps and the numbers of the download come as they happen, one line of JSON each; a line `cancel` stops it where nothing was changed yet; an operation
+  that began goes on when the front end is closed. An update that did not succeed says it in the words of the person: the connection was interrupted (try again), or the package was refused, with the reason. `update` can take the version that the list offered,
+  and then no other enters. `list` and `inspect` say when the last update was refused and why, and when the author changed the key or the address of the updates; `panpak sizes --json` says what an app and its data take. `start --json` now ends
+  with the same event as the others.
+- **The address of the updates that Panpak shows is the one of the installed version.** After an update that changed it, or a rollback, `list` and `doctor` still said the one of the first install, and `repair` asked there. Updates always came from the right one.
+- The line about this computer in the list of the Panpak app says what the computer supports: all of Panpak's protections, not some of them, or not the main one.
 - **An editor can have full access without a question.** `permissions.host = "on-request"`: the app starts protected and nobody is asked; `panpak allow <id>` gives it full access and `panpak deny <id>` takes it back. With full access it no longer opens files from the
   desktop, since a protected app could have it open what it likes (this holds for every app with full access: the menu entries mark what the desktop adds, and are rewritten at the next start); after the no the double click comes back. `convert` writes it for an app of the category `IDE` (PANPAK-FORMAT.md §3.1.14, §7.9).
 - **A third build image, `ubuntu-24.04`.** `panpak build` uses it for a recipe with `permissions.host = "always"` or `"on-request"`: the package carries no C library of its own and its programs start outside the isolated view too. A recipe with `permissions.host` that names another

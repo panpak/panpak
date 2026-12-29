@@ -202,6 +202,7 @@ struct Remote {
 
 impl Remote {
     fn open(url: &str, allow_insecure: bool, timeout_secs: u64) -> Result<Remote> {
+        json::stop_if_asked()?;
         let agent = agent_for(url, allow_insecure, timeout_secs)?;
         let (foot, total) = http_suffix(&agent, url, panpak_core::FOOTER_LEN)?;
         let ft = panpak_core::parse_footer(total, &foot)?;
@@ -231,6 +232,7 @@ impl Remote {
 
     /// The bytes `[start, end)` of the package; the package must not change between two requests.
     fn range(&self, start: u64, end: u64) -> Result<Vec<u8>> {
+        json::stop_if_asked()?;
         let (bytes, total) = http_range(&self.agent, &self.url, start, end - 1)?;
         ensure!(
             total == self.total,
@@ -262,14 +264,33 @@ impl Remote {
     /// The chunks into `staging` (ranges, see `ranges::fetch_chunks`); the number of chunks and their bytes.
     fn fetch(&self, staging: &Path, needed: &[panpak_core::Chunk]) -> Result<(u64, u64)> {
         let (agent, url, want) = (&self.agent, self.url.as_str(), self.total);
+        // What came with a download that was stopped is not asked for again: the numbers begin there.
+        let here = |c: &&panpak_core::Chunk| {
+            fs::metadata(staging.join(panpak_core::hex(&c.hash)))
+                .is_ok_and(|m| m.len() == u64::from(c.comp))
+        };
+        let sum = |bytes: &mut dyn Iterator<Item = &panpak_core::Chunk>| {
+            bytes.map(|c| u64::from(c.comp)).sum::<u64>()
+        };
+        let all = sum(&mut needed.iter());
+        let came = std::sync::atomic::AtomicU64::new(if json::asked() {
+            sum(&mut needed.iter().filter(here))
+        } else {
+            0
+        });
         let (n, bytes) = ranges::fetch_chunks(
             staging,
             needed,
             self.ft.index_off,
             ranges::Policy::default(),
             &|start, end| {
+                json::stop_if_asked()?;
                 let (b, total) = http_range(agent, url, start, end - 1)?;
                 ensure!(total == want, "file changed during download");
+                // A range may hold a few bytes between two chunks: never more than all.
+                let n = b.len() as u64;
+                let done = came.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+                json::downloaded(done.min(all), all);
                 Ok(b)
             },
         )?;
@@ -738,8 +759,8 @@ fn cmd_update(
     // The lock of the app is held while the installed state is read and changed, and let go while the chunks come (it can take a while, and a start,
     // `remove` or another command may want the app): after the download the state is read again and must be the one that this update started from.
     // The store lock, shared, until the update (or its staging) ends: a collection never sees it half done. Then the lock of the app.
-    let store_guard = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
-    let mut first_lock = Some(panpak_core::applock::lock(&store, app_id)?);
+    let store_guard = panpak_core::applock::store_shared(&store, patience())?;
+    let mut first_lock = Some(panpak_core::applock::lock_for(&store, app_id, patience())?);
     let appdir = store.join("apps").join(app_id);
     // Refuse before downloading if the launcher cannot be replaced.
     let launcher = dirs::home_dir()
@@ -770,10 +791,10 @@ fn cmd_update(
         .and_then(|u| u.url.clone())
         .context("manifest without [update].url")?;
     // Footer, manifest and signature block via Range, with total coherence and caps BEFORE allocating (the footer declares untrusted lengths).
-    let remote = Remote::open(&url, allow_insecure, timeout_secs)?;
+    let remote = over_the_network(Remote::open(&url, allow_insecure, timeout_secs))?;
     let ft = remote.ft.clone();
     let (man_b, sig_b) = (remote.man_b.clone(), remote.sig_b.clone());
-    let man = remote.manifest(&pin.root)?;
+    let man = before_the_signature(remote.manifest(&pin.root))?;
     // The key MUST be the pin OR a succession signed by the pin.
     // The pin only changes when the version is applied (`cmd_apply` checks the succession again).
     let new_trust = panpak_core::trust::require(&man)?;
@@ -784,8 +805,9 @@ fn cmd_update(
         .trim()
         .to_string();
     let (followed, recovered) = panpak_core::trust::follow_steps(app_id, &pin, new_trust)?;
-    ensure!(
+    ensure_code!(
         man.app.id == app_id,
+        ErrorCode::E1004,
         "remote id differs from the installed app"
     );
     let signed = panpak_core::package_message(ft.version, ft.flags, &ft.root, &man_b);
@@ -793,6 +815,7 @@ fn cmd_update(
     panpak_core::parse_pubkey(&new_key)?
         .verify_strict(&signed, &sig)
         .map_err(|_| coded(ErrorCode::E1001, "invalid remote signature: update refused"))?;
+    json::about_version(panpak_core::version_said(&man));
     // What a reader must know; an update that needs a newer panpak is marked as such (`NeedsNewer`), for the background job.
     panpak_core::check_reader(&man)?;
     panpak_core::trust::check(&man)?;
@@ -847,7 +870,7 @@ fn cmd_update(
             version: panpak_core::version_label(&man),
         });
     }
-    let (index_comp, index_raw) = remote.index()?;
+    let (index_comp, index_raw) = over_the_network(remote.index())?;
     let (chunks, entries) = panpak_core::parse_index(&index_raw)?;
     panpak_core::check_glibc_family(&man, &entries)?;
     let root_hex = panpak_core::hex(&ft.root);
@@ -923,6 +946,7 @@ fn cmd_update(
         }
         let staging = store.join("staging").join(app_id).join(&root_hex);
         drop(first_lock.take());
+        json::phase("download", panpak_core::messages::STEP_DOWNLOAD);
         // Files that changed and have a patch from the installed file: the patch is downloaded instead of the chunks that only that file needs.
         let (patched_files, patch_bytes) = fetch_patches(
             &remote.agent,
@@ -934,6 +958,7 @@ fn cmd_update(
             &chunks,
             &have,
         );
+        json::stop_if_asked()?;
         let skip = chunks_replaced_by_patches(&entries_kept, &patched_files);
         if panpak_core::debug_enabled() {
             let skipped: u64 = skip.iter().map(|&i| chunks[i as usize].comp as u64).sum();
@@ -948,13 +973,15 @@ fn cmd_update(
             chunks_to_fetch(&store.join("blobs"), &chunks, &entries_kept, &have, &skip);
         n_from_store = n_store;
         n_reused = (chunks.len() - needed.len()) as u64;
-        let (nf, _) = remote.fetch(&staging, &needed)?;
+        let (nf, _) = over_the_network(remote.fetch(&staging, &needed))?;
         n_fetched = nf;
         downloaded = remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
         panpak_core::failpoint!("update.chunks_fetched");
-        let _app_lock = panpak_core::applock::lock(&store, app_id)?;
-        ensure!(
+        json::phase("prepare", panpak_core::messages::STEP_PREPARE);
+        let _app_lock = panpak_core::applock::lock_for(&store, app_id, patience())?;
+        ensure_code!(
             panpak_core::durable::resolve_link(&current_link).ok().as_deref() == Some(current_pkg.as_path()),
+            ErrorCode::E2008,
             "the app changed while the update was downloaded (another panpak command ran): run `panpak update {app_id}` again; what was downloaded is kept"
         );
         // The record of the new version, then the tree and the resolution, then the link that stages it.
@@ -988,7 +1015,10 @@ fn cmd_update(
         // A patch that did not work out, or a blob of the store that is damaged (the stub takes it out of `blobs/`, and finds the chunks of the file
         // missing): the chunks that were left to the patches and to the store are downloaded, and it is tried again. So it is never worse than
         // downloading them in the first place.
-        if prepared.is_err() && (!patched_files.is_empty() || n_from_store > 0) {
+        if prepared.is_err()
+            && json::stop_if_asked().is_ok()
+            && (!patched_files.is_empty() || n_from_store > 0)
+        {
             let _ = fs::remove_dir_all(staging.join("patches"));
             let rest = chunks_left_out(&chunks, &entries_kept, &needed, &have);
             if remote.fetch(&staging, &rest).is_ok() {
@@ -997,11 +1027,16 @@ fn cmd_update(
                 prepared = prepare();
             }
         }
-        if let Err(e) = prepared {
+        // From here on the version is staged: too late to cancel.
+        if let Err(e) = prepared.and_then(|()| json::last_chance_to_stop()) {
             // The record is not named by any link yet: it goes, and so does what was downloaded (a chunk that came damaged would be found there
             // again by the next try; the stub checks every chunk against its hash only now).
             if !was_here {
                 let _ = fs::remove_file(&dest);
+            }
+            // Cancelled: what came stays for the next time.
+            if e.is::<json::Cancelled>() {
+                return Err(e);
             }
             let _ = fs::remove_dir_all(store.join("staging").join(app_id));
             // If the installed files themselves are damaged, say so: that is `repair`, not another update.
@@ -1075,6 +1110,8 @@ fn cmd_update(
         });
     }
     drop(first_lock.take());
+    json::last_chance_to_stop()?;
+    json::phase("apply", panpak_core::messages::STEP_APPLY);
     match cmd_apply(app_id, yes, accept_new, false, allow)? {
         Applied::Done { dest, best_abi } => {
             // What the new version made unreachable (the version before the one that was `previous`) goes now, with this command's locks let go.
@@ -1102,7 +1139,9 @@ fn cmd_update(
                 new: new_v,
             })
         }
-        Applied::Skipped(why) => {
+        // An operation says that the version waits only when that is so.
+        Applied::Skipped(why) if json::operation() => bail_code!(ErrorCode::E2000, "{why}"),
+        Applied::Open(why) | Applied::Skipped(why) => {
             if !quiet {
                 println!("{app_id} {new_shown} is staged and not applied yet: {why}");
             }
@@ -1131,6 +1170,8 @@ enum Applied {
     },
     /// Nothing was changed; the reason is the answer to "why not now".
     Skipped(String),
+    /// Nothing was changed because a copy of the app is open: the version stays staged, and the next start applies it.
+    Open(String),
 }
 
 /// `panpak apply [--yes] [--accept-new-permissions] <app-id>`: move `current` to the staged version. The stub runs it at the start of an app that has one
@@ -1156,7 +1197,7 @@ fn cmd_apply(
         if at_start {
             std::time::Duration::from_millis(300)
         } else {
-            panpak_core::applock::WAIT
+            patience()
         },
     ) {
         Ok(l) => l,
@@ -1166,7 +1207,7 @@ fn cmd_apply(
     let lock = if at_start {
         panpak_core::applock::lock_for(&store, app_id, std::time::Duration::from_millis(300))
     } else {
-        panpak_core::applock::lock(&store, app_id)
+        panpak_core::applock::lock_for(&store, app_id, patience())
     };
     let _app_lock = match lock {
         Ok(l) => l,
@@ -1383,9 +1424,10 @@ fn apply_staged(
             return skip("XDG_RUNTIME_DIR is not set, so Panpak cannot tell whether a copy of the app is running; it is applied at the next start when none is")
         }
         Err(_) => {
-            return skip(
-                "a copy of the app is running; it is applied at the next start when none is",
-            )
+            return Ok(Applied::Open(
+                "a copy of the app is running; it is applied at the next start when none is"
+                    .to_string(),
+            ))
         }
     };
     let new_tree = store.join("trees").join(&new_root);
@@ -1396,6 +1438,18 @@ fn apply_staged(
     if let Some((k, _)) = &rotated_to {
         panpak_core::trust::modify(&appdir, |st| st.roots = vec![pin.root.clone(), k.clone()])?;
         panpak_core::failpoint!("apply.pin_both");
+    }
+    // Before the version is in place, and shown only when the installed version has the new address: a stop here, or a rollback, leaves nothing that is not true.
+    let host = |m: &panpak_core::Manifest| {
+        let url: http::Uri = m.update.as_ref()?.url.as_ref()?.parse().ok()?;
+        Some(url.host()?.to_ascii_lowercase()).filter(|h| !h.contains([' ', '=']))
+    };
+    if let (Some(before), Some(now)) = (host(old_man), host(man)) {
+        if before != now {
+            panpak_core::trust::modify(&appdir, |st| {
+                st.host_changed = Some((panpak_core::bgstate::now(), before, now));
+            })?;
+        }
     }
     // Before the version is in place: a stop here leaves a warning that holds, never one that was set aside for a version that is gone.
     if let Some(rel) = &man.release {
@@ -1409,6 +1463,8 @@ fn apply_staged(
     panpak_core::durable::replace_symlink(&staged, &current_link)?;
     panpak_core::starts::reset_failed(&appdir);
     panpak_core::failpoint!("apply.current_linked");
+    // The version is in: a copy that cannot be written is no error of the update.
+    let _ = write_update_url(&appdir, man);
     if rotated_to.is_none() {
         panpak_core::trust::modify(&appdir, |st| st.switch_note = switch_note.clone())?;
     }
@@ -1496,6 +1552,49 @@ fn apply_staged(
     })
 }
 
+/// The copy of the address of the updates that the commands read without opening the record: of the version that is installed now. Empty when it has none.
+fn write_update_url(appdir: &Path, man: &panpak_core::Manifest) -> Result<()> {
+    let url = man.update.as_ref().and_then(|u| u.url.as_deref());
+    let line = format!("{}\n", url.unwrap_or_default());
+    panpak_core::durable::write_file(&appdir.join("update.url"), line.as_bytes(), 0o644)
+}
+
+/// How long a command waits for another one that works on the same app or store: a person at a window sees that something else is at work sooner.
+fn patience() -> std::time::Duration {
+    if json::operation() {
+        std::time::Duration::from_secs(5)
+    } else {
+        panpak_core::applock::WAIT
+    }
+}
+
+/// An error of a download that has no code of its own is one of the network, for a front end. Not a cancel, and not a disk that is full.
+fn over_the_network<T>(r: Result<T>) -> Result<T> {
+    r.map_err(|e| {
+        let other = !json::operation()
+            || e.is::<json::Cancelled>()
+            || panpak_core::is_storage_full(&e)
+            || panpak_core::code_of(&e, ErrorCode::E4000) != ErrorCode::E4000;
+        if other {
+            return e;
+        }
+        coded(ErrorCode::E4000, panpak_core::err_text(&e))
+    })
+}
+
+/// An error of the reading of a manifest whose signature was not checked yet, for a front end: a sentence of Panpak only, since the text of a parser has pieces of the file.
+fn before_the_signature<T>(r: Result<T>) -> Result<T> {
+    r.map_err(|e| {
+        if !json::operation() || panpak_core::needs_newer(&e).is_some() {
+            return e;
+        }
+        coded(
+            panpak_core::code_of(&e, ErrorCode::E0001),
+            "the package at the address of the updates cannot be read",
+        )
+    })
+}
+
 /// Run `panpak-stub prepare <args>` (the stub of the installed runtime): it makes the tree and the resolution of a version, with the code that a
 /// start uses. Its messages are shown as they are.
 fn run_prepare(stub: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
@@ -1503,8 +1602,29 @@ fn run_prepare(stub: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
         .arg("prepare")
         .args(args)
         .stdin(std::process::Stdio::null())
-        .status()
+        .spawn()
+        .and_then(|mut child| {
+            // The person may cancel: the child is stopped, and waited for before any lock goes.
+            while json::operation() {
+                if let Some(st) = child.try_wait()? {
+                    return Ok(st);
+                }
+                if json::stop_if_asked().is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            child.wait()
+        })
         .with_context(|| format!("run {}", stub.display()))?;
+    json::stop_if_asked()?;
+    if !st.success() && json::said().contains("out of space: free disk space") {
+        return Err(
+            anyhow::Error::new(std::io::Error::from_raw_os_error(libc::ENOSPC))
+                .context("making the app ready failed; nothing was installed"),
+        );
+    }
     ensure!(
         st.success(),
         "making the app ready failed ({st}); nothing was installed"
@@ -2259,9 +2379,8 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
 /// `asked`: the installed version that the question to the person was about; when another one is installed by now, nothing is changed.
 fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::validate_app_id(app_id)?;
-    let _store_lock =
-        panpak_core::applock::store_shared(&store_dir()?, panpak_core::applock::WAIT)?;
-    let _app_lock = panpak_core::applock::lock(&store_dir()?, app_id)?;
+    let _store_lock = panpak_core::applock::store_shared(&store_dir()?, patience())?;
+    let _app_lock = panpak_core::applock::lock_for(&store_dir()?, app_id, patience())?;
     let appdir = store_dir()?.join("apps").join(app_id);
     let store = store_dir()?;
     say_finished_key_change(app_id, &appdir)?;
@@ -2323,6 +2442,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     panpak_core::durable::replace_symlink(&cur_t, &previous)?;
     // A version that was installed with `--force-host`: it starts again, as it did.
     if let Ok(back) = panpak_core::record::open_verified(&prev_t) {
+        let _ = write_update_url(&appdir, &back.manifest);
         if check_host(&back.manifest, true)? {
             panpak_core::trust::modify(&appdir, |st| st.forced_host = true)?;
         }
@@ -3427,6 +3547,10 @@ fn take_key(
     recovered: bool,
     man: &panpak_core::Manifest,
 ) {
+    // A step of the recovery key may keep the key: `pin` is the first of the two while a key is replaced.
+    if st.roots.first().is_some_and(|r| r.trim() != root.trim()) {
+        st.key_changed = panpak_core::bgstate::now();
+    }
     st.roots = vec![root.to_string()];
     st.recovery = Some(recovery.to_string());
     // The domain confirmed the key of before.
@@ -8569,7 +8693,7 @@ fn confirm(question: &str, own: bool, yes: bool, cancelled: ErrorCode, what: &st
         return Ok(());
     }
     ensure_code!(
-        std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        !json::asked() && std::io::IsTerminal::is_terminal(&std::io::stdin()),
         ErrorCode::E5004,
         "non-interactive stdin: pass --yes after checking the {what}"
     );
@@ -9796,7 +9920,7 @@ fn accept_new_permissions(
     if accept {
         return Ok(());
     }
-    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin());
+    let terminal = !json::asked() && std::io::IsTerminal::is_terminal(&std::io::stdin());
     ensure_code!(
         terminal && !yes,
         ErrorCode::E5004,
@@ -11413,12 +11537,8 @@ fn cmd_install(
     if !over {
         write_xdg_pin(&appdir, &xdg_found)?;
     }
-    if let Some(url) = man.update.as_ref().and_then(|u| u.url.clone()) {
-        panpak_core::durable::write_file(
-            &appdir.join("update.url"),
-            format!("{url}\n").as_bytes(),
-            0o644,
-        )?;
+    if man.update.as_ref().is_some_and(|u| u.url.is_some()) {
+        write_update_url(&appdir, &man)?;
     }
 
     // One copy of the content: the tree. What stays of the package is its record (index, manifest, signature), written whole and synced
@@ -11469,7 +11589,7 @@ fn cmd_install(
             Ok(Applied::Skipped(why)) if panpak_core::pending::staged_record(&appdir).is_none() => {
                 bail_code!(ErrorCode::E2000, "{} was not installed: {why}", man.app.id)
             }
-            Ok(Applied::Skipped(why)) => {
+            Ok(Applied::Open(why) | Applied::Skipped(why)) => {
                 println!(
                     "{} {} is staged and not applied yet: {why}",
                     man.app.id,
@@ -13239,7 +13359,15 @@ fn main() {
         }
         // The document first: writing the text for people may fail (nobody reads standard error).
         if json::asked() {
-            json::print_error(&e, generic_code(sub.as_deref()));
+            // Text mode calls every trouble of an update one of the network; a front end would offer to try again.
+            let generic = match generic_code(sub.as_deref()) {
+                ErrorCode::E4000 => ErrorCode::E2000,
+                g => g,
+            };
+            json::print_error(&e, generic);
+            if e.is::<json::Cancelled>() {
+                return;
+            }
         }
         if panpak_core::ran_out_of_space(&e) {
             eprintln!("out of space: free disk space and retry");
@@ -13585,6 +13713,9 @@ fn real_main() -> Result<()> {
                 return cmd_rollback_ask(id, reason);
             }
             let id = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "rollback <app-id>"))?;
+            if json::operation() {
+                return frontend::rollback(&args[2..]);
+            }
             cmd_rollback(id, None)?;
             Ok(())
         }
@@ -13809,6 +13940,10 @@ fn real_main() -> Result<()> {
             [a, id] | [id, a] if a == "--json" => frontend::icon(id),
             _ => bail_code!(ErrorCode::E5001, "icon --json <app-id>"),
         },
+        Some("sizes") => match &args[2..] {
+            [a, id] | [id, a] if a == "--json" => frontend::sizes(id),
+            _ => bail_code!(ErrorCode::E5001, "sizes --json <app-id>"),
+        },
         // For a front end only: a person opens an app from the menu, or by its launcher.
         Some("start") => match &args[2..] {
             [a, id] | [id, a] if a == "--json" => frontend::start(id),
@@ -13825,6 +13960,9 @@ fn real_main() -> Result<()> {
             remove::cmd_list(json)
         }
         Some("remove") => {
+            if json::operation() {
+                return frontend::remove(&args[2..]);
+            }
             let (mut yes, mut purge, mut ask) = (false, false, false);
             let mut ids: Vec<&str> = Vec::new();
             for a in &args[2..] {
@@ -13888,6 +14026,9 @@ fn real_main() -> Result<()> {
             Ok(())
         }
         Some("update") => {
+            if json::operation() {
+                return frontend::update(&args[2..]);
+            }
             let mut yes = false;
             let mut accept_new = false;
             let mut allow = false;
@@ -14170,7 +14311,7 @@ fn real_main() -> Result<()> {
                         gc::after(&store_dir()?, &[]);
                     }
                 }
-                Applied::Skipped(why) => {
+                Applied::Open(why) | Applied::Skipped(why) => {
                     if !at_start {
                         println!("nothing applied: {why}");
                     }

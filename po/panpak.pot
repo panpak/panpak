@@ -88,9 +88,6 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
-msgid "All of Panpak's protections are active."
-msgstr ""
-
 msgid "Allow"
 msgstr ""
 
@@ -160,6 +157,9 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Cancelled. Nothing was changed."
+msgstr ""
+
 msgid "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays."
 msgstr ""
 
@@ -211,6 +211,9 @@ msgstr ""
 msgid "Downloaded programs"
 msgstr ""
 
+msgid "Downloading it"
+msgstr ""
+
 msgid "Downloads"
 msgstr ""
 
@@ -230,9 +233,6 @@ msgid "For full access: panpak allow {id}"
 msgstr ""
 
 msgid "From the next time you open it, {name} cannot directly start the programs that it downloads or makes."
-msgstr ""
-
-msgid "Full protection on this computer."
 msgstr ""
 
 msgid "GLib: the app's copy: {reason}"
@@ -326,6 +326,9 @@ msgid "Install xdg-desktop-portal and the portal of your desktop, then start a n
 msgstr ""
 
 msgid "Install {app} ({id})?"
+msgstr ""
+
+msgid "Installing it"
 msgstr ""
 
 msgid "It asks for nothing beyond its own private folders."
@@ -433,6 +436,18 @@ msgstr ""
 msgid "It cannot watch other apps or read what you type in them."
 msgstr ""
 
+msgid "It does not continue the version that you have, which stays."
+msgstr ""
+
+msgid "It does not continue the version that you have. Version {now} stays."
+msgstr ""
+
+msgid "It does not have the signature of who made {name}. The version that you have stays."
+msgstr ""
+
+msgid "It does not have the signature of who made {name}. Version {now} stays."
+msgstr ""
+
 msgid "It has no settings or data."
 msgstr ""
 
@@ -449,6 +464,9 @@ msgid "It is {path}. Set it to a folder outside your home that only you can open
 msgstr ""
 
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr ""
+
+msgid "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates."
 msgstr ""
 
 msgid "It needs a system permission: panpak doctor explains how to give it."
@@ -485,6 +503,9 @@ msgid "Linux {version} or newer"
 msgstr ""
 
 msgid "Local service"
+msgstr ""
+
+msgid "Looking for the new version"
 msgstr ""
 
 msgid "Manual"
@@ -566,6 +587,9 @@ msgid "On this system it will run without isolation, like the AppImage it comes 
 msgstr ""
 
 msgid "On this system it will run without isolation, like the AppImage it comes from. Panpak will ask you at its first start."
+msgstr ""
+
+msgid "On {date} the author changed the key that signs the app."
 msgstr ""
 
 msgid "Open and save the files you choose in the file window of your desktop"
@@ -670,13 +694,13 @@ msgstr ""
 msgid "Play sound and use the microphone"
 msgstr ""
 
+msgid "Preparing it"
+msgstr ""
+
 msgid "Print on the printers set up on this computer"
 msgstr ""
 
 msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run."
-msgstr ""
-
-msgid "Protection is not complete on this computer."
 msgstr ""
 
 msgid "Protection: {state}"
@@ -769,9 +793,6 @@ msgstr ""
 msgid "Since {date}"
 msgstr ""
 
-msgid "Some of Panpak's protections are not active."
-msgstr ""
-
 msgid "Some pages of the app have only a part of it, or do not have it."
 msgstr ""
 
@@ -836,6 +857,12 @@ msgid "The author of {name} reported a serious problem in this version. With the
 msgstr ""
 
 msgid "The checks are off"
+msgstr ""
+
+msgid "The connection was interrupted. The version that you have stays."
+msgstr ""
+
+msgid "The connection was interrupted. Version {now} stays."
 msgstr ""
 
 msgid "The data that is here now is not touched. It stays in: {paths}"
@@ -928,7 +955,13 @@ msgstr ""
 msgid "The sound of {name} stopped. Close the app and open it again."
 msgstr ""
 
+msgid "The update did not succeed"
+msgstr ""
+
 msgid "The update of {name} is ready and applies the next time it starts. Close it and open it again."
+msgstr ""
+
+msgid "The update to {version} did not succeed"
 msgstr ""
 
 msgid "The update was not downloaded and the version you have stays."
@@ -944,6 +977,9 @@ msgid "The whole home folder is open to it, with your documents, settings and ev
 msgstr ""
 
 msgid "There are two versions of Panpak on this computer, {mine} and {have}. Update the older one: {how}."
+msgstr ""
+
+msgid "There is another new version now. Nothing was changed."
 msgstr ""
 
 msgid "There is no dialog tool (zenity or kdialog) to ask you. To remove {name}, run in a terminal: {command}"
@@ -986,6 +1022,15 @@ msgid "This computer already has data of {app} ({id}, {size}), used by a convert
 msgstr ""
 
 msgid "This computer already has data of {app} ({id}, {size}). The data will go to a file that nobody confirms. 1. Use this data: the new app will be able to read everything, saved logins included. 2. Start from scratch: the old data is kept aside, it is not deleted. To see it: panpak data {id}. Type 1 or 2."
+msgstr ""
+
+msgid "This computer does not support Panpak's main protection."
+msgstr ""
+
+msgid "This computer does not support some of Panpak's protections."
+msgstr ""
+
+msgid "This computer supports all of Panpak's protections."
 msgstr ""
 
 msgid "This holds for this computer, where all of Panpak's protections are active."
@@ -1117,7 +1162,19 @@ msgstr ""
 msgid "Update now"
 msgstr ""
 
+msgid "Update refused"
+msgstr ""
+
+msgid "Update refused: it does not continue your version"
+msgstr ""
+
+msgid "Update refused: the signature is not the right one"
+msgstr ""
+
 msgid "Update the kernel of the system, or run the app on a newer one."
+msgstr ""
+
+msgid "Update to {version} refused"
 msgstr ""
 
 msgid "Update {name}"
@@ -1130,6 +1187,9 @@ msgid "Update {name} now? [Y/n]"
 msgstr ""
 
 msgid "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}."
+msgstr ""
+
+msgid "Updates come from {host}. Until {date} they came from {before}."
 msgstr ""
 
 msgid "Updates: from {host}, named by the author."
@@ -1711,7 +1771,16 @@ msgstr ""
 msgid "{name} is running in protected mode"
 msgstr ""
 
+msgid "{name} is up to date."
+msgstr ""
+
 msgid "{name} is updated"
+msgstr ""
+
+msgid "{name} is updated to version {version}."
+msgstr ""
+
+msgid "{name} is updated."
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
@@ -1760,6 +1829,9 @@ msgid "{name} was not updated: {why}"
 msgstr ""
 
 msgid "{name} was removed."
+msgstr ""
+
+msgid "{name} was removed. Its settings and data stay on this computer."
 msgstr ""
 
 msgid "{name} was removed. Your settings and data are kept."
@@ -1840,6 +1912,9 @@ msgstr ""
 msgid "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}"
 msgstr ""
 
+msgid "{n} MB"
+msgstr ""
+
 msgid "{n} app"
 msgid_plural "{n} apps"
 msgstr[0] ""
@@ -1855,6 +1930,9 @@ msgid "{n} permission"
 msgid_plural "{n} permissions"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "{n}.{tenth} GB"
+msgstr ""
 
 msgid "{year}-{month}-{day}"
 msgstr ""

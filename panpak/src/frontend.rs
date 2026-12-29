@@ -31,23 +31,17 @@ pub struct Protection {
 }
 
 fn protection(enf: perms::Enforced) -> Protection {
-    let (key, title, text) = match enf.limit() {
-        perms::SystemLimit::None => ("full", m::FRONT_PROTECTED, m::FRONT_PROTECTED_TEXT),
-        perms::SystemLimit::FewerProtections => (
-            "partial",
-            m::FRONT_LESS_PROTECTED,
-            m::FRONT_LESS_PROTECTED_TEXT,
-        ),
-        perms::SystemLimit::NoView | perms::SystemLimit::AppsDoNotStart => (
-            "none",
-            m::FRONT_LESS_PROTECTED,
-            m::FRONT_LESS_PROTECTED_TEXT,
-        ),
+    let (key, title) = match enf.limit() {
+        perms::SystemLimit::None => ("full", m::FRONT_PROTECTED),
+        perms::SystemLimit::FewerProtections => ("partial", m::FRONT_LESS_PROTECTED),
+        perms::SystemLimit::NoView | perms::SystemLimit::AppsDoNotStart => {
+            ("none", m::FRONT_NOT_PROTECTED)
+        }
     };
     Protection {
         key,
         title: tr(title).into_owned(),
-        text: tr(text).into_owned(),
+        text: String::new(),
     }
 }
 
@@ -83,6 +77,60 @@ pub struct Updates {
     pub text: String,
     /// The version that is ready and waits only for a start of the app.
     pub ready: Option<String>,
+    /// What `update` takes so that only that version enters.
+    pub offer: Option<String>,
+    /// The last check found a package that is not of the author, or does not continue this version.
+    pub refused: Option<Refused>,
+    /// The address or the key changed since the app was installed here, in sentences.
+    pub changes: Vec<Keyed>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Refused {
+    pub code: String,
+    /// Seconds since 1970.
+    pub date: u64,
+    #[serde(flatten)]
+    pub said: Explained,
+}
+
+/// Why an update did not enter, in the words of the person.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Explained {
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+}
+
+/// What something takes on the disk.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Size {
+    pub bytes: u64,
+    pub text: String,
+}
+
+fn size(bytes: u64) -> Size {
+    const MB: u64 = 1_000_000;
+    let text = if bytes < 1000 * MB {
+        let n = bytes.div_ceil(MB).to_string();
+        fill(&tr(m::SIZE_MB), &[("n", n)])
+    } else {
+        let tenths = bytes / (100 * MB);
+        let parts = [
+            ("n", (tenths / 10).to_string()),
+            ("tenth", (tenths % 10).to_string()),
+        ];
+        fill(&tr(m::SIZE_GB), &parts)
+    };
+    Size { bytes, text }
+}
+
+/// What an app takes: its own files (some may be shared with other apps), its settings and data, and what it can make again.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Sizes {
+    pub app: Size,
+    pub data: Size,
+    pub cache: Size,
 }
 
 /// An installed app.
@@ -174,7 +222,74 @@ fn updates(k: &Known, source: &str) -> Updates {
         state,
         text,
         ready: k.staged.filter(|s| !s.1).map(|s| s.0.to_string()),
+        offer: None,
+        refused: None,
+        changes: Vec::new(),
     }
+}
+
+/// The sentences about an update that did not enter; `None` for a trouble that is not of the update itself. `new` and `now` are versions, empty when they are not known.
+fn why_not(class: &str, name: &str, new: &str, now: &str) -> Option<Explained> {
+    let vals = [
+        ("name", name.to_string()),
+        ("version", new.to_string()),
+        ("now", now.to_string()),
+    ];
+    let (title, text, detail) = match class {
+        "network" => (m::FAILED_TITLE, m::FAILED_NETWORK, None),
+        "trust" => (m::REFUSED_TITLE, m::REFUSED_TRUST, Some(m::REFUSED_DETAIL)),
+        "version" => (
+            m::REFUSED_TITLE,
+            m::REFUSED_VERSION,
+            Some(m::REFUSED_DETAIL),
+        ),
+        _ => return None,
+    };
+    Some(Explained {
+        title: fill(&tr(m::for_version(title, new)), &vals),
+        text: fill(&tr(m::for_version(text, now)), &vals),
+        detail: detail.map(|d| tr(d).into_owned()).unwrap_or_default(),
+    })
+}
+
+/// What the store remembers of the last refusal and of the changes of the author.
+fn history(
+    appdir: &Path,
+    name: &str,
+    now: &str,
+    host: Option<&str>,
+    bg: &panpak_core::bgstate::BgState,
+) -> (Option<Refused>, Vec<Keyed>) {
+    let class = match bg.refused_code.as_str() {
+        "PANPAK-E1001" | "PANPAK-E1004" | "PANPAK-E1005" => "trust",
+        "PANPAK-E4004" | "PANPAK-E4006" => "version",
+        _ => "",
+    };
+    let refused = why_not(class, name, "", now).map(|said| Refused {
+        code: bg.refused_code.clone(),
+        date: bg.refused_at,
+        said,
+    });
+    let mut changes = Vec::new();
+    let date = |t| ("date", panpak_core::outside::local_date(t));
+    if let Some(t) = panpak_core::trust::read_known(appdir).ok().flatten() {
+        if let Some((when, before, _)) = t
+            .host_changed
+            .filter(|(_, _, new)| Some(new.as_str()) == host)
+        {
+            let vals = [
+                date(when),
+                ("host", host.unwrap_or_default().to_string()),
+                ("before", third_party(&before)),
+            ];
+            changes.push(keyed("host", fill(&tr(m::FRONT_HOST_CHANGED), &vals)));
+        }
+        if t.key_changed > 0 {
+            let vals = [date(t.key_changed)];
+            changes.push(keyed("key", fill(&tr(m::FRONT_KEY_CHANGED), &vals)));
+        }
+    }
+    (refused, changes)
 }
 
 /// What the list says of the updates of an app that has nothing more serious to say.
@@ -312,6 +427,10 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         },
         &f.updates_source,
     );
+    if !gone {
+        (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
+        up.offer = panpak_core::pending::versions(&appdir).filter(|_| up.ready.is_some());
+    }
     let back = previous(&store, &appdir, &f.id, installed);
     let root = current
         .as_ref()
@@ -339,6 +458,16 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     if gone {
         // Only the data of an app that was removed: there is nothing to update and no version.
         up.text.clear();
+    } else if let (true, Some(r)) = (lines.is_empty(), &up.refused) {
+        let trust = r.code.starts_with("PANPAK-E1");
+        lines.push(keyed(
+            "refused",
+            tr(if trust {
+                m::FRONT_REFUSED
+            } else {
+                m::FRONT_REFUSED_VERSION
+            }),
+        ));
     } else if lines.is_empty() {
         lines.extend(update_line(up.state));
     }
@@ -499,7 +628,19 @@ pub fn permissions(
 /// The installed app `id`, for `panpak inspect --json <id>`.
 pub fn one(id: &str) -> Result<Option<App>> {
     let checks_on = panpak_core::config::load().updates;
-    Ok(remove::facts_of(id)?.map(|f| app(&f, checks_on)))
+    Ok(remove::facts_of(id, false)?.map(|f| app(&f, checks_on)))
+}
+
+/// `panpak sizes --json <id>`: apart from `inspect`, since counting reads every folder of the app and the page of an app does not wait for it.
+pub fn sizes(id: &str) -> Result<()> {
+    panpak_core::validate_app_id(id)?;
+    let f = remove::facts_of(id, true)?
+        .ok_or_else(|| coded(ErrorCode::E2004, format!("{id} is not installed")))?;
+    json::print(Sizes {
+        app: size(f.package_bytes + f.tree_bytes),
+        data: size(f.data_bytes.unwrap_or(0)),
+        cache: size(f.cache_bytes.unwrap_or(0)),
+    })
 }
 
 /// `panpak icon --json <id>`: the picture that the menu shows for an app. Its PNG, with the check that every icon passes before it reaches a program of the desktop
@@ -561,10 +702,7 @@ fn base64(data: &[u8]) -> String {
 /// `panpak start --json <id>`: what the launcher of the app does, without the launcher (another file may have taken its place in `~/.local/bin`). The app goes on when
 /// the front end is closed. The front end never runs a file by itself.
 pub fn start(id: &str) -> Result<()> {
-    #[derive(Serialize)]
-    struct Started {
-        started: bool,
-    }
+    json::last_chance_to_stop()?;
     panpak_core::validate_app_id(id)?;
     let store = store_dir()?;
     let current = store.join("apps").join(id).join("current");
@@ -596,7 +734,208 @@ pub fn start(id: &str) -> Result<()> {
     }
     cmd.spawn()
         .with_context(|| format!("start {id} with {}", stub.display()))?;
-    json::print(Started { started: true })
+    json::end("started", String::new());
+    Ok(())
+}
+
+/// The app that an operation is about: its store folder, its name and its version, as the person knows them.
+struct About {
+    appdir: PathBuf,
+    name: String,
+    version: String,
+}
+static ABOUT: std::sync::OnceLock<About> = std::sync::OnceLock::new();
+
+fn about(id: &str) -> Result<&'static About> {
+    panpak_core::validate_app_id(id)?;
+    let appdir = store_dir()?.join("apps").join(id);
+    ensure_code!(appdir.is_dir(), ErrorCode::E2004, "{id} is not installed");
+    let man = panpak_core::durable::resolve_link(&appdir.join("current"))
+        .ok()
+        .and_then(|c| panpak_core::record::open_verified(&c).ok())
+        .map(|o| o.manifest);
+    let version = man
+        .as_ref()
+        .map(|m| third_party(panpak_core::version_said(m)))
+        .unwrap_or_default();
+    Ok(ABOUT.get_or_init(|| About {
+        appdir,
+        name: shown_name(man.as_ref().map(|m| m.app.name.as_str()), id),
+        version,
+    }))
+}
+
+/// The sentences for the error of an operation, for a trouble that has them.
+pub fn explain(class: &str) -> Option<Explained> {
+    let a = ABOUT.get()?;
+    // Only an update asks for a package: nothing else has a new version to refuse.
+    UPDATING.get()?;
+    why_not(
+        class,
+        &a.name,
+        json::version().unwrap_or_default(),
+        &a.version,
+    )
+}
+static UPDATING: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+fn one_id<'a>(args: &'a [String], usage: &str) -> Result<&'a str> {
+    match args {
+        [a, id] | [id, a] if a == "--json" => Ok(id),
+        _ => bail_code!(ErrorCode::E5001, "{usage}"),
+    }
+}
+
+/// `panpak update --json <id> [<offer>]`. With the `offer` that the list gave, that version enters and no other, and nothing is asked of the network; without it the newest one.
+pub fn update(args: &[String]) -> Result<()> {
+    let insecure = args.iter().any(|a| a == "--allow-insecure-http");
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with("--"))
+        .collect();
+    let (id, offer) = match words[..] {
+        [id] => (id, None),
+        [id, offer] => (id, Some(offer)),
+        _ => bail_code!(ErrorCode::E5001, "update --json <app-id> [<offer>]"),
+    };
+    let a = about(id)?;
+    let _ = UPDATING.set(());
+    json::phase("check", m::STEP_CHECK);
+    // The daily job writes the same notes: one at a time.
+    let start = std::time::Instant::now();
+    let store = store_dir()?;
+    let _job = loop {
+        json::stop_if_asked()?;
+        if let Some(l) = background::job_lock(&store, id)? {
+            break l;
+        }
+        ensure_code!(
+            start.elapsed() < patience(),
+            ErrorCode::E2008,
+            "another panpak command is working on {id}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let done = match offer {
+        Some(o) => enter(&store, id, &a.appdir, o),
+        None => cmd_update(
+            id,
+            false,
+            false,
+            panpak_core::release::Allow::default(),
+            insecure,
+            30,
+            false,
+            true,
+        ),
+    };
+    if offer.is_none() {
+        let now = panpak_core::bgstate::now();
+        let mut st = panpak_core::bgstate::read(&a.appdir);
+        match &done {
+            Ok(_) => {
+                (st.last_check, st.failures) = (now, 0);
+                st.clear_needs();
+                st.note(None, now);
+            }
+            Err(e) => st.note(Some(panpak_core::code_of(e, ErrorCode::E2000)), now),
+        }
+        // Only notes: what happened is said all the same.
+        let _ = panpak_core::bgstate::write(&a.appdir, &st);
+    }
+    let said = |text: &'static str, version: &str| {
+        let version = third_party(version);
+        let vals = [("name", a.name.clone()), ("version", version.clone())];
+        fill(&tr(m::for_version(text, &version)), &vals)
+    };
+    match done? {
+        UpdateOutcome::UpToDate { .. } => json::end("done", said(m::OPERATION_CURRENT, "")),
+        UpdateOutcome::Updated { new, .. } => json::end("done", said(m::OPERATION_UPDATED, &new)),
+        UpdateOutcome::Ready { new, .. } => json::end("staged", said(m::FRONT_UPDATE_READY, &new)),
+        UpdateOutcome::NeedsOk { new, .. } => {
+            json::end("unanswered", said(m::FRONT_NEW_PERMISSIONS, &new))
+        }
+    }
+    Ok(())
+}
+
+/// The version that was offered enters: the one that is staged now over the one that is installed now, looked at under the lock of the app. The key, the floor and the history are
+/// checked again as at a start (`apply_staged`); without the network the floor is the last one that was seen.
+fn enter(store: &Path, id: &str, appdir: &Path, offer: &str) -> Result<UpdateOutcome> {
+    let store_lock = panpak_core::applock::store_shared(store, patience())?;
+    let app_lock = panpak_core::applock::lock_for(store, id, patience())?;
+    let hash_of_now = panpak_core::durable::resolve_link(&appdir.join("current"))
+        .ok()
+        .and_then(|c| fs::read(c).ok())
+        .map(|b| blake3::hash(&b).to_hex().to_string());
+    // A start applied it meanwhile.
+    if hash_of_now.is_some() && offer.split(':').next() == hash_of_now.as_deref() {
+        return Ok(UpdateOutcome::UpToDate {
+            version: String::new(),
+        });
+    }
+    ensure_code!(
+        panpak_core::pending::versions(appdir).as_deref() == Some(offer),
+        ErrorCode::E2008,
+        "{}",
+        tr(m::OPERATION_OFFER_CHANGED)
+    );
+    let staged = panpak_core::pending::staged_record(appdir).context("no version is staged")?;
+    let new = panpak_core::record::open_verified(&staged)
+        .map(|o| panpak_core::version_said(&o.manifest).to_string())
+        .unwrap_or_default();
+    json::about_version(&new);
+    let old = String::new();
+    if panpak_core::pending::read_state(appdir).is_none_or(|s| s.waits()) {
+        return Ok(UpdateOutcome::NeedsOk { old, new });
+    }
+    json::last_chance_to_stop()?;
+    json::phase("apply", m::STEP_APPLY);
+    let allow = panpak_core::release::Allow::default();
+    match apply_staged(store, id, false, false, false, allow, None)? {
+        Applied::Done { .. } => {
+            drop((app_lock, store_lock));
+            gc::after(store, &[]);
+            if let Err(e) = app_space(id).and_then(|s| panpak_core::cachewipe::after_change(&s)) {
+                eprintln!(
+                    "panpak: the cache of {id} was not emptied: {}",
+                    panpak_core::err_text(&e)
+                );
+            }
+            Ok(UpdateOutcome::Updated { old, new })
+        }
+        Applied::Open(_) => Ok(UpdateOutcome::Ready { old, new }),
+        Applied::Skipped(why) => bail_code!(ErrorCode::E2000, "{why}"),
+    }
+}
+
+/// `panpak rollback --json <id>`. It does not ask: a front end asks the person before.
+pub fn rollback(args: &[String]) -> Result<()> {
+    let id = one_id(args, "rollback --json <app-id>")?;
+    let a = about(id)?;
+    json::last_chance_to_stop()?;
+    let back = cmd_rollback(id, None)?;
+    let version = panpak_core::record::open_verified(&back)
+        .map(|o| third_party(panpak_core::version_said(&o.manifest)))
+        .unwrap_or_default();
+    let vals = [("name", a.name.clone()), ("old", version.clone())];
+    json::end(
+        "done",
+        fill(&tr(m::for_version(m::ROLLED_BACK, &version)), &vals),
+    );
+    Ok(())
+}
+
+/// `panpak remove --json <id>`: the app goes, its settings and data stay. It does not ask: a front end asks the person before.
+pub fn remove(args: &[String]) -> Result<()> {
+    let id = one_id(args, "remove --json <app-id>")?;
+    let a = about(id)?;
+    json::last_chance_to_stop()?;
+    remove::cmd_remove(id, false, false)?;
+    let vals = [("name", a.name.clone())];
+    json::end("done", fill(&tr(m::OPERATION_REMOVED), &vals));
+    Ok(())
 }
 
 #[cfg(test)]

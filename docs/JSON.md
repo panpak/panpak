@@ -6,7 +6,7 @@ give a meaning to a key that it does not know. Status: version 1, before the fir
 ## Asking
 
 - `panpak <command> --json=1 …`. `--json` alone asks for the version that this panpak speaks.
-- Standard output has one document, on one line, and nothing else. Standard error has the text for people, as without the option; it is not part of the contract.
+- Standard output has one document, on one line, and nothing else (an operation has more: see below). Standard error has the text for people, as without the option; it is not part of the contract.
 - The exit status is the one of [ERRORS.md](ERRORS.md): 0 when the command did what was asked, 1 with an error.
 - The texts are in the language of the environment (`lang` says which one). Keys and field names never change with the language. Not translated yet: some error texts and the `problems` of an app.
 - A file name goes after `--`; without it the argument is the id of an app, also when a file has that name.
@@ -33,9 +33,31 @@ read that as "too old".
 | `inspect <id>` | `app` (as in the list), `permissions`, `key_fingerprint`, `programs_not_working`, `modules_not_available`, `families`, `identity_problem`, `menu_hidden`, `sbom_coverage` | [inspect-app](../conformance/json/inspect-app.json) |
 | `inspect -- <file>` | the same; `app` is `null` | [inspect-file](../conformance/json/inspect-file.json) |
 | `icon <id>` | the picture that the menu shows: `type` and `data`, in base64. `image/png` is the icon of the app, checked; `image/svg+xml` is only the initial that Panpak draws when the app has no icon, or none that can be used: never an SVG of a file or of a package. A front end that does not know a type shows a generic icon | [icon](../conformance/json/icon.json) |
-| `start <id>` | `started`: the app was started on its own, and goes on when the front end is closed. It says nothing about how the start ends | |
+| `sizes <id>` | `app`, `data`, `cache`: what the files of the app (every version that is kept; files that other apps have too are counted in each), its settings and data, and what it can make again take on the disk, each with `bytes` and `text`. It reads every folder of the app, so it is apart from `inspect` | |
+| `start <id>` | an operation: the app was started on its own, and goes on when the front end is closed. It says nothing about how the start ends | |
+| `update <id> [<offer>]` | an operation: the new version is looked for, downloaded and installed. With an `offer` (`updates.offer` of the list) that version enters and no other, and nothing is asked of the network | |
+| `rollback <id>` | an operation: back to the version of `previous`. **It does not ask**: a front end MUST ask the person first | |
+| `remove <id>` | an operation: the app goes, its settings and data stay. **It does not ask**: a front end MUST ask the person first | |
 | `verify <id>` | `ok`, `files`, `bytes`, `modified`, `extra`; the exit status is 1 when `ok` is false | [verify](../conformance/json/verify.json) |
 | `protected [<id>]` | `protected` for one app (`null`: not in protected mode; an app that is not here is an error), or `apps` and `unreadable`: the ids whose record cannot be read, so the answer is not known | [protected](../conformance/json/protected.json), [an app in the mode](../conformance/json/protected-app.json) |
+
+### An operation
+
+`start`, `update`, `rollback` and `remove` write one envelope for each line. `data.event` is `progress` or `end`; the last line is an `end` or an `error`, and there is none after it.
+
+```json
+{ …, "data": { "event": "progress", "phase": "download", "text": "Downloading it", "done": 1200, "total": 5000, "cancellable": true } }
+{ …, "data": { "event": "end", "result": "done", "text": "Audacity is updated to version 3.7.4." } }
+```
+
+- `phase` (open list): `check`, `download`, `prepare`, `apply`. `done` and `total` are bytes, only in a download; they never go back.
+- `result` (open list): `started`; `done`; `staged` (a copy of the app is open: the version starts the next time that the app is opened); `cancelled` (nothing was changed; what was downloaded stays for the next time; the exit status is
+  0); `unanswered` (the version asks for something that the person did not accept: it waits, and nothing was changed).
+- **To cancel**, write the line `cancel` on standard input. It is honoured while `cancellable` is true, and ignored from the point where the new version is put in place; the last line says which. The end of standard input is not a cancel.
+- An operation that began goes on when the front end is closed, or does not read. A stream that ends with neither an `end` nor an `error` (the program was killed) says nothing about the result: read the list again.
+- An operation asks the person nothing on the terminal. `start` may open a dialog of its own, as from the menu.
+- An `error` of `update` of the classes `network`, `trust` and `version` has a `title` and a `text` for the person, and for the last two a `detail`, the explanation behind "Show details". The `title` names the new version only when its
+  signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false.
 
 ### An app
 
@@ -49,6 +71,10 @@ read that as "too old".
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the
   person went back to this one, for example), `unknown` (the last checks failed, the version cannot be read, or its author reported a problem in it), `none`; `text` says how the
   app is updated.
+- `updates.offer`: only while a version is `ready`; what `update` takes. It names that version and the installed one: when either changes, `update` refuses it (class `busy`), and the list is read again.
+- `updates.refused`: the last check found a package that is not of the author of the app (`PANPAK-E1…`), or that does not continue this version (`PANPAK-E4…`): `code`, `date` (seconds since 1970), `title`, `text`, `detail`. `null` after a check that
+  ended well. An update that failed because of the network leaves no trace here: only its own `error` says it.
+- `updates.changes`: what the author changed since the app was installed on this computer, in rows with a `key` and a `text`: `host` (the updates come from another address), `key` (the key that signs the app).
 - `previous`: the version that `rollback` would bring back, by the rules of `rollback`, but not whether the app is open now (then `rollback` is refused, `PANPAK-E2002`); `null` when it would refuse, when it would not bring an earlier
   version, or while the app changes its key.
 - `own_programs`: whether the app may start the programs that it wrote (PANPAK-FORMAT.md §3.1.8): `"off"` or `"on"` for a converted app (the choice of the person, `panpak allow-own-programs`), `"package"` when

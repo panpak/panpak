@@ -478,7 +478,7 @@ fn a_start_gives_the_app_nothing_of_the_front_end() {
         0
     );
     let d = l.doc("C", &["start", "--json", ID]);
-    assert_eq!(d["data"]["started"], true, "{d}");
+    assert_eq!(d["data"]["result"], "started", "{d}");
     let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !seen.exists() && std::time::Instant::now() < end {
         std::thread::sleep(std::time::Duration::from_millis(20));

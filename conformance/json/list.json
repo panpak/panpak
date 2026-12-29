@@ -13,8 +13,11 @@
         "protected": null,
         "status": "ok",
         "updates": {
+          "changes": [],
           "host": "example.org",
+          "offer": null,
           "ready": null,
+          "refused": null,
           "source": "author",
           "state": "not_checked",
           "text": "Not checked yet: Panpak checks after you open the app"
@@ -28,8 +31,8 @@
     ],
     "protection": {
       "key": "full",
-      "text": "All of Panpak's protections are active.",
-      "title": "Full protection on this computer."
+      "text": "",
+      "title": "This computer supports all of Panpak's protections."
     },
     "summary": "1 app",
     "waiting": 0

@@ -451,6 +451,7 @@ jobs:
         timeout-minutes: 7
         run: |
           python3 tests/with_timeout.py 120 tests/release_update.py
+          python3 tests/with_timeout.py 120 tests/operations.py
           python3 tests/with_timeout.py 120 tests/incremental.py
           python3 tests/with_timeout.py 120 tests/install_over.py
           python3 tests/with_timeout.py 120 tests/full_access.py

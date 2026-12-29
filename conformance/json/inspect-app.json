@@ -12,8 +12,11 @@
       "protected": null,
       "status": "ok",
       "updates": {
+        "changes": [],
         "host": "example.org",
+        "offer": null,
         "ready": null,
+        "refused": null,
         "source": "author",
         "state": "not_checked",
         "text": "Not checked yet: Panpak checks after you open the app"

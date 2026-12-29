@@ -157,6 +157,7 @@ struct PkgInfo {
     revision: u64,
     perms: Vec<panpak_core::permissions::Item>,
     trust: Option<panpak_core::trust::Trust>,
+    updates_host: Option<String>,
 }
 
 /// The package, or what to tell the person when this panpak cannot read it: a package made with a newer panpak is not a damaged one.
@@ -179,7 +180,9 @@ fn read_pkg(packages: &Dir, name: &OsStr) -> std::result::Result<PkgInfo, &'stat
     let perms = panpak_core::permissions::items(&m);
     let revision = m.release.as_ref().map_or(0, |r| r.revision);
     let version = panpak_core::version_said(&m).to_string();
+    let url = m.update.as_ref().and_then(|u| u.url.as_deref());
     Ok(PkgInfo {
+        updates_host: url.and_then(crate::update_host),
         id: m.app.id,
         name: m.app.name,
         version,
@@ -464,6 +467,8 @@ impl Ctx {
                             f.name = Some(i.name.clone());
                             f.version = Some(i.version.clone());
                             f.perms = Some(i.perms.clone());
+                            // What the signed manifest says; the file beside it is a copy.
+                            f.updates_host = i.updates_host.clone();
                             installed_trust = i.trust.clone();
                             f.protected = (i.revision < floor_seen).then_some(internet_back_on);
                         }
@@ -550,9 +555,9 @@ impl Ctx {
     }
 }
 
-/// What the store has of `id`, without the sizes: an app with very many files would hold the answer. None when nothing of it is there.
-pub fn facts_of(id: &str) -> Result<Option<Facts>> {
-    let f = Ctx::open()?.facts_sized(id, false);
+/// What the store has of `id`; `sized`: also what it takes on the disk, which reads every folder of the app. None when nothing of it is there.
+pub fn facts_of(id: &str, sized: bool) -> Result<Option<Facts>> {
+    let f = Ctx::open()?.facts_sized(id, sized);
     Ok(f.found_anything().then_some(f))
 }
 

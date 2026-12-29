@@ -511,7 +511,11 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   bytes begin as one. **Until it has a package of its own it runs outside the sandbox**, finds `panpak` by the variable `PANPAK_BIN` or in the `PATH`, and decodes the PNG of a package with the library of GTK, with the rights of the person: as the menu does with the same file
   (section 2.1, the row on icons).
 - **`panpak start --json` runs the installed version with the runtime of the store**, not the file in `~/.local/bin`, and passes no open file of the front end to it.
-- **Not covered:** a program that runs outside the sandbox can run `panpak` with any option, as the person can.
+- **`panpak update --json` installs only what the command without it would.** The key, the floor, the channel and the history are checked by the same code, and again where the version is put in place. With the `offer` of the list, which is made of the
+  hashes of the installed and of the ready version, it is that version or none. A version that asks for something new waits: no answer can come through the contract.
+- **A package that was refused says nothing.** Of a file whose signature was not checked no text and no version number is shown, only sentences of Panpak and the code of the error.
+- **A front end that closes, or that does not read, does not stop an operation half way**, and a request to cancel counts only before the new version is put in place (`tests/operations.py`).
+- **`rollback` and `remove` ask nothing with `--json`** (`remove` never deletes the data there): the front end asks. **Not covered:** a program that runs outside the sandbox can run `panpak` with any option, as the person can.
 
 ## 3. What the sandbox does NOT guarantee
 

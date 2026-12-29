@@ -1331,9 +1331,6 @@ msgstr "più tentativi non sono riusciti"
 msgid "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake"
 msgstr "un avviso: l'autore ha segnalato un problema grave in alcune versioni, e Panpak non le reinstallerà per errore"
 
-msgid "All of Panpak's protections are active."
-msgstr "Tutte le protezioni di Panpak sono attive."
-
 msgid "An update that takes {name} out of protected mode is ready"
 msgstr "È pronto un aggiornamento che fa uscire {name} dalla modalità protetta"
 
@@ -1345,9 +1342,6 @@ msgstr "Non si avvia"
 
 msgid "Manual"
 msgstr "Manuali"
-
-msgid "Full protection on this computer."
-msgstr "Protezione completa su questo computer."
 
 msgid "Go back to {version}"
 msgstr "Torna alla {version}"
@@ -1367,14 +1361,8 @@ msgstr "Non ancora controllati: Panpak controlla dopo che apri l'app"
 msgid "On this computer some protections are not active, so the list is shorter."
 msgstr "Su questo computer alcune protezioni non sono attive, quindi l'elenco è più corto."
 
-msgid "Protection is not complete on this computer."
-msgstr "Protezione non completa su questo computer."
-
 msgid "See"
 msgstr "Vedi"
-
-msgid "Some of Panpak's protections are not active."
-msgstr "Alcune protezioni di Panpak non sono attive."
 
 msgid "The checks are off"
 msgstr "Controllo spento"
@@ -1858,3 +1846,93 @@ msgstr "L'app ha pieno accesso al computer: le sue pagine web non hanno nessuna 
 
 msgid "Web page protection: cannot be read for a copy of the app that is open"
 msgstr "Protezione delle pagine web: non si riesce a leggere per una copia aperta dell'app"
+
+msgid "This computer supports all of Panpak's protections."
+msgstr "Questo computer supporta tutte le protezioni di Panpak."
+
+msgid "This computer does not support some of Panpak's protections."
+msgstr "Questo computer non supporta alcune protezioni di Panpak."
+
+msgid "This computer does not support Panpak's main protection."
+msgstr "Questo computer non supporta la protezione principale di Panpak."
+
+msgid "Looking for the new version"
+msgstr "Cerco la nuova versione"
+
+msgid "Downloading it"
+msgstr "La scarico"
+
+msgid "Preparing it"
+msgstr "La preparo"
+
+msgid "Installing it"
+msgstr "La installo"
+
+msgid "Cancelled. Nothing was changed."
+msgstr "Annullato. Non è cambiato niente."
+
+msgid "{name} is up to date."
+msgstr "{name} è aggiornata."
+
+msgid "{name} is updated to version {version}."
+msgstr "{name} è aggiornata alla versione {version}."
+
+msgid "{name} is updated."
+msgstr "{name} è stata aggiornata."
+
+msgid "{name} was removed. Its settings and data stay on this computer."
+msgstr "{name} è stata rimossa. Le sue impostazioni e i suoi dati restano su questo computer."
+
+msgid "There is another new version now. Nothing was changed."
+msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."
+
+msgid "The update to {version} did not succeed"
+msgstr "L'aggiornamento alla {version} non è riuscito"
+
+msgid "The update did not succeed"
+msgstr "L'aggiornamento non è riuscito"
+
+msgid "The connection was interrupted. Version {now} stays."
+msgstr "La connessione si è interrotta. Resta la versione {now}."
+
+msgid "The connection was interrupted. The version that you have stays."
+msgstr "La connessione si è interrotta. Resta la versione che hai."
+
+msgid "Update to {version} refused"
+msgstr "Aggiornamento alla {version} rifiutato"
+
+msgid "Update refused"
+msgstr "Aggiornamento rifiutato"
+
+msgid "It does not have the signature of who made {name}. Version {now} stays."
+msgstr "Non ha la firma di chi ha fatto {name}. Resta la versione {now}."
+
+msgid "It does not have the signature of who made {name}. The version that you have stays."
+msgstr "Non ha la firma di chi ha fatto {name}. Resta la versione che hai."
+
+msgid "It does not continue the version that you have. Version {now} stays."
+msgstr "Non è la continuazione della versione che hai. Resta la versione {now}."
+
+msgid "It does not continue the version that you have, which stays."
+msgstr "Non è la continuazione della versione che hai, che resta."
+
+msgid "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates."
+msgstr "Può essere un errore di chi la pubblica, oppure un file messo lì da qualcun altro. Non devi fare niente: puoi continuare a usare la versione che hai. Quando l'autore pubblicherà una versione giusta, la troverai fra quelle da aggiornare."
+
+msgid "Update refused: the signature is not the right one"
+msgstr "Aggiornamento rifiutato: la firma non è quella giusta"
+
+msgid "Update refused: it does not continue your version"
+msgstr "Aggiornamento rifiutato: non è la continuazione della tua versione"
+
+msgid "Updates come from {host}. Until {date} they came from {before}."
+msgstr "Gli aggiornamenti arrivano da {host}. Fino al {date} arrivavano da {before}."
+
+msgid "On {date} the author changed the key that signs the app."
+msgstr "Il {date} l'autore ha cambiato la chiave con cui firma l'app."
+
+msgid "{n} MB"
+msgstr "{n} MB"
+
+msgid "{n}.{tenth} GB"
+msgstr "{n},{tenth} GB"

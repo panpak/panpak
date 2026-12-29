@@ -335,6 +335,12 @@ pub fn for_version(text: &'static str, version: &str) -> &'static str {
         ROLLBACK_LATER => ROLLBACK_LATER_UNKNOWN,
         ROLLBACK_KEY_CHANGED => ROLLBACK_KEY_CHANGED_UNKNOWN,
         FRONT_PREVIOUS => FRONT_PREVIOUS_UNKNOWN,
+        OPERATION_UPDATED => OPERATION_UPDATED_UNKNOWN,
+        FAILED_TITLE => FAILED_TITLE_UNKNOWN,
+        FAILED_NETWORK => FAILED_NETWORK_UNKNOWN,
+        REFUSED_TITLE => REFUSED_TITLE_UNKNOWN,
+        REFUSED_TRUST => REFUSED_TRUST_UNKNOWN,
+        REFUSED_VERSION => REFUSED_VERSION_UNKNOWN,
         FRONT_GO_BACK => FRONT_GO_BACK_UNKNOWN,
         _ => text,
     }
@@ -487,10 +493,45 @@ pub const HOW_SOURCE_LINE: &str = "In its source folder, run git pull and then .
 pub const HOW_SYSTEM_LINE: &str = "Install the updates of your system.";
 pub const HOW_PAGE_LINE: &str = "Follow the instructions at panpak.org/update";
 // What a front end shows about the apps (docs/JSON.md).
-pub const FRONT_PROTECTED: &str = "Full protection on this computer.";
-pub const FRONT_PROTECTED_TEXT: &str = "All of Panpak's protections are active.";
-pub const FRONT_LESS_PROTECTED: &str = "Protection is not complete on this computer.";
-pub const FRONT_LESS_PROTECTED_TEXT: &str = "Some of Panpak's protections are not active.";
+pub const FRONT_PROTECTED: &str = "This computer supports all of Panpak's protections.";
+pub const FRONT_LESS_PROTECTED: &str =
+    "This computer does not support some of Panpak's protections.";
+pub const FRONT_NOT_PROTECTED: &str = "This computer does not support Panpak's main protection.";
+// What an operation of a front end says while it goes on and at its end.
+pub const STEP_CHECK: &str = "Looking for the new version";
+pub const STEP_DOWNLOAD: &str = "Downloading it";
+pub const STEP_PREPARE: &str = "Preparing it";
+pub const STEP_APPLY: &str = "Installing it";
+pub const OPERATION_CANCELLED: &str = "Cancelled. Nothing was changed.";
+pub const OPERATION_CURRENT: &str = "{name} is up to date.";
+pub const OPERATION_UPDATED: &str = "{name} is updated to version {version}.";
+pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} is updated.";
+pub const OPERATION_REMOVED: &str =
+    "{name} was removed. Its settings and data stay on this computer.";
+pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
+pub const FAILED_TITLE: &str = "The update to {version} did not succeed";
+pub const FAILED_TITLE_UNKNOWN: &str = "The update did not succeed";
+pub const FAILED_NETWORK: &str = "The connection was interrupted. Version {now} stays.";
+pub const FAILED_NETWORK_UNKNOWN: &str =
+    "The connection was interrupted. The version that you have stays.";
+pub const REFUSED_TITLE: &str = "Update to {version} refused";
+pub const REFUSED_TITLE_UNKNOWN: &str = "Update refused";
+pub const REFUSED_TRUST: &str =
+    "It does not have the signature of who made {name}. Version {now} stays.";
+pub const REFUSED_TRUST_UNKNOWN: &str =
+    "It does not have the signature of who made {name}. The version that you have stays.";
+pub const REFUSED_VERSION: &str =
+    "It does not continue the version that you have. Version {now} stays.";
+pub const REFUSED_VERSION_UNKNOWN: &str =
+    "It does not continue the version that you have, which stays.";
+pub const REFUSED_DETAIL: &str = "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates.";
+pub const FRONT_REFUSED: &str = "Update refused: the signature is not the right one";
+pub const FRONT_REFUSED_VERSION: &str = "Update refused: it does not continue your version";
+pub const FRONT_HOST_CHANGED: &str =
+    "Updates come from {host}. Until {date} they came from {before}.";
+pub const FRONT_KEY_CHANGED: &str = "On {date} the author changed the key that signs the app.";
+pub const SIZE_MB: &str = "{n} MB";
+pub const SIZE_GB: &str = "{n}.{tenth} GB";
 pub const FRONT_DOES_NOT_START: &str = "Does not start";
 pub const FRONT_PROTECTED_MODE_NO_INTERNET: &str = "In protected mode: no internet";
 pub const FRONT_PROTECTED_MODE: &str = "In protected mode";
@@ -1141,9 +1182,35 @@ pub const ALL: &[&str] = &[
     TMP_FULL_SHARED,
     TMP_FULL_OWN,
     FRONT_PROTECTED,
-    FRONT_PROTECTED_TEXT,
     FRONT_LESS_PROTECTED,
-    FRONT_LESS_PROTECTED_TEXT,
+    FRONT_NOT_PROTECTED,
+    STEP_CHECK,
+    STEP_DOWNLOAD,
+    STEP_PREPARE,
+    STEP_APPLY,
+    OPERATION_CANCELLED,
+    OPERATION_CURRENT,
+    OPERATION_UPDATED,
+    OPERATION_UPDATED_UNKNOWN,
+    OPERATION_REMOVED,
+    OPERATION_OFFER_CHANGED,
+    FAILED_TITLE,
+    FAILED_TITLE_UNKNOWN,
+    FAILED_NETWORK,
+    FAILED_NETWORK_UNKNOWN,
+    REFUSED_TITLE,
+    REFUSED_TITLE_UNKNOWN,
+    REFUSED_TRUST,
+    REFUSED_TRUST_UNKNOWN,
+    REFUSED_VERSION,
+    REFUSED_VERSION_UNKNOWN,
+    REFUSED_DETAIL,
+    FRONT_REFUSED,
+    FRONT_REFUSED_VERSION,
+    FRONT_HOST_CHANGED,
+    FRONT_KEY_CHANGED,
+    SIZE_MB,
+    SIZE_GB,
     FRONT_DOES_NOT_START,
     FRONT_PROTECTED_MODE_NO_INTERNET,
     FRONT_PROTECTED_MODE,

@@ -495,7 +495,7 @@ pub fn act_update(app_id: &str, accept: bool, shown: Option<&Path>) -> Outcome {
     // The yes is kept with the version (`pending::accept`): this command accepts nothing else.
     match super::cmd_apply(app_id, true, false, false, Allow::default()) {
         Ok(Applied::Done { .. }) => Outcome::Done,
-        Ok(Applied::Skipped(_)) => Outcome::Waits,
+        Ok(Applied::Open(_) | Applied::Skipped(_)) => Outcome::Waits,
         Err(e) => Outcome::Failed(panpak_core::err_text(&e)),
     }
 }

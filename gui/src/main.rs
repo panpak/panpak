@@ -487,7 +487,7 @@ fn band(p: &Protection) -> gtk::Box {
     } else {
         "dialog-warning-symbolic"
     }));
-    let text = label(&format!("{} {}", p.title, p.text), &[]);
+    let text = label(format!("{} {}", p.title, p.text).trim_end(), &[]);
     let attrs = pango::AttrList::new();
     let mut bold = pango::AttrInt::new_weight(pango::Weight::Bold);
     bold.set_end_index(p.title.len() as u32);
