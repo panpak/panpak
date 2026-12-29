@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An update that lets an app do more is asked about, also when it asks for no new permission** (PANPAK-FORMAT.md §3.3): it gives up the protection of its web pages, it goes from the message bus of the system to the one of the session or from the
+  socket of PipeWire to the one of its manager, or it comes with an old X11 library that leaves some services of the session open to it.
 - **Every error of an update, of going back and of a removal has a sentence for the person** (`--json`, docs/JSON.md). Before, only the network and a refused package had one, and the others showed the message of the command line. It says that the disk is full, that the app is
   open, or, for an update, that the file with the key of the author is damaged and what to do; for the others, what is installed now. Panpak never takes a new key by itself.
 - **A refusal that is over does not come back.** The daily job wrote at its end what it had read at its beginning: after an update at the terminal in between, and with no network, `list` said again that the last update was refused.

@@ -932,7 +932,10 @@ fn cmd_update(
     let said_yes = json::operation()
         && already_staged
         && panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted);
-    let stage_only = stage_only || (quiet && !added.is_empty() && !said_yes);
+    // What only the files of the new version tell (`opens_more_sockets`): known for one that is staged, else once its tree is made.
+    let mut sockets =
+        already_staged && panpak_core::pending::read_state(&appdir).is_some_and(|s| s.sockets);
+    let mut stage_only = stage_only || (quiet && (!added.is_empty() || sockets) && !said_yes);
     let (old_v, new_v) = (
         panpak_core::version_said(&old_man).to_string(),
         panpak_core::version_said(&man).to_string(),
@@ -959,7 +962,7 @@ fn cmd_update(
             print_isolation(&man, x11);
         }
         if !stage_only {
-            accept_new_permissions(&old_man, &man, yes, accept_new, "update")?;
+            accept_new_permissions(&old_man, &man, false, yes, accept_new, "update")?;
         }
         // The groups of translations: those of the installed tree and those of the person now (PANPAK-FORMAT.md §7.8).
         let old_langs = tree_langs(&old_tree);
@@ -1101,16 +1104,36 @@ fn cmd_update(
         }
         // The icons of the new version, from its tree, are checked before anything is staged.
         icons::read_from_tree(&new_tree, &man)?;
+        sockets = opens_more_sockets(
+            &old_man,
+            (&old_tree, &old_raw),
+            &man,
+            &entries,
+            &mut read_from_store_tree(new_tree.clone()),
+        );
+        stage_only |= quiet && sockets;
+        if sockets && !stage_only {
+            // The rest was asked before the download.
+            let asked = accept_new_permissions(&man, &man, true, yes, accept_new, "update");
+            if let Err(e) = asked {
+                if !was_here {
+                    let _ = fs::remove_file(&dest);
+                }
+                let _ = fs::remove_dir_all(store.join("staging").join(app_id));
+                return Err(e);
+            }
+        }
         // Staged: the state first, then the link (the link is what an apply looks for), and the yes last: a stop between them leaves a version that asks.
         panpak_core::pending::write_state(
             &appdir,
-            !added.is_empty(),
+            !added.is_empty() || sockets,
+            sockets,
             is_security_update(&dest, &old_man),
         )?;
         panpak_core::failpoint!("stage.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
-        // Asked above, before the download.
-        if !stage_only && !added.is_empty() {
+        // Asked above.
+        if !stage_only && (!added.is_empty() || sockets) {
             panpak_core::pending::accept(&appdir)?;
         }
         panpak_core::failpoint!("stage.pending_linked");
@@ -1119,7 +1142,7 @@ fn cmd_update(
     panpak_core::bgstate::forget_refusal(&appdir);
     if stage_only {
         // The person may have said yes to this version already: then the next start applies it.
-        let ready = added.is_empty()
+        let ready = added.is_empty() && !sockets
             || panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted);
         if !quiet {
             if ready {
@@ -1417,7 +1440,8 @@ fn apply_staged(
     // The person may have accepted the new permissions of this version already (at the terminal, or in the dialog of protected mode) while a copy of the app ran: nobody asks
     // again, and the next start applies it.
     let accepted = state.is_some_and(|s| s.accepted);
-    if !added.is_empty() && !accepted {
+    let sockets = state.is_some_and(|s| s.sockets);
+    if (!added.is_empty() || sockets) && !accepted {
         if at_start {
             return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
         }
@@ -1430,7 +1454,7 @@ fn apply_staged(
             &mut read_from_store_tree(store.join("trees").join(&new_root)),
         );
         print_isolation(man, x11);
-        accept_new_permissions(old_man, man, yes, accept_new, "update")?;
+        accept_new_permissions(old_man, man, sockets, yes, accept_new, "update")?;
         // A copy may be running (below): the yes is kept with the versions it was given for.
         panpak_core::pending::accept(&appdir)?;
     }
@@ -6620,6 +6644,28 @@ fn x11_opens_sockets(x11: Option<panpak_core::xcbpath::Sign>) -> bool {
         && panpak_core::detect_abi().is_ok_and(|a| a >= landlock::ABI::V6)
 }
 
+/// Whether an update makes an X11 app reach the abstract sockets of the session, which the installed version cannot (PANPAK-FORMAT.md §9). Only for an app that shares the
+/// network of the computer: another one has its own abstract sockets. The files of both versions are here, so this is asked when an update is prepared, never at a start.
+fn opens_more_sockets(
+    old: &panpak_core::Manifest,
+    (old_tree, old_index): (&Path, &[u8]),
+    new: &panpak_core::Manifest,
+    new_index: &[panpak_core::Entry],
+    read_new: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> bool {
+    let network = new.permissions.as_ref().and_then(|p| p.network) == Some(true);
+    if !(network && has_x11(old) && has_x11(new)) {
+        return false;
+    }
+    let old_index = panpak_core::parse_index(old_index).ok().map(|(_, e)| e);
+    x11_opens_sockets(x11_sign(new, Some(new_index), read_new))
+        && !x11_opens_sockets(x11_sign(
+            old,
+            old_index.as_deref(),
+            &mut read_from_store_tree(old_tree.to_path_buf()),
+        ))
+}
+
 /// `x11_sign` from the system's sign. A copy that `read` cannot give (the files of the version are not here yet) or that is larger than
 /// `xcbpath::MAX_SIZE` counts as unreadable, and an index that could not be read (`entries` is `None`) as a copy without the sign: a line never
 /// says that the scope stays on without having read every copy.
@@ -9933,12 +9979,13 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
 fn accept_new_permissions(
     old: &panpak_core::Manifest,
     new: &panpak_core::Manifest,
+    sockets: bool,
     yes: bool,
     accept: bool,
     what: &str,
 ) -> Result<()> {
     use panpak_core::{i18n::tr, permissions as perms};
-    if perms::added(old, new).is_empty() {
+    if perms::added(old, new).is_empty() && !sockets {
         return Ok(());
     }
     let lang = panpak_core::i18n::current();
@@ -9950,7 +9997,14 @@ fn accept_new_permissions(
             _ => "This package asks for more than the version you have:",
         })
     );
-    let (line, rows) = perms::render_added(lang, perm_style(), old, new, perms::Enforced::detect());
+    let (line, rows) = perms::render_added(
+        lang,
+        perm_style(),
+        old,
+        new,
+        sockets,
+        perms::Enforced::detect(),
+    );
     if let Some(l) = line {
         println!("{l}");
     }
@@ -11248,7 +11302,7 @@ fn cmd_install(
                     rel.revision
                 ));
             }
-            accept_new_permissions(old, &man, yes, accept_new, "package")?;
+            accept_new_permissions(old, &man, false, yes, accept_new, "package")?;
             accepted = !panpak_core::permissions::added(old, &man).is_empty();
         } else if link.symlink_metadata().is_err() {
             // An install that stopped after it pinned the key: a first install, but the floor that was seen holds.
@@ -11303,7 +11357,7 @@ fn cmd_install(
             )?;
             let mut nothing = man.clone();
             nothing.permissions = None;
-            accept_new_permissions(&nothing, &man, yes, accept_new, "repair")?;
+            accept_new_permissions(&nothing, &man, false, yes, accept_new, "repair")?;
         }
     } else {
         // What the author said of the versions of this app holds after a removal too, and nobody is asked anything for a version that does not enter.
@@ -11609,17 +11663,29 @@ fn cmd_install(
         let (_, old) = installed_record
             .as_ref()
             .context("missing current: reinstall")?;
+        let trees = store.join("trees");
+        let old_tree = trees.join(panpak_core::hex(&old.footer.root));
+        let sockets = opens_more_sockets(
+            &old.manifest,
+            (&old_tree, &old.raw_index),
+            &man,
+            &panpak_core::parse_index(&raw_index)?.1,
+            &mut read_from_store_tree(trees.join(panpak_core::hex(&ft.root))),
+        );
+        // The rest was asked before the files were unpacked.
+        accept_new_permissions(&man, &man, sockets, yes, accept_new, "package")?;
         // Full access was given to what is installed now, not to another file.
         end_full_access(&appdir, &man)?;
         // The state, the link, and the yes last: a stop between them leaves a version that asks.
         panpak_core::pending::write_state(
             &appdir,
-            accepted,
+            accepted || sockets,
+            sockets,
             is_security_update(&dest, &old.manifest),
         )?;
         panpak_core::failpoint!("install.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
-        if accepted {
+        if accepted || sockets {
             panpak_core::pending::accept(&appdir)?;
         }
         panpak_core::failpoint!("install.pending_linked");

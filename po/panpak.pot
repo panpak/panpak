@@ -772,6 +772,9 @@ msgstr ""
 msgid "Put an icon in the notification area"
 msgstr ""
 
+msgid "Reach some services of your session too."
+msgstr ""
+
 msgid "Read everything in your home folder"
 msgstr ""
 
@@ -1211,6 +1214,9 @@ msgid "Try again"
 msgstr ""
 
 msgid "Try these again later: panpak update {id}"
+msgstr ""
+
+msgid "Turn off the protection of its web pages."
 msgstr ""
 
 msgid "Turn the internet back on for {name}?"

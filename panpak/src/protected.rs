@@ -428,11 +428,13 @@ fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Updat
         return None;
     }
     let (lang, style) = (panpak_core::i18n::current(), super::perm_style());
+    let state = panpak_core::pending::read_state(appdir);
     let (limited, new_permissions) = panpak_core::permissions::render_added(
         lang,
         style,
         installed,
         &new.manifest,
+        state.is_some_and(|s| s.sockets),
         panpak_core::permissions::Enforced::detect(),
     );
     Some(Update {
@@ -440,7 +442,7 @@ fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Updat
         record: staged,
         new_permissions,
         limited,
-        accepted: panpak_core::pending::read_state(appdir).is_some_and(|s| s.accepted),
+        accepted: state.is_some_and(|s| s.accepted),
     })
 }
 

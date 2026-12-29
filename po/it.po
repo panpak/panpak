@@ -2059,3 +2059,9 @@ msgstr "Nuove versioni da {host}"
 
 msgid "Version {version}, manual update"
 msgstr "Versione {version}, aggiornamento manuale"
+
+msgid "Turn off the protection of its web pages."
+msgstr "Togliere la protezione delle sue pagine web."
+
+msgid "Reach some services of your session too."
+msgstr "Raggiungere anche alcuni servizi della tua sessione."

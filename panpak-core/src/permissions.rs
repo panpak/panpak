@@ -163,7 +163,29 @@ pub fn row_by_id(id: &str) -> Option<&'static Row> {
     ROWS.iter()
         .find(|r| r.id == id)
         .or_else(|| (id == NO_VIEW_ROW.id).then_some(&NO_VIEW_ROW))
+        .or_else(|| WIDER_ROWS.iter().find(|r| r.id == id))
 }
+
+/// Not permissions: what a new version can do more although it asks for nothing new (`added_with`). An app gives up the protection of its web pages, or comes with an X11
+/// library for which the abstract sockets of the session stay open. Not in `ROWS`, like `NO_VIEW_ROW`.
+pub static WIDER_ROWS: [Row; 2] = [
+    row(
+        "web-pages-open",
+        Level::Attention,
+        "security-low-symbolic",
+        "\u{25c8}",
+        "Turn off the protection of its web pages.",
+        "",
+    ),
+    row(
+        "session-sockets",
+        Level::Attention,
+        "dialog-warning-symbolic",
+        "\u{26a0}",
+        "Reach some services of your session too.",
+        "",
+    ),
+];
 
 /// Not a permission: the row that `install`, `update` and `inspect` add for a package converted from an AppImage on a system without the
 /// isolated view, where it starts only without isolation, after the person allowed it (PANPAK-FORMAT.md §7.9). It is not in `ROWS`, so the
@@ -883,6 +905,27 @@ pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
     added_in(i18n::current(), old, new)
 }
 
+/// `added`, with what only the files of the two versions tell: `sockets` is true when the new one opens the abstract sockets of the session and the installed one does not.
+fn added_with(lang: Option<&Catalog>, old: &Manifest, new: &Manifest, sockets: bool) -> Vec<Item> {
+    let mut out = added_in(lang, old, new);
+    if sockets {
+        out.push(item(lang, "session-sockets", vec![]));
+    }
+    out
+}
+
+/// A socket of the bus, or of PipeWire, that `new` lists and `old` does not: they share one row, but the bus of the system is not the one of the session, and the
+/// socket of the manager tools of PipeWire (`-manager`) gives more than the other, so the other after it is not new.
+fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
+    let list = |m: &Manifest| -> Vec<String> {
+        let all = m.permissions.iter().flat_map(|p| p.sockets_allow.iter());
+        all.flatten().filter(|s| of(s)).cloned().collect()
+    };
+    let had = list(old);
+    let covered = |s: &String| had.contains(s) || had.contains(&format!("{s}-manager"));
+    !list(new).iter().all(covered)
+}
+
 /// `added`, shown in `lang`. The two manifests are compared in English: the subjects of some rows are words that the catalog translates (the
 /// categories of `devices`), and an old list in English never matches a new one in another language.
 fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item> {
@@ -907,6 +950,8 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     // A converted app that was closed when its own sandbox did not come on, and is not any more (`inner_sandbox_else`, PANPAK-FORMAT.md §3.1.13).
     let goes_on = crate::inner_sandbox::goes_on;
     let less_strict = !goes_on(old) && goes_on(new);
+    let more_bus = more_sockets(old, new, crate::is_bus_socket);
+    let more_pipewire = more_sockets(old, new, crate::is_pipewire_socket);
     // The two lists come from the same manifest, so they have the same rows in the same order; a row that sorted or merged translated subjects would break that.
     debug_assert!(
         n.len() == shown.len()
@@ -929,7 +974,13 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
                 .any(|x| x.id == id && (s.is_empty() || x.subjects.iter().any(|y| y == s)))
         };
         if it.subjects.is_empty() {
-            let more = (it.id == "audio" && more_sound) || (it.id == "x11" && more_x11);
+            let more = match it.id {
+                "audio" => more_sound,
+                "x11" => more_x11,
+                "desktop-bus" => more_bus,
+                "pipewire" => more_pipewire,
+                _ => false,
+            };
             // A read of the whole home after a write of it goes down, so it is not new.
             if more || !has(it.id, "") && !covered_by(it.id).is_some_and(|c| has(c, "")) {
                 out.push(show);
@@ -954,6 +1005,15 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
             show = item(lang, show.id, fresh);
         }
         out.push(show);
+    }
+    // The app gives up its own sandbox: a hostile page that breaks into it reaches all that the app reaches.
+    let own = |m: &Manifest| {
+        m.permissions
+            .as_ref()
+            .is_some_and(|p| p.inner_sandbox.is_some())
+    };
+    if own(old) && !own(new) {
+        out.push(item(lang, "web-pages-open", vec![]));
     }
     out
 }
@@ -1219,12 +1279,17 @@ pub fn render_added(
     style: Style,
     old: &Manifest,
     new: &Manifest,
+    sockets: bool,
     enf: Enforced,
 ) -> (Option<String>, Vec<String>) {
     // Where the computer lacks more, the protection has a worse word than "Limited", and the new version does not change it.
     let limited =
         |m: &Manifest| crate::protection::of(None, m, enf, false, None, None).key == "limited";
-    let added = with_warnings(lang, added_in(lang, old, new), sound_of(new, enf));
+    let added = with_warnings(
+        lang,
+        added_with(lang, old, new, sockets),
+        sound_of(new, enf),
+    );
     let line = (!added.is_empty() && limited(new) && !limited(old))
         .then(|| crate::protection::limited_line(lang));
     let rows = added.iter().map(|a| render_item(lang, style, a)).collect();
@@ -1375,7 +1440,7 @@ pub fn msgids() -> Vec<&'static str> {
     v.extend_from_slice(SHORT_TEXTS);
     v.extend(SHORT_ROWS.iter().flat_map(|s| [s.title, s.text, s.more]));
     v.extend(SERVICES.iter().map(|p| service_text(p)));
-    for r in ROWS {
+    for r in ROWS.iter().chain(&WIDER_ROWS) {
         v.push(r.text);
         if !r.detail.is_empty() {
             v.push(r.detail);
@@ -1744,7 +1809,7 @@ mod tests {
     fn an_update_that_makes_an_app_limited_says_so_before_it_asks() {
         let old = man("[permissions]\nx11 = true\n");
         let new = man("[permissions]\nx11 = true\nexec_written = true\nsockets_allow = [\"/run/mpd/socket\", \"/run/docker.sock\"]\n");
-        let (line, rows) = render_added(None, Style::PLAIN, &old, &new, ALL);
+        let (line, rows) = render_added(None, Style::PLAIN, &old, &new, false, ALL);
         assert_eq!(line.as_deref(), Some("Protection: Limited"));
         assert!(
             rows[0].contains("Local service. Through /run/docker.sock"),
@@ -1754,9 +1819,9 @@ mod tests {
         assert_eq!(rows.len(), 3, "{rows:?}");
         // Already limited, or still not: only what is new.
         let more = man("[permissions]\nx11 = true\nexec_written = true\nnetwork = true\nsockets_allow = [\"/run/mpd/socket\", \"/run/docker.sock\"]\n");
-        let (line, rows) = render_added(None, Style::PLAIN, &new, &more, ALL);
+        let (line, rows) = render_added(None, Style::PLAIN, &new, &more, false, ALL);
         assert!(line.is_none() && rows.len() == 1, "{rows:?}");
-        let (line, rows) = render_added(None, Style::PLAIN, &man(""), &old, ALL);
+        let (line, rows) = render_added(None, Style::PLAIN, &man(""), &old, false, ALL);
         assert!(
             line.is_none() && rows.len() == 1 && rows[0].contains("Old-style windows (X11)."),
             "{rows:?}"
@@ -1767,7 +1832,7 @@ mod tests {
     fn a_row_whose_word_is_the_same_but_gives_more_is_shown_as_new() {
         let ours = man("[permissions]\naudio = true\n");
         let session = man("[permissions]\nsockets_allow = [\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
-        let (line, rows) = render_added(None, Style::PLAIN, &ours, &session, ALL);
+        let (line, rows) = render_added(None, Style::PLAIN, &ours, &session, false, ALL);
         assert_eq!(line.as_deref(), Some("Protection: Limited"));
         assert!(
             rows.len() == 1 && rows[0].contains("Sound and microphone."),
@@ -1784,9 +1849,11 @@ mod tests {
             Enforced { view: false, ..ALL },
             Enforced { abi: None, ..ALL },
         ] {
-            assert!(render_added(None, Style::PLAIN, &ours, &session, enf)
-                .0
-                .is_none());
+            assert!(
+                render_added(None, Style::PLAIN, &ours, &session, false, enf)
+                    .0
+                    .is_none()
+            );
         }
     }
 
@@ -2843,6 +2910,84 @@ mod tests {
         assert!(added(&whole, &ports).is_empty());
         assert_eq!(added(&man(""), &old).len(), 3);
         assert!(added(&old, &man("")).is_empty());
+    }
+
+    /// The closed list of what a package signs. A new field does not compile here until someone decides whether a new version can do more by it: then `added_in` asks,
+    /// and the case goes into the test below; else the reason why not is written here.
+    #[test]
+    fn every_signed_field_is_decided_for_an_update() {
+        let crate::Manifest {
+            // The same id, or it is another app. The name and the version give nothing; the entry is a program of the package, inside the protection.
+            app: crate::App { id: _, name: _, version: _, entry: _ },
+            format: _,
+            // Numbers that only make a version be refused.
+            release: _,
+            abi: _,
+            // Asks: field by field in `one_of_each` and `added_in`.
+            permissions: _,
+            // Arguments and variables of a program inside the protection.
+            launch: _,
+            desktop,
+            runtime: _,
+            origin,
+            // Keys, with rules of their own (`trust`).
+            trust: _,
+            // What the computer must have: it only stops a start.
+            host: _,
+            sbom: _,
+            // The address, said in the page of the app; the key is checked by `trust`.
+            update: _,
+            env: _,
+            provenance: _,
+        } = man("[desktop]\n[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n");
+        let crate::Desktop {
+            // Asks: `url-scheme`.
+            schemes: _,
+            // "Open with": only the file that the person opens.
+            mime_types: _,
+            // What the person sees, not what the app reaches.
+            wm_class: _,
+            icons: _,
+        } = desktop.unwrap();
+        // Of a conversion: where the protection is missing, the first start asks (`NO_VIEW_ROW`).
+        let crate::Origin {
+            converted_from: _,
+            version: _,
+            sha256: _,
+            signed_by_upstream: _,
+            update_info: _,
+        } = origin.unwrap();
+    }
+
+    #[test]
+    fn an_update_that_can_do_more_without_a_new_row_asks() {
+        let m = |p: &str| man(&format!("[permissions]\n{p}\n"));
+        let socks = |s: &str| m(&format!("sockets_allow = [{s}]"));
+        let ids = |a: &Manifest, b: &Manifest| added(a, b).iter().map(|i| i.id).collect::<Vec<_>>();
+        // The protection of the web pages goes away; a new or a kept one is not this row.
+        let (own, plain) = (m("inner_sandbox = \"chromium\""), m("x11 = true"));
+        assert!(ids(&own, &m("")).contains(&"web-pages-open"));
+        assert!(!ids(&plain, &own).contains(&"web-pages-open"));
+        assert!(ids(&own, &own).is_empty() && !ids(&m(""), &plain).contains(&"web-pages-open"));
+        // From the bus of the system to the one of the session, and from the socket of PipeWire to the one of its manager.
+        let (system, session) = (
+            "\"/run/dbus/system_bus_socket\"",
+            "\"$XDG_RUNTIME_DIR/bus\"",
+        );
+        let (pw, manager) = (
+            "\"$XDG_RUNTIME_DIR/pipewire-0\"",
+            "\"$XDG_RUNTIME_DIR/pipewire-0-manager\"",
+        );
+        for (less, more, id) in [(system, session, "desktop-bus"), (pw, manager, "pipewire")] {
+            let both = socks(&format!("{less}, {more}"));
+            assert_eq!(ids(&socks(less), &both), [id]);
+            assert_eq!(ids(&socks(less), &socks(more)), [id]);
+            assert!(ids(&both, &socks(less)).is_empty() && ids(&both, &both).is_empty());
+        }
+        assert!(ids(&socks(manager), &socks(pw)).is_empty(), "it goes down");
+        // What only the files tell, with nothing else new.
+        let (_, rows) = render_added(None, Style::PLAIN, &plain, &plain, true, ALL);
+        assert!(rows.len() == 1 && rows[0].contains("Reach some services of your session too."));
     }
 
     #[test]

@@ -185,7 +185,7 @@ fn decided(id: &str, subjects: &[String], sound: Sound) -> Option<Leaves> {
         "outside" | "outside-on-request" => Leaves::No,
         "x11" => Leaves::No,
         // Not a permission: where the protection is missing, the row "Protection" says that.
-        "no-view" => Leaves::No,
+        "no-view" | "web-pages-open" | "session-sockets" => Leaves::No,
         // By a location that leads back to the home: the file services work outside the view.
         "gvfs" => Leaves::May,
         "home-all-write" | "home-secret-write" => Leaves::Yes,

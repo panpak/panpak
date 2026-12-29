@@ -1183,6 +1183,17 @@ explicit option (`--accept-new-permissions` in `panpak`). A generic
 accept them: with `--yes` and new permissions the client stops with an
 error that names the explicit option.
 
+What counts is what the app can do more after the change, not only the permissions that were added. A client MUST ask in the same
+way, also when no permission is new, when the new version:
+
+- no longer has `inner_sandbox` and the installed one has it: a hostile page that breaks into the app then reaches all that the app
+  reaches ("Turn off the protection of its web pages.");
+- lists in `sockets_allow` a socket of the message bus, or of PipeWire, that the installed one does not list, although both have the
+  same row (the bus of the system and the one of the session, `pipewire-0` and `pipewire-0-manager`);
+- has `x11` and `network` and carries a copy of libxcb for which the abstract sockets stay open on this system (§9), while they are
+  closed for the installed one ("Reach some services of your session too."). This is read from the files when the update is
+  prepared, never at a start of the app, so it MAY be asked after the download.
+
 `install` and `update` MUST also say, in the isolated view, when the app is not isolated from local
 sockets: the row of the bus when the manifest lists a D-Bus socket, and a warning when it asks for X11
 or the kernel is below Landlock V6 (abstract sockets stay open). Without the isolated view they print
@@ -1520,7 +1531,7 @@ checks that the store is whole and that the command run again finishes. A releas
 `panpak update --stage <app id>` does everything of an update except the last step: it checks the remote version as `update` does (the signature against the
 pin or a succession that the pin signed, the id, the runtime, the glibc, a version that is not older), downloads the chunks the installed version does not have into
 `staging/<id>/<root>/`, writes the record, makes the tree and the resolution (`panpak-stub prepare`), and then names the record with the link
-`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have). `current` is
+`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have or can do more than it, §3.3, and `session_sockets=1` when one reason is the abstract sockets). `current` is
 not changed, so a running copy and a start see the installed version until the staged one is applied. A version that is already staged is not downloaded again.
 
 `panpak update --all [--stage]` runs the update (or with `--stage`, the staging) of every installed app in turn, and an error on one app MUST NOT stop the

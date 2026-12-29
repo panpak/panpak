@@ -5,6 +5,7 @@ can go back to it, and while a copy of the app runs the installed version stays:
 
 Usage: python3 tests/install_over.py
 """
+import ctypes
 import os
 from pathlib import Path
 import socket
@@ -18,6 +19,7 @@ import isolation
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import BIN, PUBLIC  # noqa: E402
+from view import libxcb_reads_path  # noqa: E402
 
 ID = 'org.example.over'
 
@@ -39,13 +41,15 @@ class Lab:
         assert ok is None or (p.returncode == 0) == ok, p.stdout + p.stderr
         return p
 
-    def pack(self, version, revision, permissions='', body='exit 0', name=None, url='', floor=0):
-        """The app says its version, then runs `body`. `name`: of the file, when two packages have one version."""
+    def pack(self, version, revision, permissions='', body='exit 0', name=None, url='', floor=0, xcb=None):
+        """The app says its version, then runs `body`. `name`: of the file, when two packages have one version. `xcb`: the bytes of a copy of libxcb."""
         name = name or version
         tree = self.tmp / f'tree-{name}'
         tree.mkdir()
         (tree / 'app').write_text(f'#!/bin/sh\necho "{version} starts"\n{body}\necho "{version} ends"\n')
         (tree / 'app').chmod(0o755)
+        if xcb is not None:
+            (tree / 'libxcb.so.1').write_bytes(xcb)
         (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Over"\nversion = "{version}"\nentry = "app"\n[release]\nrevision = {revision}\n' + (f'floor = {floor}\n' if floor else '') +
                                           f'{permissions}[update]\nkey = "ed25519:{PUBLIC}"\n{url}')
         out = self.tmp / f'{name}.panpak'
@@ -162,6 +166,48 @@ def the_same_version_with_another_manifest(lab, port, serve):
     assert b'revision = 6' in (lab.appdir / 'current').resolve().read_bytes()
     lab.panpak('remove', '--yes', ID)
     print('the same version with another manifest is another record, and asks PASS')
+
+
+def landlock_abi():
+    """The version of Landlock of the kernel (landlock_create_ruleset with LANDLOCK_CREATE_RULESET_VERSION); -1 without it."""
+    return ctypes.CDLL(None).syscall(444, None, 0, 1)
+
+
+def an_x11_library_that_opens_the_session(lab, port, serve):
+    """No permission is new, but the copy of libxcb of the new version leaves the abstract sockets open (PANPAK-FORMAT.md 3.3): it is asked, from a file and from an address."""
+    url = f'url = "http://127.0.0.1:{port}/remote.panpak"\n'
+    x11 = '[permissions]\nnetwork = true\nx11 = true\n'
+    good = lab.pack('9.0', 90, x11, url=url, xcb=b'\0unix:\0')
+    old = lab.pack('9.1', 91, x11, url=url, xcb=b'an old copy')
+    fine = lab.pack('9.2', 92, x11, url=url, xcb=b'another \0unix:\0')
+    said = 'Reach some services of your session too.'
+    lab.install(good)
+    if not libxcb_reads_path() or landlock_abi() < 6:
+        # The abstract sockets are open for every X11 app on this system: the new version can do nothing more.
+        lab.install(old)
+        assert lab.names('current') == '9.1'
+        lab.panpak('remove', '--yes', ID)
+        return
+    p = lab.install(old, ok=False)
+    assert said in p.stdout and 'PANPAK-E5004' in p.stderr and lab.names('current') == '9.0', p.stdout + p.stderr
+    assert not (lab.appdir / 'pending').is_symlink(), 'a refused version was staged'
+    (serve / 'remote.panpak').write_bytes(old.read_bytes())
+    net = ('--allow-insecure-http', '--timeout', '5')
+    p = lab.panpak('update', '--yes', *net, ID, ok=False)
+    assert said in p.stdout and lab.names('current') == '9.0' and not (lab.appdir / 'pending').is_symlink(), p.stdout + p.stderr
+    # The daily job prepares it, and no start applies it; then the question says why.
+    lab.panpak('update', '--stage', *net, ID)
+    lab.start()
+    state = (lab.appdir / 'pending-state').read_text()
+    assert lab.names('current') == '9.0' and 'needs_accept=1' in state and 'session_sockets=1' in state, state
+    p = lab.panpak('update', '--yes', *net, ID, ok=False)
+    assert said in p.stdout and lab.names('current') == '9.0', p.stdout + p.stderr
+    p = lab.panpak('update', '--accept-new-permissions', *net, ID)
+    assert said in p.stdout and lab.names('current') == '9.1', p.stdout + p.stderr
+    # From open to closed, and with nothing changed, nobody is asked.
+    lab.install(fine)
+    assert lab.names('current') == '9.2'
+    lab.panpak('remove', '--yes', ID)
 
 
 def options_and_repairs(lab):
@@ -295,6 +341,7 @@ def main():
         try:
             time.sleep(0.4)
             the_same_version_with_another_manifest(lab, port, serve)
+            an_x11_library_that_opens_the_session(lab, port, serve)
         finally:
             server.kill()
             server.wait()

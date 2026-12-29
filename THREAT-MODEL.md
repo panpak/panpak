@@ -1263,8 +1263,8 @@ Status of the project: pre-beta.
   A converted app that is no browser is never closed because its sandbox did not come on: its pages then have only Panpak's protection, as before the key, and where the runtime knows it at the start (no
   view, no permission of the system, no user namespace) the rights of the key are not given either. A converted browser is closed and the person asked, also when it turned its sandbox off by itself. A browser that does not say so in its
   desktop file is treated as the other apps. A signer with a modified tool can write `[origin]` and leave out the closing: it gets no right that a package without `inner_sandbox`, or an app started with
-  `--no-sandbox`, does not have. An update that keeps the key and takes the closing away is asked as a new permission; one that
-  takes the key away too (an app that no longer says that it is a browser and has no sign) is not, since the app loses rights: its pages then have only Panpak's protection.
+  `--no-sandbox`, does not have. An update that keeps the key and takes the closing away is asked as a new permission, and so is one that
+  takes the key away too: the app itself loses rights, but its pages then have only Panpak's protection. Panpak sees what the package declares, not whether the app turns its own protection off in its code.
   `inspect` looks, in the views of the app that are open and, for an app that asks for full access, among the processes of the session whose program (`/proc/<pid>/exe`) is a file of the app and what their engine started, for the page processes of Chromium and Firefox and says when none, or only some, have a sandbox of their own. It is what the processes show at that
   moment, not a watch: an app can hide them or imitate them, and WebKitGTK is not known to it.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
