@@ -184,10 +184,11 @@ pub fn print_error(e: &anyhow::Error, generic: ErrorCode) {
         );
     }
     let mut problem = problem(e, generic);
-    if let Some(s) = OPERATION
+    if let Some((s, changed)) = OPERATION
         .get()
         .and_then(|_| crate::frontend::explain(e, problem.class))
     {
+        problem.retry &= !changed;
         problem.text = s.text;
         problem.title = Some(s.title);
         problem.detail = Some(s.detail).filter(|d| !d.is_empty());

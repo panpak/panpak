@@ -1493,7 +1493,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
   the same version installed again). The program at the start of the package is not downloaded: an app runs with the runtime of the
   store, never with the stub of its package. The server must answer ranges (`206`); one that does not is refused and nothing is installed. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
   16 KiB between them in one request (the bytes between are dropped), at most 4 MiB for each response, 6 requests at once; a server that answers 429 or 503 is waited for
-  as it asks (`Retry-After`) and the rest goes one request at a time. Nothing that comes is trusted: each chunk is checked by its hash when it is used.
+  as it asks (`Retry-After`) and the rest goes one request at a time; a request that a kept connection lost before any byte of its answer is made once more, on a new connection. Nothing that comes is trusted: each chunk is checked by its hash when it is used.
 
 ### 6.4 Locks [NORMATIVE for the order; the mechanism is INFORMATIVE]
 
@@ -1578,7 +1578,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
    too, and is read again from the disk. When the state of the cache cannot be known (a file of another user), nothing is dropped. The verification of `install`, `update` and `repair` keeps the cache: the files are used next.
 
 `update-state` is a text file of `key=value` lines (`last_check`, `next_check`, `failures`, `cursor`, `verify_day`, `verified_bytes`, `last_round`, `damaged`, `damaged_first`, `notified`, `needs_version`,
-`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`, `refused_at`, `refused_code`: when a check last refused a package that is not of the author, or that does not continue the installed version, and the code of the error; emptied by a check that ends well); a reader treats an
+`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`, `refused_at`, `refused_code`: when a check last refused a package that is not of the author, or that does not continue the installed version, and the code of the error; emptied by a check that ends well, of the job or of a person, and what the job writes at its end MUST NOT bring back one that was emptied since it began); a reader treats an
 unknown line as absent and a bad number as 0, and nothing in it is trusted for anything but the schedule of the job and what to tell the user.
 
 The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, `[translations] languages = "<groups>"` (the languages whose translations are written, §7.8; none by default), and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.

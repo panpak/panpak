@@ -16,6 +16,9 @@ msgstr ""
 msgid "(installed with --force-host)"
 msgstr ""
 
+msgid "A file of Panpak on this computer is damaged, and Panpak can no longer check who the author of {name} is. The version that you have stays. To get updates again, remove {name} and install it again, only from a source that you trust. Its data stays on this computer: Panpak will ask you whether to use it."
+msgstr ""
+
 msgid "A file or folder you drag onto the app is given to it until you log out, and the app can change it if you can. In some file managers, such as GNOME Files, a file you copy can reach the app the same way while it is in front, even if you do not paste it."
 msgstr ""
 
@@ -646,6 +649,9 @@ msgstr ""
 msgid "Panpak does not know what {subject} allows."
 msgstr ""
 
+msgid "Panpak is already working on {name}. Wait a moment and try again."
+msgstr ""
+
 msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
 msgstr ""
 
@@ -790,6 +796,12 @@ msgstr ""
 msgid "Since {date}"
 msgstr ""
 
+msgid "Some of its files are still on this computer."
+msgstr ""
+
+msgid "Some of the last steps did not succeed."
+msgstr ""
+
 msgid "Some pages of the app have only a part of it, or do not have it."
 msgstr ""
 
@@ -824,6 +836,12 @@ msgid "The app does not open"
 msgstr ""
 
 msgid "The app has full access to the computer: its web pages have no protection."
+msgstr ""
+
+msgid "The app is not installed on this computer."
+msgstr ""
+
+msgid "The app is still installed."
 msgstr ""
 
 msgid "The app turned its own sandbox off, and it has full access to the computer: its web pages have no protection."
@@ -967,6 +985,9 @@ msgstr ""
 msgid "The update was not downloaded and the version you have stays."
 msgstr ""
 
+msgid "The version that you have stays."
+msgstr ""
+
 msgid "The warning about {name} is removed. It comes back if the author reports another problem, or if you install a version that carries it."
 msgstr ""
 
@@ -992,6 +1013,12 @@ msgid "There is no warning to remove for {id}."
 msgstr ""
 
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
+msgstr ""
+
+msgid "There is not enough free space on the disk. The version that you have stays."
+msgstr ""
+
+msgid "There is not enough free space on the disk. Version {now} stays."
 msgstr ""
 
 msgid "There is not enough space in {path}: {need} MiB are needed and {free} MiB are free. Free some space (panpak gc deletes what no app uses any more), then try again."
@@ -1214,6 +1241,9 @@ msgid "Use this data"
 msgstr ""
 
 msgid "Use your SSH keys to connect to servers, without reading them"
+msgstr ""
+
+msgid "Version {now} stays."
 msgstr ""
 
 msgid "Version {version}"
@@ -1648,6 +1678,9 @@ msgstr ""
 msgid "{name} can reach other programs on this computer that can reach the internet, so protected mode cannot keep the problem away from the internet."
 msgstr ""
 
+msgid "{name} cannot be updated"
+msgstr ""
+
 msgid "{name} cannot go back to the previous version while it is open: close all its windows and background processes, and try again."
 msgstr ""
 
@@ -1694,6 +1727,9 @@ msgid "{name} closed right after starting. It may not work with Panpak."
 msgstr ""
 
 msgid "{name} could not be put right: {reason}"
+msgstr ""
+
+msgid "{name} could not go back to the previous version"
 msgstr ""
 
 msgid "{name} could not go back to the previous version: {reason}"
@@ -1786,6 +1822,12 @@ msgstr ""
 msgid "{name} needs a permission to protect its web pages"
 msgstr ""
 
+msgid "{name} now has another version"
+msgstr ""
+
+msgid "{name} now has version {now}"
+msgstr ""
+
 msgid "{name} opened protected"
 msgstr ""
 
@@ -1817,6 +1859,12 @@ msgid "{name} was hidden by a menu editor, so its notifications are off. To put 
 msgstr ""
 
 msgid "{name} was not allowed to run without isolation: nothing to undo."
+msgstr ""
+
+msgid "{name} was not removed"
+msgstr ""
+
+msgid "{name} was not removed completely"
 msgstr ""
 
 msgid "{name} was not updated: {why}"

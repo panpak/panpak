@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Every error of an update, of going back and of a removal has a sentence for the person** (`--json`, docs/JSON.md). Before, only the network and a refused package had one, and the others showed the message of the command line. It says that the disk is full, that the app is
+  open, or, for an update, that the file with the key of the author is damaged and what to do; for the others, what is installed now. Panpak never takes a new key by itself.
+- **A refusal that is over does not come back.** The daily job wrote at its end what it had read at its beginning: after an update at the terminal in between, and with no network, `list` said again that the last update was refused.
+- **A download tries once more when the server closes a connection that it had kept open**, just as the next request leaves. Before, the update failed as if the connection were interrupted. It is one new request, only when no byte of an answer came; the checks of the file are the same.
 - **A front end can update an app, go back and remove it** (`panpak update|rollback|remove --json`, docs/JSON.md). The steps and the numbers of the download come as they happen, one line of JSON each; a line `cancel` stops it where nothing was changed yet; an operation
   that began goes on when the front end is closed. An update that did not succeed says it in the words of the person: the connection was interrupted (try again), or the package was refused, with the reason. `update` can take the version that the list offered,
   and then no other enters. `list` and `inspect` say when the last update was refused and why, and when the author changed the key or the address of the updates; `panpak sizes --json` says what an app and its data take. `start --json` now ends

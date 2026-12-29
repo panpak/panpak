@@ -236,7 +236,6 @@ fn why_not(class: &str, name: &str, new: &str, now: &str) -> Option<Explained> {
         ("now", now.to_string()),
     ];
     let (title, text, detail) = match class {
-        "network" => (m::FAILED_TITLE, m::FAILED_NETWORK, None),
         "trust" => (m::REFUSED_TITLE, m::REFUSED_TRUST, Some(m::REFUSED_DETAIL)),
         "version" => (
             m::REFUSED_TITLE,
@@ -744,51 +743,139 @@ pub fn start(id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The app that an operation is about: its store folder, its name and its version, as the person knows them.
+/// The app that an operation is about: its store folder, and its name as the person knows it.
 struct About {
     appdir: PathBuf,
+    /// The installed version when the operation began: what its link names.
+    before: Option<PathBuf>,
     name: String,
-    version: String,
 }
 static ABOUT: std::sync::OnceLock<About> = std::sync::OnceLock::new();
+
+/// What an operation that failed did to the installed version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum After {
+    Same,
+    /// Another version was already in its place.
+    Changed,
+    /// It was taken away.
+    Gone,
+}
+
+fn link_of(appdir: &Path) -> Option<PathBuf> {
+    fs::read_link(appdir.join("current")).ok()
+}
+
+fn manifest_of(appdir: &Path) -> Option<panpak_core::Manifest> {
+    let current = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
+    Some(panpak_core::record::open_verified(&current).ok()?.manifest)
+}
 
 fn about(id: &str) -> Result<&'static About> {
     panpak_core::validate_app_id(id)?;
     let appdir = store_dir()?.join("apps").join(id);
     ensure_code!(appdir.is_dir(), ErrorCode::E2004, "{id} is not installed");
-    let man = panpak_core::durable::resolve_link(&appdir.join("current"))
-        .ok()
-        .and_then(|c| panpak_core::record::open_verified(&c).ok())
-        .map(|o| o.manifest);
-    let version = man
-        .as_ref()
-        .map(|m| third_party(panpak_core::version_said(m)))
-        .unwrap_or_default();
+    let man = manifest_of(&appdir);
     Ok(ABOUT.get_or_init(|| About {
+        before: link_of(&appdir),
         appdir,
         name: shown_name(man.as_ref().map(|m| m.app.name.as_str()), id),
-        version,
     }))
 }
 
-/// The sentences for the error of an operation, for a trouble that has them: the network, or a package that was refused. A trouble of this computer says its own.
-pub fn explain(e: &anyhow::Error, class: &str) -> Option<Explained> {
-    let a = ABOUT.get()?;
-    // Only an update asks for a package: nothing else has a new version to refuse.
-    UPDATING.get()?;
-    let class = if class == "network" {
-        class
-    } else {
-        panpak_core::refusal(e)?
-    };
-    why_not(
-        class,
-        &a.name,
-        json::version().unwrap_or_default(),
-        &a.version,
-    )
+/// What an operation does, and to which app: for the title of its error.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Doing {
+    Update,
+    GoBack,
+    Remove,
 }
-static UPDATING: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+static DOING: std::sync::OnceLock<(Doing, String)> = std::sync::OnceLock::new();
+
+/// A title and a sentence for the error of an operation, in the language of the person; what the error says by itself stays in `technical`; and whether the operation had changed the app already, so that it is not simply tried again. `None` for a mistake of the front end.
+pub fn explain(e: &anyhow::Error, class: &str) -> Option<(Explained, bool)> {
+    let (doing, id) = DOING.get()?;
+    let about = ABOUT.get();
+    // The versions as they are now: a trouble may come after the change.
+    let man = about.and_then(|a| manifest_of(&a.appdir));
+    let now = (man.as_ref()).map_or(String::new(), |m| third_party(panpak_core::version_said(m)));
+    let name = about.map_or(id.as_str(), |a| &a.name);
+    let after = match about.map(|a| (&a.before, link_of(&a.appdir))) {
+        Some((Some(_), None)) => After::Gone,
+        // With this code nothing was done yet: another command changed the app.
+        Some((before, now))
+            if *before != now
+                && *doing != Doing::Remove
+                && panpak_core::code_of(e, ErrorCode::E2000) != ErrorCode::E2008 =>
+        {
+            After::Changed
+        }
+        _ => After::Same,
+    };
+    let new = json::version().unwrap_or_default();
+    sentences(e, class, *doing, name, new, now, after).map(|s| (s, after != After::Same))
+}
+
+/// The words of [`explain`]. `now`: the installed version, empty when it is unknown.
+fn sentences(
+    e: &anyhow::Error,
+    class: &str,
+    doing: Doing,
+    name: &str,
+    new: &str,
+    now: String,
+    after: After,
+) -> Option<Explained> {
+    if matches!(class, "usage" | "contract") {
+        return None;
+    }
+    if let (Doing::Update, Some(refused)) = (
+        doing,
+        panpak_core::refusal(e).filter(|_| after == After::Same),
+    ) {
+        return why_not(refused, name, new, &now);
+    }
+    let needs = panpak_core::needs_newer(e).filter(|_| doing == Doing::Update);
+    let lost = doing == Doing::Update && panpak_core::key_record_lost(e);
+    let title = match doing {
+        Doing::Update | Doing::GoBack if after == After::Changed => {
+            m::for_version(m::LATE_TITLE, &now)
+        }
+        Doing::Update if lost => m::KEY_LOST_TITLE,
+        Doing::Update if needs.is_some() => m::for_version(m::NEEDS_NEWER_TITLE, new),
+        Doing::Update => m::for_version(m::FAILED_TITLE, new),
+        Doing::GoBack => m::GO_BACK_FAILED_TITLE,
+        Doing::Remove if after == After::Gone => m::REMOVE_PARTLY_TITLE,
+        Doing::Remove => m::REMOVE_FAILED_TITLE,
+    };
+    let text = match class {
+        _ if after == After::Changed => m::LATE_TEXT,
+        _ if lost => m::KEY_LOST_TEXT,
+        _ if needs.is_some() => m::for_version(m::NEEDS_NEWER_BODY, &now),
+        "not_installed" => m::FAILED_NOT_INSTALLED,
+        _ if panpak_core::code_of(e, ErrorCode::E2000) == ErrorCode::E2008 => m::FAILED_BUSY,
+        _ if title == m::REMOVE_PARTLY_TITLE => m::REMOVE_PARTLY_TEXT,
+        "space" => m::for_version(m::FAILED_SPACE, &now),
+        _ if doing == Doing::Remove => m::REMOVE_FAILED_TEXT,
+        "network" => m::for_version(m::FAILED_NETWORK, &now),
+        _ => m::for_version(m::FAILED_TEXT, &now),
+    };
+    let vals = [
+        ("name", name.to_string()),
+        ("version", new.to_string()),
+        ("now", now.clone()),
+        ("installed", now),
+        ("how", tr(m::how_to_update()).into_owned()),
+    ];
+    Some(Explained {
+        title: own_text(&fill(&tr(title), &vals)),
+        text: match panpak_core::for_person(e) {
+            Some(said) => own_text(said),
+            None => own_text(&fill(&tr(text), &vals)),
+        },
+        detail: String::new(),
+    })
+}
 
 fn one_id<'a>(args: &'a [String], usage: &str) -> Result<&'a str> {
     match args {
@@ -810,8 +897,8 @@ pub fn update(args: &[String]) -> Result<()> {
         [id, offer] => (id, Some(offer)),
         _ => bail_code!(ErrorCode::E5001, "update --json <app-id> [<offer>]"),
     };
+    let _ = DOING.set((Doing::Update, id.to_string()));
     let a = about(id)?;
-    let _ = UPDATING.set(());
     json::phase("check", m::STEP_CHECK);
     // The daily job writes the same notes: one at a time.
     let start = std::time::Instant::now();
@@ -891,12 +978,10 @@ fn enter(store: &Path, id: &str, appdir: &Path, offer: &str) -> Result<UpdateOut
             version: String::new(),
         });
     }
-    ensure_code!(
-        panpak_core::pending::versions(appdir).as_deref() == Some(offer),
-        ErrorCode::E2008,
-        "{}",
-        tr(m::OPERATION_OFFER_CHANGED)
-    );
+    if panpak_core::pending::versions(appdir).as_deref() != Some(offer) {
+        let said = tr(m::OPERATION_OFFER_CHANGED);
+        return Err(panpak_core::told(ErrorCode::E2008, said));
+    }
     let staged = panpak_core::pending::staged_record(appdir).context("no version is staged")?;
     let new = panpak_core::record::open_verified(&staged)
         .map(|o| panpak_core::version_said(&o.manifest).to_string())
@@ -936,6 +1021,7 @@ fn enter(store: &Path, id: &str, appdir: &Path, offer: &str) -> Result<UpdateOut
 /// `panpak rollback --json <id>`. It does not ask: a front end asks the person before.
 pub fn rollback(args: &[String]) -> Result<()> {
     let id = one_id(args, "rollback --json <app-id>")?;
+    let _ = DOING.set((Doing::GoBack, id.to_string()));
     let a = about(id)?;
     json::last_chance_to_stop()?;
     let back = cmd_rollback(id, None)?;
@@ -953,6 +1039,7 @@ pub fn rollback(args: &[String]) -> Result<()> {
 /// `panpak remove --json <id>`: the app goes, its settings and data stay. It does not ask: a front end asks the person before.
 pub fn remove(args: &[String]) -> Result<()> {
     let id = one_id(args, "remove --json <app-id>")?;
+    let _ = DOING.set((Doing::Remove, id.to_string()));
     let a = about(id)?;
     json::last_chance_to_stop()?;
     remove::cmd_remove(id, false, false)?;
@@ -977,6 +1064,153 @@ mod tests {
         ] {
             assert_eq!(shown(none), "org.x.app");
         }
+    }
+
+    #[test]
+    fn every_error_of_an_operation_has_a_sentence() {
+        use After::{Changed, Gone, Same};
+        use Doing::{GoBack, Remove, Update};
+        let any = || anyhow::anyhow!("os error 5");
+        let lost = || panpak_core::of_this_computer(coded(ErrorCode::E1004, "damaged"));
+        let busy = || coded(ErrorCode::E2008, "x");
+        let said = || panpak_core::told(ErrorCode::E2002, "It is\u{202e} open.");
+        for (doing, after, class, e, title, text) in [
+            (
+                Update,
+                Same,
+                "internal",
+                any(),
+                m::FAILED_TITLE,
+                m::FAILED_TEXT,
+            ),
+            (
+                Update,
+                Same,
+                "network",
+                any(),
+                m::FAILED_TITLE,
+                m::FAILED_NETWORK,
+            ),
+            (
+                Update,
+                Same,
+                "space",
+                any(),
+                m::FAILED_TITLE,
+                m::FAILED_SPACE,
+            ),
+            (
+                Update,
+                Same,
+                "trust",
+                lost(),
+                m::KEY_LOST_TITLE,
+                m::KEY_LOST_TEXT,
+            ),
+            (
+                Update,
+                Same,
+                "busy",
+                busy(),
+                m::FAILED_TITLE,
+                m::FAILED_BUSY,
+            ),
+            (
+                Update,
+                Same,
+                "trust",
+                coded(ErrorCode::E1001, "x"),
+                m::REFUSED_TITLE,
+                m::REFUSED_TRUST,
+            ),
+            (
+                GoBack,
+                Same,
+                "internal",
+                any(),
+                m::GO_BACK_FAILED_TITLE,
+                m::FAILED_TEXT,
+            ),
+            (
+                GoBack,
+                Same,
+                "space",
+                any(),
+                m::GO_BACK_FAILED_TITLE,
+                m::FAILED_SPACE,
+            ),
+            (Update, Changed, "space", any(), m::LATE_TITLE, m::LATE_TEXT),
+            (
+                GoBack,
+                Changed,
+                "internal",
+                any(),
+                m::LATE_TITLE,
+                m::LATE_TEXT,
+            ),
+            (
+                Remove,
+                Same,
+                "not_installed",
+                any(),
+                m::REMOVE_FAILED_TITLE,
+                m::FAILED_NOT_INSTALLED,
+            ),
+            (
+                Remove,
+                Same,
+                "internal",
+                any(),
+                m::REMOVE_FAILED_TITLE,
+                m::REMOVE_FAILED_TEXT,
+            ),
+            (
+                Remove,
+                Same,
+                "space",
+                any(),
+                m::REMOVE_FAILED_TITLE,
+                m::FAILED_SPACE,
+            ),
+            (
+                Remove,
+                Same,
+                "busy",
+                said(),
+                m::REMOVE_FAILED_TITLE,
+                "It is open.",
+            ),
+            (
+                Remove,
+                Gone,
+                "internal",
+                any(),
+                m::REMOVE_PARTLY_TITLE,
+                m::REMOVE_PARTLY_TEXT,
+            ),
+            (
+                Remove,
+                Gone,
+                "space",
+                any(),
+                m::REMOVE_PARTLY_TITLE,
+                m::REMOVE_PARTLY_TEXT,
+            ),
+        ] {
+            let vals = [
+                ("name", "X".into()),
+                ("version", "2".into()),
+                ("now", "1".into()),
+            ];
+            let x = sentences(&e, class, doing, "X", "2", "1".into(), after).unwrap();
+            let want = |t| fill(&tr(t), &vals);
+            assert_eq!(
+                (x.title, x.text),
+                (want(title), want(text)),
+                "{doing:?} {class}"
+            );
+        }
+        assert!(sentences(&any(), "usage", Remove, "X", "", String::new(), Same).is_none());
     }
 
     #[test]

@@ -874,7 +874,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   are one request (those bytes are dropped, never used; a chunk is checked by its hash when it is used), at most 4 MiB for each response and at most 6
   requests at once, so a server cannot make the client take more than 6 x 4 MiB in memory, and at most 16 KiB more than asked for each range. A server that answers 429 or 503 is
   waited for as it asks (`Retry-After`, in seconds or as a date, up to 300 s; a longer wait ends the update with the time it asked, and what came is kept), and the rest of
-  the download goes one request at a time; a range that is refused six times ends the update. Tested with a local server that answers busy (`panpak/src/ranges.rs`).
+  the download goes one request at a time; a range that is refused six times ends the update. A request that a kept connection lost before any byte of its answer is made once more, on a new connection. Tested with a local server that answers busy (`panpak/src/ranges.rs`).
 - **Scope (ABI ≥ V6)**: signals and abstract sockets confined (tested:
   out-of-scope `kill` denied, abstract `connect()` denied). On ABI < V6
   not applicable (kernel too old).

@@ -337,7 +337,10 @@ pub fn for_version(text: &'static str, version: &str) -> &'static str {
         FRONT_PREVIOUS => FRONT_PREVIOUS_UNKNOWN,
         OPERATION_UPDATED => OPERATION_UPDATED_UNKNOWN,
         FAILED_TITLE => FAILED_TITLE_UNKNOWN,
+        LATE_TITLE => LATE_TITLE_UNKNOWN,
         FAILED_NETWORK => FAILED_NETWORK_UNKNOWN,
+        FAILED_TEXT => FAILED_TEXT_UNKNOWN,
+        FAILED_SPACE => FAILED_SPACE_UNKNOWN,
         REFUSED_TITLE => REFUSED_TITLE_UNKNOWN,
         REFUSED_TRUST => REFUSED_TRUST_UNKNOWN,
         REFUSED_VERSION => REFUSED_VERSION_UNKNOWN,
@@ -514,6 +517,26 @@ pub const FAILED_TITLE_UNKNOWN: &str = "The update failed";
 pub const FAILED_NETWORK: &str = "The connection was interrupted. Version {now} stays.";
 pub const FAILED_NETWORK_UNKNOWN: &str =
     "The connection was interrupted. The version that you have stays.";
+/// Any other trouble of an update: what it was is in the technical line.
+pub const FAILED_TEXT: &str = "Version {now} stays.";
+pub const FAILED_TEXT_UNKNOWN: &str = "The version that you have stays.";
+pub const FAILED_SPACE: &str = "There is not enough free space on the disk. Version {now} stays.";
+pub const FAILED_SPACE_UNKNOWN: &str =
+    "There is not enough free space on the disk. The version that you have stays.";
+pub const FAILED_BUSY: &str = "Panpak is already working on {name}. Wait a moment and try again.";
+pub const FAILED_NOT_INSTALLED: &str = "The app is not installed on this computer.";
+/// The record of the author's key is damaged. Panpak never takes a new key by itself: the person removes the app and installs it again.
+pub const KEY_LOST_TITLE: &str = "{name} cannot be updated";
+pub const KEY_LOST_TEXT: &str = "A file of Panpak on this computer is damaged, and Panpak can no longer check who the author of {name} is. The version that you have stays. To get updates again, remove {name} and install it again, only from a source that you trust. Its data stays on this computer: Panpak will ask you whether to use it.";
+pub const GO_BACK_FAILED_TITLE: &str = "{name} could not go back to the previous version";
+pub const REMOVE_FAILED_TITLE: &str = "{name} was not removed";
+pub const REMOVE_FAILED_TEXT: &str = "The app is still installed.";
+pub const REMOVE_PARTLY_TITLE: &str = "{name} was not removed completely";
+pub const REMOVE_PARTLY_TEXT: &str = "Some of its files are still on this computer.";
+// The operation failed after the other version was in its place.
+pub const LATE_TITLE: &str = "{name} now has version {now}";
+pub const LATE_TITLE_UNKNOWN: &str = "{name} now has another version";
+pub const LATE_TEXT: &str = "Some of the last steps did not succeed.";
 pub const REFUSED_TITLE: &str = "Update to {version} refused";
 pub const REFUSED_TITLE_UNKNOWN: &str = "Update refused";
 pub const REFUSED_TRUST: &str = "It is not signed by the author of {name}. Version {now} stays.";
@@ -1197,6 +1220,22 @@ pub const ALL: &[&str] = &[
     FAILED_TITLE_UNKNOWN,
     FAILED_NETWORK,
     FAILED_NETWORK_UNKNOWN,
+    FAILED_TEXT,
+    FAILED_TEXT_UNKNOWN,
+    FAILED_SPACE,
+    FAILED_SPACE_UNKNOWN,
+    FAILED_BUSY,
+    FAILED_NOT_INSTALLED,
+    KEY_LOST_TITLE,
+    KEY_LOST_TEXT,
+    GO_BACK_FAILED_TITLE,
+    REMOVE_FAILED_TITLE,
+    REMOVE_FAILED_TEXT,
+    REMOVE_PARTLY_TITLE,
+    REMOVE_PARTLY_TEXT,
+    LATE_TITLE,
+    LATE_TITLE_UNKNOWN,
+    LATE_TEXT,
     REFUSED_TITLE,
     REFUSED_TITLE_UNKNOWN,
     REFUSED_TRUST,

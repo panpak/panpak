@@ -86,7 +86,8 @@ pub use elfsym::{
     version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
 };
 pub use errors::{
-    code_of, coded, of_this_computer, refusal, refusal_of, render, ErrorCode, PanpakError,
+    code_of, coded, for_person, key_record_lost, of_this_computer, refusal, refusal_of, render,
+    told, ErrorCode, PanpakError,
 };
 pub use layout::{
     allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,

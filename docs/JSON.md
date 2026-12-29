@@ -56,8 +56,8 @@ read that as "too old".
 - **To cancel**, write the line `cancel` on standard input. It is honoured while `cancellable` is true, and ignored from the point where the new version is put in place; the last line says which. The end of standard input is not a cancel.
 - An operation that began goes on when the front end is closed, or does not read. A stream that ends with neither an `end` nor an `error` (the program was killed) says nothing about the result: read the list again.
 - An operation asks the person nothing on the terminal. `start` may open a dialog of its own, as from the menu.
-- An `error` of `update` that is of the network (`PANPAK-E4000`), or says that the package was refused (the codes of `updates.refused`; a trouble of this computer can have the same code, and then has no `title`), has a `title` and a `text` for the person, and a refusal has a `detail`, the explanation behind "Show details". The `title` names the new version only when its
-  signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false.
+- Every `error` of `update`, `rollback` and `remove` has a `title` and a `text` for the person, in their language, except a mistake of the front end itself (the classes `usage` and `contract`). `text` says what happened when Panpak has a sentence for it (the network, a full disk, an open app, and for an update a damaged record of the author's key), and else only which version stays; the message of the command line is in `technical`. A package that was refused (the codes of `updates.refused`; a trouble of this computer can have the same code) has a `detail` too, the explanation behind "Show details". The `title` names the new version only when its
+  signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false. It is false too when the error came after another version was already in place, or after the installed one was taken away: the `title` then says so.
 
 ### An app
 

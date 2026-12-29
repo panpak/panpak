@@ -47,11 +47,24 @@ pub struct BgState {
 
 /// The app has a good new version, or is at the last one: the refusal of an earlier package is no longer the last word. Only a note, so no error.
 pub fn forget_refusal(appdir: &Path) {
-    let mut s = read(appdir);
-    if !s.refused_code.is_empty() {
-        s.note(None, 0);
-        let _ = write(appdir, &s);
+    if !read(appdir).refused_code.is_empty() {
+        let _ = note(appdir, None, 0);
     }
+}
+
+/// [`BgState::note`] in the file, at once.
+pub fn note(appdir: &Path, error: Option<&anyhow::Error>, now: u64) -> Result<()> {
+    let mut s = read(appdir);
+    s.note(error, now);
+    write(appdir, &s)
+}
+
+/// What the daily job writes at its end. It read the state at its beginning, and a person may have updated the app since then: the refusal is the one that the file has now.
+pub fn write_job(appdir: &Path, s: &BgState) -> Result<()> {
+    let now = read(appdir);
+    let mut s = s.clone();
+    (s.refused_at, s.refused_code) = (now.refused_at, now.refused_code);
+    write(appdir, &s)
 }
 
 /// A week: how often an update that needs a newer panpak is checked again while this panpak does not change.

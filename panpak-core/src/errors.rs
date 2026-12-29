@@ -95,6 +95,8 @@ pub struct PanpakError {
     msg: String,
     /// The trouble is in what this computer keeps, not in a package that came (`of_this_computer`).
     here: bool,
+    /// The message is one of `messages`, in the language of the person (`told`).
+    told: bool,
 }
 
 impl fmt::Display for PanpakError {
@@ -110,21 +112,43 @@ pub fn coded(code: ErrorCode, msg: impl Into<String>) -> anyhow::Error {
         code,
         msg: msg.into(),
         here: false,
+        told: false,
     })
+}
+
+/// An error whose message is a sentence for the person, already in their language: a front end shows it as it is.
+pub fn told(code: ErrorCode, msg: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(PanpakError {
+        code,
+        msg: msg.into(),
+        here: false,
+        told: true,
+    })
+}
+
+fn typed(e: &anyhow::Error) -> Option<&PanpakError> {
+    e.chain().find_map(|c| c.downcast_ref::<PanpakError>())
+}
+
+/// The sentence of an error made with [`told`].
+pub fn for_person(e: &anyhow::Error) -> Option<&str> {
+    typed(e).filter(|p| p.told).map(|p| p.msg.as_str())
+}
+
+/// The record of the author's key that this computer keeps is damaged or missing: no package can be checked against it.
+pub fn key_record_lost(e: &anyhow::Error) -> bool {
+    typed(e).is_some_and(|p| p.here && p.code == ErrorCode::E1004)
 }
 
 /// The same error, marked as a trouble of what this computer keeps (the record of a key, the files of the installed version): it has the code of a package that is
 /// refused, but no package was refused. One without a code, or that asks for a newer panpak, stays as it is.
 pub fn of_this_computer(e: anyhow::Error) -> anyhow::Error {
-    let code = e
-        .chain()
-        .find_map(|c| c.downcast_ref::<PanpakError>())
-        .map(|p| p.code);
-    match code {
+    match typed(&e).map(|p| p.code) {
         Some(code) if crate::needs_newer(&e).is_none() => anyhow::Error::new(PanpakError {
             code,
             msg: crate::err_text(&e),
             here: true,
+            told: false,
         }),
         _ => e,
     }
@@ -133,7 +157,7 @@ pub fn of_this_computer(e: anyhow::Error) -> anyhow::Error {
 /// Why the package of an update was refused, in one of two words: `trust` (it is not of the author of the app) or `version` (it does not continue the installed one).
 /// `None` for every other error, and for a trouble of this computer.
 pub fn refusal(e: &anyhow::Error) -> Option<&'static str> {
-    let p = e.chain().find_map(|c| c.downcast_ref::<PanpakError>())?;
+    let p = typed(e)?;
     refusal_of(p.code.as_str()).filter(|_| !p.here)
 }
 
@@ -153,6 +177,12 @@ fn a_trouble_of_this_computer_is_no_refusal() {
     assert_eq!(refusal(&e()), Some("trust"));
     let here = of_this_computer(e().context("update"));
     assert_eq!(refusal(&here), None);
+    assert!(key_record_lost(&here) && !key_record_lost(&e()));
+    assert_eq!(for_person(&here), None);
+    assert_eq!(
+        for_person(&told(ErrorCode::E2002, "x").context("y")),
+        Some("x")
+    );
     assert_eq!(code_of(&here, ErrorCode::E2000), ErrorCode::E1004);
     assert_eq!(crate::err_text(&here), "update: the record is damaged");
     assert_eq!(refusal(&coded(ErrorCode::E1006, "x")), None);
@@ -178,9 +208,7 @@ macro_rules! ensure_code {
 
 /// The code of the first typed error in the chain, else `generic`.
 pub fn code_of(e: &anyhow::Error, generic: ErrorCode) -> ErrorCode {
-    e.chain()
-        .find_map(|c| c.downcast_ref::<PanpakError>())
-        .map_or(generic, |p| p.code)
+    typed(e).map_or(generic, |p| p.code)
 }
 
 /// "PANPAK-Exxxx: message chain", as printed by every binary.

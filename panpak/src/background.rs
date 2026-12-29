@@ -266,7 +266,6 @@ pub fn cmd_background(
                 st.last_check = now;
                 st.next_check = now + bgstate::DAY;
                 st.clear_needs();
-                st.note(None, now);
             }
             // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (a day while the person was not told; only the end, the
             // manifest and the signature are read). The person is told once per version.
@@ -290,7 +289,10 @@ pub fn cmd_background(
             Err(e) => {
                 st.failures += 1;
                 st.next_check = now + bgstate::backoff(st.failures);
-                st.note(Some(&e), now);
+                // Only a note: the rest of the job does not wait for it.
+                if panpak_core::refusal(&e).is_some() {
+                    let _ = bgstate::note(&appdir, Some(&e), now);
+                }
                 eprintln!(
                     "panpak: the check for an update of {app_id} failed: {}",
                     panpak_core::err_text(&e)
@@ -351,7 +353,7 @@ pub fn cmd_background(
             allow_insecure,
         );
     }
-    bgstate::write(&appdir, &st)
+    bgstate::write_job(&appdir, &st)
 }
 
 /// The lock of the job of one app: `<store>/locks/<id>.bg`, taken without waiting. `None` when another job holds it.
@@ -482,14 +484,11 @@ fn languages_missing(store: &Path, appdir: &Path) -> bool {
 pub fn cmd_repair_if_damaged(app_id: &str, allow_insecure: bool) -> Result<()> {
     panpak_core::validate_app_id(app_id)?;
     let appdir = store_dir()?.join("apps").join(app_id);
-    let mut st = bgstate::read(&appdir);
-    if st.damaged == 0 {
+    if bgstate::read(&appdir).damaged == 0 {
         return Ok(());
     }
     if try_repair(app_id, allow_insecure) {
-        st.damaged = 0;
-        st.damaged_first.clear();
-        bgstate::write(&appdir, &st)?;
+        crate::clear_damaged(&appdir);
         eprintln!("panpak: {app_id}: the files that did not match were made right");
     }
     Ok(())

@@ -1307,7 +1307,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let _lock = match lock {
         Some(f) if !old => f,
         _ => {
-            return Err(coded(
+            return Err(panpak_core::told(
                 ErrorCode::E2002,
                 i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
             ))
@@ -1446,7 +1446,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 .chain()
                 .last()
                 .map_or_else(|| e.to_string(), ToString::to_string);
-            return Err(coded(
+            return Err(panpak_core::told(
                 ErrorCode::E2002,
                 i18n::fill(
                     &tr(m::CANNOT_TAKE_BACK),
@@ -1489,10 +1489,13 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
 
     // 2. The folder of the app in the store, moved aside by one rename; the journal says what is left to do.
     if let (Some(store), true) = (&ctx.store, facts.in_apps || !facts.packages.is_empty()) {
-        let removing = store
-            .root
-            .create_dir(OsStr::new("removing"))
-            .map_err(|e| coded(ErrorCode::E2003, format!("cannot make removing/: {e}")))?;
+        let removing = store.root.create_dir(OsStr::new("removing")).map_err(|e| {
+            // A full disk is known by its own error.
+            if e.kind() == std::io::ErrorKind::StorageFull {
+                return anyhow::Error::new(e).context("cannot make removing/");
+            }
+            coded(ErrorCode::E2003, format!("cannot make removing/: {e}"))
+        })?;
         let name = unique_entry(&removing, id)?;
         let entry = removing.create_dir(&name)?;
         entry.try_lock().ok();

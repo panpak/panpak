@@ -1936,3 +1936,51 @@ msgstr "{n} MB"
 
 msgid "{n}.{tenth} GB"
 msgstr "{n},{tenth} GB"
+
+msgid "Version {now} stays."
+msgstr "Resta la versione {now}."
+
+msgid "The version that you have stays."
+msgstr "Resta la versione che hai."
+
+msgid "There is not enough free space on the disk. Version {now} stays."
+msgstr "Non c'è abbastanza spazio libero sul disco. Resta la versione {now}."
+
+msgid "There is not enough free space on the disk. The version that you have stays."
+msgstr "Non c'è abbastanza spazio libero sul disco. Resta la versione che hai."
+
+msgid "Panpak is already working on {name}. Wait a moment and try again."
+msgstr "Panpak sta già lavorando su {name}. Aspetta un momento e riprova."
+
+msgid "The app is not installed on this computer."
+msgstr "L'app non è installata su questo computer."
+
+msgid "{name} cannot be updated"
+msgstr "Non si può aggiornare {name}"
+
+msgid "A file of Panpak on this computer is damaged, and Panpak can no longer check who the author of {name} is. The version that you have stays. To get updates again, remove {name} and install it again, only from a source that you trust. Its data stays on this computer: Panpak will ask you whether to use it."
+msgstr "Un file di Panpak su questo computer si è rovinato, e Panpak non può più controllare chi è l'autore di {name}. Resta la versione che hai. Per ricevere di nuovo gli aggiornamenti, rimuovi {name} e installala di nuovo, solo da una fonte di cui ti fidi. I dati restano su questo computer: Panpak ti chiederà se usarli."
+
+msgid "{name} could not go back to the previous version"
+msgstr "{name} non è potuta tornare alla versione precedente"
+
+msgid "{name} was not removed"
+msgstr "{name} non è stata rimossa"
+
+msgid "The app is still installed."
+msgstr "L'app è ancora installata."
+
+msgid "{name} was not removed completely"
+msgstr "{name} non è stata rimossa del tutto"
+
+msgid "Some of its files are still on this computer."
+msgstr "Alcuni suoi file sono ancora su questo computer."
+
+msgid "{name} now has version {now}"
+msgstr "{name} ora ha la versione {now}"
+
+msgid "{name} now has another version"
+msgstr "{name} ora ha un'altra versione"
+
+msgid "Some of the last steps did not succeed."
+msgstr "Alcuni degli ultimi passaggi non sono riusciti."

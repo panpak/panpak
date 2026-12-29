@@ -32,6 +32,7 @@ SHARED = random.Random(1).randbytes(4_000_000)
 
 class Server(http.server.BaseHTTPRequestHandler):
     body, mode, asked, left = b'', 'normal', 0, 0
+    held, go = threading.Event(), threading.Event()
 
     def log_message(self, *a):
         pass
@@ -40,6 +41,12 @@ class Server(http.server.BaseHTTPRequestHandler):
         Server.asked += 1
         if Server.mode == 'slow':
             time.sleep(0.4)
+        if Server.mode == 'hold':
+            # This request gets its answer when the test says so.
+            Server.held.set()
+            Server.go.wait(30)
+        if Server.mode == 'missing':
+            return self.send_error(404)
         size, m = len(self.body), re.fullmatch(r'bytes=(\d*)-(\d*)', self.headers.get('Range', ''))
         a, b = (int(m[1]), min(int(m[2] or size - 1), size - 1)) if m and m[1] else (max(0, size - int(m[2])) if m else 0, size - 1)
         self.send_response(206 if m else 200)
@@ -223,13 +230,37 @@ def main():
         run('update', '--allow-insecure-http', ID)
         assert app()['updates']['refused'] is None
 
+        # The daily job starts while the person updates at the terminal, and waits for that; its own check then finds no network. The refusal that the update forgot does not
+        # come back with what the job had read before.
+        asked = Server.asked
+        run('update', '--allow-insecure-http', ID)
+        answers = Server.asked - asked
+        serve(stranger)
+        update(ok=False)
+        assert app()['updates']['refused'] is not None
+        serve(r2, 'hold')
+        terminal = subprocess.Popen([BIN / 'panpak', 'update', '--allow-insecure-http', ID], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        assert Server.held.wait(30)
+        job = subprocess.Popen([BIN / 'panpak', 'background', '--force', '--allow-insecure-http', ID], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(1)
+        assert job.poll() is None, 'it waits for the lock of the app'
+        # The terminal gets its answers, and the job none.
+        Server.mode, Server.left = 'cut', answers
+        Server.go.set()
+        assert terminal.wait(30) == 0
+        _, said = job.communicate(timeout=30)
+        assert 'the check for an update of' in said and 'failed' in said, said
+        assert app()['updates']['refused'] is None, 'the refusal came back'
+        print('a refusal that was forgotten PASS')
+
         # Troubles of this computer: no package was refused, and it is not the connection.
         trust = (appdir / 'trust').read_bytes()
         (appdir / 'trust').write_text('format=1\n')
         _, last = update(ok=False)
         (appdir / 'trust').write_bytes(trust)
         e = last['error']
-        assert e['code'] == 'PANPAK-E1004' and 'is damaged' in e['text'] and 'title' not in e, e
+        assert (e['code'], e['title']) == ('PANPAK-E1004', 'Operations cannot be updated') and 'can no longer check who the author' in e['text'], e
+        assert e['retry'] is False and 'the record of the author' in e['technical'], e
         assert app()['updates']['refused'] is None
         serve(r3)
         staging = tmp / 'data/panpak/staging' / ID
@@ -238,7 +269,14 @@ def main():
         staging.write_text('')
         _, last = update(ok=False)
         staging.unlink()
-        assert last['error']['class'] != 'network' and not last['error']['retry'] and app()['version'] == '2.0', last
+        e = last['error']
+        assert e['class'] != 'network' and not e['retry'] and app()['version'] == '2.0', e
+        assert (e['title'], e['text']) == ('The update to 3.0 failed', 'Version 2.0 stays.') and 'Not a directory' in e['technical'], e
+        # A server that does not have the file.
+        Server.mode = 'missing'
+        _, last = update(ok=False)
+        e = last['error']
+        assert (e['title'], e['text']) == ('The update failed', 'Version 2.0 stays.') and '404' in e['technical'] and not e['retry'], e
         print('the refusals and what is not one PASS')
 
         # 5. The front end goes away in the middle: the update goes on to its end.
@@ -296,6 +334,8 @@ def main():
             for args in (('rollback', '--json', ID), ('remove', '--json', ID)):
                 _, last = events(run(*args, ok=False))
                 assert last['error']['class'] == 'busy' and app()['version'] == '5.0', last
+                e = last['error']
+                assert e['title'] == ('Operations could not go back to the previous version' if args[0] == 'rollback' else 'Operations was not removed') and 'lose' in e['text'], e
         _, last = update()
         assert last['data']['result'] == 'done' and app()['version'] == '6.0', last
         # A version that asks for nothing more than 6.0 is ready; then the person goes back to 5.0, and over that one it does ask.
@@ -320,6 +360,7 @@ def main():
         assert not (appdir / 'current').exists()
         _, last = events(run('remove', '--json', ID + 'x', ok=False))
         assert last['error']['class'] == 'not_installed', last
+        assert last['error']['text'] == 'The app is not installed on this computer.' and last['error']['title'], last
         print('back and away PASS')
         server.shutdown()
 

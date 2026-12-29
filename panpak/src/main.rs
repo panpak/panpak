@@ -25,6 +25,7 @@ mod helper_install;
 mod icons;
 mod image;
 mod json;
+mod kept;
 mod outfile;
 mod phrase;
 mod protected;
@@ -101,20 +102,24 @@ fn agent_for(url: &str, allow_insecure: bool, timeout_secs: u64) -> Result<ureq:
             // The address is chosen the way Happy Eyeballs does it: an unreachable IPv6 address does not stall the download (see `happy`).
             Ok(ureq::Agent::with_parts(
                 config,
-                ureq::unversioned::transport::DefaultConnector::default(),
+                kept::connector(),
                 happy::HappyEyeballs,
             ))
         }
         // HTTP only for localhost/test WITH an explicit flag, and with no redirect
         // (max 0: a 3xx is never followed, fail on the expected 206).
         Some("http") if allow_insecure && is_localhost(uri.host().unwrap_or_default()) => {
-            Ok(ureq::Agent::config_builder()
+            let config = ureq::Agent::config_builder()
                 .https_only(false)
                 .max_redirects(0)
                 .http_status_as_error(false)
                 .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
-                .build()
-                .into())
+                .build();
+            Ok(ureq::Agent::with_parts(
+                config,
+                kept::connector(),
+                ureq::unversioned::resolver::DefaultResolver::default(),
+            ))
         }
         Some("http") => bail_code!(
             ErrorCode::E4002,
@@ -192,11 +197,8 @@ fn http_range(agent: &ureq::Agent, url: &str, start: u64, end: u64) -> Result<(V
         "empty or reversed range {start}-{end} (the remote file describes itself wrongly)"
     );
     let op = format!("GET Range {start}-{end}");
-    let resp = agent
-        .get(url)
-        .header("Range", &format!("bytes={start}-{end}"))
-        .call()
-        .map_err(|e| net_err(&op, url, e))?;
+    let resp =
+        kept::get(agent, url, &format!("bytes={start}-{end}")).map_err(|e| net_err(&op, url, e))?;
     if let Some(e) = http_failure(&op, url, &resp) {
         return Err(e);
     }
@@ -664,11 +666,8 @@ fn chunks_replaced_by_patches(
 
 /// Suffix-range: last `n` bytes (for the footer).
 fn http_suffix(agent: &ureq::Agent, url: &str, n: u64) -> Result<(Vec<u8>, u64)> {
-    let resp = agent
-        .get(url)
-        .header("Range", &format!("bytes=-{n}"))
-        .call()
-        .map_err(|e| net_err("GET suffix", url, e))?;
+    let resp =
+        kept::get(agent, url, &format!("bytes=-{n}")).map_err(|e| net_err("GET suffix", url, e))?;
     if let Some(e) = http_failure("GET suffix", url, &resp) {
         return Err(e);
     }
@@ -2216,7 +2215,7 @@ fn cmd_repair(
 }
 
 /// The background job noted damaged files: they are right now (or were never wrong), so the note goes.
-fn clear_damaged(appdir: &Path) {
+pub(crate) fn clear_damaged(appdir: &Path) {
     let mut st = panpak_core::bgstate::read(appdir);
     if st.damaged != 0 {
         st.damaged = 0;
@@ -2320,13 +2319,13 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
                     .chars()
                     .filter(|c| !c.is_control())
                     .collect();
-                anyhow::bail!(
-                    "{}",
+                return Err(panpak_core::told(
+                    ErrorCode::E2000,
                     panpak_core::i18n::fill(
                         &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_NOTHING),
-                        &[("name", name), ("id", app_id.to_string())]
-                    )
-                );
+                        &[("name", name), ("id", app_id.to_string())],
+                    ),
+                ));
             }
             Err(e) => return Err(e).context("missing previous: no update to roll back"),
         },
@@ -2373,7 +2372,7 @@ pub(crate) fn rollback_target(store: &Path, appdir: &Path, app_id: &str) -> Resu
             let now = panpak_core::record::open_verified(&cur_t)?.manifest;
             let known = !panpak_core::version_is_made(&pman_for_floor)
                 && !panpak_core::version_is_made(&now);
-            return Err(panpak_core::coded(
+            return Err(panpak_core::told(
                 ErrorCode::E1004,
                 panpak_core::i18n::fill(
                     &panpak_core::i18n::tr(if known {
@@ -2423,7 +2422,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
     let _app_lock = panpak_core::applock::lock_for(&store_dir()?, app_id, patience())?;
     let appdir = store_dir()?.join("apps").join(app_id);
     let store = store_dir()?;
-    say_finished_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir).map_err(panpak_core::of_this_computer)?;
     ensure!(
         asked.is_none_or(|a| {
             panpak_core::durable::resolve_link(&appdir.join("current")).is_ok_and(|c| c == a)
@@ -2446,7 +2445,7 @@ fn cmd_rollback(app_id: &str, asked: Option<&Path>) -> Result<PathBuf> {
             return e;
         }
         let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
-        coded(
+        panpak_core::told(
             ErrorCode::E2002,
             panpak_core::i18n::fill(
                 &panpak_core::i18n::tr(panpak_core::messages::for_version(
@@ -10791,7 +10790,9 @@ fn refuse_contradiction(text: &str, refused: &'static str) -> Result<()> {
         println!("{}", tr(panpak_core::messages::DOMAIN_CONTRA_FORCED));
         return Ok(());
     }
-    bail_code!(ErrorCode::E1006, "{text}\n{}", tr(refused))
+    // A warning, already in the words of the person.
+    let said = format!("{text}\n{}", tr(refused));
+    Err(panpak_core::told(ErrorCode::E1006, said))
 }
 
 /// What the person says about the key of a first install: the key they were told (`--expect-key`), or that they trust the one of this file (`--trust-first-key`).
