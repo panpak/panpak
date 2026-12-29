@@ -5,7 +5,10 @@ mod contract;
 mod texts;
 
 use adw::prelude::*;
-use contract::{App, Icon, Inspected, List, Panpak, Permissions, Protection, Row, Trouble};
+use contract::{
+    App, FullAccess, Icon, Inspected, Know, List, Panpak, Permissions, Protection, Refused, Row,
+    Trouble,
+};
 use gtk::{gdk, gio, glib, pango};
 use std::{
     cell::{Cell, RefCell},
@@ -83,31 +86,99 @@ fn picture(icon: &Icon) -> Option<gdk::Texture> {
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
 }
 
-/// The column of a page: as wide as the approved screens, centred, with its margins.
-fn page(title: &str, content: &gtk::Box, bar: &adw::HeaderBar) -> adw::NavigationPage {
-    content.set_margin_top(24);
-    content.set_margin_bottom(32);
-    content.set_margin_start(16);
-    content.set_margin_end(16);
+/// The widest that the column of a page is.
+const WIDEST: i32 = 712;
+
+fn column(child: &gtk::Box) -> adw::Clamp {
+    child.add_css_class("column");
+    adw::Clamp::builder()
+        .maximum_size(WIDEST)
+        .tightening_threshold(WIDEST)
+        .child(child)
+        .build()
+}
+
+/// A page: the title bar and the band below it, always dark blue, and the column with its content.
+fn page(
+    title: &str,
+    band: &gtk::Box,
+    content: &gtk::Box,
+    bar: &adw::HeaderBar,
+) -> adw::NavigationPage {
     content.set_vexpand(true);
-    let clamp = adw::Clamp::builder()
-        .maximum_size(712)
-        .tightening_threshold(712)
-        .child(content)
-        .build();
     let scrolled = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&clamp)
+        .child(&column(content))
         .build();
-    let view = adw::ToolbarView::builder()
-        .content(&scrolled)
-        .top_bar_style(adw::ToolbarStyle::RaisedBorder)
-        .build();
+    let view = adw::ToolbarView::builder().content(&scrolled).build();
     view.add_top_bar(bar);
+    band.add_css_class("head");
+    view.add_top_bar(&column(band));
     adw::NavigationPage::builder()
         .title(title)
         .child(&view)
         .build()
+}
+
+/// The picture and the words of a line that says something: a sentence in bold, and what follows it.
+fn notice(icon: &str, title: &str, text: &str) -> (gtk::Box, gtk::Box) {
+    let line = boxed(gtk::Orientation::Horizontal, 14);
+    line.add_css_class("line");
+    let image = gtk::Image::builder()
+        .icon_name(icon)
+        .pixel_size(24)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build();
+    line.append(&image);
+    let words = boxed(gtk::Orientation::Vertical, 1);
+    words.set_hexpand(true);
+    words.set_valign(gtk::Align::Center);
+    words.append(&label(title, &["strong"]));
+    if !text.is_empty() {
+        words.append(&label(text, &["secondary"]));
+    }
+    line.append(&words);
+    (line, words)
+}
+
+/// A box of its own around a line.
+fn alone(line: &gtk::Box, classes: &[&str]) -> gtk::Box {
+    let b = boxed(gtk::Orientation::Vertical, 0);
+    b.add_css_class("box");
+    for c in classes {
+        b.add_css_class(c);
+    }
+    b.append(line);
+    b
+}
+
+/// The first sentence in bold and the second not, in the same paragraph: attributes, never markup.
+fn bold_first(first: &str, rest: &str) -> gtk::Label {
+    let text = label(format!("{first} {rest}").trim_end(), &[]);
+    let attrs = pango::AttrList::new();
+    let mut bold = pango::AttrInt::new_weight(pango::Weight::Semibold);
+    bold.set_end_index(first.len() as u32);
+    attrs.insert(bold);
+    text.set_attributes(Some(&attrs));
+    text.set_hexpand(true);
+    text
+}
+
+/// The round "i" beside a warning. `about`: what a screen reader says.
+fn info(about: &str) -> gtk::Button {
+    let b = gtk::Button::builder()
+        .icon_name("org.panpak.Panpak-info-symbolic")
+        .css_classes(["flat", "circular", "info"])
+        .valign(gtk::Align::Center)
+        .tooltip_text(about)
+        .build();
+    b.update_property(&[gtk::accessible::Property::Label(about)]);
+    b
+}
+
+struct Group {
+    whole: gtk::Box,
+    rows: Vec<(gtk::ListBoxRow, String)>,
 }
 
 #[derive(Clone)]
@@ -118,6 +189,14 @@ struct Ui {
     toasts: adw::ToastOverlay,
     /// What the first page shows: the list, or a trouble.
     first: gtk::Box,
+    /// In its band: how many apps there are, and the search.
+    summary: gtk::Label,
+    search: gtk::SearchEntry,
+    /// The groups of the list: each with the names of its rows.
+    groups: Rc<RefCell<Vec<Group>>>,
+    /// How much of the protection this computer gives, once the list has said it, and the menu item that opens its page.
+    computer: Rc<RefCell<Option<Protection>>>,
+    protection: gio::SimpleAction,
     /// The troubles since a page of an app last opened.
     tries: Rc<Cell<u32>>,
     /// The number of the last page of an app that was asked for: an answer to an earlier click opens nothing.
@@ -171,6 +250,10 @@ impl Ui {
             self.first.remove(&c);
         }
         self.icons.borrow_mut().truncate(1);
+        self.groups.borrow_mut().clear();
+        self.protection.set_enabled(false);
+        self.summary.set_visible(false);
+        self.search.set_visible(false);
     }
 
     fn load(&self) {
@@ -268,98 +351,276 @@ impl Ui {
 
     fn show_list(&self, l: &List) {
         let apps: Vec<&App> = l.apps.iter().filter(|a| a.status != "data-only").collect();
-        self.first.append(&band(&l.protection));
+        let less = Some(&l.protection).filter(|p| p.key != "full");
+        self.computer.replace(Some(l.protection.clone()));
+        self.protection.set_enabled(true);
+        if let Some(p) = less {
+            let classes: &[&str] = if p.key == "none" { &["bad"] } else { &["warn"] };
+            let line = boxed(gtk::Orientation::Horizontal, 0);
+            line.add_css_class("line");
+            line.append(&bold_first(&p.title, &p.text));
+            self.first.append(&alone(&line, classes));
+        }
+        self.summary.set_visible(true);
         if apps.is_empty() {
-            self.first.append(
-                &adw::StatusPage::builder()
-                    .icon_name(APP_ID)
-                    .title(tr("No apps yet"))
-                    .vexpand(true)
-                    .build(),
-            );
+            self.summary.set_label(tr("No apps installed"));
             return;
         }
-        let waiting: Vec<_> = apps
-            .iter()
-            .flat_map(|a| a.waiting.iter().map(move |w| (*a, w)))
-            .collect();
-        if !waiting.is_empty() {
-            self.first
-                .append(&label(tr("Waiting for your answer"), &["title-3"]));
-            let group = rows();
-            for (app, w) in waiting {
-                let line = boxed(gtk::Orientation::Horizontal, 14);
-                line.add_css_class("app-row");
-                line.append(&self.app_icon(app, 44));
-                let text = label(&w.text, &[]);
-                text.set_hexpand(true);
-                line.append(&text);
-                group.append(&row(&line, false));
+        self.summary.set_label(&l.summary);
+        self.search.set_text("");
+        self.search.set_visible(true);
+        let changing = |a: &App| {
+            a.updates.refused.is_some()
+                || ["ready", "needs_newer_panpak"].contains(&a.updates.state.as_str())
+        };
+        let (waiting, rest): (Vec<&App>, Vec<&App>) =
+            apps.into_iter().partition(|a| !a.waiting.is_empty());
+        let (updates, others): (Vec<&App>, Vec<&App>) = rest.into_iter().partition(|a| changing(a));
+        // One group alone needs no title.
+        let titled = !waiting.is_empty() || !updates.is_empty();
+        for (title, apps) in [
+            (tr("Waiting for your answer"), waiting),
+            (tr("Updates"), updates),
+            (tr("Other apps"), others),
+        ] {
+            if !apps.is_empty() {
+                self.group(titled.then_some(title), &apps);
             }
-            self.first.append(&group);
         }
-        let head = boxed(gtk::Orientation::Horizontal, 12);
-        let title = label(tr("Your apps"), &["title-2"]);
-        title.set_hexpand(true);
-        head.append(&title);
-        let summary = label(&l.summary, &["secondary"]);
-        summary.set_valign(gtk::Align::Center);
-        summary.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
-        head.append(&summary);
-        self.first.append(&head);
-        let group = rows();
-        for app in &apps {
-            group.append(&self.app_row(app));
+    }
+
+    fn group(&self, title: Option<&str>, apps: &[&App]) {
+        let whole = boxed(gtk::Orientation::Vertical, 12);
+        if let Some(t) = title {
+            whole.append(&heading(t));
+        }
+        let list = rows();
+        let mut names = Vec::new();
+        for app in apps {
+            let r = self.app_row(app);
+            list.append(&r);
+            names.push((r, app.name.to_lowercase()));
         }
         let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
         let ui = self.clone();
-        group.connect_row_activated(move |_, r| {
+        list.connect_row_activated(move |_, r| {
             if let Some(id) = usize::try_from(r.index()).ok().and_then(|i| ids.get(i)) {
                 ui.open_app(id);
             }
         });
-        self.first.append(&group);
+        whole.append(&list);
+        self.first.append(&whole);
+        self.groups.borrow_mut().push(Group { whole, rows: names });
+    }
+
+    /// Leaves in the list the apps with these letters in their name.
+    fn find(&self, letters: &str) {
+        let letters = letters.trim().to_lowercase();
+        for g in self.groups.borrow().iter() {
+            let mut any = false;
+            for (row, name) in &g.rows {
+                let found = name.contains(&letters);
+                row.set_visible(found);
+                any |= found;
+            }
+            g.whole.set_visible(any);
+        }
     }
 
     fn app_row(&self, app: &App) -> gtk::ListBoxRow {
-        let line = boxed(gtk::Orientation::Horizontal, 14);
+        let line = boxed(gtk::Orientation::Horizontal, 16);
         line.add_css_class("app-row");
-        line.append(&self.app_icon(app, 44));
+        line.append(&self.app_icon(app, 46));
         let names = boxed(gtk::Orientation::Vertical, 2);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
-        names.append(&label(&app.name, &["app-name"]));
-        // "Up to date" has a place of its own in the row.
-        let version = match app.version_text.rsplit_once(", ") {
-            Some((v, _)) if app.lines.iter().any(|l| l.key == "current") => v,
-            _ => &app.version_text,
-        };
-        if !version.is_empty() {
-            names.append(&label(version, &["secondary"]));
+        let name = label(&app.name, &["app-name"]);
+        match &app.full_access {
+            None => names.append(&name),
+            // The warning goes below the name where there is no room beside it.
+            Some(full) => {
+                let mark = boxed(gtk::Orientation::Horizontal, 5);
+                mark.add_css_class("mark");
+                mark.set_valign(gtk::Align::Center);
+                mark.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+                mark.append(&label(tr("Panpak protection not applied"), &[]));
+                let i = info(tr("About the protection"));
+                let (ui, of, full) = (self.clone(), app.clone(), full.clone());
+                i.connect_clicked(move |_| ui.why_not_protected(&of, &full));
+                let both = boxed(gtk::Orientation::Horizontal, 2);
+                both.append(&mark);
+                both.append(&i);
+                name.set_margin_end(10);
+                let flow = gtk::FlowBox::builder()
+                    .selection_mode(gtk::SelectionMode::None)
+                    .max_children_per_line(2)
+                    .halign(gtk::Align::Start)
+                    .build();
+                for w in [name.upcast_ref::<gtk::Widget>(), both.upcast_ref()] {
+                    let child = gtk::FlowBoxChild::builder()
+                        .child(w)
+                        .focusable(false)
+                        .build();
+                    flow.append(&child);
+                }
+                // A flow box keeps the clicks for itself: here they are clicks on the row.
+                flow.connect_child_activated(|f, _| {
+                    if let Some(row) = f.ancestor(gtk::ListBoxRow::static_type()) {
+                        row.activate();
+                    }
+                });
+                names.append(&flow);
+            }
         }
-        // An app that is not whole stays in the list, with the reason.
+        let below = |text: &str, bad: bool| {
+            let l = boxed(gtk::Orientation::Horizontal, 6);
+            if bad {
+                l.add_css_class("error-line");
+                l.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+            }
+            l.append(&label(text, &["secondary"]));
+            names.append(&l);
+            l
+        };
+        let refused = app.updates.refused.as_ref();
+        if let Some(w) = app.waiting.first() {
+            below(&w.text, false);
+        } else if let (Some(r), Some(l)) = (refused, app.lines.iter().find(|l| l.key == "refused"))
+        {
+            let l = below(&l.text, true);
+            let i = info(tr("About the refused update"));
+            let (ui, of, r) = (self.clone(), app.clone(), r.clone());
+            i.connect_clicked(move |_| ui.why_refused(&of, &r));
+            l.append(&i);
+        } else if app.updates.state == "ready" {
+            below(&app.updates.text, false);
+        } else if !app.version_text.is_empty() {
+            below(&app.version_text, false);
+        }
+        // What has no other place: protected mode, an app that is not whole.
+        for l in others(app) {
+            below(&l.text, true);
+        }
         for p in &app.problems {
-            names.append(&label(p, &["warning", "state"]));
+            below(p, true);
         }
         line.append(&names);
-        for l in &app.lines {
-            let class = match l.key.as_str() {
-                "current" => "success",
-                // Nothing is wrong: panpak cannot tell whether there is a newer version.
-                "by_hand" => "secondary",
-                _ => "warning",
-            };
-            let t = label(&l.text, &[class, "state"]);
-            t.set_valign(gtk::Align::Center);
-            // On one line when there is room for it.
-            t.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
-            line.append(&t);
-        }
-        // Before the arrow that says that the row opens a page.
+        // It says that the row opens a page.
         let arrow = gtk::Image::from_icon_name("go-next-symbolic");
         arrow.set_accessible_role(gtk::AccessibleRole::Presentation);
         line.append(&arrow);
         row(&line, true)
+    }
+
+    /// A small window that explains a warning. `copy`: the details for a report, behind a link.
+    fn explain(&self, app: &App, title: &str, words: &[gtk::Label], copy: Option<String>) {
+        let dialog = adw::Dialog::builder()
+            .title(title)
+            .content_width(544)
+            .build();
+        let head = boxed(gtk::Orientation::Horizontal, 20);
+        head.set_css_classes(&["head", "compact"]);
+        head.append(&self.app_icon(app, 64));
+        let t = short_title(title, &["explain-title"]);
+        t.set_hexpand(true);
+        head.append(&t);
+        let body = boxed(gtk::Orientation::Vertical, 16);
+        body.add_css_class("explain");
+        for w in words {
+            body.append(w);
+        }
+        let buttons = boxed(gtk::Orientation::Horizontal, 12);
+        buttons.set_homogeneous(true);
+        buttons.set_margin_top(12);
+        let done = gtk::Button::builder()
+            .label(tr("Got it"))
+            .css_classes(["suggested-action", "big"])
+            .hexpand(true)
+            .build();
+        if let Some(details) = copy {
+            let copy = gtk::Button::builder()
+                .label(tr("Copy the details"))
+                .css_classes(["flat", "link"])
+                .halign(gtk::Align::Start)
+                .build();
+            copy.connect_clicked(move |b| b.clipboard().set_text(&details));
+            buttons.append(&copy);
+        }
+        buttons.append(&done);
+        body.append(&buttons);
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&body)
+            .build();
+        let view = adw::ToolbarView::builder().content(&scrolled).build();
+        let bar = adw::HeaderBar::builder()
+            .title_widget(&adw::WindowTitle::new("Panpak", ""))
+            .build();
+        view.add_top_bar(&bar);
+        view.add_top_bar(&head);
+        dialog.set_child(Some(&view));
+        dialog.set_default_widget(Some(&done));
+        dialog.set_focus(Some(&done));
+        let d = dialog.clone();
+        done.connect_clicked(move |_| {
+            d.close();
+        });
+        dialog.present(Some(&self.window));
+    }
+
+    /// The page of the protection of this computer. What a person can do about it comes with its own step.
+    fn show_protection(&self) {
+        const TAG: &str = "protection";
+        let open = self.nav.visible_page().and_then(|p| p.tag());
+        let computer = self.computer.borrow();
+        let Some(p) = computer.as_ref().filter(|_| open.as_deref() != Some(TAG)) else {
+            return;
+        };
+        let head = boxed(gtk::Orientation::Horizontal, 20);
+        head.append(&logo(80, 72));
+        let names = boxed(gtk::Orientation::Vertical, 5);
+        names.set_hexpand(true);
+        names.set_valign(gtk::Align::Center);
+        names.append(&label(tr("Protection of this computer"), &["list-title"]));
+        if p.key == "none" {
+            names.append(&not_applied("bad"));
+        }
+        head.append(&names);
+        let content = boxed(gtk::Orientation::Vertical, 20);
+        if p.key == "full" {
+            let (line, _) = notice("org.panpak.Panpak-shield-symbolic", &p.title, &p.text);
+            content.append(&alone(&line, &["good"]));
+        } else {
+            content.append(&label(&p.title, &["plain"]));
+            content.append(&label(&p.text, &["plain"]));
+        }
+        let page = page("Panpak", &head, &content, &adw::HeaderBar::new());
+        page.set_tag(Some(TAG));
+        self.nav.push(&page);
+    }
+
+    fn why_not_protected(&self, app: &App, full: &FullAccess) {
+        let words = [
+            bold_first(&full.title, &full.text),
+            label(&full.without, &[]),
+        ];
+        let title = tr("Panpak protection not applied to {name}").replace("{name}", &app.name);
+        self.explain(app, &title, &words, None);
+    }
+
+    fn why_refused(&self, app: &App, r: &Refused) {
+        let words = [label(&r.text, &[]), label(&r.detail, &[])];
+        let details = format!(
+            "{} ({})\n{}: {}\n{}",
+            app.name, app.id, r.code, r.title, r.text
+        );
+        self.explain(
+            app,
+            &tr("Update of {name} refused").replace("{name}", &app.name),
+            &words,
+            Some(details),
+        );
     }
 
     fn open_app(&self, id: &str) {
@@ -403,66 +664,173 @@ impl Ui {
     }
 
     fn show_app(&self, app: &App, permissions: &Permissions) {
-        let content = boxed(gtk::Orientation::Vertical, 10);
-        let head = boxed(gtk::Orientation::Horizontal, 18);
-        head.append(&self.app_icon(app, 72));
-        let names = boxed(gtk::Orientation::Vertical, 4);
+        let head = boxed(gtk::Orientation::Horizontal, 20);
+        head.append(&self.app_icon(app, 80));
+        let names = boxed(gtk::Orientation::Vertical, 3);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
-        names.append(&label(&app.name, &["app-title"]));
-        if !app.version_text.is_empty() {
-            names.append(&label(&app.version_text, &["secondary"]));
+        names.append(&short_title(&app.name, &["app-title"]));
+        let version = plain_version(app);
+        let size = label(version, &["head-text"]);
+        size.set_visible(!version.is_empty());
+        names.append(&size);
+        let p = &permissions.protection;
+        let open = ["off", "asks", "does_not_open"].contains(&p.key.as_str());
+        if open {
+            let level = if app.full_access.is_some() {
+                "warn"
+            } else {
+                "bad"
+            };
+            names.append(&not_applied(level));
         }
         head.append(&names);
-        content.append(&head);
+        // Counting reads every folder of the app: the page does not wait for it.
+        let (panpak, id, version) = (self.panpak.clone(), app.id.clone(), version.to_string());
+        away(
+            move || panpak.sizes(&id),
+            move |s| {
+                if let Some(s) = s {
+                    let both = [version.as_str(), s.app.text.as_str()];
+                    let both: Vec<&str> = both.into_iter().filter(|t| !t.is_empty()).collect();
+                    size.set_label(&both.join(", "));
+                    size.set_visible(true);
+                }
+            },
+        );
 
-        // A list, as the permissions below: each line is reached with the keyboard and read whole.
-        let facts = rows();
-        facts.add_css_class("facts");
-        facts.set_margin_top(12);
-        let widths = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
-        let fact = |name: &str, value: &str, note: &str| {
-            if value.is_empty() {
-                return;
-            }
-            let line = boxed(gtk::Orientation::Horizontal, 16);
-            line.add_css_class("key-row");
-            let n = label(name, &["fact-name"]);
-            n.set_valign(gtk::Align::Start);
-            n.set_wrap(false);
-            widths.add_widget(&n);
-            line.append(&n);
-            let v = boxed(gtk::Orientation::Vertical, 2);
-            v.set_hexpand(true);
-            v.append(&label(value, &[]));
-            let mut whole = format!("{name}: {value}");
-            if !note.is_empty() {
-                v.append(&label(note, &["secondary"]));
-                whole.push_str(&format!(". {note}"));
-            }
-            line.append(&v);
-            let r = row(&line, false);
-            r.update_property(&[gtk::accessible::Property::Label(&whole)]);
-            facts.append(&r);
-        };
-        let from = app.updates.host.as_deref().unwrap_or_default();
-        fact(tr("Updates from"), from, "");
-        fact(tr("Updates"), &app.updates.text, "");
-        let p = &permissions.protection;
-        fact(tr("Protection"), &p.text, &p.note);
-        content.append(&facts);
+        let content = boxed(gtk::Orientation::Vertical, 18);
+        if let Some(r) = &app.updates.refused {
+            let (line, words) = notice("dialog-warning-symbolic", &r.title, &r.text);
+            let more = expander(&words, tr("Show details"), &r.detail);
+            more.add_css_class("secondary");
+            content.append(&alone(&line, &["refused"]));
+        } else if ["ready", "waits_for_you", "needs_newer_panpak"]
+            .contains(&app.updates.state.as_str())
+        {
+            let (line, _) = notice("folder-download-symbolic", &app.updates.text, "");
+            content.append(&alone(&line, &[]));
+        }
+        for text in others(app).map(|l| &l.text).chain(&app.problems) {
+            let (line, _) = notice("dialog-warning-symbolic", text, "");
+            content.append(&alone(&line, &["refused"]));
+        }
+        if let Some(f) = &app.full_access {
+            let line = boxed(gtk::Orientation::Horizontal, 0);
+            line.add_css_class("line");
+            line.append(&bold_first(&f.title, &f.text));
+            content.append(&alone(&line, &["warn"]));
+        } else if open {
+            let line = boxed(gtk::Orientation::Horizontal, 0);
+            line.add_css_class("line");
+            let less = self.computer.borrow();
+            let less = less.as_ref().filter(|c| c.key != "full");
+            let title = less.map_or(p.text.as_str(), |l| l.title.as_str());
+            let works = tr("{name} works without limits.").replace("{name}", &app.name);
+            let rest = if p.key == "off" { &works } else { &p.note };
+            line.append(&bold_first(title, rest));
+            content.append(&alone(&line, &["bad"]));
+        }
 
-        if !permissions.can.is_empty() {
-            content.append(&label(tr("What it can do"), &["title-4", "section"]));
+        // With no protection every permission is there, asked for or not.
+        let known = |r: &&Row| permissions.know.iter().any(|k| k.key == r.id);
+        let asked: Vec<&Row> = (permissions.can.iter())
+            .filter(|r| {
+                !["windows", "files-chosen", "no-view"].contains(&r.id.as_str()) && !known(r)
+            })
+            .collect();
+        if !open && !asked.is_empty() {
             let group = rows();
-            for p in &permissions.can {
-                group.append(&row(&permission(p), false));
+            for r in asked {
+                group.append(&row(&permission(r), false));
             }
+            content.append(&section(tr("Permissions"), &group));
+        }
+        if !permissions.know.is_empty() {
+            let group = rows();
+            for k in &permissions.know {
+                group.append(&row(&good_to_know(k), false));
+            }
+            content.append(&section(tr("Good to know"), &group));
+        }
+        if !app.made.text.is_empty() {
+            let (line, words) =
+                notice("avatar-default-symbolic", tr("Who made it"), &app.made.text);
+            for text in
+                std::iter::once(&app.made.from).chain(app.updates.changes.iter().map(|c| &c.text))
+            {
+                if !text.is_empty() {
+                    words.append(&label(text, &["secondary"]));
+                }
+            }
+            let group = rows();
+            group.append(&row(&line, false));
             content.append(&group);
         }
         self.nav
-            .push(&page(&app.name, &content, &adw::HeaderBar::new()));
+            .push(&page(&app.name, &head, &content, &adw::HeaderBar::new()));
     }
+}
+
+/// A title in a band, which does not scroll: a very long one is cut, so that the page keeps its room.
+fn short_title(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = label(text, classes);
+    l.set_lines(3);
+    l.set_ellipsize(pango::EllipsizeMode::End);
+    l
+}
+
+/// The warning in the band of a page.
+fn not_applied(level: &str) -> gtk::Box {
+    let mark = boxed(gtk::Orientation::Horizontal, 7);
+    mark.set_css_classes(&["head-mark", level]);
+    mark.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+    mark.append(&label(tr("Panpak protection not applied"), &[]));
+    mark
+}
+
+/// Our logo, on a white square.
+fn logo(side: i32, picture: i32) -> gtk::Image {
+    let image = gtk::Image::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .icon_name(APP_ID)
+        .pixel_size(picture)
+        .css_classes(["logo"])
+        .valign(gtk::Align::Center)
+        .build();
+    image.set_size_request(side, side);
+    image
+}
+
+fn heading(text: &str) -> gtk::Label {
+    let l = label(text, &["section"]);
+    l.set_accessible_role(gtk::AccessibleRole::Heading);
+    l
+}
+
+fn section(title: &str, group: &gtk::ListBox) -> gtk::Box {
+    let b = boxed(gtk::Orientation::Vertical, 12);
+    b.append(&heading(title));
+    b.append(group);
+    b
+}
+
+/// The version without what follows it in the list.
+fn plain_version(app: &App) -> &str {
+    let more = ["current", "none"].contains(&app.updates.state.as_str());
+    match app.version_text.rsplit_once(", ") {
+        Some((v, _)) if more => v,
+        _ => &app.version_text,
+    }
+}
+
+/// The lines of an app that no other place of the window says.
+fn others(app: &App) -> impl Iterator<Item = &contract::Keyed> {
+    let said = |k: &str| ["current", "by_hand", "refused"].contains(&k);
+    // An app that does not start waits for an answer, which says it.
+    app.lines
+        .iter()
+        .filter(move |l| !said(&l.key) && !(l.key == "does_not_start" && !app.waiting.is_empty()))
 }
 
 /// A text with the address of the page as a link. It can be selected, so it can be copied where the link does not open.
@@ -477,66 +845,16 @@ fn with_link(text: &str) -> gtk::Label {
     l
 }
 
-/// The first sentence in bold and the second not, in the same paragraph: attributes, never markup.
-fn band(p: &Protection) -> gtk::Box {
-    let full = p.key == "full";
-    let band = boxed(gtk::Orientation::Horizontal, 14);
-    band.set_css_classes(&["band", if full { "full" } else { "less" }]);
-    band.append(&gtk::Image::from_icon_name(if full {
-        "security-high-symbolic"
-    } else {
-        "dialog-warning-symbolic"
-    }));
-    let text = label(format!("{} {}", p.title, p.text).trim_end(), &[]);
-    let attrs = pango::AttrList::new();
-    let mut bold = pango::AttrInt::new_weight(pango::Weight::Bold);
-    bold.set_end_index(p.title.len() as u32);
-    attrs.insert(bold);
-    text.set_attributes(Some(&attrs));
-    text.set_hexpand(true);
-    band.append(&text);
-    band
-}
-
-/// A permission: its name in bold and a short text; the long explanation opens below with a link that says what it is about.
-fn permission(p: &Row) -> gtk::Box {
-    let line = boxed(gtk::Orientation::Horizontal, 14);
-    line.add_css_class("permission");
-    if p.attention() {
-        line.add_css_class("attention");
-    }
-    let icon = gtk::Image::from_icon_name(match p.icon.as_str() {
-        _ if p.attention() => "dialog-warning-symbolic",
-        // The theme has the picture of a browser under this name; ours is a globe, as in the approved screens.
-        "web-browser-symbolic" => "org.panpak.Panpak-globe-symbolic",
-        // The document names icons of the theme; one that the theme does not have is no picture of a mistake.
-        name if gtk::IconTheme::for_display(&line.display()).has_icon(name) => name,
-        _ => "dialog-information-symbolic",
-    });
-    icon.set_valign(gtk::Align::Start);
-    line.append(&icon);
-    let words = boxed(gtk::Orientation::Vertical, 2);
-    words.set_hexpand(true);
-    line.append(&words);
+/// A link that opens a longer explanation below it. The words of a package are never markup: only the link is ours.
+fn expander(words: &gtk::Box, link: &str, detail: &str) -> gtk::Label {
     let text = label("", &[]);
-    words.append(&text);
-    // Markup only for our own bold and link: the words are escaped, whoever they come from.
-    let escaped = |s: &str| glib::markup_escape_text(s).to_string();
-    let mut markup = String::new();
-    if !p.title.is_empty() {
-        markup = format!("<b>{}.</b> ", escaped(&p.title));
-    }
-    markup.push_str(&escaped(&p.text));
-    if p.more.is_empty() || p.detail.is_empty() {
-        text.set_markup(&markup);
-        return line;
-    }
+    let escaped = glib::markup_escape_text(link);
     // GTK gives a screen reader the title of a link, else its address: the title has the words.
     text.set_markup(&format!(
-        "{markup} <a href=\"more\" title=\"{0}\">{0}</a>",
-        escaped(&p.more)
+        "<a href=\"more\" title=\"{escaped}\">{escaped}</a>"
     ));
-    let long = label(&p.detail, &["long"]);
+    words.append(&text);
+    let long = label(detail, &["long"]);
     long.set_visible(false);
     words.append(&long);
     text.connect_activate_link(move |text, _| {
@@ -547,6 +865,43 @@ fn permission(p: &Row) -> gtk::Box {
         }
         glib::Propagation::Stop
     });
+    text
+}
+
+/// A permission: its name in bold and a short text.
+fn permission(p: &Row) -> gtk::Box {
+    let theme = gtk::IconTheme::for_display(&gdk::Display::default().expect("a display"));
+    let icon = match p.icon.as_str() {
+        // The theme has the picture of a browser under this name; ours is a globe, as in the approved screens.
+        "web-browser-symbolic" => "org.panpak.Panpak-globe-symbolic",
+        // The document names icons of the theme; one that the theme does not have is no picture of a mistake.
+        name if theme.has_icon(name) => name,
+        _ => "dialog-information-symbolic",
+    };
+    let folders = p.subjects.join(", ");
+    let (title, text) = match p.id.as_str() {
+        "folder-write" if !folders.is_empty() => (tr("Your folders"), folders.as_str()),
+        "folder-read" => (tr("Your folders"), p.text.as_str()),
+        "network-any" => (tr("Internet access"), tr("Sites and network services")),
+        _ if p.title.is_empty() => (p.text.as_str(), ""),
+        _ => (p.title.as_str(), p.text.as_str()),
+    };
+    let (line, words) = notice(icon, title, text);
+    if !p.more.is_empty() && !p.detail.is_empty() {
+        expander(&words, &p.more, &p.detail).add_css_class("secondary");
+    }
+    line
+}
+
+/// A line of "Good to know": yellow and round, a sentence in bold and what follows it.
+fn good_to_know(k: &Know) -> gtk::Box {
+    let (line, words) = notice("dialog-warning-symbolic", &k.title, &k.text);
+    line.add_css_class("know");
+    // Round, however long the words are.
+    if let Some(icon) = line.first_child() {
+        icon.set_valign(gtk::Align::Center);
+    }
+    expander(&words, &k.more, &k.detail).add_css_class("secondary");
     line
 }
 
@@ -571,8 +926,33 @@ fn follow_scheme(window: &adw::ApplicationWindow) {
 
 fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     let menu = gio::Menu::new();
+    menu.append(
+        Some(tr("Protection of this computer")),
+        Some("app.protection"),
+    );
     menu.append(Some(tr("About Panpak")), Some("app.about"));
     let bar = adw::HeaderBar::new();
+    let band = boxed(gtk::Orientation::Horizontal, 18);
+    let titles = boxed(gtk::Orientation::Vertical, 3);
+    titles.set_hexpand(true);
+    titles.set_valign(gtk::Align::Center);
+    let summary = label("", &["head-text"]);
+    let title = label(tr("Your apps"), &["list-title"]);
+    title.set_accessible_role(gtk::AccessibleRole::Heading);
+    titles.append(&title);
+    titles.append(&summary);
+    let left = boxed(gtk::Orientation::Horizontal, 18);
+    left.set_hexpand(true);
+    left.append(&logo(60, 56));
+    left.append(&titles);
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text(tr("Search your apps"))
+        .valign(gtk::Align::Center)
+        .width_request(272)
+        .build();
+    search.update_property(&[gtk::accessible::Property::Label(tr("Search your apps"))]);
+    band.append(&left);
+    band.append(&search);
     bar.pack_end(
         &gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -581,9 +961,11 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
             .menu_model(&menu)
             .build(),
     );
-    let first = boxed(gtk::Orientation::Vertical, 18);
+    let first = boxed(gtk::Orientation::Vertical, 26);
     let nav = adw::NavigationView::new();
-    nav.add(&page("Panpak", &first, &bar));
+    let list = page("Panpak", &band, &first, &bar);
+    list.add_css_class("list");
+    nav.add(&list);
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&nav));
     let window = adw::ApplicationWindow::builder()
@@ -611,17 +993,48 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         })
         .build();
     app.add_action_entries([about]);
+    let protection = gio::SimpleAction::new("protection", None);
+    protection.set_enabled(false);
+    app.add_action(&protection);
     follow_scheme(&window);
+    // Where they do not fit side by side, the search goes below the title.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        620.0,
+        adw::LengthUnit::Px,
+    ));
+    narrow.add_setter(
+        &band,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
+    // (the class only takes less room at the sides)
+    let w = window.clone();
+    narrow.connect_apply(move |_| w.add_css_class("narrow"));
+    let w = window.clone();
+    narrow.connect_unapply(move |_| w.remove_css_class("narrow"));
+    window.add_breakpoint(narrow);
     let ui = Ui {
         panpak,
         window,
         nav,
         toasts,
         first,
+        summary,
+        search,
+        groups: Rc::default(),
+        computer: Rc::default(),
+        protection,
         tries: Rc::default(),
         asked: Rc::default(),
         icons: Rc::default(),
     };
+    let of = ui.clone();
+    ui.search
+        .connect_search_changed(move |s| of.find(&s.text()));
+    let of = ui.clone();
+    ui.protection
+        .connect_activate(move |_, _| of.show_protection());
     ui.load();
     ui.window.present();
     ui

@@ -13,22 +13,10 @@ msgid "About Panpak"
 msgstr "Informazioni su Panpak"
 
 msgid "Updates"
-msgstr "Aggiornamenti"
-
-msgid "Updates from"
-msgstr "Aggiornamenti da"
-
-msgid "Protection"
-msgstr "Protezione"
-
-msgid "What it can do"
-msgstr "Cosa può fare"
+msgstr "Da aggiornare"
 
 msgid "Waiting for your answer"
 msgstr "Serve una tua risposta"
-
-msgid "No apps yet"
-msgstr "Non c'è ancora nessuna app"
 
 msgid "Panpak needs to be updated"
 msgstr "Panpak deve essere aggiornato"
@@ -56,3 +44,57 @@ msgstr "Chiudi"
 
 msgid "Copy the details"
 msgstr "Copia i dettagli"
+
+msgid "No apps installed"
+msgstr "Nessuna app installata"
+
+msgid "Other apps"
+msgstr "Le altre app"
+
+msgid "Panpak protection not applied"
+msgstr "Protezione Panpak non applicata"
+
+msgid "About the protection"
+msgstr "Informazioni sulla protezione"
+
+msgid "About the refused update"
+msgstr "Informazioni sull'aggiornamento rifiutato"
+
+msgid "Got it"
+msgstr "Ho capito"
+
+msgid "Show details"
+msgstr "Mostra dettagli"
+
+msgid "Permissions"
+msgstr "Permessi"
+
+msgid "Good to know"
+msgstr "Da sapere"
+
+msgid "Who made it"
+msgstr "Chi l'ha fatta"
+
+msgid "Your folders"
+msgstr "Le tue cartelle"
+
+msgid "Internet access"
+msgstr "Accesso internet"
+
+msgid "Sites and network services"
+msgstr "Siti e servizi in rete"
+
+msgid "Search your apps"
+msgstr "Cerca tra le tue app"
+
+msgid "Protection of this computer"
+msgstr "Protezione di questo computer"
+
+msgid "Panpak protection not applied to {name}"
+msgstr "Protezione Panpak non applicata a {name}"
+
+msgid "Update of {name} refused"
+msgstr "Aggiornamento di {name} rifiutato"
+
+msgid "{name} works without limits."
+msgstr "{name} funziona senza limitazioni."

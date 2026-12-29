@@ -554,6 +554,33 @@ pub const FRONT_HOST_CHANGED: &str =
 pub const FRONT_KEY_CHANGED: &str = "On {date} the author changed the key that signs the app.";
 pub const SIZE_MB: &str = "{n} MB";
 pub const SIZE_GB: &str = "{n}.{tenth} GB";
+// "Good to know", under the permissions of an app: why its protection is limited (the first reason that holds, `leaves::Reason`), and X11.
+pub const KNOW_LIMITED: &str = "Limited protection.";
+pub const KNOW_PROGRAMS: &str = "It can start programs outside the protection.";
+pub const KNOW_STARTS: &str = "It can change how other programs start.";
+pub const KNOW_CONTROLS: &str = "It can control the other apps and the desktop.";
+pub const KNOW_SOUND: &str =
+    "It can use the sound system to start components outside the protection.";
+pub const KNOW_FILES: &str = "It can reach your files through the services of the system.";
+pub const KNOW_MIGHT: &str = "It might start programs outside the protection.";
+pub const KNOW_ALWAYS: &str = "This cannot be turned off.";
+pub const KNOW_X11: &str = "It can see other open apps.";
+pub const KNOW_X11_TEXT: &str =
+    "It can also control some of them, and read what you copy. This cannot be turned off.";
+pub const KNOW_MORE: &str = "What this means";
+// An app that has full access.
+// Who made an app.
+pub const MADE_CONFIRMED: &str = "Confirmed by {domain}";
+pub const MADE_NOT_CONFIRMED: &str = "Not confirmed";
+pub const MADE_APPIMAGE: &str = "Not confirmed. Installed from an AppImage";
+pub const MADE_FROM: &str = "New versions from {host}";
+pub const FULL_ACCESS_TERMINAL: &str = "It is a terminal, and you gave it full access.";
+pub const FULL_ACCESS_TERMINAL_WHY: &str =
+    "It needs it to use all your files and the commands of the computer.";
+pub const FULL_ACCESS_APP: &str = "You gave it full access.";
+pub const FULL_ACCESS_APP_WHY: &str = "It can use all your files and the commands of the computer.";
+pub const FULL_ACCESS_WITHOUT: &str =
+    "If you take it back, {name} opens protected, and commands such as sudo do not work.";
 pub const FRONT_DOES_NOT_START: &str = "Does not start";
 pub const FRONT_PROTECTED_MODE_NO_INTERNET: &str = "In protected mode: no internet";
 pub const FRONT_PROTECTED_MODE: &str = "In protected mode";
@@ -561,6 +588,7 @@ pub const FRONT_CURRENT: &str = "Up to date";
 pub const FRONT_YOURSELF: &str = "Manual update";
 pub const FRONT_VERSION: &str = "Version {version}";
 pub const FRONT_VERSION_CURRENT: &str = "Version {version}, up to date";
+pub const FRONT_VERSION_BY_HAND: &str = "Version {version}, manual update";
 pub const FRONT_UPDATE_READY: &str = "Version {version} starts the next time you open the app";
 pub const FRONT_UPDATE_ASKS: &str = "The new version asks for new permissions";
 pub const FRONT_UPDATES_BY_HAND: &str = "Manual";
@@ -599,8 +627,8 @@ pub const FRONT_CANNOT_HERE: &str =
     "This holds for this computer, where all of Panpak's protections are active.";
 pub const FRONT_CANNOT_LESS: &str =
     "On this computer some protections are not active, so the list is shorter.";
-pub const FRONT_APPS_ONE: &str = "{n} app";
-pub const FRONT_APPS_MANY: &str = "{n} apps";
+pub const FRONT_APPS_ONE: &str = "{n} app installed";
+pub const FRONT_APPS_MANY: &str = "{n} apps installed";
 // `panpak update --all`: a line for each app as it is checked, then the summary and what the person has to do.
 pub const UPDATE_ALL_START: &str = "Checking {n} apps for updates…";
 pub const UPDATE_ALL_UPDATED: &str = "{name}: updated {old} → {new}";
@@ -1236,6 +1264,27 @@ pub const ALL: &[&str] = &[
     LATE_TITLE,
     LATE_TITLE_UNKNOWN,
     LATE_TEXT,
+    MADE_CONFIRMED,
+    MADE_NOT_CONFIRMED,
+    MADE_APPIMAGE,
+    MADE_FROM,
+    FRONT_VERSION_BY_HAND,
+    KNOW_LIMITED,
+    KNOW_PROGRAMS,
+    KNOW_STARTS,
+    KNOW_CONTROLS,
+    KNOW_SOUND,
+    KNOW_FILES,
+    KNOW_MIGHT,
+    KNOW_ALWAYS,
+    KNOW_X11,
+    KNOW_X11_TEXT,
+    KNOW_MORE,
+    FULL_ACCESS_TERMINAL,
+    FULL_ACCESS_TERMINAL_WHY,
+    FULL_ACCESS_APP,
+    FULL_ACCESS_APP_WHY,
+    FULL_ACCESS_WITHOUT,
     REFUSED_TITLE,
     REFUSED_TITLE_UNKNOWN,
     REFUSED_TRUST,

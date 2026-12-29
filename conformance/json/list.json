@@ -3,8 +3,13 @@
     "apps": [
       {
         "converted": false,
+        "full_access": null,
         "id": "org.example.contract",
         "lines": [],
+        "made": {
+          "from": "New versions from example.org",
+          "text": "Not confirmed"
+        },
         "menu_hidden": false,
         "name": "Contract",
         "own_programs": null,
@@ -34,7 +39,7 @@
       "text": "",
       "title": "This computer supports all of Panpak's protections."
     },
-    "summary": "1 app",
+    "summary": "1 app installed",
     "waiting": 0
   },
   "lang": "en",

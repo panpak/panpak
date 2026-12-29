@@ -242,6 +242,22 @@
         }
       ],
       "cannot": [],
+      "know": [
+        {
+          "detail": "Sound and microphone. It can use the microphone, hear other apps and make the sound system load other components. This way it can start programs outside the protection. It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it.\n\nNetwork files and drives. It can reach network locations, shared folders and connected drives, and through them read and change all your files. This way it might start programs outside the protection. The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches.\n\nLocal service. Panpak does not know what /run/some/service allows. This way it might start programs outside the protection. It can connect to this Unix socket, and so to the program that listens on it.",
+          "key": "limited",
+          "more": "What this means",
+          "text": "It can use the sound system to start components outside the protection.",
+          "title": "Limited protection."
+        },
+        {
+          "detail": "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows.",
+          "key": "x11",
+          "more": "What this means",
+          "text": "It can also control some of them, and read what you copy. This cannot be turned off.",
+          "title": "It can see other open apps."
+        }
+      ],
       "note": "",
       "protection": {
         "key": "limited",

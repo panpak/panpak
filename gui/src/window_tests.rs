@@ -108,6 +108,11 @@ fn a_picture_is_of_a_known_type_and_has_its_bytes() {
     assert!(!of("image/png", &large));
 }
 
+/// `tr` for a text that is not written in its call.
+fn pairs_of(text: &'static str) -> &'static str {
+    tr(text)
+}
+
 /// One test: GTK stays in the thread that started it.
 #[test]
 #[ignore = "needs a display: tests/window.sh"]
@@ -194,15 +199,16 @@ fn every_page() {
     ui.load();
     ui.wait_for("The app's <b>list</b> & more");
 
-    // No app: a sentence, and no button that does nothing.
+    // No app: a sentence, no search, and no button that does nothing.
     let mut empty = example("list");
     empty["data"]["apps"] = json!([]);
     ui.panpak.program = fake.says(&[("version", version.clone()), ("list", empty)]);
     ui.load();
-    ui.wait_for(tr("No apps yet"));
+    ui.wait_for(tr("No apps installed"));
+    assert!(!ui.search.is_visible());
     assert!(ui.button(tr("Try again")).is_none() && ui.button(tr("Close")).is_none());
 
-    // Two apps, one of which waits for an answer and is not whole, and what is left of a third.
+    // Three apps: one waits for an answer and is not whole, one has full access and an update that was refused; and what is left of a fourth.
     let mut list = example("list");
     let mut page = example("inspect-permissions");
     page["data"]["app"] = list["data"]["apps"][0].clone();
@@ -219,15 +225,24 @@ fn every_page() {
     rows.push(row);
     let doc = page.clone();
     let one = list["data"]["apps"][0].clone();
-    let (mut two, mut gone) = (one.clone(), one.clone());
+    let (mut two, mut three, mut gone) = (one.clone(), one.clone(), one.clone());
     two["id"] = json!("org.example.two");
     two["name"] = json!("<b>Two</b>");
     two["version_text"] = json!("9".repeat(300));
     two["problems"] = json!(["its files are missing"]);
     two["waiting"] = json!([{ "kind": "x", "text": "Two asks something", "actions": [] }]);
+    three["id"] = json!("org.example.three");
+    three["name"] = json!("Three");
+    let full =
+        json!({ "title": "It has <i>all</i>.", "text": "For its work.", "without": "Else less." });
+    three["full_access"] = full;
+    three["lines"] = json!([{ "key": "refused", "text": "It was refused" }]);
+    three["updates"]["refused"] = json!({
+        "code": "PANPAK-E1001", "date": 1, "title": "Refused", "text": "Not signed.", "detail": "Do nothing."
+    });
     gone["status"] = json!("data-only");
     gone["name"] = json!("Gone");
-    list["data"]["apps"] = json!([one, two, gone]);
+    list["data"]["apps"] = json!([one, two, three, gone]);
     ui.panpak.program = fake.says(&[
         ("version", version),
         ("list", list),
@@ -241,7 +256,11 @@ fn every_page() {
         tr("Waiting for your answer"),
         "Two asks something",
         tr("Your apps"),
+        tr("Updates"),
+        tr("Other apps"),
         "Contract",
+        tr("Panpak protection not applied"),
+        "It was refused",
         "its files are missing",
     ] {
         assert!(texts.iter().any(|x| x == t), "{t}: {texts:?}");
@@ -254,6 +273,62 @@ fn every_page() {
     ui.wait("the pictures of the apps", || drawn(&ui, 3));
     fits(&ui);
 
+    // Each "i" opens the explanation of its warning, and not the page of the app.
+    for (about, words) in [
+        (
+            "About the protection",
+            ["It has <i>all</i>. For its work.", "Else less."],
+        ),
+        ("About the refused update", ["Not signed.", "Do nothing."]),
+    ] {
+        let about = pairs_of(about);
+        let b: Vec<gtk::Button> = ui.of_type();
+        let i = b
+            .iter()
+            .find(|b| b.tooltip_text().as_deref() == Some(about));
+        i.unwrap().emit_clicked();
+        let shown = |ui: &Ui| {
+            let mut w = Vec::new();
+            if let Some(d) = ui.window.visible_dialog() {
+                all(d.upcast_ref(), &mut w);
+            }
+            w
+        };
+        let has = |ui: &Ui, t: &str| {
+            let w = shown(ui);
+            let mut l = w.iter().filter_map(|w| w.downcast_ref::<gtk::Label>());
+            l.any(|l| l.text() == t)
+        };
+        ui.wait(about, || words.iter().all(|t| has(&ui, t)));
+        let done = shown(&ui)
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Button>().ok());
+        let done = done.filter(|b| b.label().as_deref() == Some(tr("Got it")));
+        done.last().unwrap().emit_clicked();
+        ui.wait("the list again", || ui.window.visible_dialog().is_none());
+        assert_eq!(ui.nav.navigation_stack().n_items(), 1);
+    }
+
+    // A click on the name beside the warning is a click on the row.
+    let flow: Vec<gtk::FlowBox> = ui.of_type();
+    let child = flow[0].child_at_index(0).unwrap();
+    flow[0].emit_by_name::<()>("child-activated", &[&child]);
+    ui.wait("the page of the app", || {
+        ui.nav.navigation_stack().n_items() == 2
+    });
+    ui.nav.pop();
+    ui.wait_for("Contract");
+
+    // The search leaves the apps with these letters, and their groups.
+    ui.search.set_text(" THREE");
+    ui.wait("the search", || {
+        let t = ui.texts();
+        t.iter().any(|t| t == "Three")
+            && !t.iter().any(|t| t == "Contract" || t == tr("Other apps"))
+    });
+    ui.search.set_text("");
+    ui.wait_for("Contract");
+
     // The page of an app: every permission of the document with its words.
     let open = |ui: &Ui| {
         let lists: Vec<gtk::ListBox> = ui.of_type();
@@ -263,22 +338,49 @@ fn every_page() {
     // Two clicks open one page.
     open(&ui);
     open(&ui);
-    ui.wait_for(tr("What it can do"));
+    ui.wait_for(tr("Permissions"));
     std::thread::sleep(Duration::from_millis(300));
     while glib::MainContext::default().iteration(false) {}
     assert_eq!(ui.nav.navigation_stack().n_items(), 2);
     fits(&ui);
     let texts = ui.texts();
+    let has = |t: &str| texts.iter().any(|x| x == t);
+    let known: Vec<&str> = (doc["data"]["permissions"]["know"]
+        .as_array()
+        .unwrap()
+        .iter())
+    .map(|k| {
+        for part in ["title", "text", "more"] {
+            assert!(has(k[part].as_str().unwrap()), "{k}");
+        }
+        k["key"].as_str().unwrap()
+    })
+    .collect();
+    assert_eq!(known, ["limited", "x11"]);
     for r in doc["data"]["permissions"]["can"].as_array().unwrap() {
         let s = |k: &str| r[k].as_str().unwrap();
-        let drawn =
-            |t: &&String| t.contains(s("text")) && t.contains(s("title")) && t.contains(s("more"));
-        assert!(texts.iter().any(|t| drawn(&t)), "{}", s("text"));
+        match s("id") {
+            // Every app has these two, and "Good to know" has the third.
+            "windows" | "files-chosen" | "x11" => continue,
+            "network-any" => assert!(has(tr("Internet access"))),
+            "folder-write" | "folder-read" => {
+                let names = r["subjects"].as_array().unwrap();
+                let named = |t: &&String| names.iter().all(|n| t.contains(n.as_str().unwrap()));
+                assert!(texts.iter().any(|t| named(&t)), "{names:?}");
+            }
+            _ => {
+                for part in ["title", "text", "more"] {
+                    assert!(s(part).is_empty() || has(s(part)), "{}", s(part));
+                }
+            }
+        }
         // The long explanation is behind its link.
-        assert!(s("detail").is_empty() || !texts.iter().any(|t| t == s("detail")));
+        assert!(s("detail").is_empty() || !has(s("detail")));
     }
-    let p = &doc["data"]["permissions"]["protection"]["text"];
-    assert!(texts.iter().any(|t| t == p.as_str().unwrap()), "{texts:?}");
+    assert!(
+        has(doc["data"]["app"]["made"]["text"].as_str().unwrap()),
+        "{texts:?}"
+    );
     let labels: Vec<gtk::Label> = ui.of_type();
     // Nothing of a package is a link: the only one of a permission is ours.
     for l in labels.iter().filter(|l| l.uses_markup()) {

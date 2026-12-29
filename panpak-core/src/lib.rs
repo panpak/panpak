@@ -2670,6 +2670,7 @@ mod tests {
         let label = [
             m::FRONT_VERSION,
             m::FRONT_VERSION_CURRENT,
+            m::FRONT_VERSION_BY_HAND,
             m::UPDATE_ALL_UPDATED,
             m::UPDATE_ALL_UP_TO_DATE,
             m::UPDATE_ALL_PERMISSIONS_LINE,

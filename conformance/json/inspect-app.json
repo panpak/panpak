@@ -2,8 +2,13 @@
   "data": {
     "app": {
       "converted": false,
+      "full_access": null,
       "id": "org.example.contract",
       "lines": [],
+      "made": {
+        "from": "New versions from example.org",
+        "text": "Not confirmed"
+      },
       "menu_hidden": false,
       "name": "Contract",
       "own_programs": null,
@@ -82,6 +87,7 @@
         "It cannot record sound.",
         "It cannot read your passwords, keys or the saved logins of other programs."
       ],
+      "know": [],
       "note": "This holds for this computer, where all of Panpak's protections are active.",
       "protection": {
         "key": "on",

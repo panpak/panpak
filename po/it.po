@@ -1391,10 +1391,10 @@ msgstr "La {version} parte la prossima volta che apri l'app"
 msgid "Version {version}, up to date"
 msgstr "Versione {version}, aggiornata"
 
-msgid "{n} app"
-msgid_plural "{n} apps"
-msgstr[0] "{n} app"
-msgstr[1] "{n} app"
+msgid "{n} app installed"
+msgid_plural "{n} apps installed"
+msgstr[0] "{n} app installata"
+msgstr[1] "{n} app installate"
 
 msgid "{first} and {last}"
 msgstr "{first} e {last}"
@@ -1984,3 +1984,66 @@ msgstr "{name} ora ha un'altra versione"
 
 msgid "Some of the last steps did not succeed."
 msgstr "Alcuni degli ultimi passaggi non sono riusciti."
+
+msgid "Limited protection."
+msgstr "Protezione limitata."
+
+msgid "It can start programs outside the protection."
+msgstr "Può avviare programmi fuori dalla protezione."
+
+msgid "It can change how other programs start."
+msgstr "Può cambiare il modo in cui si avviano gli altri programmi."
+
+msgid "It can control the other apps and the desktop."
+msgstr "Può comandare le altre app e il desktop."
+
+msgid "It can use the sound system to start components outside the protection."
+msgstr "Può usare i suoni per avviare componenti fuori dalla protezione."
+
+msgid "It can reach your files through the services of the system."
+msgstr "Può arrivare ai tuoi file attraverso i servizi del sistema."
+
+msgid "It might start programs outside the protection."
+msgstr "Potrebbe avviare programmi fuori dalla protezione."
+
+msgid "This cannot be turned off."
+msgstr "Questo non si può disattivare."
+
+msgid "It can see other open apps."
+msgstr "Può vedere altre app aperte."
+
+msgid "It can also control some of them, and read what you copy. This cannot be turned off."
+msgstr "Può anche comandarne alcune, e leggere ciò che copi. Questo non si può disattivare."
+
+msgid "What this means"
+msgstr "Che cosa significa"
+
+msgid "It is a terminal, and you gave it full access."
+msgstr "È un terminale, e gli hai dato pieno accesso."
+
+msgid "It needs it to use all your files and the commands of the computer."
+msgstr "Serve per usare tutti i tuoi file e i comandi del computer."
+
+msgid "You gave it full access."
+msgstr "Le hai dato pieno accesso."
+
+msgid "It can use all your files and the commands of the computer."
+msgstr "Può usare tutti i tuoi file e i comandi del computer."
+
+msgid "If you take it back, {name} opens protected, and commands such as sudo do not work."
+msgstr "Se lo togli, {name} si apre protetta e comandi come sudo non funzionano."
+
+msgid "Confirmed by {domain}"
+msgstr "Confermata da {domain}"
+
+msgid "Not confirmed"
+msgstr "Non confermata"
+
+msgid "Not confirmed. Installed from an AppImage"
+msgstr "Non confermata. Installata da un AppImage"
+
+msgid "New versions from {host}"
+msgstr "Nuove versioni da {host}"
+
+msgid "Version {version}, manual update"
+msgstr "Versione {version}, aggiornamento manuale"

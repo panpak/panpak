@@ -440,7 +440,7 @@ fn what_is_left_of_an_app_is_not_an_app() {
     let o = l.cli("C", &["remove", "--yes", ID]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let list = l.doc("C", &["list", "--json"]);
-    assert_eq!(list["data"]["summary"], "0 apps");
+    assert_eq!(list["data"]["summary"], "0 apps installed");
     let left = &list["data"]["apps"][0];
     assert_eq!(left["status"], "data-only", "{left}");
     assert!(left["lines"].as_array().unwrap().is_empty());

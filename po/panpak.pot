@@ -175,6 +175,9 @@ msgstr ""
 msgid "Close and reopen {name} to use the internet."
 msgstr ""
 
+msgid "Confirmed by {domain}"
+msgstr ""
+
 msgid "Confirmed: {domain} lists the new key of {app}."
 msgstr ""
 
@@ -304,6 +307,9 @@ msgstr ""
 msgid "If you go on, and the author had reported a problem in a version, Panpak may no longer know it."
 msgstr ""
 
+msgid "If you take it back, {name} opens protected, and commands such as sudo do not work."
+msgstr ""
+
 msgid "In its source folder, run git pull and then ./build.sh"
 msgstr ""
 
@@ -340,7 +346,13 @@ msgstr ""
 msgid "It belongs to another account."
 msgstr ""
 
+msgid "It can also control some of them, and read what you copy. This cannot be turned off."
+msgstr ""
+
 msgid "It can also open without it: you allowed it on {date}"
+msgstr ""
+
+msgid "It can change how other programs start."
 msgstr ""
 
 msgid "It can connect to other computers, also on the internet, on the ports {subject}."
@@ -349,10 +361,16 @@ msgstr ""
 msgid "It can connect to this Unix socket, and so to the program that listens on it."
 msgstr ""
 
+msgid "It can control the other apps and the desktop."
+msgstr ""
+
 msgid "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address."
 msgstr ""
 
 msgid "It can reach network locations, shared folders and connected drives, and through them read and change all your files."
+msgstr ""
+
+msgid "It can reach your files through the services of the system."
 msgstr ""
 
 msgid "It can read everything in it."
@@ -385,10 +403,16 @@ msgstr ""
 msgid "It can see and record every sound and video stream, cameras and shared screens included, without asking."
 msgstr ""
 
+msgid "It can see other open apps."
+msgstr ""
+
 msgid "It can show an icon and a menu there, and it sees which icons are there."
 msgstr ""
 
 msgid "It can show messages in the notification area of your desktop, also while it works in the background."
+msgstr ""
+
+msgid "It can start programs outside the protection."
 msgstr ""
 
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish."
@@ -398,6 +422,9 @@ msgid "It can talk to every service of your session."
 msgstr ""
 
 msgid "It can talk to {subject}."
+msgstr ""
+
+msgid "It can use all your files and the commands of the computer."
 msgstr ""
 
 msgid "It can use the camera without asking each time."
@@ -413,6 +440,9 @@ msgid "It can use the sound system of your session: play sounds, record from the
 msgstr ""
 
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps."
+msgstr ""
+
+msgid "It can use the sound system to start components outside the protection."
 msgstr ""
 
 msgid "It cannot control your other apps or the services of your desktop."
@@ -448,6 +478,9 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
+msgid "It is a terminal, and you gave it full access."
+msgstr ""
+
 msgid "It is not signed by the author of {name}. The version that you have stays."
 msgstr ""
 
@@ -469,7 +502,13 @@ msgstr ""
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr ""
 
+msgid "It might start programs outside the protection."
+msgstr ""
+
 msgid "It needs a system permission: panpak doctor explains how to give it."
+msgstr ""
+
+msgid "It needs it to use all your files and the commands of the computer."
 msgstr ""
 
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
@@ -494,6 +533,9 @@ msgid "Landlock ABI {version} or newer"
 msgstr ""
 
 msgid "Limited"
+msgstr ""
+
+msgid "Limited protection."
 msgstr ""
 
 msgid "Linux {version}"
@@ -523,6 +565,9 @@ msgstr ""
 msgid "Network files and drives"
 msgstr ""
 
+msgid "New versions from {host}"
+msgstr ""
+
 msgid "No, open it protected"
 msgstr ""
 
@@ -542,6 +587,12 @@ msgid "Not available on this computer"
 msgstr ""
 
 msgid "Not checked yet: Panpak checks after you open the app"
+msgstr ""
+
+msgid "Not confirmed"
+msgstr ""
+
+msgid "Not confirmed. Installed from an AppImage"
 msgstr ""
 
 msgid "Not confirmed: {why}. The key of the package is the only proof of who made it."
@@ -1039,6 +1090,9 @@ msgstr ""
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
+msgid "This cannot be turned off."
+msgstr ""
+
 msgid "This computer already has data for {id} ({size}). Panpak cannot confirm that it belongs to this app. Let this app use it?"
 msgstr ""
 
@@ -1255,6 +1309,9 @@ msgstr ""
 msgid "Version {version} starts the next time you open the app"
 msgstr ""
 
+msgid "Version {version}, manual update"
+msgstr ""
+
 msgid "Version {version}, up to date"
 msgstr ""
 
@@ -1312,6 +1369,9 @@ msgstr ""
 msgid "What it cannot do:"
 msgstr ""
 
+msgid "What this means"
+msgstr ""
+
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr ""
 
@@ -1331,6 +1391,9 @@ msgid "X11 has no walls between apps: this app can see the windows of other X11 
 msgstr ""
 
 msgid "Yes, keep it hidden"
+msgstr ""
+
+msgid "You gave it full access."
 msgstr ""
 
 msgid "You started it without its own sandbox. The question comes back at the next start."
@@ -1963,8 +2026,8 @@ msgstr ""
 msgid "{n} MB"
 msgstr ""
 
-msgid "{n} app"
-msgid_plural "{n} apps"
+msgid "{n} app installed"
+msgid_plural "{n} apps installed"
 msgstr[0] ""
 msgstr[1] ""
 

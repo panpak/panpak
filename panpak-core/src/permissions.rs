@@ -753,6 +753,73 @@ pub fn short_rows(
     all.into_iter().map(|(_, r)| r).collect()
 }
 
+/// A line of "Good to know", under the permissions: a sentence in bold, what follows it, and the long explanation behind its link.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Know {
+    /// `limited` or `x11`.
+    pub key: &'static str,
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+    pub more: String,
+}
+
+/// What a person should know of an app that opens protected: why its protection is limited, in one line also when there are more reasons (the explanation has them all), and X11.
+pub fn know(
+    lang: Option<&Catalog>,
+    items: &[Item],
+    limited: bool,
+    sound: crate::soundserver::Sound,
+) -> Vec<Know> {
+    use crate::leaves::{reason, Reason};
+    use crate::messages as m;
+    let say = |t: &'static str| tr_in(lang, t).into_owned();
+    let mut why: Vec<(Reason, &Item)> = (items.iter())
+        .filter_map(|i| Some((reason(i, sound)?, i)))
+        .collect();
+    why.sort_by_key(|w| w.0);
+    let mut out = Vec::new();
+    if let (true, Some((first, _))) = (limited, why.first()) {
+        let text = say(match first {
+            Reason::Programs => m::KNOW_PROGRAMS,
+            Reason::Starts => m::KNOW_STARTS,
+            Reason::Controls => m::KNOW_CONTROLS,
+            Reason::Sound => m::KNOW_SOUND,
+            Reason::Files => m::KNOW_FILES,
+            Reason::Might => m::KNOW_MIGHT,
+        });
+        let long = why.iter().map(|(_, i)| {
+            let (title, text) = warning(lang, i, sound);
+            let said = [title, text, i.detail.clone()];
+            let said: Vec<&str> = said.iter().map(|s| s.trim_end_matches('.')).collect();
+            let said: Vec<&str> = said.into_iter().filter(|s| !s.is_empty()).collect();
+            format!("{}.", said.join(". "))
+        });
+        out.push(Know {
+            key: "limited",
+            title: say(m::KNOW_LIMITED),
+            // The sounds are the one reason that the person can turn off.
+            text: if *first == Reason::Sound {
+                text
+            } else {
+                format!("{text} {}", say(m::KNOW_ALWAYS))
+            },
+            detail: long.collect::<Vec<_>>().join("\n\n"),
+            more: say(m::KNOW_MORE),
+        });
+    }
+    if let Some(i) = items.iter().find(|i| i.id == "x11") {
+        out.push(Know {
+            key: "x11",
+            title: say(m::KNOW_X11),
+            text: say(m::KNOW_X11_TEXT),
+            detail: i.detail.clone(),
+            more: say(m::KNOW_MORE),
+        });
+    }
+    out
+}
+
 const SHORT_AND: &str = "{first} and {last}";
 const SHORT_FOLDERS_WRITE: &str = "Read, change and delete the files in {folders}";
 const SHORT_FOLDERS_READ: &str = "Read the files in {folders}";
@@ -1407,6 +1474,41 @@ mod tests {
     }
 
     const SOUND: crate::soundserver::Sound = crate::soundserver::Sound::Contained;
+
+    #[test]
+    fn a_limited_protection_says_the_first_reason_that_holds() {
+        use crate::messages as m;
+        use crate::soundserver::Sound;
+        let one = |id, s: &[&str]| item(None, id, s.iter().map(|s| s.to_string()).collect());
+        let all = [
+            one("socket", &["$HOME/unknown.sock"]),
+            one("gvfs", &[]),
+            one("audio", &[]),
+            one("socket", &["$XDG_RUNTIME_DIR/.ydotool_socket"]),
+            one("home-all-write", &[]),
+            one("desktop-bus", &[]),
+        ];
+        let words = [
+            m::KNOW_MIGHT,
+            m::KNOW_FILES,
+            m::KNOW_SOUND,
+            m::KNOW_CONTROLS,
+            m::KNOW_STARTS,
+            m::KNOW_PROGRAMS,
+        ];
+        for (n, first) in words.into_iter().enumerate() {
+            let said = know(None, &all[..=n], true, Sound::Session);
+            assert_eq!(said.len(), 1);
+            assert!(said[0].text.starts_with(first), "{first}: {}", said[0].text);
+            // Only the sounds can be turned off.
+            let always = said[0].text.ends_with(m::KNOW_ALWAYS);
+            assert_eq!(always, first != m::KNOW_SOUND);
+            // The explanation has every reason.
+            assert_eq!(said[0].detail.split("\n\n").count(), n + 1);
+        }
+        assert!(know(None, &all, false, Sound::Session).is_empty());
+        assert!(know(None, &[one("network-any", &[])], true, Sound::Session).is_empty());
+    }
 
     /// The permissions that the rows say are those of the package: none is missing and none is made up. "Shows its windows" is the one row that no permission asks.
     fn window_says(items: &[Item]) -> Vec<ShortRow> {

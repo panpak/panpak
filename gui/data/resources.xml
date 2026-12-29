@@ -5,5 +5,7 @@
     <file>style.css</file>
     <file alias="icons/scalable/apps/org.panpak.Panpak.svg">org.panpak.Panpak.svg</file>
     <file alias="icons/scalable/actions/org.panpak.Panpak-globe-symbolic.svg">org.panpak.Panpak-globe-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-info-symbolic.svg">org.panpak.Panpak-info-symbolic.svg</file>
+    <file alias="icons/scalable/actions/org.panpak.Panpak-shield-symbolic.svg">org.panpak.Panpak-shield-symbolic.svg</file>
   </gresource>
 </gresources>

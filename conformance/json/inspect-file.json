@@ -56,6 +56,7 @@
         "It cannot record sound.",
         "It cannot read your passwords, keys or the saved logins of other programs."
       ],
+      "know": [],
       "note": "This holds for this computer, where all of Panpak's protections are active.",
       "protection": {
         "key": "on",

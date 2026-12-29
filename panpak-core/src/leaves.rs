@@ -224,6 +224,38 @@ pub fn of(item: &Item, sound: Sound) -> Leaves {
     decided(item.id, &item.subjects, sound).unwrap_or(Leaves::May)
 }
 
+/// Why the protection of an app is limited, in the order in which one is said: the first that holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    /// Programs outside the view: the services of the desktop, containers, virtual machines, open terminals.
+    Programs,
+    /// The files that start programs.
+    Starts,
+    /// Keys and clicks, the desktop.
+    Controls,
+    Sound,
+    /// The files of the person, through the file services of the system.
+    Files,
+    /// Nobody knows that it cannot.
+    Might,
+}
+
+/// The reason that a permission gives, when it lets the app out.
+pub fn reason(item: &Item, sound: Sound) -> Option<Reason> {
+    let services = || item.subjects.iter().map(|s| service(s));
+    Some(match (of(item, sound), item.id) {
+        (Leaves::No, _) => return None,
+        (_, "gvfs") => Reason::Files,
+        (Leaves::May, _) => Reason::Might,
+        (_, "audio") => Reason::Sound,
+        (_, "home-all-write" | "home-secret-write" | "home-path-write") => Reason::Starts,
+        (_, "socket") if services().all(|s| matches!(s, Service::Keyboard | Service::Desktop)) => {
+            Reason::Controls
+        }
+        _ => Reason::Programs,
+    })
+}
+
 /// The most that any of the permissions of an app gives.
 pub fn any(items: &[Item], sound: Sound) -> Leaves {
     items

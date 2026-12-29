@@ -133,6 +133,40 @@ pub struct Sizes {
     pub cache: Size,
 }
 
+/// Who made an app, as far as Panpak knows, and where its new versions come from (empty for none).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Made {
+    pub text: String,
+    pub from: String,
+}
+
+/// The full access that the person gave to an app: its page says it first.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct FullAccess {
+    pub title: String,
+    pub text: String,
+    /// What changes when the person takes it back.
+    pub without: String,
+}
+
+fn full_access(man: Option<&Manifest>, id: &str, name: &str) -> Option<FullAccess> {
+    use panpak_core::fullaccess;
+    let man = man.filter(|m| fullaccess::asks(m))?;
+    crate::full_access_since(id)?;
+    // `convert` gives this value to terminals only; the author of a package may give it to any app.
+    let terminal = man.origin.is_some() && !fullaccess::on_request(man);
+    let (title, text) = if terminal {
+        (m::FULL_ACCESS_TERMINAL, m::FULL_ACCESS_TERMINAL_WHY)
+    } else {
+        (m::FULL_ACCESS_APP, m::FULL_ACCESS_APP_WHY)
+    };
+    Some(FullAccess {
+        title: tr(title).into_owned(),
+        text: tr(text).into_owned(),
+        without: fill(&tr(m::FULL_ACCESS_WITHOUT), &[("name", name.to_string())]),
+    })
+}
+
 /// An installed app.
 #[derive(Serialize, Debug)]
 pub struct App {
@@ -148,6 +182,8 @@ pub struct App {
     /// What to show under the name, in this order; empty for an app with nothing to say.
     pub lines: Vec<Keyed>,
     pub updates: Updates,
+    pub made: Made,
+    pub full_access: Option<FullAccess>,
     pub previous: Option<Previous>,
     /// Whether the app may start the programs that it wrote: `off` or `on` (the choice of the person, for a converted app), `package` (it asks for it).
     pub own_programs: Option<&'static str>,
@@ -483,10 +519,10 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         String::new()
     } else {
         fill(
-            &tr(if up.state == "current" {
-                m::FRONT_VERSION_CURRENT
-            } else {
-                m::FRONT_VERSION
+            &tr(match up.state {
+                "current" => m::FRONT_VERSION_CURRENT,
+                "none" => m::FRONT_VERSION_BY_HAND,
+                _ => m::FRONT_VERSION,
             }),
             &vals,
         )
@@ -510,8 +546,23 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         ends_mode && !f.pending_accepted,
         back.as_ref(),
     );
+    let domain = trust.as_ref().and_then(|t| t.confirmed.as_deref());
+    let made = Made {
+        text: match domain {
+            _ if gone => String::new(),
+            _ if converted => tr(m::MADE_APPIMAGE).into_owned(),
+            Some(d) => fill(&tr(m::MADE_CONFIRMED), &[("domain", third_party(d))]),
+            None => tr(m::MADE_NOT_CONFIRMED).into_owned(),
+        },
+        from: match up.host.as_deref().filter(|h| !h.is_empty() && !gone) {
+            Some(h) => fill(&tr(m::MADE_FROM), &[("host", h.to_string())]),
+            None => String::new(),
+        },
+    };
     App {
         waiting,
+        made,
+        full_access: full_access(man, &f.id, &name),
         id: f.id.clone(),
         name,
         version,
@@ -577,6 +628,8 @@ pub struct Permissions {
     /// The protection of the app on this computer: the row "Protection".
     protection: panpak_core::protection::State,
     can: Vec<Row>,
+    /// "Good to know": why the protection is limited, and X11. Empty for an app that opens without the protection.
+    know: Vec<perms::Know>,
     cannot: Vec<String>,
     /// What the list of what the app cannot do is true for.
     note: String,
@@ -596,7 +649,20 @@ pub fn permissions(
     } else {
         perms::cannot(lang, man, enf)
     };
+    let opens_protected = !matches!(protection.key, "off" | "asks" | "does_not_open");
+    let limited = protection.key == "limited";
+    let mut know = if opens_protected {
+        perms::know(lang, items, limited, perms::sound_of(man, enf))
+    } else {
+        Vec::new()
+    };
+    for k in &mut know {
+        // The name of a file or a folder of the package can be in it. Each paragraph by itself.
+        let lines: Vec<String> = k.detail.split("\n\n").map(own_text).collect();
+        k.detail = lines.join("\n\n");
+    }
     Permissions {
+        know,
         protection,
         can: perms::short_rows(
             lang,

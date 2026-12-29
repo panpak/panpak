@@ -41,12 +41,38 @@ pub struct Waiting {
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Updates {
-    pub host: Option<String>,
+    pub state: String,
     pub text: String,
+    pub refused: Option<Refused>,
+    /// What the author changed since the app was installed here: the address, the key.
+    pub changes: Vec<Keyed>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Refused {
+    pub code: String,
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+}
+
+/// Who made the app, and where its new versions come from (empty for none).
+#[derive(Deserialize, Clone, Debug)]
+pub struct Made {
+    pub text: String,
+    pub from: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct FullAccess {
+    pub title: String,
+    pub text: String,
+    pub without: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct State {
+    pub key: String,
     pub text: String,
     /// The line below, in smaller words; empty when there is nothing more to say.
     pub note: String,
@@ -61,6 +87,8 @@ pub struct App {
     pub problems: Vec<String>,
     pub lines: Vec<Keyed>,
     pub updates: Updates,
+    pub made: Made,
+    pub full_access: Option<FullAccess>,
     pub waiting: Vec<Waiting>,
 }
 
@@ -73,6 +101,9 @@ pub struct List {
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Row {
+    pub id: String,
+    pub subjects: Vec<String>,
+    #[cfg(test)]
     pub level: Keyed,
     pub icon: String,
     pub title: String,
@@ -85,13 +116,27 @@ pub struct Row {
 pub struct Permissions {
     pub protection: State,
     pub can: Vec<Row>,
+    pub know: Vec<Know>,
 }
 
-impl Row {
-    /// A level that this window does not know asks for attention.
-    pub fn attention(&self) -> bool {
-        self.level.key != "normal"
-    }
+/// A line of "Good to know".
+#[derive(Deserialize, Clone, Debug)]
+pub struct Know {
+    pub key: String,
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+    pub more: String,
+}
+
+#[derive(Deserialize)]
+pub struct Size {
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+pub struct Sizes {
+    pub app: Size,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -356,6 +401,10 @@ impl Panpak {
         self.ask("inspect", &[id], "", self.end())
     }
 
+    pub fn sizes(&self, id: &str) -> Option<Sizes> {
+        self.ask("sizes", &[id], "", self.end()).ok()
+    }
+
     pub fn icon(&self, id: &str) -> Option<Icon> {
         self.ask("icon", &[id], "", self.end()).ok()
     }
@@ -396,8 +445,9 @@ mod tests {
         assert!(i.permissions.can.len() > 12);
         for r in &i.permissions.can {
             assert!(!r.text.is_empty() && !r.icon.is_empty());
-            assert_eq!(r.attention(), !r.title.is_empty(), "{}", r.text);
-            assert!(!r.attention() || r.detail.is_empty() == r.more.is_empty());
+            let attention = r.level.key != "normal";
+            assert_eq!(attention, !r.title.is_empty(), "{}", r.text);
+            assert!(!attention || r.detail.is_empty() == r.more.is_empty());
         }
     }
 

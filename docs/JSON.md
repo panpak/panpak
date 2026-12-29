@@ -75,6 +75,9 @@ read that as "too old".
 - `updates.refused`: the last check found a package that is not of the author of the app (`PANPAK-E1001`, `E1004`, `E1005`), or that does not continue this version (`PANPAK-E4004`, `E4006`): `code`, `date` (seconds since 1970), `title`, `text`, `detail`. `null` after a check that
   ended well. An update that failed because of the network leaves no trace here: only its own `error` says it.
 - `updates.changes`: the last change of each kind that the author made since the app was installed on this computer, in rows with a `key` and a `text`: `host` (the updates come from another address), `key` (the key that signs the app).
+- `made`: who made the app, as far as Panpak knows (`text`: a site confirmed it at the install, or nobody did), and where its new versions come from (`from`, empty for none).
+- `full_access`: only while an app that asks for it has the full access that the person gave: `title` and `text` say so, `without` what changes when it is taken back; else `null`. An app that has it opens
+  without the protection of Panpak.
 - `previous`: the version that `rollback` would bring back, by the rules of `rollback`, but not whether the app is open now (then `rollback` is refused, `PANPAK-E2002`); `null` when it would refuse, when it would not bring an earlier
   version, or while the app changes its key.
 - `own_programs`: whether the app may start the programs that it wrote (PANPAK-FORMAT.md §3.1.8): `"off"` or `"on"` for a converted app (the choice of the person, `panpak allow-own-programs`), `"package"` when
@@ -94,6 +97,8 @@ pass them as separate arguments, never through a shell. An action whose command 
   app to open without it where a computer has none), `limited` (a permission can get around the protection), `partial`, `off`, `asks`, `does_not_open`. The worst that holds.
 - `can`: rows, each with `title` (a name in few words; empty for a normal row), `text`, `detail` (the long explanation) and `more` (the words of the link that opens it). First the normal ones, then the warnings; among the warnings first those that say why the protection is `limited`. An app with X11 always has the row `x11`. For an app that opens without
   the protection on this computer the first row says so.
+- `know`: what a person should know of an app that opens protected, empty for most: a line with the `key` `limited` (why a permission can get around the protection: the first reason
+  that holds; `detail` has them all) and one with `x11`. `title` is a sentence to show in bold, `text` follows it, `detail` is the long explanation and `more` the words of the link that opens it.
 - `cannot`, and `note`, which says what `cannot` holds for; it is empty when `cannot` is.
 
 ## What a front end can count on
