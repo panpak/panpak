@@ -245,7 +245,11 @@ def main():
             new_key('g')
             pack('v7alone', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=alone)
             again = pack('v7again', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', *alone])
-            for n, two in enumerate((tmp / 'v5same.panpak', of_e, again)):
+            # The same for a step of the signing key, when the file of the steps beside the old key was lost.
+            new_key('h')
+            (tmp / 'e.key.chain').unlink()
+            by_key = pack('v7key', 'h', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key', '--recovery', rec_f])
+            for n, two in enumerate((tmp / 'v5same.panpak', of_e, again, by_key)):
                 late = tmp / f'late-{n}'
                 shutil.copytree(tmp / 'data', late / 'data', symlinks=True)
                 (late / '.local/bin').mkdir(parents=True)
@@ -253,7 +257,7 @@ def main():
                 serving(two)
                 run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], e_late)
                 now = (late / 'data/panpak/apps' / ID / 'trust').read_text()
-                assert f'recovery={(rec_e, rec_f, rec_f)[n]}\n' in now and pub_t not in now, now
+                assert f'recovery={(rec_e, rec_f, rec_f, rec_f)[n]}\n' in now and pub_t not in now, now
             print('an app from before two recoveries follows both, with the same key and with a new one PASS')
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
             serving(back)

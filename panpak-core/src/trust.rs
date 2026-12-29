@@ -244,6 +244,17 @@ fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
     Ok(ed25519_dalek::Signature::from_bytes(&raw))
 }
 
+/// The signature of a step, by the key it starts from.
+fn verify_step(app_id: &str, s: &Step) -> Result<()> {
+    let (from, to) = (crate::parse_pubkey(&s.from)?, crate::parse_pubkey(&s.to)?);
+    let recovery = parse_commitment(&s.recovery)?;
+    from.verify_strict(
+        &succession_message(app_id, s.by == "recovery", &from, &to, &recovery),
+        &sig_of(&s.sig)?,
+    )
+    .map_err(|_| coded(ErrorCode::E1005, "invalid succession: bad signature"))
+}
+
 /// The keys of a new manifest against what the app pins. The same root and commitment need nothing. Otherwise the chain must lead from the pin to them: the steps
 /// before the first one that the pin can start are history and are ignored; a step of the root must start from the root that was, and keeps the commitment; a step
 /// of the recovery key reveals a key whose hash is the commitment that was, and sets the next one. Returns the steps that were followed (`0` when nothing changed).
@@ -267,8 +278,6 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
     let mut recovered = false;
     for s in &new.chain {
         let from = crate::parse_pubkey(&s.from)?;
-        let to = crate::parse_pubkey(&s.to)?;
-        let new_rec = parse_commitment(&s.recovery)?;
         let by_recovery = s.by == "recovery";
         let starts_here = if by_recovery {
             commitment_of(&from) == recovery
@@ -292,11 +301,7 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
                 "a succession signed by the root cannot change the recovery commitment: refused",
             ));
         }
-        from.verify_strict(
-            &succession_message(app_id, by_recovery, &from, &to, &new_rec),
-            &sig_of(&s.sig)?,
-        )
-        .map_err(|_| err("invalid succession: bad signature"))?;
+        verify_step(app_id, s)?;
         root = s.to.clone();
         recovery = s.recovery.clone();
         recovered |= by_recovery;
@@ -807,24 +812,13 @@ pub fn with_step(app_id: &str, kept: &[Step], step: Step) -> Vec<Step> {
         } else {
             l.to == next.from && l.recovery == next.recovery
         };
-        if !leads || !signed(app_id, l) {
+        if !leads || verify_step(app_id, l).is_err() {
             break;
         }
         back.push(l.clone());
     }
     back.reverse();
     back
-}
-
-/// Whether the signature of a step is good.
-fn signed(app_id: &str, s: &Step) -> bool {
-    let check = || -> Result<bool> {
-        let (from, to) = (crate::parse_pubkey(&s.from)?, crate::parse_pubkey(&s.to)?);
-        let recovery = parse_commitment(&s.recovery)?;
-        let message = succession_message(app_id, s.by == "recovery", &from, &to, &recovery);
-        Ok(from.verify_strict(&message, &sig_of(&s.sig)?).is_ok())
-    };
-    check().unwrap_or(false)
 }
 
 /// A step, signed.
@@ -922,7 +916,7 @@ mod tests {
         // A second recovery with the same key and new words, and one with a new key: a pin from before both follows them.
         for to in [&k2, &k3] {
             let second = step(app, true, &r2, to, &c3);
-            let chain = with(&[first.clone()], &second);
+            let chain = with(std::slice::from_ref(&first), &second);
             assert_eq!(chain, [first.clone(), second.clone()]);
             assert_eq!(with(&chain, &second), chain, "made twice, it is there once");
             let new = trust(to, &c3, chain);
@@ -932,15 +926,22 @@ mod tests {
         // The steps of the root before a recovery (of a thief, maybe) go: the recovery starts from every pin with that commitment.
         let root = step(app, false, &k1, &k2, &c1);
         let taken_back = step(app, true, &r1, &k3, &c2);
-        assert_eq!(with(&[root.clone()], &taken_back), [taken_back.clone()]);
+        assert_eq!(
+            with(std::slice::from_ref(&root), &taken_back),
+            std::slice::from_ref(&taken_back)
+        );
         let new = trust(&k3, &c2, vec![taken_back.clone()]);
         for pin in [&k1, &k2] {
             assert_eq!(follow(app, &from(pin, &c1), &new).unwrap(), 1);
         }
         // The root goes on from where the steps ended; steps that end elsewhere, or do not hold, are left out.
         let on = step(app, false, &k2, &k3, &c1);
-        assert_eq!(with(&[root.clone()], &on), [root.clone(), on.clone()]);
-        assert_eq!(with(&[step(app, false, &k1, &k3, &c1)], &on), [on.clone()]);
+        assert_eq!(
+            with(std::slice::from_ref(&root), &on),
+            [root.clone(), on.clone()]
+        );
+        let elsewhere = step(app, false, &k1, &k3, &c1);
+        assert_eq!(with(&[elsewhere], &on), std::slice::from_ref(&on));
         let mut bad = root;
         bad.sig = "00".repeat(64);
         assert_eq!(with(&[bad], &on), [on]);

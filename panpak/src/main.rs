@@ -4022,7 +4022,7 @@ fn pack_files(
                 chain = old;
             }
         }
-        if let (true, 1, Previous::File(p)) = (by_recovery, chain.len(), &previous) {
+        if let (1, Previous::File(p)) = (chain.len(), &previous) {
             chain = with(&chain_of_package(p, &man.app.id)?);
         }
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
