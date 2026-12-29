@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The Panpak app: the installed apps and the page of each one. It shows what `panpak` says (docs/JSON.md); it reads no file of the store, changes nothing and
 //! decides nothing.
+mod beside;
 mod contract;
 mod texts;
 
 use adw::prelude::*;
+use beside::beside;
 use contract::{
     App, FullAccess, Icon, Inspected, Know, List, Panpak, Permissions, Protection, Refused, Row,
     Trouble,
@@ -142,13 +144,14 @@ fn notice(icon: &str, title: &str, text: &str) -> (gtk::Box, gtk::Box) {
 }
 
 /// A box of its own around a line.
-fn alone(line: &gtk::Box, classes: &[&str]) -> gtk::Box {
-    let b = boxed(gtk::Orientation::Vertical, 0);
+fn alone(line: &gtk::Box, classes: &[&str]) -> gtk::ListBox {
+    // A row, so that the Tab key stops on it and a screen reader says it.
+    let b = rows();
     b.add_css_class("box");
     for c in classes {
         b.add_css_class(c);
     }
-    b.append(line);
+    b.append(&row(line, false));
     b
 }
 
@@ -399,6 +402,9 @@ impl Ui {
             whole.append(&heading(t));
         }
         let list = rows();
+        if let Some(t) = title {
+            list.update_property(&[gtk::accessible::Property::Label(t)]);
+        }
         let mut names = Vec::new();
         for app in apps {
             let r = self.app_row(app);
@@ -459,25 +465,7 @@ impl Ui {
                 both.append(&mark);
                 both.append(&i);
                 name.set_margin_end(10);
-                let flow = gtk::FlowBox::builder()
-                    .selection_mode(gtk::SelectionMode::None)
-                    .max_children_per_line(2)
-                    .halign(gtk::Align::Start)
-                    .build();
-                for w in [name.upcast_ref::<gtk::Widget>(), both.upcast_ref()] {
-                    let child = gtk::FlowBoxChild::builder()
-                        .child(w)
-                        .focusable(false)
-                        .build();
-                    flow.append(&child);
-                }
-                // A flow box keeps the clicks for itself: here they are clicks on the row.
-                flow.connect_child_activated(|f, _| {
-                    if let Some(row) = f.ancestor(gtk::ListBoxRow::static_type()) {
-                        row.activate();
-                    }
-                });
-                names.append(&flow);
+                names.append(&beside(&name, &both));
             }
         }
         let below = |text: &str, bad: bool| {
@@ -573,6 +561,9 @@ impl Ui {
         dialog.set_child(Some(&view));
         dialog.set_default_widget(Some(&done));
         dialog.set_focus(Some(&done));
+        // A screen reader says what has the focus, and what describes it: the explanation.
+        let said: Vec<&gtk::Accessible> = words.iter().map(|w| w.upcast_ref()).collect();
+        done.update_relation(&[gtk::accessible::Relation::DescribedBy(&said)]);
         let d = dialog.clone();
         done.connect_clicked(move |_| {
             d.close();

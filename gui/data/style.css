@@ -3,6 +3,8 @@
 @define-color accent_bg_color #0b5cd5;
 @define-color accent_fg_color #ffffff;
 @define-color accent_color #0b5cd5;
+/* Said again: the accent of the system (orange on Ubuntu) wins over the names above. */
+button.suggested-action { background-color: #0b5cd5; color: #ffffff; }
 window { background: #ffffff; color: #222226; }
 window.dark { background: #222226; color: #f6f6f8; }
 .list { background: #f4f4f6; }
@@ -53,7 +55,6 @@ label link, .link { color: #0b5cd5; }
 .link { text-decoration: underline; font-weight: normal; }
 .explain { padding: 24px 28px 26px; font-size: 16px; }
 button.big { min-height: 48px; border-radius: 14px; }
-flowboxchild { padding: 0; }
 .narrow .column { padding-left: 16px; padding-right: 16px; }
 .narrow .app-row { padding-left: 14px; padding-right: 10px; }
 .good image { color: #1b7f4b; }

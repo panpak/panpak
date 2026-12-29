@@ -331,15 +331,22 @@ fn every_page() {
         assert_eq!(ui.nav.navigation_stack().n_items(), 1);
     }
 
-    // A click on the name beside the warning is a click on the row.
-    let flow: Vec<gtk::FlowBox> = ui.of_type();
-    let child = flow[0].child_at_index(0).unwrap();
-    flow[0].emit_by_name::<()>("child-activated", &[&child]);
-    ui.wait("the page of the app", || {
-        ui.nav.navigation_stack().n_items() == 2
-    });
-    ui.nav.pop();
-    ui.wait_for("Contract");
+    // Inside a row the Tab key stops once on each "i", and then leaves it. (The rows themselves want a keyboard, which this display does not have.)
+    let rows: Vec<gtk::ListBoxRow> = ui.of_type();
+    let mut stops = Vec::new();
+    for line in rows.iter().filter_map(|r| r.child()) {
+        gtk::prelude::GtkWindowExt::set_focus(&ui.window, None::<&gtk::Widget>);
+        let mut n = 0;
+        while line.child_focus(gtk::DirectionType::TabForward) {
+            let on = gtk::prelude::GtkWindowExt::focus(&ui.window);
+            let on = on.expect("a row holds the Tab key");
+            assert!(on.has_css_class("info"), "{on:?}");
+            n += 1;
+            assert!(n < 5, "a row holds the Tab key");
+        }
+        stops.push(n);
+    }
+    assert_eq!(stops, [0, 2, 0]);
 
     // The search leaves the apps with these letters, and their groups.
     ui.search.set_text(" THREE");
