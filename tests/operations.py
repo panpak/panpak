@@ -4,10 +4,13 @@
 middle; the version that was offered and no other; the refusals and what the list remembers of them; the new address of the updates. Real binaries (build the release
 first), an isolated store, a local server.
 """
+import contextlib
+import fcntl
 import http.server
 import json
 import os
 from pathlib import Path
+import random
 import re
 import subprocess
 import sys
@@ -22,6 +25,8 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import BIN, PUBLIC  # noqa: E402
 
 ID = 'org.example.operations'
+# The same file in every version.
+SHARED = random.Random(1).randbytes(400_000)
 
 
 class Server(http.server.BaseHTTPRequestHandler):
@@ -78,6 +83,7 @@ def main():
             tree.mkdir()
             (tree / 'hello').write_text(f'#!/bin/sh\necho "{version}"\n')
             (tree / 'hello').chmod(0o755)
+            (tree / 'shared').write_bytes(SHARED)
             pin = f'key="ed25519:{PUBLIC}"\n' if key == 'secret' else ''
             (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Operations"\nversion="{version}"\nentry="hello"\n{release}'
                                               f'[update]\nurl="http://{host}:{port}/remote.panpak"\n{pin}{extra}')
@@ -113,6 +119,15 @@ def main():
         stranger = pack('9.9', '[release]\nrevision = 9\n', key='other')
         appdir = tmp / 'data/panpak/apps' / ID
 
+        @contextlib.contextmanager
+        def open_copy():
+            copies = isolation.app_runtime_dir(runtime, ID)
+            copies.mkdir(parents=True, exist_ok=True)
+            copies.chmod(0o700)
+            with open(copies / 'lock', 'a') as copy:
+                fcntl.flock(copy, fcntl.LOCK_SH)
+                yield
+
         def serve(p, mode='normal', left=1):
             Server.body, Server.mode, Server.left = Path(p).read_bytes(), mode, left
 
@@ -129,7 +144,7 @@ def main():
             titles.append(e['title'])
             if steps[-1]['phase'] == 'download':
                 break
-        assert titles[0] == 'The update did not succeed' and titles[-1] == 'The update to 2.0 did not succeed', titles
+        assert titles[0] == 'The update failed' and titles[-1] == 'The update to 2.0 failed', titles
         assert app()['version'] == '1.0' and app()['updates']['refused'] is None
         print('a connection that stops PASS')
 
@@ -164,8 +179,8 @@ def main():
 
         # 4. A package of another key, and one that does not continue the installed version: refused, without the number of a file that nobody signed; the list remembers it
         # until a check ends well.
-        for package, cls, text in ((stranger, 'trust', 'It does not have the signature of who made Operations. Version 2.0 stays.'),
-                                   (fork, 'version', 'It does not continue the version that you have. Version 2.0 stays.')):
+        for package, cls, text in ((stranger, 'trust', 'It is not signed by the author of Operations. Version 2.0 stays.'),
+                                   (fork, 'version', 'It does not follow on from the version that you have. Version 2.0 stays.')):
             serve(package)
             _, last = update(ok=False)
             e = last['error']
@@ -173,15 +188,33 @@ def main():
             assert '9.9' not in json.dumps(last), last
             a = app()
             assert a['version'] == '2.0' and a['updates']['refused']['text'] == text and a['updates']['refused']['title'] == 'Update refused', a
-            assert a['lines'][0]['key'] == 'refused', a
+            assert a['lines'][0]['key'] == 'refused' and a['updates']['state'] == 'unknown' and 'up to date' not in a['version_text'], a
             # No network is no news: the refusal is still there.
             Server.mode, Server.left = 'cut', 0
             update(ok=False)
             assert app()['updates']['refused'] is not None
+        # A check at the terminal that ends well counts too.
         serve(r2)
-        update()
+        run('update', '--allow-insecure-http', ID)
         assert app()['updates']['refused'] is None
-        print('the refusals PASS')
+
+        # Troubles of this computer: no package was refused, and it is not the connection.
+        trust = (appdir / 'trust').read_bytes()
+        (appdir / 'trust').write_text('format=1\n')
+        _, last = update(ok=False)
+        (appdir / 'trust').write_bytes(trust)
+        e = last['error']
+        assert e['code'] == 'PANPAK-E1004' and 'is damaged' in e['text'] and 'title' not in e, e
+        assert app()['updates']['refused'] is None
+        serve(r3)
+        staging = tmp / 'data/panpak/staging' / ID
+        assert not staging.exists()
+        staging.parent.mkdir(exist_ok=True)
+        staging.write_text('')
+        _, last = update(ok=False)
+        staging.unlink()
+        assert last['error']['class'] != 'network' and not last['error']['retry'] and app()['version'] == '2.0', last
+        print('the refusals and what is not one PASS')
 
         # 5. The front end goes away in the middle: the update goes on to its end.
         serve(r3, 'slow')
@@ -217,12 +250,29 @@ def main():
         assert last['data']['result'] == 'done' and app()['version'] == '5.0', (last, (appdir / 'trust').read_text())
         changes = app()['updates']['changes']
         assert [c['key'] for c in changes] == ['host'] and 'from localhost.' in changes[0]['text'] and 'from 127.0.0.1.' in changes[0]['text'], changes
+        # Back to the address of before, and forward again. Two versions share most of their files, which count once.
+        events(run('rollback', '--json', ID))
+        assert app()['version'] == '4.0' and app()['updates']['changes'] == []
+        events(run('rollback', '--json', ID))
+        assert app()['version'] == '5.0'
+        sizes = json.loads(run('sizes', '--json', ID).stdout)['data']
+        assert len(SHARED) < sizes['app']['bytes'] < 2 * len(SHARED) and sizes['app']['text'].endswith('B') and set(sizes) == {'app', 'data', 'cache'}, sizes
         print('a new address PASS')
 
         # 8. A new permission waits for the person: nothing enters.
         serve(asks)
         _, last = update()
         assert last['data']['result'] == 'unanswered' and app()['version'] == '5.0' and app()['updates']['offer'] is None, last
+        # An open copy (its lock): the person says yes, and the version waits for the end of the copy. With no copy open it enters, and is not said to wait.
+        with open_copy():
+            run('update', '--accept-new-permissions', '--allow-insecure-http', ID)
+            _, last = update()
+            assert last['data']['result'] == 'staged' and app()['version'] == '5.0', last
+            for args in (('rollback', '--json', ID), ('remove', '--json', ID)):
+                _, last = events(run(*args, ok=False))
+                assert last['error']['class'] == 'busy' and app()['version'] == '5.0', last
+        _, last = update()
+        assert last['data']['result'] == 'done' and app()['version'] == '6.0', last
         print('a question that nobody answered PASS')
 
         # 9. Back, and away: the data stays. No option answers in the place of the person.
@@ -230,10 +280,7 @@ def main():
             p = run(*args, ok=False)
             assert json.loads(p.stdout)['error']['code'] == 'PANPAK-E5012', p.stdout
         _, last = events(run('rollback', '--json', ID))
-        assert last['data']['result'] == 'done' and '4.0' in last['data']['text'] and app()['version'] == '4.0', last
-        assert app()['updates']['changes'] == [], 'the address is the one of before again'
-        sizes = json.loads(run('sizes', '--json', ID).stdout)['data']
-        assert sizes['app']['bytes'] > 0 and sizes['app']['text'].endswith('B') and set(sizes) == {'app', 'data', 'cache'}, sizes
+        assert last['data']['result'] == 'done' and '5.0' in last['data']['text'] and app()['version'] == '5.0', last
         _, last = events(run('remove', '--json', ID))
         assert last['data']['result'] == 'done' and 'settings and data stay' in last['data']['text'], last
         assert not (appdir / 'current').exists()

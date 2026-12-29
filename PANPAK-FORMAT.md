@@ -1498,7 +1498,7 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 ### 6.4 Locks [NORMATIVE for the order; the mechanism is INFORMATIVE]
 
 - **One lock per app** for the commands that change what is installed: `<store>/locks/<id>.lock`, `flock(LOCK_EX)`, taken by `install`, `update`,
-  `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds (then `PANPAK-E2008`). It goes with the process: a command that is killed never
+  `rollback`, `repair` and `remove` of that app, waited for up to 60 seconds, 5 for an operation of a front end (then `PANPAK-E2008`). It goes with the process: a command that is killed never
   leaves it held. It is outside `apps/<id>/` because `remove` deletes that folder, and a lock file that is deleted while another process waits for it locks nothing. `<store>/locks/<id>.ask` is another lock, held while the question of §3.1.14 is open.
   `update` lets it go while the chunks come and takes it again before it publishes, and checks that `current` is still what it started from.
 - **The copies of the app** hold a shared lock in the runtime folder while they run (`PANPAK-E2002`); `remove`, `repair`, `rollback`, the change of version of an update and an `install` that repairs a damaged app take it exclusively and
@@ -3431,7 +3431,7 @@ The runtime reports the state of this layer in `doctor`.
 `panpak list` shows every app of the store: id, name and version of the installed package, the disk space of
 its packages and unpacked trees, the space of its settings, data and cache, and a status (`ok`, `incomplete` with the
 missing parts, or `data-only` for an id that has data and no installation). A tree shared with another app is counted
-for both. `panpak list --json` is for a front end (docs/JSON.md): it has no sizes, which `panpak inspect --json <app-id>`
+for both. `panpak list --json` is for a front end (docs/JSON.md): it has no sizes, which `panpak sizes --json <app-id>`
 gives for one app.
 
 `panpak remove [--purge-data] [--yes] <app-id>` removes an installed app. The runtime MUST:

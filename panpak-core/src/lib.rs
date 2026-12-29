@@ -85,7 +85,9 @@ pub use elfsym::{
     glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash,
     version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
 };
-pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
+pub use errors::{
+    code_of, coded, of_this_computer, refusal, refusal_of, render, ErrorCode, PanpakError,
+};
 pub use layout::{
     allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,
     fonts_conf, is_bus_socket, is_pipewire_socket, is_pulse_socket, is_system_bus_socket,

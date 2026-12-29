@@ -157,7 +157,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-msgid "Cancelled. Nothing was changed."
+msgid "Cancelled. The version that you have stays."
 msgstr ""
 
 msgid "Cannot go back to the previous version of {name}: the author has changed the key that signs the app. The installed version stays."
@@ -436,19 +436,19 @@ msgstr ""
 msgid "It cannot watch other apps or read what you type in them."
 msgstr ""
 
-msgid "It does not continue the version that you have, which stays."
+msgid "It does not follow on from the version that you have, which stays."
 msgstr ""
 
-msgid "It does not continue the version that you have. Version {now} stays."
-msgstr ""
-
-msgid "It does not have the signature of who made {name}. The version that you have stays."
-msgstr ""
-
-msgid "It does not have the signature of who made {name}. Version {now} stays."
+msgid "It does not follow on from the version that you have. Version {now} stays."
 msgstr ""
 
 msgid "It has no settings or data."
+msgstr ""
+
+msgid "It is not signed by the author of {name}. The version that you have stays."
+msgstr ""
+
+msgid "It is not signed by the author of {name}. Version {now} stays."
 msgstr ""
 
 msgid "It is told when any device is plugged in or removed. It needs this for: {subject}."
@@ -464,9 +464,6 @@ msgid "It is {path}. Set it to a folder outside your home that only you can open
 msgstr ""
 
 msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
-msgstr ""
-
-msgid "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates."
 msgstr ""
 
 msgid "It needs a system permission: panpak doctor explains how to give it."
@@ -943,6 +940,9 @@ msgstr ""
 msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
 msgstr ""
 
+msgid "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
+msgstr ""
+
 msgid "The reason is in “Show details”."
 msgstr ""
 
@@ -955,13 +955,13 @@ msgstr ""
 msgid "The sound of {name} stopped. Close the app and open it again."
 msgstr ""
 
-msgid "The update did not succeed"
+msgid "The update failed"
 msgstr ""
 
 msgid "The update of {name} is ready and applies the next time it starts. Close it and open it again."
 msgstr ""
 
-msgid "The update to {version} did not succeed"
+msgid "The update to {version} failed"
 msgstr ""
 
 msgid "The update was not downloaded and the version you have stays."
@@ -1165,7 +1165,7 @@ msgstr ""
 msgid "Update refused"
 msgstr ""
 
-msgid "Update refused: it does not continue your version"
+msgid "Update refused: it does not follow on from your version"
 msgstr ""
 
 msgid "Update refused: the signature is not the right one"

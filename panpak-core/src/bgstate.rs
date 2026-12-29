@@ -45,18 +45,27 @@ pub struct BgState {
     pub refused_code: String,
 }
 
+/// The app has a good new version, or is at the last one: the refusal of an earlier package is no longer the last word. Only a note, so no error.
+pub fn forget_refusal(appdir: &Path) {
+    let mut s = read(appdir);
+    if !s.refused_code.is_empty() {
+        s.note(None, 0);
+        let _ = write(appdir, &s);
+    }
+}
+
 /// A week: how often an update that needs a newer panpak is checked again while this panpak does not change.
 pub const WEEK: u64 = 7 * DAY;
 
 impl BgState {
     /// Note how a check for an update ended. Only what a person must know is kept: a package that the author did not sign, or one that does not continue the installed version. No
     /// network, or a server that is busy, is no news, and does not take the last refusal away.
-    pub fn note(&mut self, code: Option<crate::ErrorCode>, now: u64) {
-        use crate::ErrorCode::*;
-        match code {
+    pub fn note(&mut self, error: Option<&anyhow::Error>, now: u64) {
+        match error {
             None => (self.refused_at, self.refused_code) = (0, String::new()),
-            Some(c @ (E1001 | E1004 | E1005 | E4004 | E4006)) => {
-                (self.refused_at, self.refused_code) = (now, c.to_string());
+            Some(e) if crate::refusal(e).is_some() => {
+                (self.refused_at, self.refused_code) =
+                    (now, crate::code_of(e, crate::ErrorCode::E4000).to_string());
             }
             Some(_) => {}
         }

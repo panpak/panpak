@@ -194,7 +194,9 @@ impl Pace {
         let wait = t
             .retry_after
             .unwrap_or_else(|| Duration::from_secs(1u64 << n.min(5)));
-        ensure!(wait <= LONGEST_WAIT, "the server is busy (HTTP {}) and asks to wait {} s: try again later (what came is kept)", t.status, wait.as_secs());
+        if wait > LONGEST_WAIT {
+            return Err(crate::network(anyhow::anyhow!("the server is busy (HTTP {}) and asks to wait {} s: try again later (what came is kept)", t.status, wait.as_secs())));
+        }
         if let Ok(mut g) = self.not_before.lock() {
             let at = Instant::now() + wait;
             if g.is_none_or(|old| at > old) {
@@ -320,7 +322,9 @@ fn ask(
                 Some(t) => {
                     left -= 1;
                     pace.slow_down(t)?;
-                    ensure!(left > 0, "the server stayed busy (HTTP {}) for {tries} tries of the same range: try again later (what came is kept)", t.status);
+                    if left == 0 {
+                        return Err(crate::network(anyhow::anyhow!("the server stayed busy (HTTP {}) for {tries} tries of the same range: try again later (what came is kept)", t.status)));
+                    }
                 }
                 None => return Err(e),
             },

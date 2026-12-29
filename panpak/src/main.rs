@@ -139,12 +139,14 @@ fn read_body(body: ureq::Body, expected: u64) -> Result<Vec<u8>> {
     body.into_reader()
         .take(expected.saturating_add(1))
         .read_to_end(&mut buf)
-        .context("reading body")?;
-    ensure!(
-        buf.len() as u64 == expected,
-        "truncated or excess body: {} vs {expected} bytes",
-        buf.len()
-    );
+        .context("reading body")
+        .map_err(network)?;
+    if buf.len() as u64 != expected {
+        return Err(network(anyhow::anyhow!(
+            "truncated or excess body: {} vs {expected} bytes",
+            buf.len()
+        )));
+    }
     Ok(buf)
 }
 
@@ -152,7 +154,9 @@ fn read_body(body: ureq::Body, expected: u64) -> Result<Vec<u8>> {
 /// Readable network error: what, why (one line), what to do.
 /// Never `{e:?}`: ureq internals do not help the user.
 fn net_err(op: &str, url: &str, e: ureq::Error) -> anyhow::Error {
-    anyhow::anyhow!("{op} on {url} failed ({e}): check the connection and URL, then retry")
+    network(anyhow::anyhow!(
+        "{op} on {url} failed ({e}): check the connection and URL, then retry"
+    ))
 }
 
 /// An answer that is an HTTP error: a busy server (429, 503) is a `ranges::Throttled` with its `Retry-After`, the others are the readable network error.
@@ -160,10 +164,24 @@ fn http_failure(op: &str, url: &str, resp: &http::Response<ureq::Body>) -> Optio
     let status = resp.status().as_u16();
     match status {
         429 | 503 => {
-            let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| ranges::parse_retry_after(v, std::time::SystemTime::now()));
-            Some(anyhow::Error::new(ranges::Throttled { status, retry_after }).context(format!("{op} on {url}")))
+            let retry_after = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| ranges::parse_retry_after(v, std::time::SystemTime::now()));
+            Some(
+                anyhow::Error::new(ranges::Throttled {
+                    status,
+                    retry_after,
+                })
+                .context(format!("{op} on {url}")),
+            )
         }
-        400..=599 => Some(anyhow::anyhow!("{op} on {url} failed (http status: {status}): check the connection and URL, then retry")),
+        400..=599 => {
+            let e = anyhow::anyhow!("{op} on {url} failed (http status: {status}): check the connection and URL, then retry");
+            // A server in trouble may be well later; one that does not have the file will not.
+            Some(if status >= 500 { network(e) } else { e })
+        }
         _ => None,
     }
 }
@@ -484,7 +502,10 @@ fn fetch_patches(
         &wanted,
         u64::MAX,
         ranges::Policy::default(),
-        &|start, end| Ok(http_range(agent, &purl, start, end - 1)?.0),
+        &|start, end| {
+            json::stop_if_asked()?;
+            Ok(http_range(agent, &purl, start, end - 1)?.0)
+        },
     );
     let Ok((_, mut bytes)) = fetched else {
         let _ = fs::remove_dir_all(&dir);
@@ -496,7 +517,10 @@ fn fetch_patches(
             continue;
         }
         let got = in_pieces(
-            &|from, to| http_range(agent, &purl, from, to).map(|(b, _)| b),
+            &|from, to| {
+                json::stop_if_asked()?;
+                http_range(agent, &purl, from, to).map(|(b, _)| b)
+            },
             p.off,
             p.len as u64,
             PIECE,
@@ -712,7 +736,8 @@ fn installed_release(
     // Without the files (they are missing) the hash in the signed manifest stands for the history, so an install can put them back.
     let tree = store.join("trees").join(panpak_core::hex(root));
     let history = if with_history && tree.join(".complete").try_exists().unwrap_or(true) {
-        panpak_core::release::read_tree_history(&tree, rel)?
+        panpak_core::release::read_tree_history(&tree, rel)
+            .map_err(panpak_core::of_this_computer)?
     } else {
         None
     };
@@ -780,7 +805,7 @@ fn cmd_update(
         .as_deref()
         .map(|p| panpak_core::record::open_installed(p, app_id))
         .transpose()?;
-    say_finished_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir).map_err(panpak_core::of_this_computer)?;
     let pin = pinned(&appdir)?;
     let (current_pkg, old) = current.zip(old).context("missing current: reinstall")?;
     let (old_ft, old_man, old_raw) = (old.footer, old.manifest, old.raw_index);
@@ -791,7 +816,7 @@ fn cmd_update(
         .and_then(|u| u.url.clone())
         .context("manifest without [update].url")?;
     // Footer, manifest and signature block via Range, with total coherence and caps BEFORE allocating (the footer declares untrusted lengths).
-    let remote = over_the_network(Remote::open(&url, allow_insecure, timeout_secs))?;
+    let remote = asked_once(Remote::open(&url, allow_insecure, timeout_secs))?;
     let ft = remote.ft.clone();
     let (man_b, sig_b) = (remote.man_b.clone(), remote.sig_b.clone());
     let man = before_the_signature(remote.manifest(&pin.root))?;
@@ -866,11 +891,12 @@ fn cmd_update(
             );
         }
         let _ = current_pkg;
+        panpak_core::bgstate::forget_refusal(&appdir);
         return Ok(UpdateOutcome::UpToDate {
             version: panpak_core::version_label(&man),
         });
     }
-    let (index_comp, index_raw) = over_the_network(remote.index())?;
+    let (index_comp, index_raw) = asked_once(remote.index())?;
     let (chunks, entries) = panpak_core::parse_index(&index_raw)?;
     panpak_core::check_glibc_family(&man, &entries)?;
     let root_hex = panpak_core::hex(&ft.root);
@@ -900,7 +926,13 @@ fn cmd_update(
             .exists();
     let added = panpak_core::permissions::added(&old_man, &man);
     // `update --all` never asks: a version with new permissions is staged for the person to accept, one app at a time.
-    let stage_only = stage_only || (quiet && !added.is_empty());
+    let accepted =
+        || panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted || !s.needs_accept);
+    // A front end does not ask either, but the person may have said yes to this very version while the app was open: then it enters now.
+    let said_yes = json::operation()
+        && already_staged
+        && panpak_core::pending::read_state(&appdir).is_some_and(|s| s.accepted);
+    let stage_only = stage_only || (quiet && !added.is_empty() && !said_yes);
     let (old_v, new_v) = (
         panpak_core::version_said(&old_man).to_string(),
         panpak_core::version_said(&man).to_string(),
@@ -973,7 +1005,7 @@ fn cmd_update(
             chunks_to_fetch(&store.join("blobs"), &chunks, &entries_kept, &have, &skip);
         n_from_store = n_store;
         n_reused = (chunks.len() - needed.len()) as u64;
-        let (nf, _) = over_the_network(remote.fetch(&staging, &needed))?;
+        let (nf, _) = remote.fetch(&staging, &needed)?;
         n_fetched = nf;
         downloaded = remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
         panpak_core::failpoint!("update.chunks_fetched");
@@ -1084,10 +1116,10 @@ fn cmd_update(
         panpak_core::failpoint!("stage.pending_linked");
         let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     }
+    panpak_core::bgstate::forget_refusal(&appdir);
     if stage_only {
         // The person may have said yes to this version already: then the next start applies it.
-        let ready = added.is_empty()
-            || panpak_core::pending::read_state(&appdir).is_some_and(|s| !s.waits());
+        let ready = added.is_empty() || accepted();
         if !quiet {
             if ready {
                 println!("staged {app_id} {old_shown} -> {new_shown} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`");
@@ -1235,7 +1267,7 @@ fn apply_staged(
     let Some(staged) = panpak_core::pending::staged_record(&appdir) else {
         return skip("no update is staged");
     };
-    say_finished_key_change(app_id, &appdir)?;
+    say_finished_key_change(app_id, &appdir).map_err(panpak_core::of_this_computer)?;
     let state = panpak_core::pending::read_state(&appdir);
     let current_link = appdir.join("current");
     let current_rec =
@@ -1568,17 +1600,23 @@ fn patience() -> std::time::Duration {
     }
 }
 
-/// An error of a download that has no code of its own is one of the network, for a front end. Not a cancel, and not a disk that is full.
-fn over_the_network<T>(r: Result<T>) -> Result<T> {
-    r.map_err(|e| {
-        let other = !json::operation()
-            || e.is::<json::Cancelled>()
-            || panpak_core::is_storage_full(&e)
-            || panpak_core::code_of(&e, ErrorCode::E4000) != ErrorCode::E4000;
-        if other {
-            return e;
-        }
+/// An error of the connection or of a server that has no answer now: for a front end it is one of the network (try again). Every other error of a download is not.
+pub(crate) fn network(e: anyhow::Error) -> anyhow::Error {
+    if json::operation() {
         coded(ErrorCode::E4000, panpak_core::err_text(&e))
+    } else {
+        e
+    }
+}
+
+/// A server that is busy, where it is not asked again: the chunks are (`ranges`), the manifest and the index are not.
+fn asked_once<T>(r: Result<T>) -> Result<T> {
+    r.map_err(|e| {
+        if e.is::<ranges::Throttled>() {
+            network(e)
+        } else {
+            e
+        }
     })
 }
 
@@ -3644,7 +3682,9 @@ pub(crate) fn say_finished_key_change(app_id: &str, appdir: &Path) -> Result<()>
 
 /// The root and the recovery commitment that an installed app pins, from its trust record.
 fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
-    let st = panpak_core::trust::read_pinned(appdir)?.context("app not installed")?;
+    let st = panpak_core::trust::read_pinned(appdir)
+        .map_err(panpak_core::of_this_computer)?
+        .context("app not installed")?;
     st.pin().context(
         "the trust record of the app has no key or no recovery commitment: install the app again",
     )

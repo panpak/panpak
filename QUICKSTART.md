@@ -116,7 +116,7 @@ panpak install hello.panpak               # puts the runtime that comes with pan
 
 ```sh
 panpak list                          # id, name, version, disk space of the app and of its data, status
-panpak list --json                   # for scripts and front ends (docs/JSON.md); sizes and permissions: panpak inspect --json <app-id>
+panpak list --json                   # for scripts and front ends (docs/JSON.md); permissions: panpak inspect --json <app-id>, sizes: panpak sizes --json <app-id>
 panpak hide org.example.hello        # take the app out of the menu; it keeps all its functions (`panpak show` puts it back)
 panpak remove org.example.hello      # launcher, entry, packages and trees go; your settings and data stay
 panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes)

@@ -572,14 +572,18 @@ impl Dir {
     /// Disk space used by `name` and everything below it, links not followed, a file with several
     /// links counted once. Unreadable parts count for nothing.
     pub fn disk_usage(&self, name: &OsStr) -> io::Result<u64> {
+        self.disk_usage_once(name, &mut HashSet::new())
+    }
+
+    /// [`Self::disk_usage`] of one of several folders that share files by links: a file in `seen` was counted already.
+    pub fn disk_usage_once(&self, name: &OsStr, seen: &mut HashSet<(u64, u64)>) -> io::Result<u64> {
         let Some(st) = self.lstat(name)? else {
             return Ok(0);
         };
-        let mut seen = HashSet::new();
         let mut total = st.blocks * 512;
         if st.kind == Kind::Dir {
             if let Ok(child) = self.open_dir(name) {
-                child.usage_below(st.dev, 1, &mut seen, &mut total);
+                child.usage_below(st.dev, 1, seen, &mut total);
             }
         }
         Ok(total)

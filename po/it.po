@@ -1868,8 +1868,8 @@ msgstr "La preparo"
 msgid "Installing it"
 msgstr "La installo"
 
-msgid "Cancelled. Nothing was changed."
-msgstr "Annullato. Non è cambiato niente."
+msgid "Cancelled. The version that you have stays."
+msgstr "Annullato. Resta la versione che hai."
 
 msgid "{name} is up to date."
 msgstr "{name} è aggiornata."
@@ -1886,10 +1886,10 @@ msgstr "{name} è stata rimossa. Le sue impostazioni e i suoi dati restano su qu
 msgid "There is another new version now. Nothing was changed."
 msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."
 
-msgid "The update to {version} did not succeed"
+msgid "The update to {version} failed"
 msgstr "L'aggiornamento alla {version} non è riuscito"
 
-msgid "The update did not succeed"
+msgid "The update failed"
 msgstr "L'aggiornamento non è riuscito"
 
 msgid "The connection was interrupted. Version {now} stays."
@@ -1904,25 +1904,25 @@ msgstr "Aggiornamento alla {version} rifiutato"
 msgid "Update refused"
 msgstr "Aggiornamento rifiutato"
 
-msgid "It does not have the signature of who made {name}. Version {now} stays."
+msgid "It is not signed by the author of {name}. Version {now} stays."
 msgstr "Non ha la firma di chi ha fatto {name}. Resta la versione {now}."
 
-msgid "It does not have the signature of who made {name}. The version that you have stays."
+msgid "It is not signed by the author of {name}. The version that you have stays."
 msgstr "Non ha la firma di chi ha fatto {name}. Resta la versione che hai."
 
-msgid "It does not continue the version that you have. Version {now} stays."
+msgid "It does not follow on from the version that you have. Version {now} stays."
 msgstr "Non è la continuazione della versione che hai. Resta la versione {now}."
 
-msgid "It does not continue the version that you have, which stays."
-msgstr "Non è la continuazione della versione che hai, che resta."
+msgid "It does not follow on from the version that you have, which stays."
+msgstr "Non è la continuazione della versione che hai. La tua resta."
 
-msgid "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates."
+msgid "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates."
 msgstr "Può essere un errore di chi la pubblica, oppure un file messo lì da qualcun altro. Non devi fare niente: puoi continuare a usare la versione che hai. Quando l'autore pubblicherà una versione giusta, la troverai fra quelle da aggiornare."
 
 msgid "Update refused: the signature is not the right one"
 msgstr "Aggiornamento rifiutato: la firma non è quella giusta"
 
-msgid "Update refused: it does not continue your version"
+msgid "Update refused: it does not follow on from your version"
 msgstr "Aggiornamento rifiutato: non è la continuazione della tua versione"
 
 msgid "Updates come from {host}. Until {date} they came from {before}."

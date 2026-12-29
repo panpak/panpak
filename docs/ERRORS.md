@@ -87,7 +87,7 @@ after the code always describes the actual problem.
 | PANPAK-E1000 | Untyped signature, trust or release error (for example tarball SHA-256 mismatch, invalid release key, a release signature without its label) | `keygen`, `release`, `install-runtime` |
 | PANPAK-E2000 | Untyped store or materialization error (missing app, a folder where Panpak cannot write (the message says which, why and what to do), unresolved libraries); also the default for `panpak-stub` | `install`, `rollback`, `open`, `doctor`, `desktop-integration`, `panpak-stub` |
 | PANPAK-E3000 | Sandbox or permission refusal without a more specific code (partial Landlock, network not filterable, `sockets_allow` unsupported, a `home_paths` entry that is a symbolic link or, for `rw`, a file; an app folder that is a link or a file) | `panpak-stub` |
-| PANPAK-E4000 | Untyped update or network error (HTTP failure, file changed during download). With `--json` only an error of the network; the others are `PANPAK-E2000` | `update` |
+| PANPAK-E4000 | Untyped update or network error (HTTP failure, file changed during download). With `--json` only a connection that failed or stopped, or a server that is busy or in trouble (HTTP 429, 5xx); the others are `PANPAK-E2000` | `update` |
 | PANPAK-E5000 | Unknown or missing subcommand, or an untyped CLI error | any |
 
 When an error carries a specific code, that code is printed even if the

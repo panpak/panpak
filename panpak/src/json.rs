@@ -2,7 +2,7 @@
 //! The JSON contract of `panpak` (docs/JSON.md): one document for a command that reads, always in the same envelope, for a front end and for scripts.
 //!
 //! `--json=N` asks for the version N of the contract, `--json` for the one that this panpak speaks. Standard output has the document and nothing else; standard
-//! error has the text for people, as without the option. A text in a document is for the person, in the person's language; a key never changes with the language.
+//! error has the text for people, as without the option (an operation writes nothing there: see `begin`). A text in a document is for the person, in the person's language; a key never changes with the language.
 use crate::*;
 use panpak_core::ErrorCode;
 use serde::Serialize;
@@ -186,7 +186,7 @@ pub fn print_error(e: &anyhow::Error, generic: ErrorCode) {
     let mut problem = problem(e, generic);
     if let Some(s) = OPERATION
         .get()
-        .and_then(|_| crate::frontend::explain(problem.class))
+        .and_then(|_| crate::frontend::explain(e, problem.class))
     {
         problem.text = s.text;
         problem.title = Some(s.title);

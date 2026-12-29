@@ -93,6 +93,8 @@ impl fmt::Display for ErrorCode {
 pub struct PanpakError {
     pub code: ErrorCode,
     msg: String,
+    /// The trouble is in what this computer keeps, not in a package that came (`of_this_computer`).
+    here: bool,
 }
 
 impl fmt::Display for PanpakError {
@@ -107,7 +109,53 @@ pub fn coded(code: ErrorCode, msg: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(PanpakError {
         code,
         msg: msg.into(),
+        here: false,
     })
+}
+
+/// The same error, marked as a trouble of what this computer keeps (the record of a key, the files of the installed version): it has the code of a package that is
+/// refused, but no package was refused. One without a code, or that asks for a newer panpak, stays as it is.
+pub fn of_this_computer(e: anyhow::Error) -> anyhow::Error {
+    let code = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<PanpakError>())
+        .map(|p| p.code);
+    match code {
+        Some(code) if crate::needs_newer(&e).is_none() => anyhow::Error::new(PanpakError {
+            code,
+            msg: crate::err_text(&e),
+            here: true,
+        }),
+        _ => e,
+    }
+}
+
+/// Why the package of an update was refused, in one of two words: `trust` (it is not of the author of the app) or `version` (it does not continue the installed one).
+/// `None` for every other error, and for a trouble of this computer.
+pub fn refusal(e: &anyhow::Error) -> Option<&'static str> {
+    let p = e.chain().find_map(|c| c.downcast_ref::<PanpakError>())?;
+    refusal_of(p.code.as_str()).filter(|_| !p.here)
+}
+
+/// [`refusal`] for the text of a code.
+pub fn refusal_of(code: &str) -> Option<&'static str> {
+    match code {
+        "PANPAK-E1001" | "PANPAK-E1004" | "PANPAK-E1005" => Some("trust"),
+        "PANPAK-E4004" | "PANPAK-E4006" => Some("version"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_trouble_of_this_computer_is_no_refusal() {
+    let e = || coded(ErrorCode::E1004, "the record is damaged");
+    assert_eq!(refusal(&e()), Some("trust"));
+    let here = of_this_computer(e().context("update"));
+    assert_eq!(refusal(&here), None);
+    assert_eq!(code_of(&here, ErrorCode::E2000), ErrorCode::E1004);
+    assert_eq!(crate::err_text(&here), "update: the record is damaged");
+    assert_eq!(refusal(&coded(ErrorCode::E1006, "x")), None);
 }
 
 /// `bail!` with a code: `bail_code!(ErrorCode::E1001, "...", args)`.

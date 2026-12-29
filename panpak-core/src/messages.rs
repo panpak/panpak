@@ -502,31 +502,30 @@ pub const STEP_CHECK: &str = "Looking for the new version";
 pub const STEP_DOWNLOAD: &str = "Downloading it";
 pub const STEP_PREPARE: &str = "Preparing it";
 pub const STEP_APPLY: &str = "Installing it";
-pub const OPERATION_CANCELLED: &str = "Cancelled. Nothing was changed.";
+pub const OPERATION_CANCELLED: &str = "Cancelled. The version that you have stays.";
 pub const OPERATION_CURRENT: &str = "{name} is up to date.";
 pub const OPERATION_UPDATED: &str = "{name} is updated to version {version}.";
 pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} is updated.";
 pub const OPERATION_REMOVED: &str =
     "{name} was removed. Its settings and data stay on this computer.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
-pub const FAILED_TITLE: &str = "The update to {version} did not succeed";
-pub const FAILED_TITLE_UNKNOWN: &str = "The update did not succeed";
+pub const FAILED_TITLE: &str = "The update to {version} failed";
+pub const FAILED_TITLE_UNKNOWN: &str = "The update failed";
 pub const FAILED_NETWORK: &str = "The connection was interrupted. Version {now} stays.";
 pub const FAILED_NETWORK_UNKNOWN: &str =
     "The connection was interrupted. The version that you have stays.";
 pub const REFUSED_TITLE: &str = "Update to {version} refused";
 pub const REFUSED_TITLE_UNKNOWN: &str = "Update refused";
-pub const REFUSED_TRUST: &str =
-    "It does not have the signature of who made {name}. Version {now} stays.";
+pub const REFUSED_TRUST: &str = "It is not signed by the author of {name}. Version {now} stays.";
 pub const REFUSED_TRUST_UNKNOWN: &str =
-    "It does not have the signature of who made {name}. The version that you have stays.";
+    "It is not signed by the author of {name}. The version that you have stays.";
 pub const REFUSED_VERSION: &str =
-    "It does not continue the version that you have. Version {now} stays.";
+    "It does not follow on from the version that you have. Version {now} stays.";
 pub const REFUSED_VERSION_UNKNOWN: &str =
-    "It does not continue the version that you have, which stays.";
-pub const REFUSED_DETAIL: &str = "It may be a mistake of who publishes it, or a file put there by somebody else. You do not have to do anything: you can go on using the version that you have. When the author publishes a right version, you will find it among the updates.";
+    "It does not follow on from the version that you have, which stays.";
+pub const REFUSED_DETAIL: &str = "The publisher may have made a mistake, or somebody else may have put the file there. You do not have to do anything: you can go on using the version that you have. When the author publishes a correct version, you will find it among the updates.";
 pub const FRONT_REFUSED: &str = "Update refused: the signature is not the right one";
-pub const FRONT_REFUSED_VERSION: &str = "Update refused: it does not continue your version";
+pub const FRONT_REFUSED_VERSION: &str = "Update refused: it does not follow on from your version";
 pub const FRONT_HOST_CHANGED: &str =
     "Updates come from {host}. Until {date} they came from {before}.";
 pub const FRONT_KEY_CHANGED: &str = "On {date} the author changed the key that signs the app.";

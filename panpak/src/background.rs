@@ -290,7 +290,7 @@ pub fn cmd_background(
             Err(e) => {
                 st.failures += 1;
                 st.next_check = now + bgstate::backoff(st.failures);
-                st.note(Some(panpak_core::code_of(&e, ErrorCode::E4000)), now);
+                st.note(Some(&e), now);
                 eprintln!(
                     "panpak: the check for an update of {app_id} failed: {}",
                     panpak_core::err_text(&e)

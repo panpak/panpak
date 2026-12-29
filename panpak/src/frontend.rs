@@ -260,11 +260,7 @@ fn history(
     host: Option<&str>,
     bg: &panpak_core::bgstate::BgState,
 ) -> (Option<Refused>, Vec<Keyed>) {
-    let class = match bg.refused_code.as_str() {
-        "PANPAK-E1001" | "PANPAK-E1004" | "PANPAK-E1005" => "trust",
-        "PANPAK-E4004" | "PANPAK-E4006" => "version",
-        _ => "",
-    };
+    let class = panpak_core::refusal_of(&bg.refused_code).unwrap_or_default();
     let refused = why_not(class, name, "", now).map(|said| Refused {
         code: bg.refused_code.clone(),
         date: bg.refused_at,
@@ -275,7 +271,8 @@ fn history(
     if let Some(t) = panpak_core::trust::read_known(appdir).ok().flatten() {
         if let Some((when, before, _)) = t
             .host_changed
-            .filter(|(_, _, new)| Some(new.as_str()) == host)
+            // The note is in small letters, and the address is as the author wrote it.
+            .filter(|(_, _, new)| host.is_some_and(|h| h.eq_ignore_ascii_case(new)))
         {
             let vals = [
                 date(when),
@@ -418,7 +415,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
             host: host.as_deref(),
             checks_on,
             checked: bg.last_check > 0,
-            failing: bg.failures > 0,
+            failing: bg.failures > 0 || !bg.refused_code.is_empty(),
             needs_newer: bg.needs_newer_now(),
             protected: f.protected.is_some(),
             readable: man.is_some() && trust.is_some(),
@@ -765,11 +762,16 @@ fn about(id: &str) -> Result<&'static About> {
     }))
 }
 
-/// The sentences for the error of an operation, for a trouble that has them.
-pub fn explain(class: &str) -> Option<Explained> {
+/// The sentences for the error of an operation, for a trouble that has them: the network, or a package that was refused. A trouble of this computer says its own.
+pub fn explain(e: &anyhow::Error, class: &str) -> Option<Explained> {
     let a = ABOUT.get()?;
     // Only an update asks for a package: nothing else has a new version to refuse.
     UPDATING.get()?;
+    let class = if class == "network" {
+        class
+    } else {
+        panpak_core::refusal(e)?
+    };
     why_not(
         class,
         &a.name,
@@ -839,7 +841,12 @@ pub fn update(args: &[String]) -> Result<()> {
                 st.clear_needs();
                 st.note(None, now);
             }
-            Err(e) => st.note(Some(panpak_core::code_of(e, ErrorCode::E2000)), now),
+            Err(e) => {
+                if let Some(n) = panpak_core::needs_newer(e) {
+                    st.set_needs(n);
+                }
+                st.note(Some(e), now)
+            }
         }
         // Only notes: what happened is said all the same.
         let _ = panpak_core::bgstate::write(&a.appdir, &st);
@@ -893,7 +900,14 @@ fn enter(store: &Path, id: &str, appdir: &Path, offer: &str) -> Result<UpdateOut
     json::last_chance_to_stop()?;
     json::phase("apply", m::STEP_APPLY);
     let allow = panpak_core::release::Allow::default();
-    match apply_staged(store, id, false, false, false, allow, None)? {
+    let applied = match apply_staged(store, id, false, false, false, allow, None) {
+        // It asks for more than the version that is installed now (the person went back meanwhile, for example).
+        Err(e) if panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E5004 => {
+            return Ok(UpdateOutcome::NeedsOk { old, new })
+        }
+        r => r?,
+    };
+    match applied {
         Applied::Done { .. } => {
             drop((app_lock, store_lock));
             gc::after(store, &[]);

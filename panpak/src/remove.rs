@@ -500,12 +500,14 @@ impl Ctx {
                 Some(c) => f.problems.push(format!("the package {c} is missing")),
                 None => {}
             }
+            // Two versions of an app have most of their files in common: each is counted once.
+            let mut seen = std::collections::HashSet::new();
             for r in f.roots.iter().filter(|_| sized) {
                 if let Some(t) = &self.trees {
-                    f.tree_bytes += t.disk_usage(OsStr::new(r)).unwrap_or(0);
+                    f.tree_bytes += t.disk_usage_once(OsStr::new(r), &mut seen).unwrap_or(0);
                 }
                 if let Some(t) = &self.farms {
-                    f.tree_bytes += t.disk_usage(OsStr::new(r)).unwrap_or(0);
+                    f.tree_bytes += t.disk_usage_once(OsStr::new(r), &mut seen).unwrap_or(0);
                 }
             }
         }
@@ -1216,7 +1218,7 @@ pub fn cmd_remove(id: &str, purge: bool, yes: bool) -> Result<()> {
         {
             Some(store) => Some(panpak_core::applock::store_shared(
                 &store,
-                panpak_core::applock::WAIT,
+                crate::patience(),
             )?),
             None => None,
         };
@@ -1317,7 +1319,11 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         .map(|d| d.join("panpak"))
         .filter(|d| d.is_dir())
     {
-        Some(store) => Some(panpak_core::applock::lock(&store, id)?),
+        Some(store) => Some(panpak_core::applock::lock_for(
+            &store,
+            id,
+            crate::patience(),
+        )?),
         None => None,
     };
     test_pause();
