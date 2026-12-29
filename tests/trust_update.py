@@ -236,6 +236,20 @@ def main():
             run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', ID], there)
             text = pinned.read_text()
             assert text.count('root=') == 1 and f'recovery={rec_e}\n' in text and rec_d not in text, text
+            # Two recoveries, one after the other: an app that pins the key from before both follows them. The second keeps the key (new words only), or makes a new
+            # one, whose file has no steps beside it: they are taken from the package before.
+            _, rec_f = new_key('f')
+            of_e = pack('v6e', 'e', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', '--recover-with', tmp / 'd.words', '--recovery', rec_f])
+            for n, two in enumerate((tmp / 'v5same.panpak', of_e)):
+                late = tmp / f'late-{n}'
+                shutil.copytree(tmp / 'data', late / 'data', symlinks=True)
+                (late / '.local/bin').mkdir(parents=True)
+                e_late = {**env, 'HOME': str(late), 'XDG_DATA_HOME': str(late / 'data'), 'XDG_CACHE_HOME': str(late / 'cache'), 'XDG_CONFIG_HOME': str(late / 'config')}
+                serving(two)
+                run([BIN / 'panpak', 'update', '--allow-insecure-http', '--timeout', '5', '--allow-downgrade', ID], e_late)
+                now = (late / 'data/panpak/apps' / ID / 'trust').read_text()
+                assert f'recovery={(rec_e, rec_f)[n]}\n' in now and pub_t not in now, now
+            print('an app from before two recoveries follows both, with the same key and with a new one PASS')
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
             serving(back)
             p = update()

@@ -39,7 +39,7 @@ pub struct Trust {
 }
 
 /// One succession: `to` becomes the root, and the recovery commitment is `recovery` afterwards.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     /// `root` (signed by the root that was) or `recovery` (signed by the recovery key, which is revealed in `from`).
@@ -788,6 +788,55 @@ pub fn write_chain(path: &Path, app: &str, chain: &[Step]) -> Result<()> {
     crate::durable::write_file(path, text.as_bytes(), 0o644)
 }
 
+/// `kept`, the steps so far, with `step` after them: what the next package carries, so that an app that pins any of the keys before follows it. A step that is made
+/// again takes the place of the one before. A step of the recovery key starts from every pin with its commitment, so the steps of the root just before it are not
+/// needed (they may be of a thief). What does not lead to `step`, or does not hold, is left out.
+pub fn with_step(app_id: &str, mut kept: Vec<Step>, step: Step) -> Result<Vec<Step>> {
+    let by_recovery = step.by == "recovery";
+    while kept
+        .last()
+        .is_some_and(|l| l.by == step.by && l.from == step.from || by_recovery && l.by == "root")
+    {
+        kept.pop();
+    }
+    let commitment = commitment_of(&crate::parse_pubkey(&step.from)?);
+    let leads = |l: &Step| {
+        if by_recovery {
+            l.recovery == commitment
+        } else {
+            l.to == step.from
+        }
+    };
+    if !kept.last().is_some_and(leads) || !holds(app_id, &kept) {
+        kept.clear();
+    }
+    kept.push(step);
+    Ok(kept)
+}
+
+/// Whether an app that pins what the first step starts from follows all the steps.
+fn holds(app_id: &str, chain: &[Step]) -> bool {
+    let (Some(first), Some(last)) = (chain.first(), chain.last()) else {
+        return false;
+    };
+    let Ok(from) = crate::parse_pubkey(&first.from) else {
+        return false;
+    };
+    let (root, recovery) = if first.by == "recovery" {
+        (String::new(), commitment_of(&from))
+    } else {
+        (first.from.clone(), first.recovery.clone())
+    };
+    let end = Trust {
+        root: vec![last.to.clone()],
+        threshold: 1,
+        recovery: last.recovery.clone(),
+        domain: None,
+        chain: chain.to_vec(),
+    };
+    follow(app_id, &Pin { root, recovery }, &end).is_ok_and(|n| n == chain.len())
+}
+
 /// A step, signed.
 pub fn sign_step(
     signer: &ed25519_dalek::SigningKey,
@@ -866,6 +915,45 @@ mod tests {
         assert!(!domain_fits_id("example.org", "org.exampler.app"));
         assert!(!domain_fits_id("Example.org", "org.example.app"));
         assert!(!domain_fits_id("exa mple.org", "org.exa mple"));
+    }
+
+    #[test]
+    fn a_step_more_keeps_every_step_that_an_older_pin_needs() {
+        let app = "org.example.app";
+        let (k1, k2, k3, r1, r2) = (key(1), key(2), key(3), key(11), key(12));
+        let c = |k: &SigningKey| commitment_of(&k.verifying_key());
+        let (c1, c2, c3) = (c(&r1), c(&r2), c(&key(13)));
+        let from = |k: &SigningKey, rec: &str| Pin {
+            root: pubkey(k),
+            recovery: rec.into(),
+        };
+        let with = |kept: &[Step], s: &Step| with_step(app, kept.to_vec(), s.clone()).unwrap();
+        let first = step(app, true, &r1, &k2, &c2);
+        // A second recovery with the same key and new words, and one with a new key: a pin from before both follows them.
+        for to in [&k2, &k3] {
+            let second = step(app, true, &r2, to, &c3);
+            let chain = with(&[first.clone()], &second);
+            assert_eq!(chain, [first.clone(), second.clone()]);
+            assert_eq!(with(&chain, &second), chain, "made twice, it is there once");
+            let new = trust(to, &c3, chain);
+            assert_eq!(follow(app, &from(&k1, &c1), &new).unwrap(), 2);
+            assert_eq!(follow(app, &from(&k2, &c2), &new).unwrap(), 1);
+        }
+        // The steps of the root before a recovery (of a thief, maybe) go: the recovery starts from every pin with that commitment.
+        let root = step(app, false, &k1, &k2, &c1);
+        let taken_back = step(app, true, &r1, &k3, &c2);
+        assert_eq!(with(&[root.clone()], &taken_back), [taken_back.clone()]);
+        let new = trust(&k3, &c2, vec![taken_back.clone()]);
+        for pin in [&k1, &k2] {
+            assert_eq!(follow(app, &from(pin, &c1), &new).unwrap(), 1);
+        }
+        // The root goes on from where the steps ended; steps that end elsewhere, or do not hold, are left out.
+        let on = step(app, false, &k2, &k3, &c1);
+        assert_eq!(with(&[root.clone()], &on), [root.clone(), on.clone()]);
+        assert_eq!(with(&[step(app, false, &k1, &k3, &c1)], &on), [on.clone()]);
+        let mut bad = root;
+        bad.sig = "00".repeat(64);
+        assert_eq!(with(&[bad], &on), [on]);
     }
 
     #[test]

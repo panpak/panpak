@@ -3576,6 +3576,15 @@ fn previous_from_file(path: &Path, app_id: &str) -> Result<Prev> {
     })
 }
 
+/// The successions that a package of the app carries (`--previous`).
+fn chain_of_package(path: &Path, app_id: &str) -> Result<Vec<panpak_core::trust::Step>> {
+    let mut f = File::open(path).with_context(|| format!("open --previous {}", path.display()))?;
+    let ft = panpak_core::read_footer(&mut f)?;
+    let (man, _) = panpak_core::verify(&mut f, &ft).context("--previous is not a good package")?;
+    let trust = man.trust.filter(|_| man.app.id == app_id);
+    Ok(trust.map(|t| t.chain).unwrap_or_default())
+}
+
 /// The earlier release from the installed version of the app, if there is one and it carries the key that signs now.
 fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
     let store = store_dir().ok()?;
@@ -3992,18 +4001,11 @@ fn pack_files(
             Rotation::Root(h) => (false, parse_secret(h)?),
             Rotation::Recovery(h) => (true, parse_secret(h)?),
         };
-        // A succession made again (the same command run twice) replaces the one kept.
-        while chain.last().is_some_and(|s| s.to == derived) {
-            chain.pop();
+        // The recovery key signs for a new key, with no file beside it: the steps so far are in the last package.
+        if let (true, Previous::File(p)) = (chain.is_empty(), &previous) {
+            chain = chain_of_package(p, &man.app.id)?;
         }
-        let signer_key = format!(
-            "ed25519:{}",
-            panpak_core::hex(signer.verifying_key().as_bytes())
-        );
-        if !by_recovery && chain.last().is_some_and(|s| s.to != signer_key) {
-            chain.clear();
-        }
-        chain.push(panpak_core::trust::Step {
+        let step = panpak_core::trust::Step {
             by: if by_recovery { "recovery" } else { "root" }.to_string(),
             from: format!(
                 "ed25519:{}",
@@ -4021,7 +4023,8 @@ fn pack_files(
                 )
                 .to_bytes(),
             ),
-        });
+        };
+        chain = panpak_core::trust::with_step(&man.app.id, chain, step)?;
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
         if let (Some(f), None) = (&trust.chain_file, &trust.command) {
             let keep = chain.len().saturating_sub(panpak_core::trust::MAX_CHAIN);
