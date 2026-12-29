@@ -580,8 +580,8 @@ msgstr "L'aggiornamento di {name} è pronto e si applica al prossimo avvio. Chiu
 msgid "{name} was not updated: {why}"
 msgstr "{name} non è stata aggiornata: {why}"
 
-msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
-msgstr "{name} chiede nuovi permessi, ma non c'è una finestra per mostrarteli. Per aggiornare, apri un terminale e scrivi: panpak update {id}"
+msgid "The new version of {name} can do more: it needs your yes, but there is no window to ask you. To update, open a terminal and type: panpak update {id}"
+msgstr "La nuova versione di {name} può fare di più: serve il tuo sì, ma non c'è una finestra per chiedertelo. Per aggiornare, apri un terminale e scrivi: panpak update {id}"
 
 msgid "To turn the internet back on for {name} you must confirm, but there is no window to ask you. Open a terminal and type: panpak allow-internet {id}"
 msgstr "Per riattivare internet per {name} serve una tua conferma, ma non c'è una finestra per chiederla. Apri un terminale e scrivi: panpak allow-internet {id}"
@@ -964,8 +964,8 @@ msgstr "{name}: la versione {new} è pronta; parte la prossima volta che apri {n
 msgid "{name}: up to date ({version})"
 msgstr "{name}: già all'ultima versione ({version})"
 
-msgid "{name}: not updated: version {new} asks for new permissions"
-msgstr "{name}: non aggiornata: la versione {new} chiede permessi nuovi"
+msgid "{name}: not updated: version {new} can do more: it needs your yes"
+msgstr "{name}: non aggiornata: la versione {new} può fare di più: serve il tuo sì"
 
 msgid "{name}: not updated: version {new} needs a newer Panpak"
 msgstr "{name}: non aggiornata: la versione {new} richiede un Panpak più recente"
@@ -979,8 +979,8 @@ msgstr "{name}: errore: {reason}"
 msgid "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}."
 msgstr "Aggiornate: {u}. Già aggiornate: {c}. Da confermare: {w}. Errori: {e}."
 
-msgid "These apps ask for new permissions. Check them one at a time with:"
-msgstr "Queste app chiedono permessi nuovi. Controllale una per una con:"
+msgid "The new versions of these apps can do more: they need your yes. Check them one at a time with:"
+msgstr "Le nuove versioni di queste app possono fare di più: serve il tuo sì. Controllale una per una con:"
 
 msgid "  {name} {old} → {new}: panpak update {id}"
 msgstr "  {name} {old} → {new}: panpak update {id}"
@@ -1367,8 +1367,8 @@ msgstr "Vedi"
 msgid "The checks are off"
 msgstr "Controllo spento"
 
-msgid "The new version asks for new permissions"
-msgstr "La nuova versione chiede nuovi permessi"
+msgid "The new version can do more: it needs your yes"
+msgstr "La nuova versione può fare di più: serve il tuo sì"
 
 msgid "This holds for this computer, where all of Panpak's protections are active."
 msgstr "Vale per questo computer, dove tutte le protezioni di Panpak sono attive."
@@ -1382,8 +1382,8 @@ msgstr "Aggiornamento manuale"
 msgid "Version {version}"
 msgstr "Versione {version}"
 
-msgid "Version {version} of {name} asks for new permissions"
-msgstr "La versione {version} di {name} chiede nuovi permessi"
+msgid "Version {version} of {name} can do more: it needs your yes"
+msgstr "La versione {version} di {name} può fare di più: serve il tuo sì"
 
 msgid "Version {version} starts the next time you open the app"
 msgstr "La {version} parte la prossima volta che apri l'app"
@@ -1796,14 +1796,14 @@ msgstr "{name}: è disponibile una nuova versione, ma richiede un Panpak più re
 msgid "The new version starts the next time you open the app"
 msgstr "La nuova versione parte la prossima volta che apri l'app"
 
-msgid "The new version of {name} asks for new permissions"
-msgstr "La nuova versione di {name} chiede nuovi permessi"
+msgid "The new version of {name} can do more: it needs your yes"
+msgstr "La nuova versione di {name} può fare di più: serve il tuo sì"
 
 msgid "{name}: the new version is ready; it starts the next time you open {name}"
 msgstr "{name}: la nuova versione è pronta; parte la prossima volta che apri {name}"
 
-msgid "{name}: not updated: the new version asks for new permissions"
-msgstr "{name}: non aggiornata: la nuova versione chiede nuovi permessi"
+msgid "{name}: not updated: the new version can do more: it needs your yes"
+msgstr "{name}: non aggiornata: la nuova versione può fare di più: serve il tuo sì"
 
 msgid "{name}: not updated: the new version needs a newer Panpak"
 msgstr "{name}: non aggiornata: la nuova versione richiede un Panpak più recente"

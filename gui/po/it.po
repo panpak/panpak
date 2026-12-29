@@ -78,6 +78,12 @@ msgstr "Chi l'ha fatta"
 msgid "Your folders"
 msgstr "Le tue cartelle"
 
+msgid "It can read, change and delete the files in {folders}."
+msgstr "Può leggere, modificare ed eliminare i file in {folders}."
+
+msgid "It can read the files in {folders}."
+msgstr "Può leggere i file in {folders}."
+
 msgid "Internet access"
 msgstr "Accesso internet"
 

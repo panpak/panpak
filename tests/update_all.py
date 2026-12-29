@@ -141,10 +141,10 @@ def main():
                 'Alpha: version 2 is ready; it starts the next time you open Alpha',
                 'Beta: up to date (1)',
                 'Delta: not updated: version 2 needs a newer Panpak',
-                'Gamma: not updated: version 2 asks for new permissions',
+                'Gamma: not updated: version 2 can do more: it needs your yes',
                 'Zeta: does not update itself',
                 'Updated: 1. Up to date: 1. Need your OK: 1. Errors: 1.',
-                'These apps ask for new permissions. Check them one at a time with:',
+                'The new versions of these apps can do more: they need your yes. Check them one at a time with:',
                 '  Gamma 1 → 2: panpak update org.example.gamma',
                 'These apps need a newer Panpak: Delta. Update Panpak: ',
                 'Try these again later: panpak update org.example.epsilon',
@@ -166,10 +166,10 @@ def main():
             out = p.stdout
             for line in [po_text('Checking {n} apps for updates…', n='6'), po_text('{name}: updated {old} → {new}', name='Alpha', old='1', new='2'),
                          po_text('{name}: up to date ({version})', name='Beta', version='1'),
-                         po_text('{name}: not updated: version {new} asks for new permissions', name='Gamma', new='2'),
+                         po_text('{name}: not updated: version {new} can do more: it needs your yes', name='Gamma', new='2'),
                          po_text('{name}: does not update itself', name='Zeta'),
                          po_text('Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}.', u='1', c='1', w='1', e='1'),
-                         po_text('These apps ask for new permissions. Check them one at a time with:'),
+                         po_text('The new versions of these apps can do more: they need your yes. Check them one at a time with:'),
                          po_text('Try these again later: panpak update {id}', id='org.example.epsilon')]:
                 assert line in out, f'missing {line!r} in:\n{out}\n{p.stderr}'
             assert (store / 'apps/org.example.alpha/current').readlink() != current['alpha'], 'Alpha applied'

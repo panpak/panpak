@@ -28,10 +28,10 @@ The same job also reads a part of the installed files each day (64 MB by default
 Checking 4 apps for updates…
 Notes: updated 1.2 → 1.3
 Paint: version 5.1 is ready; it starts the next time you open Paint
-Mail: not updated: version 3.0 asks for new permissions
+Mail: not updated: version 3.0 can do more: it needs your yes
 Maps: up to date (2.4)
 Updated: 2. Up to date: 1. Need your OK: 1. Errors: 0.
-These apps ask for new permissions. Check them one at a time with:
+The new versions of these apps can do more: they need your yes. Check them one at a time with:
   Mail 2.9 → 3.0: panpak update org.example.Mail
 ```
 

@@ -224,7 +224,7 @@ pub const ENDED_TITLE: &str = "{name} is updated";
 pub const ENDED_BODY: &str = "The problem is fixed and the internet works again.";
 pub const UPDATE_WAITS: &str = "The update of {name} is ready and applies the next time it starts. Close it and open it again.";
 pub const UPDATE_FAILED: &str = "{name} was not updated: {why}";
-pub const NO_DIALOG_FOR_PERMISSIONS: &str = "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}";
+pub const NO_DIALOG_FOR_PERMISSIONS: &str = "The new version of {name} can do more: it needs your yes, but there is no window to ask you. To update, open a terminal and type: panpak update {id}";
 pub const NO_DIALOG_FOR_INTERNET: &str = "To turn the internet back on for {name} you must confirm, but there is no window to ask you. Open a terminal and type: panpak allow-internet {id}";
 pub const NO_DIALOG_FOR_INTERNET_OFF: &str = "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}";
 pub const UPDATES_FROM: &str = "Updates: from {host}, named by the author.";
@@ -358,11 +358,11 @@ pub const DOCTOR_NEEDS_NEWER_UNKNOWN: &str =
 pub const FRONT_UPDATE_READY_UNKNOWN: &str =
     "The new version starts the next time you open the app";
 pub const FRONT_NEW_PERMISSIONS_UNKNOWN: &str =
-    "The new version of {name} asks for new permissions";
+    "The new version of {name} can do more: it needs your yes";
 pub const UPDATE_ALL_READY_UNKNOWN: &str =
     "{name}: the new version is ready; it starts the next time you open {name}";
 pub const UPDATE_ALL_NEEDS_OK_UNKNOWN: &str =
-    "{name}: not updated: the new version asks for new permissions";
+    "{name}: not updated: the new version can do more: it needs your yes";
 pub const UPDATE_ALL_NEEDS_NEWER_UNKNOWN: &str =
     "{name}: not updated: the new version needs a newer Panpak";
 pub const NO_START_BODY_UNKNOWN: &str = "After the update it failed to start twice. You can go back to the previous version, which worked.\nYour documents stay as they are.";
@@ -596,7 +596,7 @@ pub const FRONT_VERSION: &str = "Version {version}";
 pub const FRONT_VERSION_CURRENT: &str = "Version {version}, up to date";
 pub const FRONT_VERSION_BY_HAND: &str = "Version {version}, manual update";
 pub const FRONT_UPDATE_READY: &str = "Version {version} starts the next time you open the app";
-pub const FRONT_UPDATE_ASKS: &str = "The new version asks for new permissions";
+pub const FRONT_UPDATE_ASKS: &str = "The new version can do more: it needs your yes";
 pub const FRONT_UPDATES_BY_HAND: &str = "Manual";
 pub const FRONT_UPDATES_OFF: &str = "The checks are off";
 pub const FRONT_UPDATES_NOT_YET: &str = "Not checked yet: Panpak checks after you open the app";
@@ -604,7 +604,8 @@ pub const FRONT_UPDATES_BY_ITSELF: &str = "Automatic";
 pub const FRONT_PREVIOUS: &str =
     "If the new version gives you trouble, you can go back to {version}.";
 pub const FRONT_GO_BACK: &str = "Go back to {version}";
-pub const FRONT_NEW_PERMISSIONS: &str = "Version {version} of {name} asks for new permissions";
+pub const FRONT_NEW_PERMISSIONS: &str =
+    "Version {version} of {name} can do more: it needs your yes";
 pub const FRONT_SEE: &str = "See";
 pub const FRONT_PROTECTED_UPDATE: &str =
     "An update that takes {name} out of protected mode is ready";
@@ -641,14 +642,15 @@ pub const UPDATE_ALL_UPDATED: &str = "{name}: updated {old} → {new}";
 pub const UPDATE_ALL_READY: &str =
     "{name}: version {new} is ready; it starts the next time you open {name}";
 pub const UPDATE_ALL_UP_TO_DATE: &str = "{name}: up to date ({version})";
-pub const UPDATE_ALL_NEEDS_OK: &str = "{name}: not updated: version {new} asks for new permissions";
+pub const UPDATE_ALL_NEEDS_OK: &str =
+    "{name}: not updated: version {new} can do more: it needs your yes";
 pub const UPDATE_ALL_NEEDS_NEWER: &str = "{name}: not updated: version {new} needs a newer Panpak";
 pub const UPDATE_ALL_NO_UPDATES: &str = "{name}: does not update itself";
 pub const UPDATE_ALL_ERROR: &str = "{name}: error: {reason}";
 pub const UPDATE_ALL_SUMMARY: &str =
     "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}.";
 pub const UPDATE_ALL_PERMISSIONS: &str =
-    "These apps ask for new permissions. Check them one at a time with:";
+    "The new versions of these apps can do more: they need your yes. Check them one at a time with:";
 pub const UPDATE_ALL_PERMISSIONS_LINE: &str = "  {name} {old} → {new}: panpak update {id}";
 pub const UPDATE_ALL_NEWER: &str = "These apps need a newer Panpak: {names}. Update Panpak: {how}.";
 pub const UPDATE_ALL_RETRY: &str = "Try these again later: panpak update {id}";

@@ -398,7 +398,16 @@ fn every_page() {
             "folder-write" | "folder-read" => {
                 let names = r["subjects"].as_array().unwrap();
                 let named = |t: &&String| names.iter().all(|n| t.contains(n.as_str().unwrap()));
-                assert!(texts.iter().any(|t| named(&t)), "{names:?}");
+                // Who can write says so, and is never shown as less than who can only read.
+                let says = [
+                    ["It can read the files", "Può leggere i file"],
+                    [
+                        "It can read, change and delete",
+                        "Può leggere, modificare ed eliminare",
+                    ],
+                ][usize::from(s("id") == "folder-write")];
+                let told = |t: &&String| says.iter().any(|w| t.starts_with(w));
+                assert!(texts.iter().any(|t| named(&t) && told(&t)), "{names:?}");
             }
             _ => {
                 for part in ["title", "text", "more"] {

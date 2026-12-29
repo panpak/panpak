@@ -1144,7 +1144,7 @@ fn cmd_update(
             if ready {
                 println!("staged {app_id} {old_shown} -> {new_shown} (reused chunks {n_reused}, fetched chunks {n_fetched}); it is applied at the next start of the app when no copy runs, or by `panpak apply {app_id}`");
             } else {
-                println!("staged {app_id} {old_shown} -> {new_shown}: it asks for permissions that {old_shown} does not have; it waits for you: `panpak update --accept-new-permissions {app_id}`");
+                println!("staged {app_id} {old_shown} -> {new_shown}: it can do more than {old_shown}: it needs your yes: `panpak update --accept-new-permissions {app_id}`");
             }
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
@@ -1444,7 +1444,7 @@ fn apply_staged(
     );
     if (!added.is_empty() || sockets) && !accepted {
         if at_start {
-            return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
+            return skip("it can do more than the installed version: it needs your yes: `panpak update --accept-new-permissions`");
         }
         let new_entries = panpak_core::parse_index(&new.raw_index)
             .map(|(_, e)| e)

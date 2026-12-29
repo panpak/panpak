@@ -275,7 +275,7 @@ mod tests {
         );
         assert_eq!(
             out[1],
-            "These apps ask for new permissions. Check them one at a time with:"
+            "The new versions of these apps can do more: they need your yes. Check them one at a time with:"
         );
         assert_eq!(out[2], "  Notes 1.0 → 2.0: panpak update org.example.Notes");
         assert!(

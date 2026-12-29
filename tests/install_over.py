@@ -158,7 +158,7 @@ def the_same_version_with_another_manifest(lab, port, serve):
     assert 'not applied yet: a copy of the app is running' in p.stdout, p.stdout
     # The yes is there: nobody says that it waits for an answer.
     p = lab.panpak('update', '--all', '--allow-insecure-http', '--timeout', '5')
-    assert 'asks for new permissions' not in p.stdout and 'is ready; it starts the next time' in p.stdout, p.stdout
+    assert 'it needs your yes' not in p.stdout and 'is ready; it starts the next time' in p.stdout, p.stdout
     p = lab.panpak('update', '--stage', '--allow-insecure-http', '--timeout', '5', ID)
     assert 'it waits for you' not in p.stdout, p.stdout
     app.close()

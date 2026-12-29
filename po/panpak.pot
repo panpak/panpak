@@ -991,16 +991,22 @@ msgstr ""
 msgid "The new package is confirmed by {domain}."
 msgstr ""
 
-msgid "The new version asks for new permissions"
+msgid "The new version can do more: it needs your yes"
 msgstr ""
 
-msgid "The new version of {name} asks for new permissions"
+msgid "The new version of {name} can do more: it needs your yes"
+msgstr ""
+
+msgid "The new version of {name} can do more: it needs your yes, but there is no window to ask you. To update, open a terminal and type: panpak update {id}"
 msgstr ""
 
 msgid "The new version of {name} needs a newer Panpak"
 msgstr ""
 
 msgid "The new version starts the next time you open the app"
+msgstr ""
+
+msgid "The new versions of these apps can do more: they need your yes. Check them one at a time with:"
 msgstr ""
 
 msgid "The notes are damaged."
@@ -1085,9 +1091,6 @@ msgid "There is not enough space in {path}: {need} MiB are needed and {free} MiB
 msgstr ""
 
 msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
-msgstr ""
-
-msgid "These apps ask for new permissions. Check them one at a time with:"
 msgstr ""
 
 msgid "These apps need a newer Panpak: {names}. Update Panpak: {how}."
@@ -1315,7 +1318,7 @@ msgstr ""
 msgid "Version {version}"
 msgstr ""
 
-msgid "Version {version} of {name} asks for new permissions"
+msgid "Version {version} of {name} can do more: it needs your yes"
 msgstr ""
 
 msgid "Version {version} starts the next time you open the app"
@@ -1747,9 +1750,6 @@ msgstr ""
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on. The mode ends when the app is updated."
 msgstr ""
 
-msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
-msgstr ""
-
 msgid "{name} can do this already: there is nothing to change."
 msgstr ""
 
@@ -1993,13 +1993,13 @@ msgstr ""
 msgid "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again."
 msgstr ""
 
-msgid "{name}: not updated: the new version asks for new permissions"
+msgid "{name}: not updated: the new version can do more: it needs your yes"
 msgstr ""
 
 msgid "{name}: not updated: the new version needs a newer Panpak"
 msgstr ""
 
-msgid "{name}: not updated: version {new} asks for new permissions"
+msgid "{name}: not updated: version {new} can do more: it needs your yes"
 msgstr ""
 
 msgid "{name}: not updated: version {new} needs a newer Panpak"

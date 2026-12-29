@@ -940,9 +940,12 @@ fn permission(p: &Row) -> gtk::Box {
         .find(|name| theme.has_icon(name))
         .unwrap_or("org.panpak.Panpak-dialog-information-symbolic");
     let folders = p.subjects.join(", ");
+    let named = |text: &str| text.replace("{folders}", &folders);
+    let writes = named(tr("It can read, change and delete the files in {folders}."));
+    let reads = named(tr("It can read the files in {folders}."));
     let (title, text) = match p.id.as_str() {
-        "folder-write" if !folders.is_empty() => (tr("Your folders"), folders.as_str()),
-        "folder-read" => (tr("Your folders"), p.text.as_str()),
+        "folder-write" if !folders.is_empty() => (tr("Your folders"), writes.as_str()),
+        "folder-read" if !folders.is_empty() => (tr("Your folders"), reads.as_str()),
         "network-any" => (tr("Internet access"), tr("Sites and network services")),
         _ if p.title.is_empty() => (p.text.as_str(), ""),
         _ => (p.title.as_str(), p.text.as_str()),

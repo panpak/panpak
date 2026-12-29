@@ -914,7 +914,7 @@ fn added_with(lang: Option<&Catalog>, old: &Manifest, new: &Manifest, sockets: b
     out
 }
 
-/// A socket of the bus, or of PipeWire, that `new` lists and `old` does not: they share one row, but the bus of the system is not the one of the session, and the
+/// A socket of the bus, of PipeWire or of sound that `new` lists and `old` does not: they share one row, but the bus of the system is not the one of the session, and the
 /// socket of the manager tools of PipeWire (`-manager`) gives more than the other, so the other after it is not new.
 fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
     let list = |m: &Manifest| -> Vec<String> {
@@ -948,7 +948,9 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     let session_sound = |m: &Manifest, items: &[Item]| {
         items.iter().any(|i| i.id == "audio") && !has_field(m, |p| p.audio)
     };
-    let more_sound = session_sound(new, &n) && !session_sound(old, &o);
+    // Another socket with the name of the one of sound may be of another service, so it asks also after the first.
+    let more_sound = session_sound(new, &n)
+        && (!session_sound(old, &o) || more_sockets(old, new, crate::is_pulse_socket));
     let more_x11 = has_field(new, |p| p.x11) && !has_field(old, |p| p.x11);
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
@@ -2990,6 +2992,15 @@ mod tests {
             assert!(ids(&both, &socks(less)).is_empty() && ids(&both, &both).is_empty());
         }
         assert!(ids(&socks(manager), &socks(pw)).is_empty(), "it goes down");
+        // Two sockets have the row of sound, for their name: the second may be of another service, and asks.
+        let (sound, other) = (
+            "\"$XDG_RUNTIME_DIR/pulse/native\"",
+            "\"$XDG_RUNTIME_DIR/other/native\"",
+        );
+        let both = socks(&format!("{sound}, {other}"));
+        assert_eq!(ids(&socks(sound), &both), ["audio"]);
+        assert_eq!(ids(&socks(sound), &socks(other)), ["audio"]);
+        assert!(ids(&both, &socks(sound)).is_empty() && ids(&both, &both).is_empty());
         let again = socks("\"/var/run/dbus/system_bus_socket\"");
         assert!(ids(&socks(system), &again).is_empty(), "the same socket");
         // What only the files tell, with nothing else new.

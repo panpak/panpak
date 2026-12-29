@@ -226,7 +226,7 @@ def main():
             # A version that asks for permissions the installed one does not have waits for the user.
             (serve / 'remote.panpak').write_bytes(v4)
             r = run([BIN / 'panpak', 'update', '--stage', '--allow-insecure-http', '--timeout', '5', ID], env)
-            assert 'waits for you' in r.stdout, r.stdout
+            assert 'it needs your yes' in r.stdout, r.stdout
             cur3 = (appdir / 'current').readlink()
             assert run([stub, 'run', appdir / 'current'], env).stdout.strip() == 'version 3', 'it is not applied at a start'
             assert (appdir / 'current').readlink() == cur3 and 'waits for you' in lsout(), lsout()

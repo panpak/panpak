@@ -355,7 +355,7 @@ def main_inner(lab, tmp):
     # The same for the update that asks for permissions: no window to show them, so nothing is accepted and the way is told.
     lab.stage(lab.pack('v3', '[release]\nrevision = 3\nfloor = 3\n', desktop=graphical, permissions='[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n'))
     run([BIN / 'panpak', 'protected-notice', '--pressed', ID], nobody)
-    assert any(f'asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {ID}' in l for l in lab.notices()), lab.notices()
+    assert any(f'can do more: it needs your yes, but there is no window to ask you. To update, open a terminal and type: panpak update {ID}' in l for l in lab.notices()), lab.notices()
     assert 'v1' in lab.current_version(), 'nothing was accepted'
     lab.zenity.with_name('zenity.away').rename(lab.zenity)
     print('  the menu action: the window explains the risk, No changes nothing, Yes turns it on, the same action turns it off; no tool, no change: ok')
