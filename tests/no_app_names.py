@@ -19,8 +19,8 @@ ENGINE = 'the name of the web engine and of its files, the same in every app tha
 PROTECTED = 'a personal folder that no app may ask for: it protects from every app'
 ALLOWED = {
     ('panpak/src/main.rs', 'chromium'): ENGINE,
-    ('panpak/src/webengine.rs', 'chrome'): ENGINE,
     ('panpak-core/src/inner_sandbox.rs', 'chromium'): ENGINE,
+    ('panpak-core/src/inner_sandbox.rs', 'chrome'): ENGINE,
     ('panpak-core/src/openurl.rs', 'chrome'): 'a scheme of addresses that no app may register',
     **{('panpak-core/src/validate.rs', n): PROTECTED for n in ('alacritty', 'chrome', 'chromium', 'kitty', 'nautilus', 'nvim')},
 }

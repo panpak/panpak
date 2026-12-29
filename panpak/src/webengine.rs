@@ -57,7 +57,7 @@ pub fn find(nodes: &[Node], says: Says) -> Option<App> {
             continue;
         };
         qt |= name == "QtWebEngineProcess";
-        helper |= name == "chrome-sandbox";
+        helper |= name == panpak_core::inner_sandbox::HELPER;
         cef |= name == "libcef.so";
         // The data without which the engine does not run, all in one folder.
         match panpak_core::inner_sandbox::data_of_engine(name) {

@@ -141,6 +141,9 @@ pub fn leave_out(man: &mut crate::Manifest) {
     }
 }
 
+/// The file name of the setuid helper that the engine of Chromium brings for its sandbox.
+pub const HELPER: &str = "chrome-sandbox";
+
 /// Whether a package carries a web engine, from the names of its files: the data without which Chromium does not run, all in one folder; Electron by its app; CEF; the engine of Qt. An
 /// app with an engine and no `inner_sandbox` (an Electron app whose code shows no use of the sandbox) still starts its pages with it when the app does not turn it off.
 pub fn carries_engine<'a>(paths: impl Iterator<Item = &'a std::path::Path>) -> bool {
@@ -150,7 +153,7 @@ pub fn carries_engine<'a>(paths: impl Iterator<Item = &'a std::path::Path>) -> b
             continue;
         };
         if name == "QtWebEngineProcess"
-            || name == "chrome-sandbox"
+            || name == HELPER
             || name == "libcef.so"
             || p.ends_with("resources/app.asar")
         {

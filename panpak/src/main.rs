@@ -5747,7 +5747,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             image::Kind::Dir => tw.make_dir(rel)?,
             // The helper of the sandbox of Chromium works only when it belongs to root with the setuid bit, which no file of a package has (PANPAK-FORMAT.md §7.9).
             image::Kind::File { .. } | image::Kind::Symlink(_)
-                if rel.file_name().is_some_and(|n| n == "chrome-sandbox") =>
+                if rel
+                    .file_name()
+                    .is_some_and(|n| n == panpak_core::inner_sandbox::HELPER) =>
             {
                 helper_dropped = true;
             }
@@ -5906,7 +5908,10 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let engine = webengine::find(&nodes, says);
     let browser = engine == Some(webengine::App::Browser);
     if helper_dropped {
-        println!("convert: left out chrome-sandbox: it works only when the system installs it");
+        println!(
+            "convert: left out {}: it works only when the system installs it",
+            panpak_core::inner_sandbox::HELPER
+        );
     }
     // A terminal asks for full access to the computer (§3.1.14), whatever its name is. Not when the way it is made keeps it in the view: it would ask in vain.
     let terminal = says.terminal && !says.browser && perms_ov.is_none();
