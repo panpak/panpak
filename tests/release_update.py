@@ -203,7 +203,7 @@ def main():
                     for _ in range(jobs):
                         job(with_bus)
                 said = log.read_text().splitlines()[1:]
-                assert said == ['Panpak|A security fix for Release is waiting for your answer.||{}'], f'the notice of a security update that waits: {said}'
+                assert said == ['Panpak|A security fix for Release is waiting for your answer.|To update it, open a terminal and type: panpak update ' + ID + '|{}'], f'the notice of a security update that waits: {said}'
             finally:
                 for proc in (desktop, bus):
                     if proc:

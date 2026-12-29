@@ -620,10 +620,10 @@ fn open_dropped(
     Ok(it)
 }
 
-/// Tell the user something in a notification of the desktop (a refused file, a failed argument). Best effort.
-pub fn notify(summary: &str, body: &str) {
+/// Tell the user something in a notification of the desktop (a refused file, a failed argument). Best effort: false when the service of the desktop did not take it.
+pub fn notify(summary: &str, body: &str) -> bool {
     let Ok(mut conn) = Connection::session(CALL_TIMEOUT) else {
-        return;
+        return false;
     };
     let args = vec![
         Value::str("Panpak"),
@@ -635,14 +635,15 @@ pub fn notify(summary: &str, body: &str) {
         Value::Array("{sv}".into(), Vec::new()),
         Value::I32(10_000),
     ];
-    let _ = conn.call(
+    conn.call(
         "org.freedesktop.Notifications",
         "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications",
         "Notify",
         args,
         vec![],
-    );
+    )
+    .is_ok()
 }
 
 #[cfg(test)]

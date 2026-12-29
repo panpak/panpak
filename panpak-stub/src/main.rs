@@ -4542,10 +4542,12 @@ fn start_outside(
         let say = |name: String| panpak_core::i18n::fill(&text, &[("name", name)]);
         eprintln!("panpak: {}", say(name.clone()));
         // Who opens it from the menu does not see that line.
-        if !stderr_is_terminal() && panpak_core::fullaccess::first_time_protected(&appdir) {
-            // The body may be read as markup.
-            let body = say(panpak_core::droprule::clean_text(&name));
-            panpak_core::chooserhost::notify(&name, &body);
+        if !stderr_is_terminal() {
+            panpak_core::fullaccess::tell_protected_once(&appdir, || {
+                // The body may be read as markup.
+                let body = say(panpak_core::droprule::clean_text(&name));
+                panpak_core::chooserhost::notify(&name, &body)
+            });
         }
         return Ok(());
     }

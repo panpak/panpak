@@ -12,7 +12,7 @@ use std::path::Path;
 /// The name of the file in the folder of the app.
 pub const FILE: &str = "full-access";
 
-/// The mark of [`first_time_protected`], in the same folder.
+/// The mark of [`tell_protected_once`], in the same folder.
 const TOLD: &str = "full-access-told";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,11 +100,13 @@ pub fn refuse(appdir: &Path) -> Result<()> {
     write(appdir, "no\n")
 }
 
-/// Whether this is the first start, since the answer, of an app that has a yes and stays protected: true once, when the mark could be made.
-pub fn first_time_protected(appdir: &Path) -> bool {
-    let mut new = std::fs::OpenOptions::new();
-    new.write(true).create_new(true);
-    new.open(appdir.join(TOLD)).is_ok()
+/// Tell the person once, since the answer, that an app with a yes stays protected. The mark is made when `show` says that the notice was shown: else the next start tries again.
+pub fn tell_protected_once(appdir: &Path, show: impl FnOnce() -> bool) {
+    let told = appdir.join(TOLD);
+    if std::fs::symlink_metadata(&told).is_err() && show() {
+        let mut new = std::fs::OpenOptions::new();
+        let _ = new.write(true).create_new(true).open(told);
+    }
 }
 
 fn write(appdir: &Path, text: &str) -> Result<()> {
@@ -153,13 +155,24 @@ mod tests {
         assert!(!end_yes(&d).unwrap());
         refuse(&d).unwrap();
         assert!(!end_yes(&d).unwrap(), "a no stays");
-        assert!(first_time_protected(&d) && !first_time_protected(&d));
+        let told = |shown: bool| {
+            let mut asked = false;
+            tell_protected_once(&d, || {
+                asked = true;
+                shown
+            });
+            asked
+        };
+        assert!(
+            told(false) && told(true) && !told(true),
+            "one that nobody could see does not count"
+        );
         refuse(&d).unwrap();
-        assert!(first_time_protected(&d), "a new answer");
+        assert!(told(true), "a new answer");
         // A link in its place is not followed, and is no first time.
         std::fs::remove_file(d.join(TOLD)).unwrap();
         std::os::unix::fs::symlink(d.join("elsewhere"), d.join(TOLD)).unwrap();
-        assert!(!first_time_protected(&d) && !d.join("elsewhere").exists());
+        assert!(!told(true) && !d.join("elsewhere").exists());
         std::fs::remove_file(d.join(TOLD)).unwrap();
         assert_eq!(
             (answer(&d, &a), answer(&d, &b)),

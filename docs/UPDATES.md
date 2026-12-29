@@ -8,7 +8,7 @@ This page is for the person who uses Panpak. The rules for implementers are in P
 - A new version is **downloaded and checked** (signature and pinned key) when the check finds one. Nothing is asked at this point.
 - The new version is **applied when the app is closed** and no copy of it is running. The next start is the new version.
 - A version that asks for **new permissions** is not applied by itself. It waits until you accept it (`panpak update <id>` or the "Update now" window). When it also fixes a security problem
-  you get one notification for that version: "A security fix for {name} is waiting for your answer."
+  you get one notification for that version: "A security fix for {name} is waiting for your answer.", with the command that updates it.
 - A start never waits for the network.
 - A version that **needs a newer Panpak** is not installed: the app keeps working at its version. You get one notification for that version, with how to update
   Panpak, and `panpak doctor` says it. The check comes back in a week, or as soon as Panpak is updated.

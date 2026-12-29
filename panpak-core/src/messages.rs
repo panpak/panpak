@@ -639,6 +639,7 @@ pub const FULL_ACCESS_NOT_ASKED: &str = "{name} opened protected";
 pub const FULL_ACCESS_NOT_ASKED_HOW: &str = "For full access: panpak allow {id}";
 /// The notice of a security update that asks for a new permission: it is not applied until the person answers.
 pub const SECURITY_WAITS: &str = "A security fix for {name} is waiting for your answer.";
+pub const SECURITY_WAITS_HOW: &str = "To update it, open a terminal and type: panpak update {id}";
 /// In the last column of `panpak list`.
 pub const FULL_ACCESS_LIST: &str = "full access";
 /// An install of a version below a floor that was kept after the app was removed (PANPAK-E4003).
@@ -999,6 +1000,7 @@ pub const ALL: &[&str] = &[
     FULL_ACCESS_NOT_ASKED_HOW,
     FULL_ACCESS_LIST,
     SECURITY_WAITS,
+    SECURITY_WAITS_HOW,
     OWN_PROGRAMS_PROTECTED,
     OWN_PROGRAMS_NOT_CONVERTED,
     OWN_PROGRAMS_BY_PACKAGE,

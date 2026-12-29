@@ -86,7 +86,6 @@ struct Notice {
     /// For the portal: a later notice with the same id replaces it.
     id: String,
     title: String,
-    /// May be empty.
     body: String,
 }
 
@@ -107,16 +106,15 @@ fn security_ready(app_id: &str, name: &str, version: &str) -> Notice {
     }
 }
 
-/// The same for a security update that waits for an answer of the person (it asks for a new permission): one sentence.
+/// The same for a security update that waits for an answer of the person (it asks for a new permission), and how to give it.
 fn security_waits(app_id: &str, name: &str) -> Notice {
     use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let vals = [("name", clean(name)), ("id", app_id.to_string())];
     Notice {
         id: format!("panpak-update-{app_id}"),
-        title: fill(
-            &tr(panpak_core::messages::SECURITY_WAITS),
-            &[("name", clean(name))],
-        ),
-        body: String::new(),
+        title: fill(&tr(m::SECURITY_WAITS), &vals),
+        body: fill(&tr(m::SECURITY_WAITS_HOW), &vals),
     }
 }
 
@@ -148,7 +146,6 @@ impl Notice {
         use panpak_core::dbus::Value;
         let entries = [("title", &self.title), ("body", &self.body)]
             .into_iter()
-            .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| {
                 Value::Entry(
                     Box::new(Value::str(k)),
@@ -517,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_of_a_security_update_that_waits_is_one_sentence() {
+    fn the_notice_of_a_security_update_that_waits_says_how_to_answer() {
         use panpak_core::dbus::Value;
         let a = security_waits("org.example.app", "A\nname").portal_args();
         let sig: String = a.iter().map(Value::signature).collect();
@@ -528,7 +525,9 @@ mod tests {
         };
         let text = format!("{entries:?}");
         assert!(
-            entries.len() == 1 && text.contains("Aname") && !text.contains("body"),
+            entries.len() == 2
+                && text.contains("Aname")
+                && text.contains("panpak update org.example.app"),
             "{text}"
         );
     }

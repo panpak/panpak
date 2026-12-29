@@ -111,12 +111,22 @@ pub fn not_read(e: &anyhow::Error) -> bool {
 pub fn open_installed(path: &Path, app_id: &str) -> Result<Opened> {
     match look(path) {
         Look::Readable(o) => Ok(*o),
-        other => Err(cannot_read(other, app_id)),
+        other => Err(cannot_read(other, app_id, false)),
     }
 }
 
-/// The error of a command that cannot go on without the record of `app_id`.
-pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
+/// The end of an error of a command that changed nothing; empty when it did.
+pub fn unchanged(changed: bool) -> &'static str {
+    if changed {
+        ""
+    } else {
+        "; nothing was changed"
+    }
+}
+
+/// The error of a command that cannot go on without the record of `app_id`. `changed`: the command did something before, so the error does not say that nothing was changed.
+pub fn cannot_read(what: Look, app_id: &str, changed: bool) -> anyhow::Error {
+    let kept = unchanged(changed);
     match what {
         Look::Readable(_) => anyhow::anyhow!("the record of {app_id} is readable"),
         Look::Missing => coded(
@@ -125,7 +135,7 @@ pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
         ),
         Look::Newer(_) => coded(
             ErrorCode::E0002,
-            format!("{app_id} was made with a newer Panpak: update Panpak; nothing was changed"),
+            format!("{app_id} was made with a newer Panpak: update Panpak{kept}"),
         ),
         Look::Damaged(e) => coded(
             ErrorCode::E2007,
@@ -133,7 +143,7 @@ pub fn cannot_read(what: Look, app_id: &str) -> anyhow::Error {
         ),
         Look::NotRead(e) => coded(
             ErrorCode::E2000,
-            format!("the record of the installed version of {app_id} could not be read now; nothing was changed ({e})"),
+            format!("the record of the installed version of {app_id} could not be read now{kept} ({e})"),
         ),
     }
 }

@@ -373,17 +373,23 @@ def in_doubt(lab):
     # `deny` takes the consents away before it reads anything: with half a change of the key, with an installed version that cannot be read, with both. A no stays.
     record, full, without = (lab.appdir / 'current').resolve(), lab.appdir / 'full-access', lab.appdir / 'outside'
     yes = full.read_text()
-    for key, readable in [(other + root, True), (root, False), (other + root, False), (root + other, False)]:
+    for key, readable in [(other + root, True), (root, False), (other + root, False), (root + other, False), (other + root, 'damaged'), (root + other, 'damaged')]:
         for before in (yes, 'no\n'):
             trust.write_text(whole.replace(root, key))
             full.write_text(before)
             without.write_text('1766000000\n')
             mode = record.stat().st_mode
+            bytes_of_it = record.read_bytes()
             record.chmod(mode if readable else 0)
+            if readable == 'damaged':
+                record.chmod(0o644)
+                record.write_bytes(b'x' * 100)
             said = lab.cli('deny', ID, ok=None)
+            if readable == 'damaged':
+                record.write_bytes(bytes_of_it)
             record.chmod(mode)
             left = full.read_text() if full.exists() else None
-            settles = readable and 'is not finished' not in said and 'stopped half way' not in said
+            settles = readable is True and 'is not finished' not in said and 'stopped half way' not in said
             need(left == ('no\n' if before == 'no\n' or settles else None) and not without.exists(), f'deny, {key!r}, {readable}, {before!r}: {left!r}, {said}')
             need(settles or f'the consent that {ID} had was taken away' in said and 'nothing was changed' not in said, said)
             trust.write_text(whole)
@@ -410,7 +416,7 @@ def in_doubt(lab):
 
 
 def told_once(lab, id):
-    """An app that has a yes and stays protected: who opens it from the menu does not see the line in the terminal, so a notification says it, at the first start only."""
+    """An app that has a yes and stays protected: who opens it from the menu does not see the line in the terminal, so a notification says it, at the first start that can show it, and only there."""
     address, log = f'unix:path={lab.work}/notices.bus', lab.work / 'notices.txt'
     bus = subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     desktop = None
@@ -419,13 +425,15 @@ def told_once(lab, id):
             if Path(f'{lab.work}/notices.bus').exists():
                 break
             time.sleep(0.1)
+        lab.env['DBUS_SESSION_BUS_ADDRESS'] = address
+        # No desktop shows it yet: that start does not count.
+        need(not lab.start(id=id)['outside'] and not (lab.home / '.local/share/panpak/apps' / id / 'full-access-told').exists(), 'a notice that nobody could see')
         desktop = subprocess.Popen([sys.executable, '-c', NOTICES], env=dict(lab.env, DBUS_SESSION_BUS_ADDRESS=address), stdout=open(log, 'w'), stderr=subprocess.DEVNULL)
         for _ in range(100):
             if log.read_text():
                 break
             time.sleep(0.1)
         need(log.read_text() == 'ready\n', f'the notifications of the test: {log.read_text()}')
-        lab.env['DBUS_SESSION_BUS_ADDRESS'] = address
         for _ in range(2):
             r = lab.start(id=id)
             need(not r['outside'] and 'Full <i>& co</i> stays protected' in r['said'], r)
