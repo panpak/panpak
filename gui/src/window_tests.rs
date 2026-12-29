@@ -318,6 +318,14 @@ fn every_page() {
             .into_iter()
             .filter_map(|w| w.downcast::<gtk::Button>().ok());
         let done = done.filter(|b| b.label().as_deref() == Some(tr("Got it")));
+        // libadwaita 1.5 does not close a dialog that is asked to in the instant in which it opens, before it is drawn. No person is that fast.
+        let frames = Rc::new(std::cell::Cell::new(0));
+        let count = frames.clone();
+        ui.window.add_tick_callback(move |_, _| {
+            count.set(count.get() + 1);
+            glib::ControlFlow::from(count.get() < 10)
+        });
+        ui.wait("ten frames", || frames.get() >= 10);
         done.last().unwrap().emit_clicked();
         ui.wait("the list again", || ui.window.visible_dialog().is_none());
         assert_eq!(ui.nav.navigation_stack().n_items(), 1);
