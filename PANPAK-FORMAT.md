@@ -1190,7 +1190,8 @@ way, also when no permission is new, when the new version:
   reaches ("Turn off the protection of its web pages.");
 - lists in `sockets_allow` a socket of the message bus, of PipeWire or with the name of the one of sound (`native`) that the installed
   one does not list, although both have the same row (the bus of the system and the one of the session, `pipewire-0` and
-  `pipewire-0-manager`, `pulse/native` and another `native`, which may be of another service);
+  `pipewire-0-manager`, `pulse/native` and another `native`, which may be of another service). The one exception is `$XDG_RUNTIME_DIR/pulse/native` when both
+  versions have `audio = true`: it gives nothing beyond that;
 - has `x11` and `network` and carries a copy of libxcb for which the abstract sockets stay open on this system (§9), while they are
   closed for the installed one ("Reach some services of your session too."). This is read from the files, so it MAY be asked
   after the download. A client MUST compare again when it applies a staged version: the installed one may be another since then.

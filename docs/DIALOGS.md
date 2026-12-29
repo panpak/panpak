@@ -6,9 +6,9 @@ Panpak asks a question in eleven places. Each one is a window with two buttons, 
 |---|---|---|
 | "{app} doesn't start" | an updated version failed to start twice and an earlier version worked | Go back to {old} / Try again |
 | Remove {app} | the menu action "Uninstall" | Remove {app} / Cancel |
-| {app} is in protected mode: update | the author reported a serious problem; the update asks for new permissions | Update / Not now |
+| {app} is in protected mode: update | the author reported a serious problem; the new version can do more: it needs a yes | Update / Not now |
 | Turn the internet back on for {app} | the menu action of protected mode | Turn on / Not now |
-| Update {app} | the update asks for new permissions | Update / Not now |
+| Update {app} | the new version can do more: it needs a yes | Update / Not now |
 | {app} needs a permission to protect its web pages | on Ubuntu 24.04 and later, an app with its own sandbox (`inner_sandbox`) starts while the view works and the sandbox helper, its profiles, or the entry of this account are missing (PANPAK-FORMAT.md §9.10, the variant of the dialog of the system permission); a converted app that is no browser starts without it and is not asked | Cancel / Allow / Start without protection |
 | {app} does not start: the installation of Panpak is incomplete | as the row above, when the sandbox helper is not on the system and the `panpak` of the store does not have the file `panpak-sandbox-helper` beside it: there is nothing that "Allow" could install, so it is not there | Cancel / Start without protection |
 | Web page protection for {app} is not active | an app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) started and its sandbox did not come on: Panpak closed it. Of the converted apps only a browser gets this window, also when it turned its own sandbox off (`inner_sandbox_else = "ask"`, §3.1.13) | Cancel / Start without protection |

@@ -916,7 +916,7 @@ fn added_with(lang: Option<&Catalog>, old: &Manifest, new: &Manifest, sockets: b
 
 /// A socket of the bus, of PipeWire or of sound that `new` lists and `old` does not: they share one row, but the bus of the system is not the one of the session, and the
 /// socket of the manager tools of PipeWire (`-manager`) gives more than the other, so the other after it is not new.
-fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
+fn more_sockets(old: &Manifest, new: &Manifest, of: impl Fn(&str) -> bool) -> bool {
     let list = |m: &Manifest| -> Vec<String> {
         let all = m.permissions.iter().flat_map(|p| p.sockets_allow.iter());
         // One socket written in two ways is one socket.
@@ -924,7 +924,7 @@ fn more_sockets(old: &Manifest, new: &Manifest, of: fn(&str) -> bool) -> bool {
             Some(rest) => format!("/run/{rest}"),
             None => s.replace("${XDG_RUNTIME_DIR}", "$XDG_RUNTIME_DIR"),
         };
-        all.flatten().filter(|s| of(s)).map(one).collect()
+        all.flatten().map(one).filter(|s| of(s)).collect()
     };
     let had = list(old);
     let covered = |s: &String| had.contains(s) || had.contains(&format!("{s}-manager"));
@@ -948,9 +948,13 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     let session_sound = |m: &Manifest, items: &[Item]| {
         items.iter().any(|i| i.id == "audio") && !has_field(m, |p| p.audio)
     };
-    // Another socket with the name of the one of sound may be of another service, so it asks also after the first.
-    let more_sound = session_sound(new, &n)
-        && (!session_sound(old, &o) || more_sockets(old, new, crate::is_pulse_socket));
+    // Another socket with the name of the one of sound may be of another service, so it asks, also beside `audio = true`: where Panpak has no sound server the
+    // app gets every socket that it lists. Only the socket of sound itself gives nothing beyond `audio`.
+    let both_audio = has_field(old, |p| p.audio) && has_field(new, |p| p.audio);
+    let more_native = more_sockets(old, new, |s| {
+        crate::is_pulse_socket(s) && !(both_audio && s == "$XDG_RUNTIME_DIR/pulse/native")
+    });
+    let more_sound = more_native || session_sound(new, &n) && !session_sound(old, &o);
     let more_x11 = has_field(new, |p| p.x11) && !has_field(old, |p| p.x11);
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
@@ -3001,6 +3005,19 @@ mod tests {
         assert_eq!(ids(&socks(sound), &both), ["audio"]);
         assert_eq!(ids(&socks(sound), &socks(other)), ["audio"]);
         assert!(ids(&both, &socks(sound)).is_empty() && ids(&both, &both).is_empty());
+        // Also beside `audio = true`: without a sound server of Panpak the app gets each socket that it lists.
+        let audio = |s: &str| m(&format!("audio = true\nsockets_allow = [{s}]"));
+        assert_eq!(ids(&m("audio = true"), &audio(other)), ["audio"]);
+        assert_eq!(ids(&socks(sound), &audio(other)), ["audio"]);
+        assert_eq!(
+            ids(&audio(sound), &audio(&format!("{sound}, {other}"))),
+            ["audio"]
+        );
+        let braces = audio("\"${XDG_RUNTIME_DIR}/pulse/native\"");
+        assert!(
+            ids(&m("audio = true"), &braces).is_empty(),
+            "the socket of sound itself"
+        );
         let again = socks("\"/var/run/dbus/system_bus_socket\"");
         assert!(ids(&socks(system), &again).is_empty(), "the same socket");
         // What only the files tell, with nothing else new.

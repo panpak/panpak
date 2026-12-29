@@ -160,7 +160,7 @@ def the_same_version_with_another_manifest(lab, port, serve):
     p = lab.panpak('update', '--all', '--allow-insecure-http', '--timeout', '5')
     assert 'it needs your yes' not in p.stdout and 'is ready; it starts the next time' in p.stdout, p.stdout
     p = lab.panpak('update', '--stage', '--allow-insecure-http', '--timeout', '5', ID)
-    assert 'it waits for you' not in p.stdout, p.stdout
+    assert 'it needs your yes' not in p.stdout, p.stdout
     app.close()
     Open(lab).close()
     assert b'revision = 6' in (lab.appdir / 'current').resolve().read_bytes()
