@@ -530,14 +530,9 @@ impl KeptDebs {
             "apt-get --print-uris failed in the image: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let mut archives = Dir::open_path(root)?;
-        for d in ["var", "cache", "apt", "archives"] {
-            archives = (archives.open_dir(OsStr::new(d)))
-                .context("var/cache/apt/archives of the image is not a folder")?;
-        }
         let kept = Self {
             kept: Dir::open_path(dir)?,
-            archives,
+            archives: archives_of(root)?,
             list: needed(&String::from_utf8_lossy(&out.stdout))?,
         };
         let n = kept.copy_in()?;
@@ -579,6 +574,20 @@ impl KeptDebs {
         }
         Ok(())
     }
+}
+
+/// The folder of apt in the image, made when the base image does not have it (Debian 14).
+fn archives_of(root: &Path) -> Result<Dir> {
+    let mut dir = Dir::open_path(root)?;
+    for d in ["var", "cache", "apt", "archives"] {
+        let d = OsStr::new(d);
+        dir = match dir.open_dir_opt(d) {
+            Ok(Some(next)) => next,
+            Ok(None) => dir.create_dir(d)?,
+            Err(e) => return Err(e).context("var/cache/apt/archives of the image is not a folder"),
+        };
+    }
+    Ok(dir)
 }
 
 /// Copies the file `name` of `from` to `new_name` in `to`, when it is the package `deb`: a regular file, with that size and that hash. What was written is what is hashed.
@@ -937,6 +946,15 @@ mod tests {
         std::fs::write(&of_apt, &good).unwrap();
         debs.keep().unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), good);
+        // The folder of apt: made when it is not there, and never through a link.
+        let root = dir.join("root");
+        std::fs::create_dir_all(root.join("var")).unwrap();
+        archives_of(&root).unwrap();
+        assert!(root.join("var/cache/apt/archives").is_dir());
+        archives_of(&root).unwrap();
+        std::fs::remove_dir(root.join("var/cache/apt/archives")).unwrap();
+        std::os::unix::fs::symlink(&kept, root.join("var/cache/apt/archives")).unwrap();
+        assert!(archives_of(&root).is_err());
         for bad in [
             "'u' a.deb 5",
             "'u' a.deb 5 MD5Sum:00",
