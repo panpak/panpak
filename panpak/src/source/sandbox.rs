@@ -29,7 +29,7 @@ pub struct Run {
 }
 
 /// When a download counts as stopped: less than `least` bytes arrived in the last `window`. apt gives up on a server that is silent for 30 seconds, not on one that sends a byte now and
-/// then. There is no limit for the whole: a slow connection that goes on is left alone.
+/// then. There is no limit for the whole: a slow connection that brings more than that is left alone.
 #[derive(Clone, Copy)]
 pub struct Stopped {
     pub window: Duration,
@@ -54,41 +54,63 @@ fn bytes_in(dir: &Path) -> u64 {
         .sum()
 }
 
+/// What arrived, at each look at the folders: the time since the start, and all that came until then.
+struct Arrived {
+    rule: Stopped,
+    size: u64,
+    looks: std::collections::VecDeque<(Duration, u64)>,
+}
+
+impl Arrived {
+    fn new(rule: Stopped, size: u64) -> Self {
+        let looks = [(Duration::ZERO, 0)].into();
+        Self { rule, size, looks }
+    }
+
+    /// A look at the time `at`, with `size` bytes in the folders: whether the download has stopped.
+    fn stopped(&mut self, at: Duration, size: u64) -> bool {
+        let (last, before) = self.looks[self.looks.len() - 1];
+        // apt takes files away too (a list that it unpacked), so only what grows is added.
+        let all = before + size.saturating_sub(self.size);
+        self.size = size;
+        // Nobody looked for long: this program was held, and so may have been the download. The time starts again.
+        if at - last > self.rule.window / 6 {
+            self.looks.clear();
+        }
+        self.looks.push_back((at, all));
+        while self.looks.len() > 2 && at - self.looks[1].0 >= self.rule.window {
+            self.looks.pop_front();
+        }
+        let (from, then) = self.looks[0];
+        at - from >= self.rule.window && all - then < self.rule.least
+    }
+}
+
 /// Runs a command that downloads into the folders `into`; `None` when it was ended because the download had stopped.
 fn watched(
     cmd: &mut Command,
     into: &[PathBuf],
     rule: Stopped,
 ) -> std::io::Result<Option<ExitStatus>> {
+    let size = || into.iter().map(|d| bytes_in(d)).sum::<u64>();
+    let mut arrived = Arrived::new(rule, size());
+    let (began, mut next) = (Instant::now(), rule.window / 60);
     let mut child = cmd.spawn()?;
-    let now = || into.iter().map(|d| bytes_in(d)).sum::<u64>();
-    // What arrived since the start, at each look: apt takes files away too (a list that it unpacked), so only what grows is added.
-    let (mut size, mut arrived) = (now(), 0);
-    let mut looks = std::collections::VecDeque::from([(Instant::now(), 0)]);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
         std::thread::sleep(Duration::from_millis(50));
-        if looks
-            .back()
-            .is_some_and(|(at, _)| at.elapsed() < rule.window / 60)
-        {
+        if began.elapsed() < next {
             continue;
         }
-        let new = now();
-        arrived += new.saturating_sub(size);
-        size = new;
-        while looks.len() > 1 && looks[1].0.elapsed() >= rule.window {
-            looks.pop_front();
-        }
-        if looks[0].0.elapsed() >= rule.window && arrived - looks[0].1 < rule.least {
+        if arrived.stopped(began.elapsed(), size()) {
             // bubblewrap was started with `--die-with-parent` and `--unshare-pid`: all that runs inside ends with it.
             child.kill()?;
-            child.wait()?;
-            return Ok(None);
+            // One that ended by itself in that moment did not stop.
+            return Ok(Some(child.wait()?).filter(|s| s.code().is_some()));
         }
-        looks.push_back((Instant::now(), arrived));
+        next = began.elapsed() + rule.window / 60;
     }
 }
 
@@ -311,56 +333,70 @@ pub fn tail(p: &Path, n: usize) -> String {
 mod tests {
     use super::*;
 
-    /// A shell script that "downloads" into a folder, looked at with a window of 1.2 seconds and 1000 bytes.
-    fn download(name: &str, script: &str) -> (Option<ExitStatus>, Duration) {
-        let dir =
-            std::env::temp_dir().join(format!("panpak-stopped-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("partial")).unwrap();
-        // What is there before does not count.
-        std::fs::write(dir.join("before"), vec![0; 5000]).unwrap();
-        let rule = Stopped {
-            window: Duration::from_millis(1200),
-            least: 1000,
+    #[test]
+    fn a_download_has_stopped_when_less_than_the_least_came_in_the_window() {
+        let s = Duration::from_secs;
+        // `size(second)` is what is in the folders; the second at which the download counts as stopped, in 20 minutes with a look every 5 seconds.
+        let stops = |size: &dyn Fn(u64) -> u64| {
+            let mut a = Arrived::new(STOPPED, size(0));
+            (1..=240).map(|k| 5 * k).find(|&t| a.stopped(s(t), size(t)))
         };
-        let began = Instant::now();
-        let mut sh = Command::new("sh");
-        sh.args(["-c", script]).current_dir(&dir);
-        let ended = watched(&mut sh, std::slice::from_ref(&dir), rule).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        (ended, began.elapsed())
+        assert_eq!(stops(&|_| 5_000_000), Some(300), "silent");
+        assert_eq!(stops(&|t| t / 5), Some(300), "a byte every 5 seconds");
+        assert_eq!(stops(&|t| t * 3_000), Some(300), "just below the least");
+        assert_eq!(stops(&|t| t * 3_400), None, "slow, but above it");
+        assert_eq!(
+            stops(&|t| t.min(100) * 100_000),
+            Some(395),
+            "a good start, then nothing"
+        );
+        // apt unpacks a list and takes the file away: the size goes down, and up again.
+        assert_eq!(
+            stops(&|t| t * 10_000 - (t / 100) * 900_000),
+            None,
+            "files go away"
+        );
+        // One megabyte in one piece every 4 minutes.
+        assert_eq!(stops(&|t| (t / 240) * 1_000_000), None, "in pieces");
+        // Held for ten minutes: the time starts again, and only then counts.
+        let mut a = Arrived::new(STOPPED, 0);
+        assert!(!a.stopped(s(5), 0) && !a.stopped(s(605), 0) && !a.stopped(s(610), 0));
+        assert!((123..=181).map(|k| 5 * k).any(|t| a.stopped(s(t), 0)));
     }
 
     #[test]
-    fn a_download_that_stopped_is_ended_and_a_slow_one_is_not() {
-        let ends = |name, script| {
-            let (ended, after) = download(name, script);
-            assert!(ended.is_none(), "{name}");
-            assert!(after >= Duration::from_millis(1200), "{name}: {after:?}");
+    fn a_command_that_downloads_ends_with_its_own_status_or_when_it_stopped() {
+        let dir = std::env::temp_dir().join(format!("panpak-stopped-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("partial")).unwrap();
+        let run = |script: &str, window: u64| {
+            let mut sh = Command::new("sh");
+            sh.args(["-c", script]).current_dir(&dir);
+            let rule = Stopped {
+                window: Duration::from_secs(window),
+                least: 1000,
+            };
+            watched(&mut sh, std::slice::from_ref(&dir), rule).unwrap()
         };
-        ends("silent", "exec sleep 20");
-        ends(
-            "a byte now and then",
-            "while :; do printf x >> partial/a; sleep 0.1; done",
-        );
-        // It began well, then nothing more came.
-        ends("stops half way", "for i in 1 2 3 4 5 6 7 8; do head -c 900 /dev/zero >> partial/a; sleep 0.1; done; exec sleep 20");
-        let goes_on = |name, script, code| {
-            let (ended, _) = download(name, script);
-            assert_eq!(ended.and_then(|s| s.code()), Some(code), "{name}");
-        };
-        // Three windows long, each with a little more than the least; the file is moved and taken away meanwhile, as apt does.
-        goes_on("slow", "for i in $(seq 36); do head -c 300 /dev/zero >> partial/a; sleep 0.1; [ $((i % 9)) != 0 ] || mv partial/a done; [ $((i % 18)) != 0 ] || rm done; done", 0);
-        goes_on(
-            "small and done",
-            "head -c 10 /dev/zero > partial/a; mv partial/a a; sleep 0.8",
-            0,
-        );
-        goes_on("nothing to download", "exit 0", 0);
-        goes_on("it fails by itself", "exit 100", 100);
+        // Far from the end of the window: a slow computer changes nothing.
+        let code = |script| run(script, 600).and_then(|s| s.code());
+        assert_eq!(code("printf x > partial/a; mv partial/a a"), Some(0));
+        assert_eq!(code("exit 100"), Some(100));
+        // These would go on for ten minutes.
+        assert!(run("exec sleep 600", 1).is_none());
+        assert!(run(
+            "i=0; while [ $i -lt 6000 ]; do printf x >> partial/a; i=$((i + 1)); sleep 0.1; done",
+            1
+        )
+        .is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn nothing_that_a_stopped_download_started_goes_on() {
+        let args = Run::new(Path::new("/img"), Path::new("/c/nochown.so"), &["true"]).args();
+        for flag in ["--die-with-parent", "--unshare-pid"] {
+            assert!(args.iter().any(|a| a == flag), "{flag}");
+        }
         let mark = format!("271828.{}", std::process::id());
         let mut cmd = panpak_core::bwrap_command().unwrap();
         cmd.args([
@@ -385,21 +421,16 @@ mod tests {
                 })
                 .count()
         };
-        let rule = Stopped {
-            window: Duration::from_secs(2),
-            least: 1,
-        };
-        std::thread::scope(|s| {
-            let run = s.spawn(|| watched(&mut cmd, &[], rule).unwrap());
-            let began = Instant::now();
-            while left() < 2 && began.elapsed() < Duration::from_millis(1800) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            assert_eq!(left(), 2, "both programs run before the end");
-            assert!(run.join().unwrap().is_none());
-        });
+        let mut child = cmd.spawn().unwrap();
         let began = Instant::now();
-        while left() > 0 && began.elapsed() < Duration::from_secs(5) {
+        while left() < 2 && began.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(left(), 2, "both programs run");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let began = Instant::now();
+        while left() > 0 && began.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(left(), 0);

@@ -440,6 +440,7 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         shim: &shim,
         k,
         log: &log,
+        patched: None,
     };
     apt.update()?;
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
@@ -450,10 +451,9 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     };
     // Kept before they are installed: the base images take the packages away as soon as they are. Those that arrived whole are kept also when the download stopped.
     let downloaded = apt.download(&argv, sandbox::STOPPED);
-    if let Some(kept) = kept {
-        kept.keep()?;
-    }
+    let kept = kept.map_or(Ok(()), |k| k.keep());
     downloaded?;
+    kept?;
     apt.install(&argv)?;
     // Record what is in the image (name and version), so that a build can say which version of an image dependency it found.
     let mut tsv = installed(&root, &shim)?;
@@ -484,8 +484,11 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
             let paths: Vec<String> = names.iter().map(|n| format!("/opt/patched/{n}")).collect();
             let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q", "--allow-downgrades"];
             argv.extend(paths.iter().map(String::as_str));
-            let inst = sandbox::Run::new(&root, &shim, &argv).bind(&debs, "/opt/patched", false);
-            online(inst, k)?.run_logged(&log, "apt-get install (patched packages)")?;
+            Apt {
+                patched: Some(&debs),
+                ..apt
+            }
+            .get(&argv)?;
             tsv = installed(&root, &shim)?;
         }
         patch = t.elapsed();
@@ -696,9 +699,19 @@ struct Apt<'a> {
     shim: &'a Path,
     k: &'a Known,
     log: &'a Path,
+    /// The folder of the rebuilt packages, for the command that installs them: it is `/opt/patched` in the image.
+    patched: Option<&'a Path>,
 }
 
 impl Apt<'_> {
+    fn run(&self, argv: &[&str]) -> Result<sandbox::Run> {
+        let run = online(sandbox::Run::new(self.root, self.shim, argv), self.k)?;
+        Ok(match self.patched {
+            Some(debs) => run.bind(debs, "/opt/patched", false),
+            None => run,
+        })
+    }
+
     fn update(&self) -> Result<()> {
         self.fetch(
             &["apt-get", "update", "-q", "--error-on=any"],
@@ -718,13 +731,12 @@ impl Apt<'_> {
     /// Installs what `download` brought. It may not download: what is missing is an error, not a wait that nobody watches.
     fn install(&self, argv: &[&str]) -> Result<()> {
         let argv = [argv, &["--no-download"]].concat();
-        online(sandbox::Run::new(self.root, self.shim, &argv), self.k)?
-            .run_logged(self.log, &argv[..2].join(" "))
+        self.run(&argv)?.run_logged(self.log, &argv[..2].join(" "))
     }
 
     fn fetch(&self, argv: &[&str], rule: sandbox::Stopped) -> Result<()> {
         let into = ["var/lib/apt/lists", "var/cache/apt/archives"].map(|d| self.root.join(d));
-        online(sandbox::Run::new(self.root, self.shim, argv), self.k)?.download_logged(
+        self.run(argv)?.download_logged(
             self.log,
             &format!("{} (download)", argv[..2].join(" ")),
             &into,
@@ -823,6 +835,7 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
         shim: &shim,
         k,
         log: &log,
+        patched: None,
     };
     let in_work = |argv: &[&str]| -> Result<sandbox::Run> {
         let mut r = online(sandbox::Run::new(&root, &shim, argv), k)?
@@ -1048,6 +1061,7 @@ mod tests {
             shim: &shim,
             k: known("ubuntu-24.04").unwrap(),
             log: &log,
+            patched: None,
         };
         let rule = sandbox::Stopped {
             window: std::time::Duration::from_secs(6),
@@ -1102,6 +1116,24 @@ mod tests {
         server.kill().unwrap();
         server.wait().unwrap();
         apt.install(&big).unwrap();
+        // The rebuilt packages are files of a folder: the same two commands, with the server off.
+        let again = [
+            "apt-get",
+            "install",
+            "-y",
+            "-q",
+            "--allow-downgrades",
+            "--reinstall",
+            "/opt/patched/panpak-test-big_1_amd64.deb",
+        ];
+        Apt {
+            patched: Some(&dir),
+            ..apt
+        }
+        .get(&again)
+        .unwrap();
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert!(said.contains("Unpacking panpak-test-big"), "{said}");
         assert!(installed(&root, &shim)
             .unwrap()
             .contains("panpak-test-big\t1"));

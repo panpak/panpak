@@ -11,6 +11,7 @@ private-bus | dbus_filter: org.freedesktop.host.portal.Registry | xdg-desktop-po
 ignored | twin_check_cost | a measurement, not a test | by hand, when the check of the menu entries changes
 ignored | inventory_time_on_a_big_tree | a measurement on a tree of tens of thousands of files | by hand, when the inventory of a tree changes
 ignored | app_in_view | not a test by itself: the test of the running copies starts it inside a view | in that test, in the job unit
+ignored | apt_and_a_server_that_sends_nearly_nothing | needs the image that `panpak build` makes, and changes it | by hand, when the downloads of the image change
 ignored | builds_the_patched_packages | about 15 minutes of build and the network | the weekly workflow apps-harness builds the same packages cold
 ignored | registry_manifest_and_layer_download | needs the network and a registry that others run | the weekly workflow apps-harness downloads the same image
 ignored | seeds_for_the_fuzz_target | writes the seeds of a fuzz target when asked, checks nothing | by hand, when the format of the seeds changes
