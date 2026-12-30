@@ -463,7 +463,8 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
         assert!(line.ends_with("Close it and open it again."), "{line}");
     }
     // Reading takes no lock, and does not even make its file: a start that applies the update must never meet it.
-    let copies = l.runtime().join("panpak");
+    let first = panpak_core::space::Space::first(ID).unwrap();
+    let copies = panpak_core::stalelocks::app_runtime_dir(&l.runtime(), &first);
     fs::remove_dir_all(&copies).unwrap();
     assert_eq!(l.app()["updates"]["now"], true);
     assert!(!copies.exists(), "the list made {}", copies.display());
