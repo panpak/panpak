@@ -18,12 +18,14 @@ Checked:
   library;
 - faults of the machine (here the time limit of the probe, made short for the test) are not kept as a refusal: the next start probes again, after 3 in a
   row no probe is made and doctor says it, and doctor --fix forgets the faults and a refusal;
+- `x11 = "fallback"` in a session of Wayland that has a DISPLAY too: the script does not see it, in the probe either; a session without Wayland has a record of its own;
 - inspect says it in the language of the person (the Italian catalog).
 """
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -73,6 +75,12 @@ HERE=$(dirname "$(readlink -f "$0")")
 if [ -n "$PANPAK_ENV_RECORD_FD" ]; then sleep 30; fi
 exec "$HERE/usr/bin/env" "$@"
 '''
+DISPLAYS = r'''#!/bin/sh
+HERE=$(dirname "$(readlink -f "$0")")
+echo run >> "$XDG_DATA_HOME/apprun-ran"
+if [ -n "$DISPLAY" ]; then export CHOSEN=x11; else export CHOSEN=wayland; fi
+exec "$HERE/usr/bin/env" "$@"
+'''
 NEED_C = 'int need(void) { return %d; }\n'
 NEEDER_C = '#include <stdio.h>\nint need(void);\nint main(void) { printf("need=%d\\n", need()); return 0; }\n'
 OUTSIDE = r'''#!/bin/sh
@@ -119,7 +127,7 @@ def add_needer(src, tmp):
     run(['gcc', '-o', src / 'usr/bin/needer', c, '-L', src / 'usr/lib', '-l:libneed.so.1'], os.environ)
 
 
-def make_app(tmp, env, key, name, apprun, extra=None):
+def make_app(tmp, env, key, name, apprun, extra=None, options=()):
     src = tmp / f'src-{name}'
     (src / 'usr/bin').mkdir(parents=True)
     if extra:
@@ -136,7 +144,7 @@ def make_app(tmp, env, key, name, apprun, extra=None):
     appimage_head.wrap(image)
     pkg = tmp / f'{name}.panpak'
     app_id = f'org.example.envrec{name}'
-    run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
+    run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', *options, '-o', pkg], env)
     run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
     return app_id
 
@@ -278,6 +286,20 @@ def check(tmp, runtime):
     p = run([home / '.local/bin' / needs], env)
     assert 'was not recorded' in p.stderr, 'the refusal was not forgotten by doctor --fix: ' + p.stderr
     print('  slow: faults of the machine are counted, not kept as a refusal; 3 in a row stop the probes; doctor says it (inspect in Italian); --fix forgets, and says it in Italian, also when it cannot')
+
+    permissions = tmp / 'fallback.toml'
+    permissions.write_text('[permissions]\nx11 = "fallback"\n')
+    app4 = make_app(tmp, env, key, 'displays', DISPLAYS, options=('--permissions', permissions))
+    ran4 = store / 'userdata' / app4 / '.local/share/apprun-ran'
+    with socket.socket(socket.AF_UNIX) as wayland:
+        wayland.bind(str(Path(runtime) / 'wayland-7'))
+        wayland.listen()
+        for name, chosen, runs in (('wayland-7', 'wayland', 1), ('wayland-7', 'wayland', 1), ('wayland-gone', 'x11', 2), ('wayland-gone', 'x11', 2), ('wayland-7', 'wayland', 3)):
+            p = run([home / '.local/bin' / app4], dict(env, DISPLAY=':97', WAYLAND_DISPLAY=name))
+            seen = envmap(p.stdout)
+            assert seen.get('CHOSEN') == chosen and ('DISPLAY' in seen) == (chosen == 'x11'), (name, seen, p.stderr)
+            assert ran4.read_text().count('run') <= runs, (name, ran4.read_text(), p.stderr)
+    print('  displays: with x11 = "fallback" the script and the app see the same display, recorded or not')
 
     # The record goes with its version: after the app is removed, gc takes it out of the store.
     record = records[0]
