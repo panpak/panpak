@@ -244,6 +244,12 @@ fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
     Ok(ed25519_dalek::Signature::from_bytes(&raw))
 }
 
+/// The commitment that the packages of the key `old` have, by the steps kept beside it: of the last one, when it leads to that key and its signature holds.
+pub fn commitment_beside(path: &Path, app_id: &str, old: &str) -> Option<String> {
+    let last = read_chain(path, app_id).pop()?;
+    (last.to == old && verify_step(app_id, &last).is_ok()).then_some(last.recovery)
+}
+
 /// The signature of a step, by the key it starts from.
 fn verify_step(app_id: &str, s: &Step) -> Result<()> {
     let (from, to) = (crate::parse_pubkey(&s.from)?, crate::parse_pubkey(&s.to)?);

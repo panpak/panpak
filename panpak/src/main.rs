@@ -3173,7 +3173,9 @@ fn trust_args(secret_path: &Path, recovery: Option<&str>, change: Change) -> Res
     let from_env = std::env::var("PANPAK_RECOVERY")
         .ok()
         .filter(|v| !v.trim().is_empty());
-    let recovery = match recovery.map(str::to_string).or(from_env) {
+    let given = recovery.map(str::to_string).or(from_env);
+    let recovery_given = given.is_some();
+    let recovery = match given {
         Some(r) => r.trim().to_string(),
         None => {
             let mut f = secret_path.as_os_str().to_owned();
@@ -3189,6 +3191,7 @@ fn trust_args(secret_path: &Path, recovery: Option<&str>, change: Change) -> Res
     // The chain kept beside the key; for a succession from another key file, the chain kept beside that one when this one has none yet.
     Ok(TrustArgs {
         recovery,
+        recovery_given,
         chain_file: Some(chain_beside(secret_path)),
         ..change.args()?
     })
@@ -3841,6 +3844,8 @@ fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
 pub struct TrustArgs {
     /// `blake3:<hash of the recovery public key>`.
     pub recovery: String,
+    /// The author gave it, so it is not only the one that `key new` left beside the key.
+    pub recovery_given: bool,
     /// A succession that leads from an older key to this one, to carry in the package.
     pub rotation: Option<Rotation>,
     /// `--sign-command`: a command that gets the bytes to sign on its standard input and writes the 64 bytes of the signature; the key it signs with.
@@ -4130,16 +4135,25 @@ fn pack_files(
             ErrorCode::E5002,
             "the old key is the key that signs the package: nothing would change"
         );
-        // Only the 24 words can change the commitment, so no app would follow this change: no package is made. What the apps have is in the file beside the old key, or in the
-        // package of before when the old key signed it.
-        let of_file = (trust.chain_file_old.as_ref())
-            .and_then(|f| panpak_core::trust::read_chain(f, id).pop())
-            .map(|s| (s.recovery, "the file of the changes beside the old key"));
-        let of_package = (before.as_ref())
-            .filter(|b| b.root.contains(&from))
-            .map(|b| (b.recovery.clone(), "the package given with --previous"));
-        if let (false, Some((expected, place))) = (by_recovery, of_file.or(of_package)) {
-            ensure_code!(expected == trust.recovery, ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: expected {expected}, from {place}, and this package would have {}. Compare the first with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, {place} is not yours", trust.recovery);
+        // Only the 24 words can change the commitment, so no app would follow a change with another one: no package is made. What the apps have is in the file beside the old
+        // key, or in the package of before when the old key signed it. One of the two can be of before a recovery, so the author's word decides between them.
+        if !by_recovery {
+            let of_file = (trust.chain_file_old.as_ref())
+                .and_then(|f| panpak_core::trust::commitment_beside(f, id, &from))
+                .map(|c| (c, "the file of the changes beside the old key"));
+            let of_package = (before.as_ref())
+                .filter(|b| b.root.contains(&from))
+                .map(|b| (b.recovery.clone(), "the package given with --previous"));
+            let known: Vec<(String, &str)> = of_file.into_iter().chain(of_package).collect();
+            let other = known.iter().find(|(c, _)| *c != trust.recovery);
+            if let Some((expected, place)) = other {
+                ensure_code!(known.iter().any(|(c, _)| *c == trust.recovery), ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: expected {expected}, from {place}, and this package would have {}. Compare the first with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, {place} is of before you changed the words, or it is not yours: give the last package that you published", trust.recovery);
+                // For the package it is said below, with the rest of what it shows.
+                if known[0].0 == *expected {
+                    eprintln!("panpak pack: WARNING: {place} has another recovery commitment, {expected}. This package has {}: it has to be the one of your own 24 words", trust.recovery);
+                }
+            }
+            ensure_code!(trust.recovery_given || !known.is_empty(), ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: give it with --recovery (the one of the packages that you published, not the one that `key new` made with the new key)");
         }
         let sig = match rot {
             Rotation::Root(h) | Rotation::Recovery(h) => {
@@ -13976,7 +13990,7 @@ fn real_main() -> Result<()> {
                     let public = public_key.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --public-key ed25519:<the key the command signs with>"))?;
                     let recovery = recovery.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --recovery blake3:<the commitment of your recovery key> (it is in the file `<secret key>.recovery` that `panpak key new` made)"))?;
                     panpak_core::trust::parse_commitment(&recovery).map_err(|e| coded(ErrorCode::E5002, format!("--recovery: {e}")))?;
-                    (String::new(), TrustArgs { recovery, command: Some((cmd, public)), ..change.args()? })
+                    (String::new(), TrustArgs { recovery, recovery_given: true, command: Some((cmd, public)), ..change.args()? })
                 }
                 None => {
                     ensure_code!(public_key.is_none(), ErrorCode::E5002, "--public-key is for --sign-command\n{usage}", usage = usage());

@@ -7,6 +7,7 @@ keys of the test. Real binaries (build the release first), an isolated home.
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -230,9 +231,27 @@ def main():
 
         # After a recovery the changes of the signing key before it are not needed: nothing to say, with a key in a file too (the package of the recovery was never published).
         run('key', 'new', '-o', tmp / 'r.key')
+        run('key', 'new', '-o', tmp / 'x2.key')
         rec_r = (tmp / 'r.key.recovery').read_text().strip()
         r1, _, _ = pack('--rotate-from-file', tmp / 'a.key', '--secret-file', tmp / 'r.key', '--recovery', rec['a'], '--previous', v2)
-        pack('--recover-with', tmp / 'a.words', '--secret-file', tmp / 'r.key', '--recovery', rec_r, '--previous', r1)
+        # Another computer of the author keeps the file of before the recovery.
+        elsewhere = tmp / 'elsewhere'
+        elsewhere.mkdir()
+        for name in ('r.key', 'r.key.chain'):
+            shutil.copy2(tmp / name, elsewhere / name)
+        r2, _, _ = pack('--recover-with', tmp / 'a.words', '--secret-file', tmp / 'r.key', '--recovery', rec_r, '--previous', r1)
+        run('key', 'new', '-o', tmp / 's.key')
+        change = ('--rotate-from-file', elsewhere / 'r.key', '--secret-file', tmp / 's.key', '--previous', r2)
+        # The commitment that the author gives is the one of the last package: the change is made, and the old file is named. One that neither has is refused, and so is a first change of
+        # key that does not say which commitment holds.
+        _, _, said = pack(*change, '--recovery', rec['b'], ok=False)
+        assert 'expected' in said and 'PANPAK-E5002' in said, said
+        r3, steps, said = pack(*change, '--recovery', rec_r)
+        assert steps == 2 and 'WARNING: the file of the changes beside the old key has another recovery commitment' in said, said
+        follows(r1, r3)
+        follows(r2, r3)
+        _, _, said = pack('--rotate-from-file', tmp / 'b.key', '--secret-file', tmp / 'x2.key', ok=False)
+        assert 'PANPAK-E5002: a change of key keeps the recovery commitment' in said and 'give it with --recovery' in said, said
         _, steps, said = pack('--secret-file', tmp / 'r.key', '--previous', r1)
         assert steps == 1 and 'panpak pack: WARNING' not in said, said
 
