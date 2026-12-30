@@ -15,6 +15,7 @@
   10. a start that waited for a lock looks again at whose the data are.
 """
 import fcntl
+import json
 import os
 from pathlib import Path
 import shutil
