@@ -3592,20 +3592,50 @@ fn lost_steps_warning(
     man: &panpak_core::Manifest,
 ) -> Option<String> {
     let now = man.trust.as_ref()?;
-    let file = match previous {
-        Previous::File(p) => Some(*p),
+    let before = match previous {
+        Previous::File(p) => trust_of_package(p, &man.app.id).ok()?,
         _ => None,
     };
-    if trust.rotation.is_some() && now.chain.len() == 1 {
-        let what = match file {
-            Some(_) => "The package given with --previous has no step that leads to this one: give the last package that you published",
-            None => "Give the last package that you published with --previous",
-        };
-        return Some(format!("of the changes of key, this package carries only the new one. If the key of {} was changed before, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. If this is the first change of key, nothing is missing", man.app.id));
+    let id = &man.app.id;
+    if trust.rotation.is_none() {
+        let b = before.filter(|_| trust.command.is_some())?;
+        return (!b.chain.is_empty() || b.root != now.root).then(|| format!("a package signed with --sign-command carries no change of key, and the key of {id} was changed before: an app that still has the old key will refuse this update (PANPAK-E1005)"));
     }
-    let before =
-        trust_of_package(file.filter(|_| trust.command.is_some())?, &man.app.id).ok()??;
-    (!before.chain.is_empty() || before.root != now.root).then(|| format!("a package signed with --sign-command carries no change of key, and the key of {} was changed before: an app that still has the old key will refuse this update (PANPAK-E1005)", man.app.id))
+    let [step] = &now.chain[..] else { return None };
+    let by_recovery = step.by == "recovery";
+    let what = match &before {
+        None => "Give the last package that you published with --previous",
+        // The same step made again.
+        Some(b)
+            if b.chain
+                .last()
+                .is_some_and(|l| l.by == step.by && l.from == step.from) =>
+        {
+            return None
+        }
+        Some(b) => {
+            let from = panpak_core::parse_pubkey(&step.from).ok()?;
+            let is_before = if by_recovery {
+                b.recovery == panpak_core::trust::commitment_of(&from)
+            } else {
+                b.root.contains(&step.from)
+            };
+            if !is_before {
+                "The package given with --previous is not the one before this change: give the last package that you published"
+            } else if b.chain.is_empty() {
+                "The package given with --previous shows no change before this one"
+            } else {
+                // Only steps of the key, which a recovery does not need.
+                return None;
+            }
+        }
+    };
+    let earlier = if by_recovery {
+        format!("If the 24 words of {id} were used before")
+    } else {
+        format!("If the key of {id} was changed before")
+    };
+    Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. The first time, nothing is missing"))
 }
 
 /// The earlier release from the installed version of the app, if there is one and it carries the key that signs now.

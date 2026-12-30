@@ -259,10 +259,10 @@ def main():
             # The package that carries only the new change of key says so, also when the steps of the package before do not lead to it; the others say nothing.
             new_key('i')
             pack('v7other', 'i', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', v2, *alone])
-            only = 'carries only the new one'
+            only = 'carries only the new change of key'
             assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
-            assert only in said['v7other'] and 'no step that leads to this one' in said['v7other'], said['v7other']
-            assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: of the' in said[n]], said
+            assert only in said['v7other'] and 'is not the one before this change' in said['v7other'], said['v7other']
+            assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
             # A key used through a command: the package carries no change of key.
             (tmp / 'signer.py').write_text(SIGNER)
             signs = ['--sign-command', f'{sys.executable} {tmp}/signer.py {tmp}/h.key', '--public-key', pub_h, '--recovery', rec_f]
@@ -280,6 +280,7 @@ def main():
                 assert f'recovery={(rec_e, rec_f, rec_f, rec_f)[n]}\n' in now and pub_t not in now, now
             print('an app from before two recoveries follows both, with the same key and with a new one PASS')
             back = pack('v5', 'c', extra=['--previous', thief, '--recover-with', tmp / 'a.words'])
+            assert 'WARNING: this package' not in said['v5'], 'the steps of the key before a recovery are not needed: ' + said['v5']
             serving(back)
             p = update()
             assert 'took control of the app back' in p.stderr + p.stdout, p.stdout + p.stderr
