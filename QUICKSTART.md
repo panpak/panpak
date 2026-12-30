@@ -35,6 +35,10 @@ your apps back; nobody can do that without them. `--recover` asks for the words 
 commitment>` once for each app: the succession is kept beside the new key (`<key>.chain`) and every later package of that app carries it by itself, so a user who stayed on the old key still reaches the new one (a package signed with `--sign-command` carries no change of key); to sign with a token or an agent, `pack --sign-command <cmd> --public-key <key> --recovery <commitment>` (the command gets the bytes on its standard
 input and writes the 64 bytes of the signature). `keygen -o` is the same command, for scripts.
 
+**A key in a token or in another program.** `pack --sign-command "<command>" --public-key <key> --recovery <commitment>` gives the bytes to the command on standard input and reads the 64 bytes of an ed25519 signature; the whole message is signed, not a hash of it. There is no file beside such a key, so
+always give your last published package with `--previous`: the changes of key come from it. To change the key, add who signs the change: `--rotate-from-file <old key>`, or `--rotate-from-command "<command>" --rotate-from-key <old key>` when the old one is in a token too, and keep the
+same `--recovery`. `pack` says which key signs next, for a token that asks for a touch. If the token is lost, `--recover` with the 24 words takes the app back.
+
 The secret key is written only to the file, created with mode 0600; it
 never overwrites an existing file and never prints the secret. Signing
 commands read it with `--secret-file <file>` or the `PANPAK_SECRET_FILE`

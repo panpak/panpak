@@ -267,12 +267,14 @@ def main():
             pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
             assert only in said['v7lost'] and 'they need the recovery key to stay the same' in said['v7lost'], said['v7lost']
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
-            # A key used through a command: the package carries no change of key.
+            # A key used through a command: the steps come from the package before (tests/sign_command.py has every case).
             (tmp / 'signer.py').write_text(SIGNER)
             signs = ['--sign-command', f'{sys.executable} {tmp}/signer.py {tmp}/h.key', '--public-key', pub_h, '--recovery', rec_f]
             pack('v8', None, extra=['--previous', by_key, *signs])
             pack('v9', None, extra=['--previous', tmp / 'v8.panpak', *signs])
-            assert '--sign-command carries no change of key' in said['v8'] and 'WARNING: a package signed' not in said['v9'], (said['v8'], said['v9'])
+            assert 'panpak pack: WARNING' not in said['v8'] + said['v9'], (said['v8'], said['v9'])
+            steps = [p.read_bytes().count(b'[[trust.chain]]') for p in (by_key, tmp / 'v8.panpak', tmp / 'v9.panpak')]
+            assert steps[0] > 0 and len(set(steps)) == 1, steps
             for n, two in enumerate((tmp / 'v5same.panpak', of_e, again, by_key)):
                 late = tmp / f'late-{n}'
                 shutil.copytree(tmp / 'data', late / 'data', symlinks=True)

@@ -824,6 +824,41 @@ pub fn with_step(app_id: &str, kept: &[Step], step: Step) -> Vec<Step> {
     back
 }
 
+/// The steps that an earlier package or a file carries to `root`, when every one of them holds and leads to the one after it; else none. Without the steps of the root before a
+/// recovery, and at most the `MAX_CHAIN` newest ones, as in a package.
+pub fn steps_to(app_id: &str, kept: &[Step], root: &str) -> Vec<Step> {
+    let Some((last, rest)) = kept.split_last().filter(|(l, _)| l.to == root) else {
+        return Vec::new();
+    };
+    if kept.iter().any(|s| verify_step(app_id, s).is_err()) {
+        return Vec::new();
+    }
+    let mut steps = with_step(app_id, rest, last.clone());
+    if kept.iter().any(|s| s.by != "root" && !steps.contains(s))
+        || !steps.iter().any(|s| s.by == "recovery") && steps.len() < kept.len()
+    {
+        return Vec::new();
+    }
+    steps.drain(..steps.len().saturating_sub(MAX_CHAIN));
+    steps
+}
+
+/// Which steps a package signed with `root` carries when no new one is made: the ones of the file beside the key (`file`), if they lead to it. The ones of the earlier package only
+/// when there are none in the file, or when they are all of those and more: a longer list alone could be of a thief who wants to push the good steps out of the `MAX_CHAIN`.
+pub fn steps_kept(app_id: &str, file: &[Step], earlier: &[Step], root: &str) -> Vec<Step> {
+    let file = if file.last().is_some_and(|s| s.to == root) {
+        file
+    } else {
+        &[]
+    };
+    let earlier = steps_to(app_id, earlier, root);
+    if earlier.len() > file.len() && file.iter().all(|s| earlier.contains(s)) {
+        earlier
+    } else {
+        file.to_vec()
+    }
+}
+
 /// A step, signed.
 pub fn sign_step(
     signer: &ed25519_dalek::SigningKey,
@@ -902,6 +937,56 @@ mod tests {
         assert!(!domain_fits_id("example.org", "org.exampler.app"));
         assert!(!domain_fits_id("Example.org", "org.example.app"));
         assert!(!domain_fits_id("exa mple.org", "org.exa mple"));
+    }
+
+    #[test]
+    fn the_steps_of_an_earlier_package_are_taken_whole_or_not_at_all() {
+        let app = "org.example.app";
+        let k: Vec<SigningKey> = (1..=20).map(key).collect();
+        let c = |n: u8| commitment_of(&key(n).verifying_key());
+        let (c1, c2) = (c(31), c(32));
+        let root = |a: usize, b: usize| step(app, false, &k[a], &k[b], &c1);
+        let good = [root(0, 1), root(1, 2)];
+        let to = |kept: &[Step], n: usize| steps_to(app, kept, &pubkey(&k[n]));
+        assert_eq!(to(&good, 2), good);
+        assert!(
+            to(&[], 2).is_empty() && to(&good, 1).is_empty(),
+            "another key"
+        );
+        // One that does not hold, one of another app, one that does not lead to the next: none of them.
+        let mut forged = good.clone();
+        forged[0].sig = forged[1].sig.clone();
+        let of_other = [step("org.example.b", false, &k[0], &k[1], &c1), root(1, 2)];
+        for bad in [forged, of_other, [root(0, 3), root(1, 2)]] {
+            assert!(to(&bad, 2).is_empty(), "{bad:?}");
+        }
+        // The steps of the root before a recovery are not needed, and that is not a loss.
+        let back = step(app, true, &key(31), &k[4], &c2);
+        let after = step(app, false, &k[4], &k[5], &c2);
+        let all = [root(0, 1), back.clone(), after.clone()];
+        assert_eq!(to(&all, 5), [back, after]);
+        // The newest eight, as in a package.
+        let long: Vec<Step> = (0..11).map(|n| root(n, n + 1)).collect();
+        assert_eq!(to(&long, 11), long[3..]);
+
+        let kept = |file: &[Step], earlier: &[Step]| steps_kept(app, file, earlier, &pubkey(&k[2]));
+        assert_eq!(kept(&[], &good), good, "the file beside the key was lost");
+        assert_eq!(kept(&good, &[]), good);
+        assert_eq!(kept(&good, &good[1..]), good, "an older package has fewer");
+        assert_eq!(kept(&good[1..], &good), good, "all of the file and more");
+        assert_eq!(
+            kept(&[root(0, 1)], &good),
+            good,
+            "a file that leads to another key"
+        );
+        // A list made longer by a thief, who has old keys: the steps of the file would not be in it any more, or not in the newest eight.
+        let around = [root(0, 6), root(6, 7), root(7, 2)];
+        assert_eq!(kept(&good, &around), good);
+        let mut much = vec![good[0].clone(), root(1, 8)];
+        much.extend((8..15).map(|n| root(n, n + 1)));
+        much.extend([root(15, 1), good[1].clone()]);
+        assert!(good.iter().all(|s| much.contains(s)) && much.len() > MAX_CHAIN);
+        assert_eq!(kept(&good, &much), good);
     }
 
     #[test]

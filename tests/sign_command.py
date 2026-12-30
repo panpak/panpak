@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Changes of the signing key by an author whose key is in a token or in another program (`pack --sign-command`, PANPAK-FORMAT.md 3.2): the steps come from the package given with
+`--previous`; the old key, the new one or both sign through a command; the 24 words with a new key in a command; what `pack` says when steps are missing. A fake command signs with
+keys of the test. Real binaries (build the release first), an isolated home.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+import isolation
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from incremental import BIN  # noqa: E402
+
+ID = 'org.example.token'
+# It keeps what it was asked to sign; with `broken` in place of the key it fails.
+SIGNER = '''import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+asked = sys.stdin.buffer.read()
+open(sys.argv[1] + '.asked', 'ab').write(asked[:24].split(b'\\0')[0] + b'\\n')
+if len(sys.argv) > 2:
+    sys.exit('the token was taken away')
+sys.stdout.buffer.write(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(sys.argv[1]).read().strip())).sign(asked))
+'''
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='panpak-sign-') as tmp:
+        tmp = Path(tmp)
+        isolation.require_isolated_home(tmp, tmp)
+        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'),
+                   XDG_RUNTIME_DIR=str(isolation.runtime_dir('signcmd-rt-')), LC_ALL='C', PANPAK_NO_BACKGROUND='1')
+        for v in ('WAYLAND_DISPLAY', 'DISPLAY', 'PANPAK_RECOVERY', 'PANPAK_SECRET_FILE'):
+            env.pop(v, None)
+        (tmp / 'signer.py').write_text(SIGNER)
+
+        def run(*args, ok=True, where=None):
+            p = subprocess.run([str(BIN / 'panpak'), *map(str, args)], env=where or env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            assert (p.returncode == 0) == ok, (args, p.stdout, p.stderr)
+            return p
+
+        pub, rec, n = {}, {}, 0
+        for name in 'abcdefg':
+            p = run('key', 'new', '-o', tmp / f'{name}.key')
+            words = [w for line in p.stdout.splitlines() if line.startswith('    ') for w in line.split()]
+            (tmp / f'{name}.words').write_text(' '.join(words) + '\n')
+            pub[name] = next(line.split()[-1] for line in p.stdout.splitlines() if line.startswith('key:'))
+            rec[name] = (tmp / f'{name}.key.recovery').read_text().strip()
+
+        def by(name, *more):
+            return f'{sys.executable} {tmp}/signer.py {tmp}/{name}.key{"".join(" " + m for m in more)}'
+
+        def token(name, words='a', *more):
+            """The options of a package that the key `name` signs through the command."""
+            return ['--sign-command', by(name, *more), '--public-key', pub[name], '--recovery', rec[words]]
+
+        def old_token(name, *more):
+            return ['--rotate-from-command', by(name, *more), '--rotate-from-key', pub[name]]
+
+        def pack(*args, ok=True):
+            """One more version: the package, the number of its steps, what was said."""
+            nonlocal n
+            n += 1
+            tree = tmp / f'tree{n}'
+            tree.mkdir()
+            (tree / 'hello').write_text(f'#!/bin/sh\necho {n}\n')
+            (tree / 'hello').chmod(0o755)
+            (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Token"\nversion = "{n}"\nentry = "hello"\n[release]\nrevision = {n}\n')
+            out = tmp / f'{n}.panpak'
+            p = run('pack', tree, '--stub', BIN / 'panpak-stub', '-o', out, *args, ok=ok)
+            assert out.exists() == ok, 'a package was left' if out.exists() else 'no package'
+            return out, out.read_bytes().count(b'[[trust.chain]]') if ok else 0, p.stderr
+
+        def follows(first, last):
+            """An app that has `first` takes `last`, whatever was between them."""
+            home = tmp / f'home{n}-{first.stem}'
+            (home / '.local/bin').mkdir(parents=True)
+            e = {**env, 'HOME': str(home), 'XDG_DATA_HOME': str(home / 'data'), 'XDG_CACHE_HOME': str(home / 'cache'), 'XDG_CONFIG_HOME': str(home / 'config')}
+            run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', first, where=e)
+            run('install', '--yes', last, where=e)
+
+        # No change yet: nothing to say with the first package, and one line when a later one has no package before it.
+        v1, steps, said = pack(*token('a'))
+        assert steps == 0 and 'panpak pack: WARNING' not in said, said
+        v2, steps, said = pack(*token('a'), '--previous', v1)
+        assert steps == 0 and 'panpak pack: WARNING' not in said, said
+        _, _, said = pack(*token('a'))
+        assert 'come from the last package that you published: give it with --previous' in said, said
+        print('a key in a command, never changed PASS')
+
+        # The old key in a file and the new one in a command; then both in commands; then the next package, with no change.
+        v4, steps, said = pack('--rotate-from-file', tmp / 'a.key', *token('b'), '--previous', v2)
+        assert steps == 1, said
+        (tmp / 'b.key.asked').unlink()
+        v5, steps, said = pack(*old_token('b'), *token('c'), '--previous', v4)
+        assert steps == 2 and 'panpak pack: WARNING' not in said, said
+        # Each command is told what it signs, and the two never get the same kind of message.
+        assert said.index('the key before signs the change of key') < said.index('the new key signs the package'), said
+        kinds = [(tmp / f'{k}.key.asked').read_bytes().splitlines()[-1] for k in 'bc']
+        assert kinds[0] != kinds[1] and kinds[1].startswith(b'panpak/package/v1'), kinds
+        v6, steps, said = pack(*token('c'), '--previous', v5)
+        assert steps == 2 and 'panpak pack: WARNING' not in said, said
+        follows(v2, v6)
+        follows(v4, v6)
+        print('the old key, the new one, or both in a command; an app that missed two changes takes the next package PASS')
+
+        # The old key in a command and the new one in a file: its steps stay beside it from then on.
+        v7, steps, said = pack(*old_token('c'), '--secret-file', tmp / 'd.key', '--recovery', rec['a'], '--previous', v6)
+        assert steps == 3, said
+        v8, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v7)
+        assert steps == 3, said
+        # That file is lost: they come from the package before. An older package has fewer steps, and takes none away.
+        chain = tmp / 'd.key.chain'
+        kept = chain.read_text()
+        chain.unlink()
+        v9, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v8)
+        assert steps == 3 and 'panpak pack: WARNING' not in said, said
+        chain.write_text(kept)
+        _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v7)
+        assert steps == 3 and 'panpak pack: WARNING' not in said, said
+        follows(v2, v9)
+        # A file that has only the last step: the package has it and more.
+        blocks = re.split(r'(?=\[\[chain\]\])', kept)
+        chain.write_text(blocks[0] + blocks[-1])
+        _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v9)
+        assert steps == 3 and 'panpak pack: WARNING' not in said, said
+        chain.write_text(kept)
+        print('a new key in a file, and a file of the steps that was lost or cut PASS')
+
+        # The package of somebody else, of another key of the author, or another commitment: made, with a warning.
+        lost = 'do not lead to this key and this recovery commitment'
+        for args in ((*token('e'), '--previous', v9), (*token('d', 'b'), '--previous', v9)):
+            _, steps, said = pack(*args)
+            assert steps == 0 and lost in said, said
+        print('steps that do not lead to the key are left out, and it is said PASS')
+
+        # The 24 words, with the new key in a command: also when the token of before is lost. The changes of the key before are not needed.
+        v13, steps, said = pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', v9)
+        assert steps == 1, said
+        v14, steps, said = pack(*token('f', 'f'), '--previous', v13)
+        assert steps == 1 and 'panpak pack: WARNING' not in said, said
+        for old in (v2, v5, v9):
+            follows(old, v14)
+        print('the 24 words with a new key in a command PASS')
+
+        # A token that does not sign, for the change or for the package: no package and no file beside a key.
+        before = sorted(p.name for p in tmp.glob('*.chain'))
+        for args in ((*old_token('f', 'broken'), *token('g', 'f')), (*old_token('f'), *token('g', 'f', 'broken')), (*old_token('g'), *token('g', 'f', 'broken'))):
+            _, _, said = pack(*args, '--previous', v14, ok=False)
+            assert '--sign-command' in said, said
+        # The command signs with another key than the one it was given for.
+        _, _, said = pack('--rotate-from-command', by('a'), '--rotate-from-key', pub['f'], *token('g', 'f'), '--previous', v14, ok=False)
+        assert 'PANPAK-E1001' in said, said
+        assert sorted(p.name for p in tmp.glob('*.chain')) == before
+        assert not [p.name for p in tmp.iterdir() if '.panpak' in p.name and p.suffix != '.panpak'], 'a part of a package was left'
+        # Ways that do not go together.
+        for args in ((*old_token('f'), '--rotate-from-file', tmp / 'a.key', *token('g', 'f')), ('--rotate-from-command', 'x', *token('g', 'f')), ('--rotate-from-key', pub['f'], *token('g', 'f')),
+                     ('--secret-file', tmp / 'a.key', *token('g', 'f'))):
+            _, _, said = pack(*args, ok=False)
+            assert 'PANPAK-E5002' in said, said
+        print('a command that fails leaves nothing PASS')
+
+
+if __name__ == '__main__':
+    main()

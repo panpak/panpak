@@ -463,6 +463,7 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 tests/with_timeout.py 120 tests/trust_update.py
+          python3 tests/with_timeout.py 60 tests/sign_command.py
           python3 tests/with_timeout.py 120 tests/recovery_words.py
       - name: The filter in front of the sound server (no module is loaded; bytes, descriptors, limits, the end)
         timeout-minutes: 3
