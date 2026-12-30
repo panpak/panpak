@@ -119,3 +119,42 @@ msgstr "Questa copia di Panpak non può gestire le app"
 
 msgid "Open Panpak from the app menu."
 msgstr "Apri Panpak dal menu delle app."
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Update"
+msgstr "Aggiorna"
+
+msgid "Update all"
+msgstr "Aggiorna tutte"
+
+msgid "Open {name}"
+msgstr "Apri {name}"
+
+msgid "Update {name}"
+msgstr "Aggiorna {name}"
+
+msgid "Updating to {version}"
+msgstr "Aggiornamento alla {version}"
+
+msgid "Updating"
+msgstr "Aggiornamento in corso"
+
+msgid "Updated"
+msgstr "Aggiornata"
+
+msgid "Waiting"
+msgstr "In attesa"
+
+msgid "It did not start"
+msgstr "Non si è avviata"
+
+msgid "{name} is no longer installed."
+msgstr "{name} non è più installata."
+
+msgid "{name} needs to be updated."
+msgstr "{name} deve essere aggiornata."
+
+msgid "About this problem"
+msgstr "Informazioni sul problema"

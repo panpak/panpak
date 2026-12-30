@@ -79,6 +79,10 @@ pub struct Updates {
     pub ready: Option<String>,
     /// What `update` takes so that only that version enters.
     pub offer: Option<String>,
+    /// `update` would put it in place now: no copy of the app is open.
+    pub now: bool,
+    /// Why this version has to be updated (protected mode), when nothing but the update is needed; else empty.
+    pub why: String,
     /// The last check found a package that is not of the author, or does not continue this version.
     pub refused: Option<Refused>,
     /// The address or the key changed since the app was installed here, in sentences.
@@ -294,6 +298,8 @@ fn updates(k: &Known, source: &str) -> Updates {
         text,
         ready: k.staged.filter(|s| !s.1).map(|s| s.0.to_string()),
         offer: None,
+        now: false,
+        why: String::new(),
         refused: None,
         changes: Vec::new(),
     }
@@ -402,12 +408,31 @@ fn previous(store: &Path, appdir: &Path, id: &str, installed: u64) -> Option<Pre
     })
 }
 
+/// Whether an app in protected mode is really without the internet: Panpak can take it away, and the person did not turn it back on.
+fn without_internet(reach: protected::Reach, back_on: bool) -> bool {
+    !back_on && reach == protected::Reach::Kept
+}
+
+/// In protected mode, with the version that ends it ready and nothing to answer: the update is all that it takes, by a click (`now`) or by the next start. The sentence, and why.
+fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
+    let named = |t| fill(&tr(t), &[("name", name.to_string())]);
+    let text = if now {
+        m::MUST_UPDATE
+    } else {
+        m::MUST_UPDATE_OPEN
+    };
+    let mut why = tr(m::MUST_UPDATE_WHY).into_owned();
+    if no_internet {
+        why = format!("{why} {}", named(m::MUST_UPDATE_NO_INTERNET));
+    }
+    (named(text), why)
+}
+
 fn waiting(
     id: &str,
     name: &str,
     staged_asks: Option<&str>,
     does_not_start: bool,
-    protected_ready: bool,
     back: Option<&Previous>,
 ) -> Vec<Waiting> {
     let named = |t: &'static str, v: &str| {
@@ -431,12 +456,6 @@ fn waiting(
             kind: "new_permissions",
             text: named(m::for_version(m::FRONT_NEW_PERMISSIONS, v), v),
             actions: vec![action(tr(m::FRONT_SEE).into_owned(), "update", id)],
-        });
-    } else if protected_ready {
-        out.push(Waiting {
-            kind: "protected",
-            text: named(m::FRONT_PROTECTED_UPDATE, ""),
-            actions: vec![action(tr(m::UPDATE_NOW).into_owned(), "update", id)],
         });
     }
     out
@@ -517,6 +536,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     if !gone {
         (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
         up.offer = panpak_core::pending::versions(&appdir).filter(|_| up.ready.is_some());
+        up.now = up.offer.is_some() && !crate::background::copy_runs(&f.id);
     }
     let back = previous(&store, &appdir, &f.id, installed);
     let root = current
@@ -534,13 +554,16 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         lines.push(keyed("does_not_start", tr(m::FRONT_DOES_NOT_START)));
     }
     if let Some(back_on) = f.protected {
-        let reach = protected::reach_of(&appdir);
-        lines.push(match (reach, back_on) {
-            (protected::Reach::Kept, false) => {
-                keyed("protected", tr(m::FRONT_PROTECTED_MODE_NO_INTERNET))
-            }
-            _ => keyed("protected", tr(m::FRONT_PROTECTED_MODE)),
-        });
+        let no_internet = without_internet(protected::reach_of(&appdir), back_on);
+        if up.offer.is_some() {
+            let (text, why) = must_update(&name, up.now, no_internet);
+            lines.push(keyed("must_update", text));
+            up.why = why;
+        } else if no_internet {
+            lines.push(keyed("protected", tr(m::FRONT_PROTECTED_MODE_NO_INTERNET)));
+        } else {
+            lines.push(keyed("protected", tr(m::FRONT_PROTECTED_MODE)));
+        }
     }
     if gone {
         // Only the data of an app that was removed: there is nothing to update and no version.
@@ -588,8 +611,6 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         &name,
         staged.as_ref().filter(|s| s.1).map(|s| s.0.as_str()),
         does_not_start,
-        // Said yes already: the next start applies it.
-        ends_mode && !f.pending_accepted,
         back.as_ref(),
     );
     let domain = trust.as_ref().and_then(|t| t.confirmed.as_deref());
@@ -607,6 +628,15 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     };
     let tree = opened.as_ref().map(|o| panpak_core::hex(&o.footer.root));
     let tree = tree.unwrap_or_default();
+    // One sentence, when all that is wrong is that parts of it are not there; `panpak list` names them.
+    let problems = if f.parts_missing > 0 && f.parts_missing == f.problems.len() {
+        vec![fill(
+            &tr(m::FRONT_PARTS_MISSING),
+            &[("name", name.clone())],
+        )]
+    } else {
+        f.problems.iter().map(|p| own_text(p)).collect()
+    };
     App {
         waiting,
         made,
@@ -617,7 +647,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         version_text,
         window: man.is_some_and(panpak_core::release::is_graphical),
         status: f.status(),
-        problems: f.problems.iter().map(|p| own_text(p)).collect(),
+        problems,
         lines,
         updates: up,
         previous: back,
@@ -1250,6 +1280,28 @@ mod tests {
         assert_eq!(rows("audio = true", true), (true, false));
         // Where the short reason does not say it, the row still does.
         assert_eq!(rows("gvfs = true", true), (false, true));
+    }
+
+    #[test]
+    fn the_internet_is_named_only_where_the_app_is_without_it() {
+        use protected::Reach;
+        for (reach, back_on, named) in [
+            (Reach::Kept, false, true),
+            (Reach::Kept, true, false),
+            (Reach::Partial, false, false),
+            (Reach::NotIsolated, false, false),
+            (Reach::DoesNotStart, false, false),
+        ] {
+            let (text, why) = must_update("App", true, without_internet(reach, back_on));
+            assert_eq!(text, "App needs to be updated.");
+            assert!(why.starts_with("The author reported a problem"), "{why}");
+            assert_eq!(why.contains("internet"), named, "{reach:?} {back_on}");
+        }
+        let (open, _) = must_update("App", false, true);
+        assert_eq!(
+            open,
+            "App needs to be updated. Close it and open it again."
+        );
     }
 
     #[test]

@@ -22,35 +22,43 @@ pub const MOST: usize = 16 << 20;
 /// The most that the details keep of what `panpak` wrote for people.
 const DETAILS: usize = 4000;
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Keyed {
     pub key: String,
     pub text: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Protection {
     pub key: String,
     pub title: String,
     pub text: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Waiting {
     pub kind: String,
     pub text: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Updates {
     pub state: String,
     pub text: String,
+    /// The version that waits for the next start of the app; empty when it says no version.
+    pub ready: Option<String>,
+    /// What `update` takes so that only that version enters.
+    pub offer: Option<String>,
+    /// The update would enter at once.
+    pub now: bool,
+    /// Why an app in protected mode has to be updated.
+    pub why: String,
     pub refused: Option<Refused>,
     /// What the author changed since the app was installed here: the address, the key.
     pub changes: Vec<Keyed>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Refused {
     pub code: String,
     pub title: String,
@@ -62,20 +70,20 @@ pub struct Refused {
 }
 
 /// Who made the app, and where its new versions come from (empty for none).
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Made {
     pub text: String,
     pub from: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct FullAccess {
     pub title: String,
     pub text: String,
     pub without: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct State {
     pub key: String,
     pub text: String,
@@ -83,7 +91,7 @@ pub struct State {
     pub note: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct App {
     pub id: String,
     pub name: String,
@@ -97,14 +105,14 @@ pub struct App {
     pub waiting: Vec<Waiting>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct List {
     pub summary: String,
     pub protection: Protection,
     pub apps: Vec<App>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: String,
     pub subjects: Vec<String>,
@@ -117,7 +125,7 @@ pub struct Row {
     pub more: String,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Permissions {
     pub protection: State,
     pub can: Vec<Row>,
@@ -125,7 +133,7 @@ pub struct Permissions {
 }
 
 /// A line of "Good to know".
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Know {
     pub key: String,
     pub title: String,
@@ -182,6 +190,47 @@ struct Problem {
     text: String,
     #[serde(default)]
     technical: String,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    class: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    detail: String,
+    #[serde(default)]
+    retry: bool,
+}
+
+/// A line of an operation.
+#[derive(Deserialize)]
+struct Event {
+    event: String,
+    #[serde(default)]
+    result: String,
+}
+
+/// How an operation ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum End {
+    /// The `result`; empty when nobody said it, and the list has to be read again.
+    Result(String),
+    Failed(Failure),
+    /// The way to `panpak` is gone, or there was none.
+    Trouble(Trouble),
+}
+
+/// Why an operation did not do its work, in the words for the person.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub code: String,
+    pub class: String,
+    /// Empty for a start.
+    pub title: String,
+    pub text: String,
+    /// The explanation behind a link, or the message of the command line.
+    pub detail: String,
+    pub retry: bool,
 }
 
 /// Why there is nothing to show. `details` is for "Copy the details".
@@ -473,6 +522,48 @@ impl Panpak {
         self.ask("inspect", &[id], "", self.end())
     }
 
+    /// `start` or `update`: until its last line, however long it takes, because the app may ask the person something. It goes on when the window is closed.
+    pub fn operation(&self, words: &[&str]) -> End {
+        let mut last = Vec::new();
+        match &self.way {
+            Way::None(why) => return End::Trouble(why.clone()),
+            Way::Channel(c) => {
+                let gone = || {
+                    End::Trouble(Trouble::Gone {
+                        details: format!("the channel, {}", words.join(" ")),
+                    })
+                };
+                let Ok(lines) = c.send(CONTRACT, words) else {
+                    return gone();
+                };
+                lines.iter().for_each(|l| last = l);
+                if last.is_empty() && c.ended() {
+                    return gone();
+                }
+            }
+            Way::Program(p) => {
+                let args = [&[words[0], "--json=1"], &words[1..]].concat();
+                let out = Command::new(p)
+                    .args(args)
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output();
+                match out {
+                    Ok(o) => {
+                        let line = o.stdout.trim_ascii_end().rsplit(|b| *b == b'\n').next();
+                        last = line.unwrap_or_default().to_vec();
+                    }
+                    Err(e) => {
+                        return End::Trouble(Trouble::Missing {
+                            details: format!("{}: {e}", p.display()),
+                        })
+                    }
+                }
+            }
+        }
+        ended(&last)
+    }
+
     pub fn sizes(&self, id: &str) -> Option<Sizes> {
         self.ask("sizes", &[id], "", self.end()).ok()
     }
@@ -480,6 +571,49 @@ impl Panpak {
     pub fn icon(&self, id: &str) -> Option<Icon> {
         self.ask("icon", &[id], "", self.end()).ok()
     }
+}
+
+/// What the last line of an operation says.
+fn ended(line: &[u8]) -> End {
+    let unknown = End::Result(String::new());
+    let Ok(doc) = serde_json::from_slice::<Envelope<Event>>(line) else {
+        return unknown;
+    };
+    match (doc.data, doc.error) {
+        (_, Some(e)) => End::Failed(Failure {
+            detail: if e.detail.is_empty() {
+                e.technical
+            } else {
+                e.detail
+            },
+            code: e.code,
+            class: e.class,
+            title: e.title,
+            text: e.text,
+            retry: e.retry,
+        }),
+        (Some(d), None) if d.event == "end" => End::Result(d.result),
+        _ => unknown,
+    }
+}
+
+/// Makes a shell script that can be run at once. Another process writes it: a descriptor of ours, open for writing, would go to the programs that other tests start in that moment, and
+/// the script could not be run until they have it ("Text file busy").
+#[cfg(test)]
+pub fn program_file(p: &std::path::Path, text: &str) {
+    use std::io::Write;
+    // Another file each time: a program that runs cannot be written.
+    let _ = std::fs::remove_file(p);
+    let mut sh = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(p)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = sh.stdin.take().unwrap();
+    write!(to, "#!/bin/sh\n{text}\n").unwrap();
+    drop(to);
+    assert!(sh.wait().unwrap().success());
 }
 
 /// The folder of the examples of the contract, for the tests.
@@ -491,7 +625,6 @@ pub fn examples() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn example(name: &str) -> Vec<u8> {
         std::fs::read(examples().join(format!("{name}.json"))).unwrap()
@@ -577,6 +710,52 @@ mod tests {
     }
 
     #[test]
+    fn an_operation_ends_with_what_its_last_line_says() {
+        let of = |out: &str| {
+            let text = format!("cat <<'END'\n{out}\nEND");
+            script("operation", &text).operation(&["update", "a.b", "0:1"])
+        };
+        let line = |data: &str| format!("{{\"panpak_json\":1,\"data\":{data}}}");
+        let step = line("{\"event\":\"progress\",\"phase\":\"apply\"}");
+        let end = line("{\"event\":\"end\",\"result\":\"done\",\"text\":\"x\"}");
+        assert_eq!(of(&format!("{step}\n{end}")), End::Result("done".into()));
+        // Killed on the way, or no document: nothing is known.
+        for out in [step.as_str(), "", "x"] {
+            assert_eq!(of(out), End::Result(String::new()), "{out}");
+        }
+        let error = r#"{"panpak_json":1,"error":{"code":"PANPAK-E2008","class":"busy","title":"T","text":"W","technical":"t","retry":true}}"#;
+        let End::Failed(f) = of(&format!("{step}\n{error}")) else {
+            panic!("not failed")
+        };
+        assert_eq!(
+            (f.title.as_str(), f.detail.as_str(), f.retry),
+            ("T", "t", true)
+        );
+        // Through the channel: the lines as they come, and its end in the middle.
+        let (mine, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let p = Panpak {
+            way: Way::Channel(Channel::of(mine).unwrap()),
+            patience: PATIENCE,
+        };
+        use std::io::Write;
+        let mut say = &theirs;
+        let mut asked = std::io::BufReader::new(theirs.try_clone().unwrap());
+        let q = p.clone();
+        let t = std::thread::spawn(move || q.operation(&["start", "a.b"]));
+        std::io::BufRead::read_line(&mut asked, &mut String::new()).unwrap();
+        let _ = write!(say, "1 {step}\n1 {end}\n1 \n");
+        assert_eq!(t.join().unwrap(), End::Result("done".into()));
+        let q = p.clone();
+        let t = std::thread::spawn(move || q.operation(&["start", "a.b"]));
+        std::io::BufRead::read_line(&mut asked, &mut String::new()).unwrap();
+        theirs.shutdown(std::net::Shutdown::Both).unwrap();
+        assert!(matches!(
+            t.join().unwrap(),
+            End::Trouble(Trouble::Gone { .. })
+        ));
+    }
+
+    #[test]
     fn what_is_copied_can_be_shown() {
         assert_eq!(
             shown(
@@ -589,8 +768,7 @@ mod tests {
 
     fn script(name: &str, text: &str) -> Panpak {
         let p = std::env::temp_dir().join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program_file(&p, text);
         Panpak {
             way: Way::Program(p),
             patience: Duration::from_secs(1),

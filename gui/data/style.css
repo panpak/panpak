@@ -61,3 +61,9 @@ button.big { min-height: 48px; border-radius: 14px; }
 .dark .good image { color: #7fd8a4; }
 .head entry { font-size: 15px; padding: 0 14px; }
 .plain { font-size: 16px; }
+button.small { min-height: 44px; min-width: 52px; padding: 0 18px; border-radius: 13px; font-size: 15px; font-weight: 650; }
+button.small:not(.suggested-action) { background: #e6e6e9; color: #222226; }
+.dark button.small:not(.suggested-action) { background: #44444a; color: #f6f6f8; }
+button.main { min-height: 48px; min-width: 82px; padding: 0 24px; border-radius: 14px; font-size: 17px; font-weight: 650; background: #ffffff; color: #06203f; }
+.buttons { margin: 0 0 0 12px; }
+.narrow .buttons { margin: 8px 0 0 0; }

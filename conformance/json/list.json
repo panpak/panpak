@@ -20,12 +20,14 @@
         "updates": {
           "changes": [],
           "host": "example.org",
+          "now": false,
           "offer": null,
           "ready": null,
           "refused": null,
           "source": "author",
           "state": "not_checked",
-          "text": "Not checked yet: Panpak checks after you open the app"
+          "text": "Not checked yet: Panpak checks after you open the app",
+          "why": ""
         },
         "verified": null,
         "version": "1.0",

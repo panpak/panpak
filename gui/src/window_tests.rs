@@ -4,7 +4,6 @@ use super::*;
 use serde_json::{json, Value};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -30,10 +29,7 @@ impl Fake {
 
     fn program(&self, text: &str) -> PathBuf {
         let p = self.dir.join("panpak");
-        // Another file each time: a program that runs cannot be written.
-        let _ = fs::remove_file(&p);
-        fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        contract::program_file(&p, text);
         p
     }
 }
@@ -359,7 +355,7 @@ fn every_page() {
         assert_eq!(ui.nav.navigation_stack().n_items(), 1);
     }
 
-    // Inside a row the Tab key stops once on each "i", and then leaves it. (The rows themselves want a keyboard, which this display does not have.)
+    // Inside a row the Tab key stops once on each "i" and on each button, and then leaves it. (The rows themselves want a keyboard, which this display does not have.)
     let rows: Vec<gtk::ListBoxRow> = ui.of_type();
     let mut stops = Vec::new();
     for line in rows.iter().filter_map(|r| r.child()) {
@@ -368,13 +364,16 @@ fn every_page() {
         while line.child_focus(gtk::DirectionType::TabForward) {
             let on = gtk::prelude::GtkWindowExt::focus(&ui.window);
             let on = on.expect("a row holds the Tab key");
-            assert!(on.has_css_class("info"), "{on:?}");
+            assert!(
+                on.has_css_class("info") || on.has_css_class("small"),
+                "{on:?}"
+            );
             n += 1;
             assert!(n < 5, "a row holds the Tab key");
         }
         stops.push(n);
     }
-    assert_eq!(stops, [0, 2, 0]);
+    assert_eq!(stops, [1, 3, 1]);
 
     // The search leaves the apps with these letters, and their groups.
     ui.search.set_text(" THREE");
@@ -498,8 +497,239 @@ fn every_page() {
         ui.button(tr("Try again")).unwrap().emit_clicked();
         ui.wait_for("<b>Two</b>");
     }
+    open_and_update(&mut ui, &fake, &fits);
     ui.window.close();
     let _ = fs::remove_dir_all(&fake.dir);
+}
+
+/// The buttons, with a `panpak` that notes what it is asked and whose list changes with it.
+fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
+    let base = example("list")["data"]["apps"][0].clone();
+    let app = |id: &str, change: Value| {
+        let mut a = base.clone();
+        a["id"] = json!(format!("org.example.{id}"));
+        a["name"] = json!(id);
+        a["waiting"] = json!([]);
+        a["lines"] = json!([]);
+        for (k, v) in change.as_object().unwrap() {
+            if k == "updates" {
+                for (k, v) in v.as_object().unwrap() {
+                    a["updates"][k] = v.clone();
+                }
+            } else {
+                a[k] = v.clone();
+            }
+        }
+        a
+    };
+    let ready = |id: &str, now: bool| {
+        let text = format!("{id} starts the next time");
+        json!({ "updates": { "state": "ready", "text": text, "ready": "2.0", "offer": format!("{id}:1"), "now": now } })
+    };
+    let done = |id: &str| {
+        app(
+            id,
+            json!({ "version_text": format!("Version 2.0 of {id}") }),
+        )
+    };
+    let must = |text: &str, now: bool| {
+        let mut m = ready("must", now);
+        m["lines"] = json!([{ "key": "must_update", "text": text }]);
+        m["updates"]["why"] = json!("The author reported it.");
+        app("must", m)
+    };
+    let mut own = app("own", json!({}));
+    own["id"] = json!(APP_ID);
+    let list = |apps: Vec<Value>| {
+        let mut l = example("list");
+        l["data"]["apps"] = json!(apps);
+        l.to_string()
+    };
+    let file = |name: &str, text: &str| fs::write(fake.dir.join(name), text).unwrap();
+    let end = |result: &str| {
+        let step = json!({ "panpak_json": 1, "data": { "event": "progress", "phase": "apply" } });
+        let end = json!({ "panpak_json": 1, "data": { "event": "end", "result": result } });
+        format!("{step}\n{end}\n")
+    };
+    let error = |code: &str, class: &str, retry: bool| {
+        json!({ "panpak_json": 1, "error": { "code": code, "class": class, "title": "It <b>failed</b>", "text": "The disk is full.", "technical": "os error 28", "retry": retry } })
+            .to_string()
+    };
+    let asked = || fs::read_to_string(fake.dir.join("asked")).unwrap_or_default();
+    // `<command>-<id>` is its answer, and `after-<command>-<id>` the list from then on.
+    let d = fake.dir.display();
+    let program = fake.program(&format!(
+        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\n*) cat '{d}/'$1 ;; esac"
+    ));
+    let row = |ui: &Ui, id: &str| {
+        let rows = ui.rows.borrow();
+        let p = rows
+            .get(&format!("org.example.{id}"))
+            .unwrap_or_else(|| panic!("{id}"));
+        let mut words = Vec::new();
+        all(p.says.upcast_ref(), &mut words);
+        let words: Vec<String> = words
+            .iter()
+            .filter_map(|w| w.downcast_ref::<gtk::Label>())
+            .map(|l| l.text().to_string())
+            .collect();
+        (p.open.clone(), p.update.clone(), words.join("|"))
+    };
+    let all_button = |ui: &Ui| ui.all.borrow().clone();
+
+    // Two that can be updated now, one that is open, one in protected mode, one with nothing, and this window.
+    let first = || {
+        vec![
+            app("a", ready("a", true)),
+            app("b", ready("b", true)),
+            app("opened", ready("opened", false)),
+            must("must needs it.", true),
+            app("plain", json!({})),
+            own.clone(),
+        ]
+    };
+    file("list", &list(first()));
+    ui.panpak.way = contract::Way::Program(program);
+    ui.works.borrow_mut().clear();
+    ui.load();
+    ui.wait_for("must needs it.");
+    fits(ui);
+    assert!(row(ui, "a").1.is_visible() && row(ui, "must").1.is_visible());
+    assert!(!row(ui, "opened").1.is_visible() && !row(ui, "plain").1.is_visible());
+    assert_eq!(row(ui, "opened").2, "opened starts the next time");
+    assert!(ui.rows.borrow()[APP_ID].open.is_none(), "it opens itself");
+    // Why, behind the "i".
+    let b: Vec<gtk::Button> = ui.of_type();
+    let about = tr("About this problem");
+    let i = b
+        .iter()
+        .find(|b| b.tooltip_text().as_deref() == Some(about));
+    assert!(i.is_some(), "no reason for the app that must be updated");
+
+    // All of them, one after the other: the one that fails does not stop the next, and stays with its reason; the open one is not asked for.
+    file(
+        "update-org.example.a",
+        &error("PANPAK-E3001", "space", true),
+    );
+    file("update-org.example.b", &end("done"));
+    file("update-org.example.must", &end("done"));
+    let after_b = vec![
+        app("a", ready("a", true)),
+        done("b"),
+        app("opened", ready("opened", false)),
+        must("must needs it.", true),
+        app("plain", json!({})),
+        own.clone(),
+    ];
+    let mut after_must = after_b.clone();
+    after_must[3] = done("must");
+    file("after-update-org.example.b", &list(after_b));
+    file("after-update-org.example.must", &list(after_must.clone()));
+    file("hold", "");
+    all_button(ui).unwrap().emit_clicked();
+    let going = tr("Updating to {version}").replace("{version}", "2.0");
+    ui.wait("the first update", || row(ui, "a").2 == going);
+    assert_eq!(row(ui, "b").2, tr("Waiting"));
+    assert!(!row(ui, "a").1.is_sensitive() && !all_button(ui).unwrap().is_sensitive());
+    // "Open" stays for an app that is being updated.
+    assert!(row(ui, "a").0.unwrap().is_sensitive());
+    fs::remove_file(fake.dir.join("hold")).unwrap();
+    ui.wait("the end of the updates", || {
+        row(ui, "must").2 == "Version 2.0 of must"
+    });
+    let want = "update --json=1 org.example.a a:1\nupdate --json=1 org.example.b b:1\nupdate --json=1 org.example.must must:1\n";
+    assert_eq!(asked(), want);
+    let (_, again, words) = row(ui, "a");
+    assert_eq!(words, "It <b>failed</b>");
+    assert_eq!(again.label().as_deref(), Some(tr("Try again")));
+    assert!(
+        all_button(ui).is_none(),
+        "one alone needs no button for all"
+    );
+    fits(ui);
+
+    // Its page says more, and has the button too. Then the version changes on the page that is open.
+    let doc = |a: &Value| {
+        let mut p = example("inspect-app");
+        p["data"]["app"] = a.clone();
+        p.to_string()
+    };
+    file("inspect", &doc(&after_must[0]));
+    ui.open_app("org.example.a");
+    ui.wait_for("The disk is full.");
+    assert!(ui.texts().iter().any(|t| t == "It <b>failed</b>"));
+    fits(ui);
+    let on_page = |ui: &Ui| ui.page.borrow().as_ref().map(|p| p.update.clone()).unwrap();
+    assert_eq!(on_page(ui).label().as_deref(), Some(tr("Try again")));
+    let mut after_a = after_must.clone();
+    after_a[0] = done("a");
+    file("update-org.example.a", &end("done"));
+    file("after-update-org.example.a", &list(after_a.clone()));
+    file("inspect", &doc(&after_a[0]));
+    on_page(ui).emit_clicked();
+    ui.wait_for("Version 2.0 of a");
+    assert!(!on_page(ui).is_visible());
+    assert_eq!(ui.nav.navigation_stack().n_items(), 2);
+
+    // Opened between the click and the work: nothing changes, and the row says when it starts.
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
+    let mut late = after_a.clone();
+    late[4] = app("plain", ready("plain", true));
+    file("list", &list(late.clone()));
+    ui.refresh();
+    ui.wait("a new version", || row(ui, "plain").1.is_visible());
+    late[4] = app("plain", ready("plain", false));
+    file("after-update-org.example.plain", &list(late.clone()));
+    file("update-org.example.plain", &end("staged"));
+    row(ui, "plain").1.emit_clicked();
+    ui.wait("the open app", || {
+        let (_, update, words) = row(ui, "plain");
+        !update.is_visible() && words == "plain starts the next time"
+    });
+
+    // "Open": off until it started. A start that fails is said, a full queue in the words of panpak.
+    file("start-org.example.b", &end("started"));
+    file("hold", "");
+    row(ui, "b").0.unwrap().emit_clicked();
+    assert!(!row(ui, "b").0.unwrap().is_sensitive());
+    assert!(row(ui, "a").0.unwrap().is_sensitive());
+    fs::remove_file(fake.dir.join("hold")).unwrap();
+    ui.wait("the start", || row(ui, "b").0.unwrap().is_sensitive());
+    assert_eq!(row(ui, "b").2, "Version 2.0 of b");
+    file(
+        "start-org.example.b",
+        &error("PANPAK-E2000", "internal", false),
+    );
+    row(ui, "b").0.unwrap().emit_clicked();
+    ui.wait("the failure", || {
+        row(ui, "b").2.starts_with(tr("It did not start"))
+    });
+    file("start-org.example.b", &error("PANPAK-E2008", "busy", true));
+    row(ui, "b").0.unwrap().emit_clicked();
+    ui.wait("the full queue", || {
+        row(ui, "b").2.starts_with("The disk is full.")
+    });
+    // One that was removed meanwhile.
+    file(
+        "start-org.example.b",
+        &error("PANPAK-E2004", "not_installed", false),
+    );
+    late.remove(1);
+    file("after-start-org.example.b", &list(late));
+    row(ui, "b").0.unwrap().emit_clicked();
+    ui.wait("the list without it", || {
+        !ui.rows.borrow().contains_key("org.example.b")
+    });
+
+    // The search and what is typed in it stay when the list is read again.
+    ui.search.set_text("must");
+    ui.wait("the search", || !ui.texts().iter().any(|t| t == "plain"));
+    file("list", &list(first()));
+    ui.refresh();
+    ui.wait_for("must needs it.");
+    assert!(!ui.texts().iter().any(|t| t == "plain"));
+    ui.search.set_text("");
 }
 
 /// A permission without a picture of ours would have the one of the theme, which is not the same on every desktop.

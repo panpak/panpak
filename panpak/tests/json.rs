@@ -402,14 +402,39 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
     let app = l.app();
     assert_eq!(app["updates"]["state"], "ready");
     assert!(app["waiting"].as_array().unwrap().is_empty());
-    // In protected mode: never up to date; the update that ends it is asked apart, unless the person said yes to it, and one that is still below the floor is
-    // not offered.
+    // In protected mode: never up to date; the update that ends it is all that it takes, and one that is still below the floor is not offered.
     l.set_floor(ID, 2);
     let app = l.app();
     assert!(app["protected"].is_object(), "{app}");
     assert!(app["waiting"].as_array().unwrap().is_empty(), "{app}");
     fs::write(&state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
-    assert_eq!(l.app()["waiting"][0]["kind"], "protected");
+    let app = l.app();
+    assert!(app["waiting"].as_array().unwrap().is_empty(), "{app}");
+    assert_eq!(keys(&app["lines"]), ["must_update"]);
+    assert_eq!(app["updates"]["now"], true);
+    let why = app["updates"]["why"].as_str().unwrap();
+    assert!(why.starts_with("The author reported a problem"), "{why}");
+    // The same while a copy is open: the next start applies it, not a click.
+    {
+        use std::os::fd::AsRawFd;
+        let first = panpak_core::space::Space::first(ID).unwrap();
+        let folder = panpak_core::stalelocks::app_runtime_dir(&l.runtime(), &first);
+        fs::create_dir_all(&folder).unwrap();
+        let lock = fs::File::create(folder.join("lock")).unwrap();
+        // SAFETY: flock on a descriptor of this test.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH) }, 0);
+        let app = l.app();
+        assert_eq!(app["updates"]["now"], false, "{app}");
+        let line = app["lines"][0]["text"].as_str().unwrap();
+        assert!(line.ends_with("Close it and open it again."), "{line}");
+    }
+    // One that asks for something more waits for an answer, as outside the mode.
+    fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
+    let app = l.app();
+    assert_eq!(app["waiting"][0]["kind"], "new_permissions");
+    assert_eq!(app["updates"]["now"], false);
+    assert_eq!(app["updates"]["why"], "");
+    fs::write(&state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
     if l.doc("C", &["list", "--json"])["data"]["protection"]["key"] == "full" {
         is_example("protected-app", l.doc("C", &["protected", "--json", ID]));
     } else {

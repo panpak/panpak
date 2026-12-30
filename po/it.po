@@ -1334,8 +1334,20 @@ msgstr "più tentativi non sono riusciti"
 msgid "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake"
 msgstr "un avviso: l'autore ha segnalato un problema grave in alcune versioni, e Panpak non le reinstallerà per errore"
 
-msgid "An update that takes {name} out of protected mode is ready"
-msgstr "È pronto un aggiornamento che fa uscire {name} dalla modalità protetta"
+msgid "Some files of {name} are missing. Install it again: your data stays."
+msgstr "Mancano dei file di {name}. Installala di nuovo: i tuoi dati restano."
+
+msgid "{name} needs to be updated."
+msgstr "{name} deve essere aggiornata."
+
+msgid "{name} needs to be updated. Close it and open it again."
+msgstr "{name} deve essere aggiornata. Chiudila e riaprila."
+
+msgid "The author reported a problem in this version."
+msgstr "L'autore ha segnalato un problema in questa versione."
+
+msgid "Until you update it, {name} works without the internet."
+msgstr "Finché non la aggiorni, {name} funziona senza internet."
 
 msgid "Automatic"
 msgstr "Automatici"

@@ -116,7 +116,7 @@ impl Channel {
     }
 
     /// Asks, and gives where the lines of the answer come. `words`: the operation and what it takes.
-    fn send(&self, contract: u32, words: &[&str]) -> Result<mpsc::Receiver<Vec<u8>>, No> {
+    pub fn send(&self, contract: u32, words: &[&str]) -> Result<mpsc::Receiver<Vec<u8>>, No> {
         let number = {
             let mut last = self.last.lock().unwrap();
             *last += 1;
@@ -159,9 +159,14 @@ impl Channel {
         let left = end.saturating_duration_since(Instant::now());
         lines.recv_timeout(left).map_err(|e| match e {
             mpsc::RecvTimeoutError::Timeout => No::Time,
-            _ if self.waiting.lock().unwrap().is_none() => No::Channel,
+            _ if self.ended() => No::Channel,
             _ => No::Document,
         })
+    }
+
+    /// Whether the other side ended.
+    pub fn ended(&self) -> bool {
+        self.waiting.lock().unwrap().is_none()
     }
 
     /// Opens a page of Panpak in the browser. The window names it: it has no way to open an address. It does not wait, so the thread of the window may ask.

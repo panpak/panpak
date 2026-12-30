@@ -610,8 +610,15 @@ pub const FRONT_GO_BACK: &str = "Go back to {version}";
 pub const FRONT_NEW_PERMISSIONS: &str =
     "Version {version} of {name} can do more: it needs your yes";
 pub const FRONT_SEE: &str = "See";
-pub const FRONT_PROTECTED_UPDATE: &str =
-    "An update that takes {name} out of protected mode is ready";
+/// Protected mode, with the version that ends it ready and nothing to answer: the app is closed, or open.
+pub const MUST_UPDATE: &str = "{name} needs to be updated.";
+pub const MUST_UPDATE_OPEN: &str = "{name} needs to be updated. Close it and open it again.";
+pub const MUST_UPDATE_WHY: &str = "The author reported a problem in this version.";
+/// Only where it is true.
+pub const MUST_UPDATE_NO_INTERNET: &str =
+    "Until you update it, {name} works without the internet.";
+pub const FRONT_PARTS_MISSING: &str =
+    "Some files of {name} are missing. Install it again: your data stays.";
 pub const FRONT_VERSION_UNKNOWN: &str = "Unknown version";
 pub const FRONT_PREVIOUS_UNKNOWN: &str =
     "If the new version gives you trouble, you can go back to the previous one.";
@@ -1332,7 +1339,11 @@ pub const ALL: &[&str] = &[
     FRONT_GO_BACK,
     FRONT_NEW_PERMISSIONS,
     FRONT_SEE,
-    FRONT_PROTECTED_UPDATE,
+    FRONT_PARTS_MISSING,
+    MUST_UPDATE,
+    MUST_UPDATE_OPEN,
+    MUST_UPDATE_WHY,
+    MUST_UPDATE_NO_INTERNET,
     FRONT_VERSION_UNKNOWN,
     FRONT_PREVIOUS_UNKNOWN,
     FRONT_GO_BACK_UNKNOWN,

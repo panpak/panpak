@@ -220,6 +220,8 @@ pub struct Facts {
     pub id: String,
     pub in_apps: bool,
     pub problems: Vec<String>,
+    /// How many of the problems are that a part of the app is not there: installing it again puts it back.
+    pub parts_missing: usize,
     pub name: Option<String>,
     pub version: Option<String>,
     pub packages: Vec<String>,
@@ -257,6 +259,10 @@ impl Facts {
         } else {
             "incomplete"
         }
+    }
+    fn part_missing(&mut self, what: String) {
+        self.problems.push(what);
+        self.parts_missing += 1;
     }
     fn found_anything(&self) -> bool {
         self.in_apps
@@ -344,6 +350,7 @@ impl Ctx {
             id: id.to_string(),
             in_apps: false,
             problems: Vec::new(),
+            parts_missing: 0,
             name: None,
             version: None,
             packages: Vec::new(),
@@ -432,7 +439,7 @@ impl Ctx {
                         });
                     }
                     Ok(Some(_)) => f.problems.push("`current` is not a link".into()),
-                    _ => f.problems.push("no `current` link".into()),
+                    _ => f.part_missing("no `current` link".into()),
                 }
             } else {
                 f.problems.push("its store folder cannot be opened".into());
@@ -458,11 +465,15 @@ impl Ctx {
                 if is_current {
                     // Only whether they are there, so that the list stays fast; `panpak doctor <app>` reads them.
                     if info.as_ref().is_ok_and(|i| !self.has_files(&i.root)) {
-                        f.problems.push(files_missing(id, f.updates_host.is_some()));
+                        f.part_missing(files_missing(id, f.updates_host.is_some()));
                     }
                 }
                 match info {
                     Ok(i) => {
+                        // An install that did not end left no current version, and the name is known.
+                        if f.name.is_none() && current_pkg.is_none() {
+                            f.name = Some(i.name.clone());
+                        }
                         if is_current {
                             f.name = Some(i.name.clone());
                             f.version = Some(i.version.clone());
@@ -497,7 +508,7 @@ impl Ctx {
         if f.in_apps {
             match &current_pkg {
                 Some(c) if f.packages.contains(c) => {}
-                Some(c) => f.problems.push(format!("the package {c} is missing")),
+                Some(c) => f.part_missing(format!("the package {c} is missing")),
                 None => {}
             }
             // Two versions of an app have most of their files in common: each is counted once.
@@ -547,10 +558,10 @@ impl Ctx {
         f.has_icon = !crate::icons::present(id).is_empty();
         if f.in_apps || !f.packages.is_empty() {
             if !f.has_launcher {
-                f.problems.push("no launcher".into());
+                f.part_missing("no launcher".into());
             }
             if !f.has_desktop {
-                f.problems.push("no desktop entry".into());
+                f.part_missing("no desktop entry".into());
             }
         }
         f

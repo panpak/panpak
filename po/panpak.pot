@@ -97,9 +97,6 @@ msgstr ""
 msgid "Allow it always, on this system? [y/N]"
 msgstr ""
 
-msgid "An update that takes {name} out of protected mode is ready"
-msgstr ""
-
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr ""
 
@@ -934,6 +931,9 @@ msgstr ""
 msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time."
 msgstr ""
 
+msgid "The author reported a problem in this version."
+msgstr ""
+
 msgid "The checks are off"
 msgstr ""
 
@@ -1250,6 +1250,9 @@ msgid "Turn the internet on"
 msgstr ""
 
 msgid "Unknown version"
+msgstr ""
+
+msgid "Until you update it, {name} works without the internet."
 msgstr ""
 
 msgid "Up to date"
@@ -1910,6 +1913,12 @@ msgid "{name} keeps working. To get the new version, update Panpak: {how}."
 msgstr ""
 
 msgid "{name} needs a permission to protect its web pages"
+msgstr ""
+
+msgid "{name} needs to be updated."
+msgstr ""
+
+msgid "{name} needs to be updated. Close it and open it again."
 msgstr ""
 
 msgid "{name} now has another version"

@@ -68,13 +68,15 @@ read that as "too old".
 - `version` is empty, and `version_text` says "Unknown version", for an app converted from an AppImage that says no version. `updates.ready`, `previous.version`, the `version` of `verify` and `update.version` of `protected` are empty in the same case; the
   texts beside them then name no version.
 - There is no icon in it: `icon <id>` has one for every app that has a folder in the store, also one that is not whole. There is never a path: an isolated front end does not see the store.
-- `status`: `ok`, `incomplete` (`problems` says why: for example its files are missing, or it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
+- `status`: `ok`, `incomplete` (`problems` says why: one sentence for the person when all that is wrong is that parts of the app are missing; else the messages of the command line, for example that it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
 - `lines`: what to show under the name, in order, each with a `key` and a `text`. "Up to date" (`current`) is there only when Panpak checked, and "Manual update" (`by_hand`) when it cannot
   check this app.
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the
   person went back to this one, for example), `unknown` (the last checks failed or refused a package, the version cannot be read, or its author reported a problem in it), `none`; `text` says how the
   app is updated.
 - `updates.offer`: only while a version is `ready`; what `update` takes. It names that version and the installed one: when either changes, `update` refuses it (class `busy`), and the list is read again.
+- `updates.now`: whether `update` would put that version in place at once. False while a copy of the app is open: the version starts the next time that the app is opened, and `update` would only say so (`staged`).
+- `updates.why`: for an app in protected mode whose update is ready and asks for nothing: why this version has to be updated, and that the app works without the internet meanwhile, only where that is true. Its line has the key `must_update`. Else empty.
 - `updates.refused`: the last check found a package that is not of the author of the app (`PANPAK-E1001`, `E1004`, `E1005`), or that does not continue this version (`PANPAK-E4004`, `E4006`): `code`, `date` (seconds since 1970), `title`, `text`, `detail` (two paragraphs), `why` (the reason alone), `calm` (the sentence that starts the second paragraph: there is nothing to do). `null` after a check that
   ended well. An update that failed because of the network leaves no trace here: only its own `error` says it.
 - `updates.changes`: the last change of each kind that the author made since the app was installed on this computer, in rows with a `key` and a `text`: `host` (the updates come from another address), `key` (the key that signs the app).
