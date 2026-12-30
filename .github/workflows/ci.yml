@@ -644,6 +644,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+          python3 -I ../tests/window_package.py
       - name: The pages of the window on a headless Sway
         timeout-minutes: 5
         run: python3 tests/with_timeout.py 270 ./tests/window.sh

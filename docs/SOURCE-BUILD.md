@@ -556,6 +556,16 @@ package them for a distribution, sign the window with a key of yours (`panpak ke
 PANPAK_APP_KEY="ed25519:<64 hex> blake3:<64 hex>" ./build.sh --no-install
 ```
 
+The package of the window is made from the last commit, with its crates inside, by the `panpak` that has your key:
+
+```sh
+gui/package/make.py /path/to/new-folder
+panpak build /path/to/new-folder --source-file /path/to/new-folder/panpak-app.tar.gz --secret-file <your key>
+python3 tests/window_package.py /path/to/new-folder/org.panpak.Panpak.panpak
+```
+
+It asks for one permission, X11 where there is no Wayland; the last command fails when there is another.
+
 If you build only the window and use the official `panpak`, the window will open, but it will not be able to manage the apps: build `panpak` too. An official release is made
 without the variable, a window of a build like this will say "test build", and `panpak release --official` stops when it is set or when a program has another key.
 
