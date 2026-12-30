@@ -3607,9 +3607,10 @@ fn lost_steps_warning(
         None => "Give the last package that you published with --previous",
         // The same step made again.
         Some(b)
-            if b.chain
-                .last()
-                .is_some_and(|l| l.by == step.by && l.from == step.from) =>
+            if b.chain.last().is_some_and(|l| {
+                (&l.by, &l.from, &l.to, &l.recovery)
+                    == (&step.by, &step.from, &step.to, &step.recovery)
+            }) =>
         {
             return None
         }
@@ -3624,6 +3625,10 @@ fn lost_steps_warning(
                 "The package given with --previous is not the one before this change: give the last package that you published"
             } else if b.chain.is_empty() {
                 "The package given with --previous shows no change before this one"
+            } else if !by_recovery {
+                "The changes of key in the package given with --previous are not in this one: they need the recovery key to stay the same (--recovery)"
+            } else if b.chain.iter().any(|l| l.by == "recovery") {
+                "The changes of key in the package given with --previous do not lead to this one"
             } else {
                 // Only steps of the key, which a recovery does not need.
                 return None;

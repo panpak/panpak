@@ -262,6 +262,10 @@ def main():
             only = 'carries only the new change of key'
             assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
             assert only in said['v7other'] and 'is not the one before this change' in said['v7other'], said['v7other']
+            # A change of the signing key that forgets --recovery drops the steps of the package before, and says it.
+            new_key('l')
+            pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
+            assert only in said['v7lost'] and 'they need the recovery key to stay the same' in said['v7lost'], said['v7lost']
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
             # A key used through a command: the package carries no change of key.
             (tmp / 'signer.py').write_text(SIGNER)
