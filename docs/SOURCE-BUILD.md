@@ -515,7 +515,7 @@ to `pack`, which would draw it with the library of the system (PANPAK-FORMAT.md 
 For 13a: the local key made by `panpak keygen`, in a file outside the repository, used by `panpak pack --secret-file`.
 How it will be replaced by the CI key of step 9 without changing the format: the format already carries the key in
 `[trust]` (`root`, `recovery`, and a `chain` of successions made by `pack --rotate-from-file`, `--recover` or `--recover-with`; the steps before are in the file beside the key, or in the package
-given with `--previous`, which has to be the author's own last one): a package signed by
+given with `--previous`, which has to be the author's own last one; `pack` warns when it finds none, and a package signed with `--sign-command` carries none): a package signed by
 the CI key can carry a succession signed by the old one when users already trust it; for apps that were never
 distributed, the package is simply signed again. The certification of the CI key (step 9) is a separate statement
 about a key, so it sits next to the package (an optional field or file that readers that do not know it ignore, as

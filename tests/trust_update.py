@@ -21,6 +21,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from incremental import BIN  # noqa: E402
 
 ID = 'org.example.trust'
+SIGNER = '''import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+sys.stdout.buffer.write(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(sys.argv[1]).read().strip())).sign(sys.stdin.buffer.read()))
+'''
 
 
 def run(args, env, ok=True, timeout=60):
@@ -62,6 +66,8 @@ def main():
         pub_t, rec_t = new_key('t')   # a thief: his own key, his own recovery key
         pub_c, rec_c = new_key('c')   # the author's new key after a recovery, with a new recovery commitment
 
+        said = {}
+
         def pack(name, key, release='', extra=(), domain=''):
             tree = tmp / f'tree-{name}'
             tree.mkdir()
@@ -70,7 +76,8 @@ def main():
             (tree / 'panpak.toml').write_text(
                 f'[app]\nid="{ID}"\nname="Trust"\nversion="{name}"\nentry="hello"\n{release}{domain}[update]\nurl="http://127.0.0.1:{port}/remote.panpak"\n')
             out = tmp / f'{name}.panpak'
-            run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / f'{key}.key', '-o', out, *extra], env)
+            signs = ['--secret-file', tmp / f'{key}.key'] if key else []
+            said[name] = run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', *signs, '-o', out, *extra], env).stderr
             return out
 
         serve = tmp / 'serve'
@@ -246,9 +253,22 @@ def main():
             pack('v7alone', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=alone)
             again = pack('v7again', 'g', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', tmp / 'v5low.panpak', *alone])
             # The same for a step of the signing key, when the file of the steps beside the old key was lost.
-            new_key('h')
+            pub_h, _ = new_key('h')
             (tmp / 'e.key.chain').unlink()
             by_key = pack('v7key', 'h', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key', '--recovery', rec_f])
+            # The package that carries only the new change of key says so, also when the steps of the package before do not lead to it; the others say nothing.
+            new_key('i')
+            pack('v7other', 'i', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', v2, *alone])
+            only = 'carries only the new one'
+            assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
+            assert only in said['v7other'] and 'no step that leads to this one' in said['v7other'], said['v7other']
+            assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: of the' in said[n]], said
+            # A key used through a command: the package carries no change of key.
+            (tmp / 'signer.py').write_text(SIGNER)
+            signs = ['--sign-command', f'{sys.executable} {tmp}/signer.py {tmp}/h.key', '--public-key', pub_h, '--recovery', rec_f]
+            pack('v8', None, extra=['--previous', by_key, *signs])
+            pack('v9', None, extra=['--previous', tmp / 'v8.panpak', *signs])
+            assert '--sign-command carries no change of key' in said['v8'] and 'WARNING: a package signed' not in said['v9'], (said['v8'], said['v9'])
             for n, two in enumerate((tmp / 'v5same.panpak', of_e, again, by_key)):
                 late = tmp / f'late-{n}'
                 shutil.copytree(tmp / 'data', late / 'data', symlinks=True)

@@ -3576,13 +3576,36 @@ fn previous_from_file(path: &Path, app_id: &str) -> Result<Prev> {
     })
 }
 
-/// The successions that a package of the app carries (`--previous`).
-fn chain_of_package(path: &Path, app_id: &str) -> Result<Vec<panpak_core::trust::Step>> {
+/// What an earlier package of the app says of its keys (`--previous`).
+fn trust_of_package(path: &Path, app_id: &str) -> Result<Option<panpak_core::trust::Trust>> {
     let mut f = File::open(path).with_context(|| format!("open --previous {}", path.display()))?;
     let ft = panpak_core::read_footer(&mut f)?;
     let (man, _) = panpak_core::verify(&mut f, &ft).context("--previous is not a good package")?;
-    let trust = man.trust.filter(|_| man.app.id == app_id);
-    Ok(trust.map(|t| t.chain).unwrap_or_default())
+    Ok(man.trust.filter(|_| man.app.id == app_id))
+}
+
+/// What to say when the package may leave behind an app that missed a change of key: only the new step is in it, or, with `--sign-command`, no step though the earlier
+/// package shows a change. Not an error: at the first change of key it is normal.
+fn lost_steps_warning(
+    trust: &TrustArgs,
+    previous: &Previous,
+    man: &panpak_core::Manifest,
+) -> Option<String> {
+    let now = man.trust.as_ref()?;
+    let file = match previous {
+        Previous::File(p) => Some(*p),
+        _ => None,
+    };
+    if trust.rotation.is_some() && now.chain.len() == 1 {
+        let what = match file {
+            Some(_) => "The package given with --previous has no step that leads to this one: give the last package that you published",
+            None => "Give the last package that you published with --previous",
+        };
+        return Some(format!("of the changes of key, this package carries only the new one. If the key of {} was changed before, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. If this is the first change of key, nothing is missing", man.app.id));
+    }
+    let before =
+        trust_of_package(file.filter(|_| trust.command.is_some())?, &man.app.id).ok()??;
+    (!before.chain.is_empty() || before.root != now.root).then(|| format!("a package signed with --sign-command carries no change of key, and the key of {} was changed before: an app that still has the old key will refuse this update (PANPAK-E1005)", man.app.id))
 }
 
 /// The earlier release from the installed version of the app, if there is one and it carries the key that signs now.
@@ -4023,7 +4046,8 @@ fn pack_files(
             }
         }
         if let (1, Previous::File(p)) = (chain.len(), &previous) {
-            chain = with(&chain_of_package(p, &man.app.id)?);
+            let before = trust_of_package(p, &man.app.id)?;
+            chain = with(&before.map(|t| t.chain).unwrap_or_default());
         }
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
         if let (Some(f), None) = (&trust.chain_file, &trust.command) {
@@ -4048,6 +4072,9 @@ fn pack_files(
         domain,
         chain,
     });
+    if let Some(w) = lost_steps_warning(trust, &previous, &man) {
+        eprintln!("panpak pack: WARNING: {w}");
+    }
     // The table is checked as a reader checks it (the domain fits the id, the forms are right): a package that install refuses must not exist.
     panpak_core::trust::check(&man).context("[trust] of the package")?;
 
