@@ -4038,7 +4038,7 @@ fn real_main() -> Result<()> {
     // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
     let consent_dir = installed_mode.then_some(app_dir.as_path());
     without_view_consent(&man, consent_dir, view_usable)?;
-    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one. An app with full access is already away.
+    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one. A start with full access is already away.
     if man.app.id == panpak_core::panpakapp::ID {
         let ours = installed_mode
             && is_record
@@ -4503,7 +4503,7 @@ fn installed_start_checks(
 fn is_current(pkg: &Path, appdir: &Path) -> bool {
     let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
     let current = appdir.join("current");
-    pkg.file_name() == current.file_name() && real(pkg).is_some() && real(pkg) == real(&current)
+    pkg.file_name() == current.file_name() && real(pkg).is_some_and(|p| Some(p) == real(&current))
 }
 
 /// The start outside the view, for the installed app to which the person gave full access (`direct`); it does not come back. Any other app comes back at once, and so does one

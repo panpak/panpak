@@ -124,6 +124,8 @@ mod tests {
                 !signed_by(&built, &man("org.example.app", &k, &c, vec![])),
                 "another id"
             );
+            let words = man(ID, &k, &commitment(&other), vec![]);
+            assert!(!signed_by(&built, &words), "another recovery");
         }
         // A conversion is signed here, whatever it says of itself.
         let mut converted = man(ID, &k, &c, vec![]);

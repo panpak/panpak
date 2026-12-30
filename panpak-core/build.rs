@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Reads the translation catalogs `po/<language>.po` and writes them as Rust tables into `$OUT_DIR/catalogs.rs`.
 //! Adding a language is adding a file there: no code changes. The template `po/panpak.pot` is not a catalog.
+//! Also puts the key of the Panpak app into the program (`panpak-app-key.txt` or `PANPAK_APP_KEY`; docs/SOURCE-BUILD.md 3.8).
 
 use std::{env, fmt::Write as _, fs, path::PathBuf};
 

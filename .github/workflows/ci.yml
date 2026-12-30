@@ -254,9 +254,11 @@ jobs:
       - name: The confirmation of the domain of an author (a local HTTPS server and a test authority; confirmed, not confirmed, contradicted, certificates that never confirm, Punycode, the release without the test hook)
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5
-        run: |
-          python3 tests/with_timeout.py 300 tests/domain_confirm.py
-          python3 tests/with_timeout.py 60 tests/panpak_app.py
+        run: python3 tests/with_timeout.py 300 tests/domain_confirm.py
+      - name: The window of Panpak is known by the key inside the program (real starts of the build with the key of the test)
+        if: ${{ matrix.shard == 'points' }}
+        timeout-minutes: 2
+        run: python3 tests/with_timeout.py 60 tests/panpak_app.py
       - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol, the Wayland, GLib and Enchant families; nothing of the package runs)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3

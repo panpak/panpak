@@ -1,4 +1,4 @@
-# The key that signs the Panpak app (its window), and the commitment to its recovery key. This program gives only an app that they sign the channel to
-# manage the installed apps (PANPAK-FORMAT.md §9.11). Empty until the official key exists: then no app is recognised.
+# The key that signs the Panpak app (its window), and the commitment to its recovery key. Only an app that this key signs, or
+# a key that follows from it, is the Panpak app (PANPAK-FORMAT.md §9.11). While this file is empty, no app is.
 # The two lines are `key = ed25519:<64 hex>` and `recovery = blake3:<64 hex>`, as in the [trust] table of a package.
 # A build of your own gives its key with PANPAK_APP_KEY, and leaves this file as it is (docs/SOURCE-BUILD.md).
