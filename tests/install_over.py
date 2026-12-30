@@ -196,6 +196,14 @@ def an_x11_library_that_opens_the_session(lab, port, serve):
     net = ('--allow-insecure-http', '--timeout', '5')
     p = lab.panpak('update', '--yes', *net, ID, ok=False)
     assert said in p.stdout and lab.names('current') == '9.0' and not (lab.appdir / 'pending').is_symlink(), p.stdout + p.stderr
+    # The same for an app that gets X11 only in a session without Wayland, whatever this session is.
+    lab.panpak('remove', '--yes', ID)
+    fallback = x11.replace('true\n', '"fallback"\n').replace('network = "fallback"', 'network = true')
+    lab.install(lab.pack('8.5', 85, fallback, url=url, xcb=b'\0unix:\0'))
+    p = lab.install(lab.pack('8.6', 86, fallback, url=url, xcb=b'an old copy'), ok=False)
+    assert said in p.stdout and 'PANPAK-E5004' in p.stderr and lab.names('current') == '8.5', p.stdout + p.stderr
+    lab.panpak('remove', '--yes', ID)
+    lab.install(good)
     # The daily job prepares it, and no start applies it; then the question says why.
     lab.panpak('update', '--stage', *net, ID)
     lab.start()

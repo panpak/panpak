@@ -145,7 +145,11 @@ pub struct Facts {
 
 /// Whether the session has a Wayland socket: `WAYLAND_DISPLAY` names one that is there. Nothing connects to it.
 pub fn wayland_here() -> bool {
-    let set = |v: &str| std::env::var_os(v).filter(|x| !x.is_empty());
+    wayland_in(&|v| std::env::var_os(v))
+}
+
+fn wayland_in(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    let set = |v: &str| env(v).filter(|x| !x.is_empty());
     set("WAYLAND_DISPLAY").is_some_and(|w| {
         // As for the socket that the app gets (`view::implied_sockets`): never a name in the current folder.
         let socket = std::path::PathBuf::from(set("XDG_RUNTIME_DIR").unwrap_or_default()).join(w);
@@ -536,6 +540,29 @@ pub fn start_notes(man: &crate::Manifest, f: &Facts) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The choice looks at the session alone, so it is the same without the isolated view.
+    #[test]
+    fn a_session_has_wayland_when_its_socket_is_there() {
+        let dir = std::env::temp_dir().join(format!("panpak-wl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _socket = std::os::unix::net::UnixListener::bind(dir.join("wayland-0")).unwrap();
+        std::fs::write(dir.join("a-file"), "").unwrap();
+        let full = dir.join("wayland-0").into_os_string();
+        let here = |name: &std::ffi::OsStr, runtime: bool| {
+            wayland_in(&|v| match v {
+                "WAYLAND_DISPLAY" => Some(name.into()),
+                _ => runtime.then(|| dir.clone().into_os_string()),
+            })
+        };
+        assert!(here("wayland-0".as_ref(), true) && here(&full, true) && here(&full, false));
+        for no in ["", "wayland-1", "a-file", "."] {
+            assert!(!here(no.as_ref(), true), "{no}");
+        }
+        assert!(!here("wayland-0".as_ref(), false), "a name with no folder");
+        assert!(!wayland_in(&|_| None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// The glibc read from the symbols of `libc.so.6` is the one `ldd --version` prints (the way it was read before), on this machine. The CI runs the
     /// same comparison in the containers of the `distro` job.
