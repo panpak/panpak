@@ -600,6 +600,10 @@ impl Ui {
                 match end {
                     End::Trouble(t) => ui.lost(&t),
                     End::Failed(f) if f.code == "PANPAK-E2004" => ui.no_longer(&app),
+                    // Its question may still be on the screen: to wait is not enough.
+                    End::Failed(f) if f.class == "opening" => {
+                        ui.toast(&tr("{name} is already opening.").replace("{name}", &app.name))
+                    }
                     // Said, and gone: it is over in a few seconds.
                     End::Failed(f) if f.class == "busy" => ui.toast(&f.text),
                     End::Failed(f) => {

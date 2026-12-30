@@ -171,7 +171,7 @@ impl Actor {
 
     fn busy(&self, number: u32) {
         let text = tr(panpak_core::messages::WINDOW_WAIT);
-        self.say(number, &busy_document(&text));
+        self.say(number, &refusal("busy", &text));
         self.say(number, "");
     }
 
@@ -231,10 +231,11 @@ impl Actor {
         let Some(args) = r.args() else { return Ok(()) };
         let lock = match (r.ask, &r.what) {
             ("start", Some(id)) => match may_start(&self.store, &self.limits, id)? {
-                Some(lock) => lock,
-                None => {
+                May::Start(lock) => lock,
+                no => {
                     let text = tr(panpak_core::messages::WINDOW_WAIT);
-                    self.say(r.number, &busy_document(&text));
+                    let class = if matches!(no, May::Opening) { "opening" } else { "busy" };
+                    self.say(r.number, &refusal(class, &text));
                     return Ok(());
                 }
             },
@@ -287,19 +288,29 @@ impl Actor {
     }
 }
 
-fn busy_document(text: &str) -> String {
+/// `class`: `busy`, or `opening` for an app whose start is not done, which the window says with its name.
+fn refusal(class: &str, text: &str) -> String {
     // The text is ours, of the catalogs: no quote, no backslash.
     let text: String = text.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
     format!(
-        r#"{{"panpak_json":1,"panpak":"{}","lang":"{}","error":{{"code":"PANPAK-E2008","class":"busy","text":"{text}","technical":"PANPAK-E2008: too many requests of the window","retry":true}}}}"#,
+        r#"{{"panpak_json":1,"panpak":"{}","lang":"{}","error":{{"code":"PANPAK-E2008","class":"{class}","text":"{text}","technical":"PANPAK-E2008: too many requests of the window","retry":true}}}}"#,
         env!("CARGO_PKG_VERSION"),
         panpak_core::i18n::current().map_or("en", |c| c.name)
     )
 }
 
-/// `STARTS` in a minute for all apps, and one at a time for each, whatever the number of windows. `None`: not now. Else the lock that the start holds until the app enters its view,
+/// The answer to a request to start an app.
+enum May {
+    Start(Option<File>),
+    /// The start before is not done.
+    Opening,
+    /// Too many starts.
+    Later,
+}
+
+/// `STARTS` in a minute for all apps, and one at a time for each, whatever the number of windows. `Start` has the lock that the start holds until the app enters its view,
 /// its questions included ([`keep_start_lock`]). There is none for an app that is not installed, which `panpak` refuses: an id that somebody made up leaves no file here.
-fn may_start(store: &Path, limits: &Path, id: &str) -> Result<Option<Option<File>>> {
+fn may_start(store: &Path, limits: &Path, id: &str) -> Result<May> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -332,13 +343,13 @@ fn may_start(store: &Path, limits: &Path, id: &str) -> Result<Option<Option<File
         .filter(|t| (now.saturating_sub(59)..=now).contains(t))
         .collect();
     if last.len() >= STARTS {
-        return Ok(None);
+        return Ok(May::Later);
     }
     let mut app = None;
     if store.join("apps").join(id).join("current").exists() {
         let f = open(&format!("start-{id}"))?;
         if !lock(&f, libc::LOCK_EX | libc::LOCK_NB) {
-            return Ok(None);
+            return Ok(May::Opening);
         }
         app = Some(f);
     }
@@ -347,7 +358,7 @@ fn may_start(store: &Path, limits: &Path, id: &str) -> Result<Option<Option<File
     std::io::Seek::rewind(&mut starts)?;
     starts.set_len(0)?;
     starts.write_all(text.as_bytes())?;
-    Ok(Some(app))
+    Ok(May::Start(app))
 }
 
 static HELD: Mutex<Option<File>> = Mutex::new(None);
@@ -426,26 +437,28 @@ mod tests {
             std::fs::create_dir_all(store.join("apps").join(id).join("current")).unwrap();
         }
         let may = |id: &str| may_start(&store, &limits, id).unwrap();
+        let goes = |id: &str| matches!(may(id), May::Start(_));
+        let later = |id: &str| matches!(may(id), May::Later);
         let files = || std::fs::read_dir(&limits).unwrap().count();
         let first = may("org.example.a");
-        assert!(matches!(first, Some(Some(_))));
-        assert!(may("org.example.a").is_none(), "its start is not done");
-        assert!(may("org.example.b").is_some(), "another app is not held up");
+        assert!(matches!(first, May::Start(Some(_))));
+        assert!(matches!(may("org.example.a"), May::Opening));
+        assert!(goes("org.example.b"), "another app is not held up");
         drop(first);
         // Not installed: `panpak` says so. It counts, and leaves nothing.
-        assert!(matches!(may("org.example.none"), Some(None)));
+        assert!(matches!(may("org.example.none"), May::Start(None)));
         for _ in 3..STARTS {
-            assert!(may("org.example.a").is_some());
+            assert!(goes("org.example.a"));
         }
-        assert!(may("org.example.a").is_none() && may("org.example.b").is_none());
+        assert!(later("org.example.a") && later("org.example.b"));
         for n in 0..1000 {
-            assert!(may(&format!("org.example.x{n}")).is_none());
+            assert!(later(&format!("org.example.x{n}")));
         }
         assert_eq!(files(), 3, "the count and the two apps");
         // Starts of long ago, of a clock that was wrong, and a file that is not ours any more.
         for text in ["5\n99999999999\n".repeat(20).into_bytes(), vec![0xff; 5000]] {
             std::fs::write(limits.join("starts"), text).unwrap();
-            assert!(may("org.example.a").is_some());
+            assert!(goes("org.example.a"));
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

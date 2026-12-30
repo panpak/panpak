@@ -23,7 +23,7 @@ give a meaning to a key that it does not know. Status: version 1, before the fir
 { "panpak_json": 1, "panpak": "0.1.0", "lang": "it", "error": { "code": "PANPAK-E2004", "class": "not_installed", "text": "…", "technical": "PANPAK-E2004: …", "retry": false } }
 ```
 
-`class` says what kind of trouble it is: `file`, `trust`, `system`, `network`, `busy`, `space`, `not_installed`, `version`, `newer_panpak`, `not_confirmed`, `usage`, `contract`, `not_available`, `internal`.
+`class` says what kind of trouble it is: `file`, `trust`, `system`, `network`, `busy`, `opening` (only to the window of Panpak: the start before of the same app is not done, its questions included), `space`, `not_installed`, `version`, `newer_panpak`, `not_confirmed`, `usage`, `contract`, `not_available`, `internal`.
 A version of the contract that is not spoken gives `"panpak_json": 0`, the code `PANPAK-E5010` and `supported: { min, max }`, in every version. A panpak from before this contract writes no document:
 read that as "too old".
 

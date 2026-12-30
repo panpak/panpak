@@ -3865,7 +3865,7 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
 - Each line of an answer starts with the number and a space; a line with nothing after them ends the answer. The rest of the line is a document of `docs/JSON.md`.
 - The lines are read by a process with no rights, as for the addresses (§9.3), which passes on only what is a request and ends at the third line that is not, or at once at a line that is too long. The outer stub reads them again and runs the `panpak` of the store, with the arguments apart
   and in a session of its own: an update that began goes on when the window is closed.
-- Limits for each person, whatever the number of windows: one operation that changes something at a time, one start at a time for each app, ten starts in a minute. For each window: eight requests at a time, and a document of at most 4 MiB.
+- Limits for each person, whatever the number of windows: one operation that changes something at a time, one start at a time for each app (a second one is refused with the class `opening`, so that the window can say it), ten starts in a minute. For each window: eight requests at a time, and a document of at most 4 MiB.
 - The window has no other way to open an address: neither `xdg-open` nor the portal does it for this app.
 - `permissions.host` has no effect for this id. `pack` refuses it, and the internet too; a package made by hand that asks for the internet starts with `copy`.
 

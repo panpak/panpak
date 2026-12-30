@@ -156,6 +156,9 @@ msgstr "Aggiornata"
 msgid "Waiting"
 msgstr "In attesa"
 
+msgid "{name} is already opening."
+msgstr "{name} si sta già aprendo."
+
 msgid "It did not start"
 msgstr "Non si è avviata"
 

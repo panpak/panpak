@@ -210,13 +210,13 @@ def main():
                 if k == 'go':
                     # The limits are for the person: a second window finds the same app busy.
                     second, _ = window(h, 'start')
-                    assert '"busy"' in second['start'], second
+                    assert '"opening"' in second['start'], second
                     fcntl.flock(lock, fcntl.LOCK_UN)
                     p.stdin.write('go\n')
                     p.stdin.flush()
         assert p.wait(30) == 0
         assert ['"started"' in said[k] for k in ('n1', 'n2', 'n3', 'n4')] == [True, False, True, True], said
-        assert '"busy"' in said['n2'], said
+        assert '"opening"' in said['n2'], said
         time.sleep(1.5)
         print('a start that is not done holds up the same app, in a second window too, and no other PASS')
 

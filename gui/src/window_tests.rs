@@ -717,6 +717,22 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // A full queue is over in seconds: it is said once, and the line of the failure before is gone.
     ui.wait("the full queue", || row(ui, "b").0.unwrap().is_sensitive());
     assert_eq!(row(ui, "b").2, "Version 2.0 of b");
+    // Its start before is not done: a question of the app may wait for an answer, so the person is not told to wait.
+    let notice = |ui: &Ui, t: &str| {
+        let mut w = Vec::new();
+        all(ui.toasts.upcast_ref(), &mut w);
+        w.iter()
+            .filter_map(|w| w.downcast_ref::<gtk::Label>())
+            .any(|l| l.text() == t)
+    };
+    file(
+        "start-org.example.b",
+        &error("PANPAK-E2008", "opening", true),
+    );
+    row(ui, "b").0.unwrap().emit_clicked();
+    let opening = tr("{name} is already opening.").replace("{name}", "b");
+    ui.wait("the app that opens", || notice(ui, &opening));
+    assert_eq!(row(ui, "b").2, "Version 2.0 of b");
     // One that was removed meanwhile.
     file(
         "start-org.example.b",
