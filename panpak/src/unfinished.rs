@@ -1,32 +1,51 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A first install that does not end leaves nothing. The folder of the app is made with the file `unfinished` in it, which goes when the version is in its place
-//! (`current`). The file without a version: an install that was refused, or stopped half way. It is no app for `list`, and the collection takes it away.
+//! A first install that does not end leaves no app. The folder of the app is made with the file `unfinished` in it, which goes when the version is in its place
+//! (`current`). The file without a version: an install that was refused, or stopped half way. It is no app for `list`, and the collection takes it away. What the author
+//! said of the versions with a serious problem is kept, as when an app is removed with its data (PANPAK-FORMAT.md §6.11).
 use anyhow::Result;
-use panpak_core::space::Space;
+use panpak_core::{owners, space::Space};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// Its text is `space=<name>` once the install has made a place for the data, else empty.
+/// It has a line `space=<name>` for each place that the install made for the data, else it is empty.
 const MARK: &str = "unfinished";
 
-/// Whether the folder of an app is of a first install that did not end: it has the file, or nothing else yet. One that cannot be read is not.
+fn there(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+/// Whether the folder of an app is of a first install that did not end: it has the file, or nothing else yet. With a link in it, whatever its name, there is or was an app: a
+/// later Panpak may keep a version by one. A folder that cannot be read is none of these.
 pub fn is(appdir: &Path) -> bool {
-    let there = |name: &str| fs::symlink_metadata(appdir.join(name)).is_ok();
-    // A link to a version: there is, or was, an app.
-    let (pending, good) = (panpak_core::pending::LINK, panpak_core::starts::LAST_GOOD);
-    if ["current", "previous", pending, good]
-        .into_iter()
-        .any(there)
-    {
+    let Ok(folder) = fs::read_dir(appdir) else {
         return false;
-    }
-    // A stop while the file is written leaves its temporary name (`durable::write_file`).
-    let of_the_mark = |e: std::io::Result<fs::DirEntry>| {
-        e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with(MARK))
     };
-    there(MARK) || fs::read_dir(appdir).is_ok_and(|mut d| d.all(of_the_mark))
+    let (mut marked, mut other) = (false, false);
+    for e in folder {
+        let Ok((name, kind)) = e.and_then(|e| Ok((e.file_name(), e.file_type()?))) else {
+            return false;
+        };
+        // (What a stop left of `current` while it was made, `durable::replace_symlink`, leads nowhere yet.)
+        if kind.is_symlink() && !name.to_string_lossy().starts_with("current.tmp") {
+            return false;
+        }
+        marked |= name == MARK;
+        // A stop while the file is written leaves its temporary name (`durable::write_file`).
+        other |= !name.to_string_lossy().starts_with(MARK);
+    }
+    marked || !other
+}
+
+/// Takes away a mark that a stop left beside an installed version: later it would say of a damaged app that it never was one. The caller holds the lock of the app.
+pub fn forget_old_mark(appdir: &Path) -> Result<()> {
+    let mark = appdir.join(MARK);
+    if there(&mark) && !is(appdir) {
+        fs::remove_file(mark)?;
+        panpak_core::durable::fsync_dir(appdir)?;
+    }
+    Ok(())
 }
 
 /// A first install at work: dropped before `done`, it takes away what it made. The caller holds the lock of the app.
@@ -40,31 +59,35 @@ pub struct Install {
 impl Install {
     /// Makes the folder of the app. `None` when it is there already: what is in it is of an installed app, whole or not.
     pub fn begin(store: &Path, appdir: &Path) -> Result<Option<Install>> {
-        let new = fs::symlink_metadata(appdir).is_err();
+        let new = !there(appdir);
         fs::create_dir_all(appdir)?;
         if !new && !is(appdir) {
+            forget_old_mark(appdir)?;
             return Ok(None);
         }
-        if fs::symlink_metadata(appdir.join(MARK)).is_err() {
-            panpak_core::durable::write_file(&appdir.join(MARK), b"", 0o644)?;
-        }
-        Ok(Some(Install {
+        let install = Install {
             store: store.into(),
             appdir: appdir.into(),
             record: None,
-        }))
+        };
+        if !there(&appdir.join(MARK)) {
+            panpak_core::durable::write_file(&appdir.join(MARK), b"", 0o644)?;
+        }
+        Ok(Some(install))
     }
 
     /// The install made this place for the data of the app, which has none yet.
     pub fn made(&self, space: &Space) -> Result<()> {
-        let text = format!("space={}\n", space.name());
-        panpak_core::durable::write_file(&self.appdir.join(MARK), text.as_bytes(), 0o644)
+        let mark = self.appdir.join(MARK);
+        // An install before this one, stopped too, may have made another one.
+        let mut text = fs::read_to_string(&mark).unwrap_or_default();
+        text.push_str(&format!("space={}\n", space.name()));
+        panpak_core::durable::write_file(&mark, text.as_bytes(), 0o644)
     }
 
     /// The version is in its place.
-    pub fn done(self) {
-        // One that stays says nothing: there is a version.
-        let _ = fs::remove_file(self.appdir.join(MARK));
+    pub fn done(self) -> Result<()> {
+        forget_old_mark(&self.appdir)
     }
 }
 
@@ -89,12 +112,13 @@ impl Drop for Install {
 /// Takes away the folder of a first install that did not end, and the note on whose the data would have been. Data that are there stay, with their note. The caller holds the
 /// lock of the app.
 pub fn take_away(store: &Path, appdir: &Path) -> Result<()> {
+    let id = appdir.file_name().unwrap_or_default().to_string_lossy();
+    // With the key pinned, the floor of the author is known: it is kept first, and when it cannot be the folder stays.
+    owners::before_unfinished(store, &id, appdir)?;
+    let mut made = Vec::new();
     let text = fs::read_to_string(appdir.join(MARK)).unwrap_or_default();
-    if let Some(name) = text.trim().strip_prefix("space=") {
-        let data = panpak_core::owners::userdata(store).join(name);
-        if fs::symlink_metadata(&data).is_err() {
-            panpak_core::owners::forget(store, name)?;
-        }
+    for name in text.lines().filter_map(|l| l.strip_prefix("space=")) {
+        made.push(Space::named(name)?);
     }
     // The mark last: a stop in the middle leaves a folder that is still known for what it is.
     for e in fs::read_dir(appdir)? {
@@ -108,6 +132,14 @@ pub fn take_away(store: &Path, appdir: &Path) -> Result<()> {
             fs::remove_file(e.path())?;
         }
     }
-    let _ = fs::remove_file(appdir.join(MARK));
-    Ok(fs::remove_dir(appdir)?)
+    if there(&appdir.join(MARK)) {
+        fs::remove_file(appdir.join(MARK))?;
+    }
+    fs::remove_dir(appdir)?;
+    for space in made {
+        if !there(&owners::userdata(store).join(space.name())) {
+            owners::after_data_deleted(store, &space)?;
+        }
+    }
+    Ok(())
 }

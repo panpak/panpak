@@ -12035,8 +12035,9 @@ fn install(
         panpak_core::release::entered(&appdir, rel.floor)?; // before the version is in place, as in `apply_staged`
     }
     panpak_core::durable::replace_symlink(&dest, &current)?;
+    panpak_core::failpoint!("install.version_named");
     if let Some(u) = unfinished.take() {
-        u.done();
+        u.done()?;
     }
     panpak_core::starts::reset_failed(&appdir);
     mark("record and current link written");

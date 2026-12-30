@@ -133,6 +133,7 @@ def nothing_left(store, env, collected):
     if collected:
         p = run([BIN / 'panpak', 'gc'], env, ok=False)
         assert p.returncode == 0 or 'there is no store yet' in p.stderr, p.stderr
+        assert not (store / 'apps' / ID).exists(), (p.stdout, p.stderr, sorted((store / 'apps' / ID).iterdir()))
     left = [p for d in ('apps', 'packages', 'trees', 'blobs', 'userdata') for p in (store / d).rglob('*') if not p.is_dir()]
     assert not (store / 'apps' / ID).exists(), 'the folder of the app is there'
     assert left == [], left
@@ -461,6 +462,36 @@ def main():
         assert not never, f'points that no command reached: {never}'
         total = sum(len(c) for c in hit.values())
         print(f'{len(names)} points, {total} stops, in {sorted({c for v in hit.values() for c in v})}: the store is whole after each, and the command run again finishes PASS')
+        # The author gave a floor, and the first install stopped after the key was pinned: the floor outlives what is taken away.
+        pack(tmp, base, '5', '[release]\nrevision = 5\nfloor = 5\n')
+        for clean in ('gc', 'refusal'):
+            e, store = lab.fresh()
+            put = lambda f, ok, **more: run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', f], dict(e, **more), ok=ok)
+            put(tmp / 'packed5.panpak', False, PANPAK_FAILPOINT='install.pin_written')
+            assert (store / 'apps' / ID / 'trust').exists()
+            if clean == 'gc':
+                run([BIN / 'panpak', 'gc'], e)
+                assert not (store / 'apps' / ID).exists()
+            for _ in range(2):
+                p = put(tmp / 'v1.panpak', False)
+                assert p.returncode and 'PANPAK-E4003' in p.stderr, (clean, p.stdout, p.stderr)
+            put(tmp / 'packed5.panpak', True)
+        # A mark that a stop left beside the installed version goes, so an app that is damaged later is still an app.
+        e, store = lab.fresh()
+        put(tmp / 'v1.panpak', False, PANPAK_FAILPOINT='install.version_named')
+        app = store / 'apps' / ID
+        assert (app / 'unfinished').exists() and (app / 'current').is_symlink()
+        run([BIN / 'panpak', 'gc'], e)
+        assert not (app / 'unfinished').exists()
+        (app / 'current').unlink()
+        run([BIN / 'panpak', 'gc'], e)
+        listed = json.loads(run([BIN / 'panpak', 'list', '--json'], e).stdout)['data']['apps']
+        assert (app / 'trust').exists() and [a['status'] for a in listed] == ['incomplete'], listed
+        # `update --all` does not count one that did not end.
+        e, store = lab.fresh()
+        put(tmp / 'v1.panpak', False, PANPAK_FAILPOINT='install.pin_written')
+        run([BIN / 'panpak', 'update', '--all'], e)
+        print('the floor of the author outlives an install that did not end, and an old mark does not hide an app PASS')
         print('a first install that stops anywhere, or is refused, is no app and leaves no file PASS')
         for n in names:
             print(f'  {n}: {", ".join(hit[n])}')

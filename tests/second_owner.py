@@ -552,6 +552,8 @@ def stopped(lab, a1, b1):
     lab.run(a1)
     lab.run(b1)
     before = lab.whole()
+    listed = json.loads(lab.cli('list', '--json').stdout)['data']['apps']
+    assert [(a['id'], a['status']) for a in listed] == [(ID, 'data-only')], listed
     for purge in ([], ['--purge-data']):
         p = lab.cli('remove', '--yes', *purge, ID, ok=False)
         assert 'PANPAK-E2004' in p.stderr and 'more than one place' in p.stderr and lab.whole() == before, p.stderr

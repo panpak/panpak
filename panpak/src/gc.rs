@@ -345,7 +345,11 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     // A first install that did not end: no app, and nothing of it is kept.
     ids.retain(|id| {
         let appdir = apps_dir.join(id);
-        if opts.dry_run || busy.contains(id) || !crate::unfinished::is(&appdir) {
+        if opts.dry_run || busy.contains(id) {
+            return true;
+        }
+        if !crate::unfinished::is(&appdir) {
+            let _ = crate::unfinished::forget_old_mark(&appdir);
             return true;
         }
         match crate::unfinished::take_away(store, &appdir) {

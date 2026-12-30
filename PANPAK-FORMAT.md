@@ -1372,6 +1372,7 @@ Reference-implementation layout (paths under
   staging/<id>/<root>/   # the chunks of an update that is being downloaded, one file per chunk
   apps/<id>/current -> ../../packages/<record>
   apps/<id>/previous -> ...   # a record again, for rollback
+  apps/<id>/unfinished        # a first install that is not done, or did not end (§6.8)
   apps/<id>/own-programs      # the person allowed this converted app to start the programs that it wrote (§3.1.8)
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
@@ -1610,8 +1611,8 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
-- **a first install that did not end**: `apps/<id>/` is made with the file `unfinished` in it, which goes when `current` names the version. A folder with that file, or with nothing in it, and with no link to a version is no app: `list` does not show it, and the collection takes it
-  away with the note on whose the data would have been (never with data that are there). An install that is refused does the same at once;
+- **a first install that did not end**: `apps/<id>/` is made with the file `unfinished` in it, which goes when `current` names the version. A folder with that file, or with nothing in it, and with no link of any name is no app: `list` does not show it, and the collection takes it
+  away with the note on whose the data would have been (never with data that are there). The floor of an author whose key was pinned is kept first, as at a removal (§6.11). An install that is refused does the same at once. A file `unfinished` beside a link is of a stop just after the install, and is taken away alone;
 - **files in use**: a tree that a program of the person still runs from, or has in memory, or has as its working folder, MUST stay with its farm, also when no record has its
   root, and also when the app is removed: a program that was started from an app with full access (§3.1.14) can outlive the app and its version. A program that cannot be read is
   known by its command line only;

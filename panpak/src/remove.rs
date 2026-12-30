@@ -219,6 +219,8 @@ fn package_names(packages: &Option<Dir>) -> Vec<String> {
 pub struct Facts {
     pub id: String,
     pub in_apps: bool,
+    /// The folder of the app is of a first install that is not done, or did not end: `in_apps` is false.
+    unfinished: bool,
     pub problems: Vec<String>,
     /// How many of the problems are that a part of the app is not there: installing it again puts it back.
     pub parts_missing: usize,
@@ -349,6 +351,7 @@ impl Ctx {
         let mut f = Facts {
             id: id.to_string(),
             in_apps: false,
+            unfinished: false,
             problems: Vec::new(),
             parts_missing: 0,
             name: None,
@@ -372,8 +375,8 @@ impl Ctx {
             updates_source: panpak_core::trust::SOURCE_AUTHOR.to_string(),
         };
         // A first install that is not done, or did not end, is no app.
-        let unfinished = crate::protected::appdir_of(id).is_ok_and(|d| crate::unfinished::is(&d));
-        let appdir = self.apps.as_ref().filter(|_| !unfinished).and_then(|a| {
+        f.unfinished = crate::protected::appdir_of(id).is_ok_and(|d| crate::unfinished::is(&d));
+        let appdir = self.apps.as_ref().filter(|_| !f.unfinished).and_then(|a| {
             match a.lstat(OsStr::new(id)) {
                 Ok(Some(st)) => Some((a, st)),
                 _ => None,
@@ -447,7 +450,7 @@ impl Ctx {
             }
         }
         // Packages of the app: by file name, then by what their manifest says.
-        if let Some(p) = self.packages.as_ref().filter(|_| !unfinished) {
+        if let Some(p) = self.packages.as_ref().filter(|_| !f.unfinished) {
             // `<id>@<version>@<root>.rec`: `@` is in no app id, so the name says whose the record is (an id that is the start of another one takes nothing of it).
             let prefix = format!("{id}@");
             for n in package_names(&self.packages)
@@ -582,7 +585,7 @@ pub fn cmd_list(json: bool) -> Result<()> {
     let ids = ctx.app_ids();
     let mut facts: Vec<Facts> = ids.iter().map(|id| ctx.facts_sized(id, !json)).collect();
     // The folder of a first install that did not end is not an app.
-    facts.retain(Facts::found_anything);
+    facts.retain(|f| !f.unfinished || f.found_anything());
     if json {
         return crate::frontend::list(&facts);
     }
@@ -1351,7 +1354,9 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         ErrorCode::E2002,
         "{id} was changed by another command: nothing was removed. Run the command again"
     );
-    let facts = ctx.facts(id);
+    let mut facts = ctx.facts(id);
+    // What an install that did not end left goes too.
+    facts.in_apps |= facts.unfinished;
     ensure_code!(
         several || facts.found_anything(),
         ErrorCode::E2004,
