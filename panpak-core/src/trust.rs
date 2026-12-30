@@ -321,6 +321,26 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
     Ok((followed, recovered))
 }
 
+/// Whether an app that still has one of the keys before the one of `earlier` (each step of its chain starts from one) cannot follow `new`. When `new` holds as many steps
+/// as a package can, the oldest were left out on purpose, and only the newest key is looked at.
+pub fn leaves_behind(app_id: &str, earlier: &Trust, new: &Trust) -> bool {
+    let skip = if new.chain.len() < MAX_CHAIN {
+        0
+    } else {
+        earlier.chain.len().saturating_sub(1)
+    };
+    earlier.chain.iter().skip(skip).any(|s| {
+        let (root, recovery) = if s.by == "recovery" {
+            // The step does not say which root was before it: no other step can start from this pin.
+            let from = crate::parse_pubkey(&s.from).map(|k| commitment_of(&k));
+            (String::new(), from.unwrap_or_default())
+        } else {
+            (s.from.clone(), s.recovery.clone())
+        };
+        follow(app_id, &Pin { root, recovery }, new).is_err()
+    })
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // The state of an installed app: `apps/<id>/trust`
 

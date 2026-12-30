@@ -256,16 +256,16 @@ def main():
             pub_h, _ = new_key('h')
             (tmp / 'e.key.chain').unlink()
             by_key = pack('v7key', 'h', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key', '--recovery', rec_f])
-            # The package that carries only the new change of key says so, also when the steps of the package before do not lead to it; the others say nothing.
+            # The package that carries only the new change of key says so. With a package before that is not the one before this change, that is said. The others say nothing.
             new_key('i')
             pack('v7other', 'i', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', v2, *alone])
             only = 'carries only the new change of key'
             assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
-            assert only in said['v7other'] and 'is not the one before this change' in said['v7other'], said['v7other']
+            assert 'it is signed with another key' in said['v7other'] and 'Give the last package that you published' in said['v7other'], said['v7other']
             # A change of the signing key that forgets --recovery drops the steps of the package before, and says it.
             new_key('l')
             pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
-            assert 'needs the recovery key to stay the same' in said['v7lost'], said['v7lost']
+            assert 'a change of key keeps it the same' in said['v7lost'], said['v7lost']
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
             # A key used through a command: the steps come from the package before (tests/sign_command.py has every case).
             (tmp / 'signer.py').write_text(SIGNER)

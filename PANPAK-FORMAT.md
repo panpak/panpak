@@ -1100,7 +1100,7 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    the recovery does not need them, and one made by a thief could stop an app. Steps that come from an earlier package MUST be checked (the signature, and that each leads to the next):
    the package may be of the thief.
    A new root (a succession) is asked of the domain of the author too, before any of the new version is downloaded (§3.2.1).
-   *Where the author's tool takes the steps from* (INFORMATIVE; `panpak pack`): the file beside the signing key (`<key>.chain`), and the package given with `--previous`. A package counts only when the key that signs now signed it, or, for a
+   *Where the author's tool takes the steps from* (INFORMATIVE; `panpak pack`): the file beside the signing key (`<key>.chain`), and the package given with `--previous` (for `build` and `convert`, the installed version). A package counts only when the key that signs now signed it, or, for a
    change of key made now, when it is the one before it: signed by the key that signs the step, or with the commitment of the recovery key that does. Anybody can sign a step of their own that leads to the author's key. Its steps enter only when every
    one holds and they end at the commitment of the file, or at the one that the author gives: a commitment never comes from a package alone. The file wins, unless the package has all of its steps and more. `pack` says when an app that has that
    package would refuse the new one.

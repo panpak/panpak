@@ -14,6 +14,7 @@ import tempfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import appimage_head  # noqa: E402
 import isolation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ sys.stdout.buffer.write(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(
 '''
 
 
-def forge(package, out, secret):
+def forge(package, out, secret, change=lambda man: man):
     """The same package with the key of `secret` as its root, signed by it: what a stranger can make of any package (PANPAK-FORMAT.md 5)."""
     sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(secret))
     data = bytearray(package.read_bytes())
@@ -40,7 +41,8 @@ def forge(package, out, secret):
     version, flags = struct.unpack_from('<II', foot, 8)
     at, size = struct.unpack_from('<QQ', foot, 32)
     man = re.sub(rb'(?m)^root = \["ed25519:[0-9a-f]{64}"\]', f'root = ["ed25519:{sk.public_key().public_bytes_raw().hex()}"]'.encode(), bytes(data[at:at + size]), count=1)
-    assert len(man) == size and man != data[at:at + size]
+    man = change(man)
+    assert len(man) == size and (man != data[at:at + size])
     data[at:at + size] = man
     # The block of the signature: one entry (type, flags, length: 8 bytes), then its 64 bytes.
     data[at + size + 8:at + size + 72] = sk.sign(b'panpak/package/v1\0' + struct.pack('<II', version, flags) + bytes(foot[48:80]) + man)
@@ -118,7 +120,7 @@ def main():
         v5, steps, said = pack(*old_token('b'), *token('c'), '--previous', v4)
         assert steps == 2 and 'panpak pack: WARNING' not in said, said
         # Each command is told what it signs, and the two never get the same kind of message.
-        assert said.index('the key before signs the change of key') < said.index('the new key signs the package'), said
+        assert said.index('the old key signs the change of key') < said.index('the new key signs the package'), said
         kinds = [(tmp / f'{k}.key.asked').read_bytes().splitlines()[-1] for k in 'bc']
         assert kinds[0] != kinds[1] and kinds[1].startswith(b'panpak/package/v1'), kinds
         v6, steps, said = pack(*token('c'), '--previous', v5)
@@ -138,7 +140,7 @@ def main():
         chain.unlink()
         # The commitment of the file beside the key is of the words that `key new` made with it, not of the ones that hold: it is never taken from the package.
         _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v8)
-        assert steps == 0 and 'the recovery commitment is another' in said and f'{rec["a"]}, with the one of your own 24 words' in said, said
+        assert steps == 0 and 'the recovery commitment is another' in said and f'Compare {rec["a"]}, the one of that version, with the one of your own 24 words' in said, said
         v9, steps, said = pack('--secret-file', tmp / 'd.key', '--recovery', rec['a'], '--previous', v8)
         assert steps == 3 and 'panpak pack: WARNING' not in said, said
         chain.write_text(kept)
@@ -159,10 +161,10 @@ def main():
             assert steps == 0 and what in said and 'PANPAK-E1005' in said, said
         # A change of key with other words: nobody would follow it.
         _, _, said = pack(*old_token('d'), *token('e', 'e'), '--previous', v9)
-        assert 'needs the recovery key to stay the same' in said and rec['a'] in said, said
+        assert 'a change of key keeps it the same' in said and rec['a'] in said, said
         # The same with no package before: nothing can be compared, and it says what has to hold.
         _, _, said = pack(*old_token('d'), *token('e', 'e'))
-        assert f'({rec["e"]}) is not the one of the packages that you published' in said, said
+        assert f'({rec["e"]}) has to be the one of the packages that you published' in said, said
         print('steps that do not lead to the key are left out, and it is said PASS')
 
         # Somebody else signs a step from a key of theirs to the key of the author, and a package with it: anybody can. Nothing of it enters, with a key in a command or in a file (whose
@@ -196,6 +198,42 @@ def main():
         assert f'signed with {pub["d"]}: give the last package' in pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', v9)[2]
         assert f'signed with {pub["f"]}' in pack('--recover-with', tmp / 'f.words', *token('g', 'g'), '--previous', v14)[2]
         print('the 24 words with a new key in a command PASS')
+
+        # After a recovery the changes of the signing key before it are not needed: nothing to say, with a key in a file too (the package of the recovery was never published).
+        run('key', 'new', '-o', tmp / 'r.key')
+        rec_r = (tmp / 'r.key.recovery').read_text().strip()
+        r1, _, _ = pack('--rotate-from-file', tmp / 'a.key', '--secret-file', tmp / 'r.key', '--recovery', rec['a'], '--previous', v2)
+        pack('--recover-with', tmp / 'a.words', '--secret-file', tmp / 'r.key', '--recovery', rec_r, '--previous', r1)
+        _, steps, said = pack('--secret-file', tmp / 'r.key', '--previous', r1)
+        assert steps == 1 and 'panpak pack: WARNING' not in said, said
+
+        # A change in the package of before with a signature that does not hold: it is not copied, and it is said.
+        broken = tmp / 'broken.panpak'
+        forge(v4, broken, (tmp / 'b.key').read_text().strip(), lambda man: re.sub(rb'(?m)^(sig = ")(..)', lambda m: m[1] + (b'00' if m[2] != b'00' else b'11'), man, count=1))
+        _, steps, said = pack(*old_token('b'), *token('c'), '--previous', broken)
+        assert steps == 1 and 'are not in this one: an app that still has an older key will refuse' in said, said
+
+        # `convert` takes the changes from the installed version, when its key signs and the file beside the key is lost. The commitment has to be given.
+        home = tmp / 'installs'
+        (home / '.local/bin').mkdir(parents=True)
+        e = {**env, 'HOME': str(home), 'XDG_DATA_HOME': str(home / 'data'), 'XDG_CACHE_HOME': str(ROOT / 'target/tmp-tests'), 'XDG_CONFIG_HOME': str(home / 'config')}
+        (ROOT / 'target/tmp-tests').mkdir(parents=True, exist_ok=True)
+        run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', r1, where=e)
+        (tmp / 'r.key.chain').unlink()
+        src = tmp / 'appdir'
+        src.mkdir()
+        (src / 'hello').write_text('#!/bin/sh\necho converted\n')
+        (src / 'hello').chmod(0o755)
+        (src / 'token.desktop').write_text('[Desktop Entry]\nType=Application\nName=Token\nExec=hello\nIcon=token\n')
+        subprocess.run(['mksquashfs', src, tmp / 'token.squashfs', '-noappend', '-no-progress', '-quiet', '-all-root'], check=True, capture_output=True)
+        appimage_head.wrap(tmp / 'token.squashfs')
+        for given, steps in ((rec['a'], 1), (None, 0)):
+            out = tmp / f'converted-{steps}.panpak'
+            p = run('convert', tmp / 'token.squashfs', '--version', '99', '--id', ID, '--name', 'Token', '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'r.key', '--entry', 'hello', '-o', out,
+                    where={**e, **({'PANPAK_RECOVERY': given} if given else {})})
+            assert out.read_bytes().count(b'[[trust.chain]]') == steps, p.stderr
+            assert ('an app that has the installed version will refuse this one' in p.stderr and 'PANPAK_RECOVERY' in p.stderr) == (not given), p.stderr
+        print('after a recovery, a change that does not hold, and the installed version for convert PASS')
 
         # Nine changes: a package holds eight, and it is said.
         last, notes = None, []
