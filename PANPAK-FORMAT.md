@@ -1610,6 +1610,8 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
+- **a first install that did not end**: `apps/<id>/` is made with the file `unfinished` in it, which goes when `current` names the version. A folder with that file, or with nothing in it, and with no link to a version is no app: `list` does not show it, and the collection takes it
+  away with the note on whose the data would have been (never with data that are there). An install that is refused does the same at once;
 - **files in use**: a tree that a program of the person still runs from, or has in memory, or has as its working folder, MUST stay with its farm, also when no record has its
   root, and also when the app is removed: a program that was started from an app with full access (§3.1.14) can outlive the app and its version. A program that cannot be read is
   known by its command line only;

@@ -14,6 +14,7 @@ command after an app was installed by a panpak from before the file of the owner
 Needs a build with the feature: `cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/failpoints
 --features panpak/failpoints,panpak-stub/failpoints -p panpak -p panpak-stub` (`PANPAK_FAILPOINT_BIN` names the folder of the two binaries).
 """
+import json
 import os
 from pathlib import Path
 import random
@@ -125,6 +126,18 @@ def whole(store, env, allowed, allow_missing_files=False):
     return out.stdout.strip()
 
 
+def nothing_left(store, env, collected):
+    """A first install that did not end: no app for `list`, and nothing in the store. After a stop the files go with the next collection (`collected`); after a refusal they are gone."""
+    listed = json.loads(run([BIN / 'panpak', 'list', '--json'], env).stdout)['data']['apps']
+    assert listed == [], listed
+    if collected:
+        p = run([BIN / 'panpak', 'gc'], env, ok=False)
+        assert p.returncode == 0 or 'there is no store yet' in p.stderr, p.stderr
+    left = [p for d in ('apps', 'packages', 'trees', 'blobs', 'userdata') for p in (store / d).rglob('*') if not p.is_dir()]
+    assert not (store / 'apps' / ID).exists(), 'the folder of the app is there'
+    assert left == [], left
+
+
 def doctor_ok(env):
     d = run([BIN / 'panpak', 'doctor', ID], env, ok=False)
     assert 'verified package: org.example.incremental' in d.stdout and 'PANPAK-E2007' not in d.stdout, d.stdout
@@ -190,6 +203,15 @@ def main():
                     e, store = lab.fresh()
                     fp = dict(PANPAK_FAILPOINT=name)
                     if cmd == 'install':
+                        for refused in (False, True):
+                            e2, store2 = lab.fresh()
+                            p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], dict(e2, **fp), ok=False)
+                            if f'failpoint {name}' not in p.stderr or (store2 / 'apps' / ID / 'current').is_symlink():
+                                break
+                            # A point of `prepare` stops the child: for the install that is a refusal, which cleans by itself.
+                            if refused and name.split('.')[0] != 'prepare':
+                                break
+                            nothing_left(store2, e2, not refused)
                         p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], dict(e, **fp), ok=False)
                         fired = f'failpoint {name}' in p.stderr
                         if fired:
@@ -439,6 +461,7 @@ def main():
         assert not never, f'points that no command reached: {never}'
         total = sum(len(c) for c in hit.values())
         print(f'{len(names)} points, {total} stops, in {sorted({c for v in hit.values() for c in v})}: the store is whole after each, and the command run again finishes PASS')
+        print('a first install that stops anywhere, or is refused, is no app and leaves no file PASS')
         for n in names:
             print(f'  {n}: {", ".join(hit[n])}')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)

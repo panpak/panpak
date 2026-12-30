@@ -303,7 +303,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         let why = "the folder apps is missing, and there are records of apps";
         return Ok(nothing_collected(rep, why.into()));
     }
-    let ids: Vec<String> = app_names
+    let mut ids: Vec<String> = app_names
         .iter()
         .filter_map(|n| n.to_str())
         .filter(|n| panpak_core::validate_app_id(n).is_ok())
@@ -342,6 +342,21 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             }
         }
     }
+    // A first install that did not end: no app, and nothing of it is kept.
+    ids.retain(|id| {
+        let appdir = apps_dir.join(id);
+        if opts.dry_run || busy.contains(id) || !crate::unfinished::is(&appdir) {
+            return true;
+        }
+        match crate::unfinished::take_away(store, &appdir) {
+            Ok(()) => false,
+            Err(e) => {
+                busy.insert(id.clone());
+                rep.kept_whole.push((id.clone(), panpak_core::err_text(&e)));
+                true
+            }
+        }
+    });
     // The records.
     let mut recs: Vec<Rec> = Vec::new();
     let mut tmps: Vec<(PathBuf, u64)> = Vec::new();

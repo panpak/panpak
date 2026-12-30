@@ -522,6 +522,50 @@ fn an_update_that_asks_over_the_version_of_now_has_no_button() {
     );
 }
 
+/// A first install that is refused leaves nothing, and the data that were there stay with their note.
+#[test]
+fn a_refused_first_install_leaves_nothing() {
+    let l = Lab::new("refused");
+    let pkg = l.package("1.0", 1);
+    let refuse = || {
+        // Nobody says whom to trust.
+        let o = l.cli("C", &["install", "--yes", pkg.to_str().unwrap()]);
+        assert!(!o.status.success());
+        assert!(!l.appdir(ID).exists());
+        l.doc("C", &["list", "--json"])["data"].clone()
+    };
+    let list = refuse();
+    assert_eq!(list["apps"], json!([]));
+    assert_eq!(list["summary"], "0 apps installed");
+    // The app was here before, and its data still are.
+    l.install(&pkg);
+    let store = l.home.join(".local/share/panpak");
+    let userdata = store.join("userdata").join(ID);
+    fs::create_dir_all(&userdata).unwrap();
+    fs::write(userdata.join("mine"), "mine").unwrap();
+    let o = l.cli("C", &["remove", "--yes", ID]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let before = l.cli("C", &["data", ID]).stdout;
+    let list = refuse();
+    assert_eq!(list["apps"][0]["status"], "data-only");
+    assert_eq!(fs::read(userdata.join("mine")).unwrap(), b"mine");
+    assert_eq!(l.cli("C", &["data", ID]).stdout, before);
+    // An installed app stays as it is when another package of it is refused.
+    l.install(&pkg);
+    let more = l.package_asking(
+        "2.0",
+        2,
+        "[permissions]\nnetwork = true\nnotifications = true\n",
+    );
+    let o = l.cli("C", &["install", "--yes", more.to_str().unwrap()]);
+    assert!(!o.status.success());
+    let app = l.app();
+    assert_eq!(
+        (&app["status"], &app["version"]),
+        (&json!("ok"), &json!("1.0"))
+    );
+}
+
 /// Only the data of an app that was removed: no app, no version, nothing to update.
 #[test]
 fn what_is_left_of_an_app_is_not_an_app() {

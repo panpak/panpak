@@ -33,6 +33,7 @@ mod ranges;
 mod remove;
 mod source;
 mod treewriter;
+mod unfinished;
 mod update_all;
 mod webengine;
 use anyhow::{bail, ensure, Context, Result};
@@ -11265,6 +11266,33 @@ fn cmd_install(
     allow: panpak_core::release::Allow,
     first: FirstKey<'_>,
 ) -> Result<PathBuf> {
+    let mut first_install = false;
+    let done = install(
+        origin,
+        yes,
+        accept_new,
+        runtime_opt,
+        allow,
+        first,
+        &mut first_install,
+    );
+    if done.is_err() && first_install {
+        // Its files, which no version names. The locks of the install are let go.
+        gc::after(&store_dir()?, &[]);
+    }
+    done
+}
+
+/// `first_install`: set when there was nothing of this app before.
+fn install(
+    origin: Origin<'_>,
+    yes: bool,
+    accept_new: bool,
+    runtime_opt: Option<&Path>,
+    allow: panpak_core::release::Allow,
+    first: FirstKey<'_>,
+    first_install: &mut bool,
+) -> Result<PathBuf> {
     use panpak_core::i18n::{fill, tr};
     let t0 = std::time::Instant::now();
     let mark = |what: &str| {
@@ -11452,7 +11480,9 @@ fn cmd_install(
         (None, None) => unreachable!("an origin is a file or an address"),
     };
     let package = panpak_core::hex(&package);
-    fs::create_dir_all(&appdir)?;
+    // Until the version is in its place, a refusal takes away what this install made.
+    let mut unfinished = unfinished::Install::begin(&store, &appdir)?;
+    *first_install = unfinished.is_some();
     let revision_before = installed_record
         .as_ref()
         .map(|(_, o)| o.manifest.release.as_ref().map_or(0, |r| r.revision));
@@ -11775,6 +11805,9 @@ fn cmd_install(
     )?;
     ensure!(dest.starts_with(&packages), "path outside the store");
     let was_here = dest.exists();
+    if let (Some(u), false) = (&mut unfinished, was_here) {
+        u.record = Some(dest.clone());
+    }
     // The installed version, and whether this package replaces it as an update does: not when it is the same record (the same package again), and not when the installed record
     // cannot be read (`revision_before`) or the app has no pin, because then this install repairs the app.
     let current = appdir.join("current");
@@ -11848,7 +11881,11 @@ fn cmd_install(
                         && panpak_core::owners::spaces(&store, &man.app.id)?
                             .iter()
                             .any(|h| h.data);
-                    panpak_core::owners::new_space(&store, &man, &package, pending)?
+                    let made = panpak_core::owners::new_space(&store, &man, &package, pending)?;
+                    if let Some(u) = &unfinished {
+                        u.made(&made)?;
+                    }
+                    made
                 }
             },
         ),
@@ -11998,6 +12035,9 @@ fn cmd_install(
         panpak_core::release::entered(&appdir, rel.floor)?; // before the version is in place, as in `apply_staged`
     }
     panpak_core::durable::replace_symlink(&dest, &current)?;
+    if let Some(u) = unfinished.take() {
+        u.done();
+    }
     panpak_core::starts::reset_failed(&appdir);
     mark("record and current link written");
     panpak_core::failpoint!("install.current_linked");

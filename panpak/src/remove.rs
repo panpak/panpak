@@ -371,13 +371,14 @@ impl Ctx {
             updates_host: None,
             updates_source: panpak_core::trust::SOURCE_AUTHOR.to_string(),
         };
-        let appdir = self
-            .apps
-            .as_ref()
-            .and_then(|a| match a.lstat(OsStr::new(id)) {
+        // A first install that is not done, or did not end, is no app.
+        let unfinished = crate::protected::appdir_of(id).is_ok_and(|d| crate::unfinished::is(&d));
+        let appdir = self.apps.as_ref().filter(|_| !unfinished).and_then(|a| {
+            match a.lstat(OsStr::new(id)) {
                 Ok(Some(st)) => Some((a, st)),
                 _ => None,
-            });
+            }
+        });
         let mut current_pkg: Option<String> = None;
         let mut installed_trust: Option<panpak_core::trust::Trust> = None;
         // What the folder of the app says about protected mode: the highest floor seen, and the person's choice.
@@ -446,7 +447,7 @@ impl Ctx {
             }
         }
         // Packages of the app: by file name, then by what their manifest says.
-        if let Some(p) = &self.packages {
+        if let Some(p) = self.packages.as_ref().filter(|_| !unfinished) {
             // `<id>@<version>@<root>.rec`: `@` is in no app id, so the name says whose the record is (an id that is the start of another one takes nothing of it).
             let prefix = format!("{id}@");
             for n in package_names(&self.packages)
@@ -579,7 +580,9 @@ pub fn cmd_list(json: bool) -> Result<()> {
     let ctx = Ctx::open()?;
     recover_removals(&ctx);
     let ids = ctx.app_ids();
-    let facts: Vec<Facts> = ids.iter().map(|id| ctx.facts_sized(id, !json)).collect();
+    let mut facts: Vec<Facts> = ids.iter().map(|id| ctx.facts_sized(id, !json)).collect();
+    // The folder of a first install that did not end is not an app.
+    facts.retain(Facts::found_anything);
     if json {
         return crate::frontend::list(&facts);
     }
