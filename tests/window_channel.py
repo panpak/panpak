@@ -124,7 +124,7 @@ elif what == 'many':
         k, rest = f.readline().decode().rstrip('\n').split(' ', 1)
         ends += not rest
         lines += [rest] if rest else []
-    print('many', sum('"started"' in l for l in lines), sum('"busy"' in l for l in lines), flush=True)
+    print('many', sum('"started"' in l for l in lines), sum('"busy"' in l or '"opening"' in l for l in lines), flush=True)
 elif what == 'silent':
     # It asks and never reads: what it left unread must not hold anybody up.
     try:
