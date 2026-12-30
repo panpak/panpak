@@ -2,6 +2,7 @@
 //! The Panpak app: the installed apps and the page of each one. It shows what `panpak` says (docs/JSON.md); it reads no file of the store, changes nothing and
 //! decides nothing.
 mod beside;
+mod channel;
 mod contract;
 mod texts;
 
@@ -309,12 +310,25 @@ impl Ui {
                 tr("Your apps have not changed. Wait a moment, then press Try again."),
                 details.as_str(),
             ),
+            Trouble::Gone { details } => (
+                tr("Panpak is not responding"),
+                tr("Close Panpak and open it again. If it happens again, restart the computer."),
+                details.as_str(),
+            ),
+            Trouble::Copy => (
+                tr("This copy of Panpak cannot manage apps"),
+                tr("Open Panpak from the app menu."),
+                "",
+            ),
             Trouble::Said { text, details } => (text.as_str(), "", details.as_str()),
         };
         let below = boxed(gtk::Orientation::Vertical, 18);
         below.set_halign(gtk::Align::Center);
         if !text.is_empty() {
-            below.append(&with_link(text));
+            let link = with_link(text);
+            let panpak = self.panpak.clone();
+            link.connect_activate_link(move |_, _| panpak.link("update").into());
+            below.append(&link);
         }
         let buttons = boxed(gtk::Orientation::Horizontal, 12);
         buttons.set_halign(gtk::Align::Center);
@@ -328,10 +342,18 @@ impl Ui {
             b
         };
         let window = self.window.clone();
-        button(tr("Close"), &["pill"]).connect_clicked(move |_| window.close());
-        let again = button(tr("Try again"), &["pill", "suggested-action"]);
-        let ui = self.clone();
-        again.connect_clicked(move |_| ui.load());
+        let close = button(tr("Close"), &["pill"]);
+        close.connect_clicked(move |_| window.close());
+        // Trying again would find the same.
+        let first = if matches!(t, Trouble::Gone { .. } | Trouble::Copy) {
+            close.add_css_class("suggested-action");
+            close
+        } else {
+            let again = button(tr("Try again"), &["pill", "suggested-action"]);
+            let ui = self.clone();
+            again.connect_clicked(move |_| ui.load());
+            again
+        };
         below.append(&buttons);
         if !details.is_empty() && self.tries.get() >= TRIES {
             let copy = gtk::Button::builder()
@@ -351,7 +373,7 @@ impl Ui {
                 .vexpand(true)
                 .build(),
         );
-        again.grab_focus();
+        first.grab_focus();
     }
 
     fn show_list(&self, l: &List) {
@@ -1111,13 +1133,17 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
 }
 
 fn main() -> glib::ExitCode {
+    // First of all: no thread and no other program may see the channel.
+    let panpak = Panpak::of_this_computer();
     gio::resources_register_include!("panpak.gresource").expect("the resources of the program");
+    // The desktop finds the menu entry, and the icon, by this name. GTK takes the one of the program when there is no bus.
+    glib::set_prgname(Some(APP_ID));
     let app = adw::Application::builder().application_id(APP_ID).build();
     // A second start shows the window that is there.
-    app.connect_activate(|app| match app.active_window() {
+    app.connect_activate(move |app| match app.active_window() {
         Some(w) => w.present(),
         None => {
-            build(app, Panpak::of_this_computer());
+            build(app, panpak.clone());
         }
     });
     app.run()

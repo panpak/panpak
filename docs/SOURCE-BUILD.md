@@ -273,7 +273,7 @@ or `/run/current-system/sw/bin`, owned by root), never the ones of `PATH`: a `gi
 **Images.** `debian-13` (trixie, the default: a stable base, GTK 4.18 and Qt 6.8) and `debian-14` (forky, the testing suite of Debian, for an app that needs what trixie does not have yet: GNOME Text Editor 51.0 needs GTK 4.19.4 and libadwaita 1.8; the snapshot of the image has GTK 4.24, libadwaita 1.10, Qt 6.11 and glibc 2.43, and `pack` writes the version that the files ask in `[host].glibc`; the package carries the glibc family of the image, below). The patch of GTK 4.18 that `debian-13` carries (defect 54) is not applied to `debian-14`, and whether GTK 4.24 needs one is not tested. The lock of a recipe names the image (`name = "debian-14"`).
 
 `ubuntu-24.04` (noble with its updates, glibc 2.39, GTK 4.14, Qt 6.4) is for an app that can have full access to the computer (`permissions.host = "always"` or `"on-request"`, PANPAK-FORMAT.md §3.1.14): its programs must start outside the isolated view, where
-`/t` does not exist. It is the default of such a recipe, and another image stops the build. A package built on it:
+`/t` does not exist. It is the default of such a recipe, and another image stops the build. A recipe may name it for its old GTK too: the Panpak app does (section 3.8), and never has full access. A package built on it:
 - has no glibc family, and its programs keep the loader of the system (`/lib64/ld-linux-x86-64.so.2`): it needs glibc 2.39 or later;
 - says in each program and library where its own libraries are (`DT_RUNPATH`, relative to the file, written by the `patchelf` of the image): outside the view no variable names them. There the Wayland family comes from the system, and every library in `lib/` from the package, `libstdc++` and the dispatch libraries of the graphics (`libEGL`, `libGL`) included, also where the system's is newer. The graphics driver is the system's: one that asks for a newer `libstdc++` than the package's would not load (not seen in a trial);
 - keeps the folder of the translations of its libraries (`/usr/share/locale`): the texts of a library such as GTK are translated only where the system has them;
@@ -557,6 +557,16 @@ package them for a distribution, sign the window with a key of yours (`panpak ke
 ```sh
 PANPAK_APP_KEY="ed25519:<64 hex> blake3:<64 hex>" ./build.sh --no-install
 ```
+
+The package of the window is made from the last commit, with its crates inside, by the `panpak` that has your key:
+
+```sh
+gui/package/make.py /path/to/new-folder
+panpak build /path/to/new-folder --source-file /path/to/new-folder/panpak-app.tar.gz --secret-file <your key>
+python3 tests/window_package.py /path/to/new-folder/org.panpak.Panpak.panpak
+```
+
+It asks for one permission, X11 where there is no Wayland; the last command fails when there is another. The texts of GTK itself are translated only where the system has them ("Images", above), and the licenses of the crates are not in the package yet.
 
 If you build only the window and use the official `panpak`, the window will open, but it will not be able to manage the apps: build `panpak` too. An official release is made
 without the variable, a window of a build like this will say "test build", and `panpak release --official` stops when it is set or when a program has another key.

@@ -750,6 +750,16 @@ def scenario_protected_links(lab):
     need(opened == [], f'P: the system opener got {opened} in protected mode')
     need('is in protected mode: links do not open until you update' in lab.last_out, f'P: the person was not told: {lab.last_out[-400:]}')
     print('P   in protected mode OpenURI through the router opens nothing, the app is told, and so is the person: ok')
+    # An app with the id of the window of Panpak, whoever made it: an address could carry out the list of the apps (PANPAK-FORMAT.md §9.11). Here it is not in protected mode.
+    window = 'org.panpak.Panpak'
+    lab.install(window)
+    r = lab.run(window, 'link', '-')
+    for uri in ('https://example.org/a', 'mailto:a@b.org', 'https://example.org/fail'):
+        got = r['links'][uri]
+        need(got[0].startswith('ok ') and got[1] == [2], f'P: {uri}: the window was told {got}, expected the answer 2 (it was not opened)')
+    opened = lab.opened.read_text().split() if lab.opened.exists() else []
+    need(opened == [], f'P: the system opener got {opened} from the window of Panpak')
+    print('P   the window of Panpak opens no address through the bus either: ok')
 
 
 docshare_link_prefix = 'the file you chose is a link to '

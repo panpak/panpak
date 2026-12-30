@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# The recipe of the Panpak app. gui/package/make.py fills in the values between @.
+[app]
+id = "org.panpak.Panpak"
+name = "Panpak"
+version = "@VERSION@"
+entry = "bin/panpak-gui"
+
+[source]
+url = "https://github.com/panpak/panpak/tree/@COMMIT@/gui"
+sha256 = "@SHA256@"
+epoch = @EPOCH@
+
+[build]
+# GTK 4.14 and libadwaita 1.5, the oldest that the app takes, and a Rust that is new enough.
+image = "ubuntu-24.04"
+system = "custom"
+steps = [
+  ["env", "PATH=/usr/lib/rust-1.97/bin:/usr/bin:/bin", "CARGO_HOME=/work/cargo", "cargo", "build", "--release", "--locked", "--offline", "--target-dir", "/work/target"],
+  ["install", "-Dm755", "/work/target/release/panpak-gui", "/out/usr/bin/panpak-gui"],
+  ["install", "-Dm644", "data/org.panpak.Panpak.svg", "/out/usr/share/icons/hicolor/scalable/apps/org.panpak.Panpak.svg"],
+]
+memory = "2.4G"
+jobs = 16
+packages = ["cargo-1.97", "libgtk-4-dev", "libadwaita-1-dev", "libglib2.0-dev-bin", "librsvg2-common", "adwaita-icon-theme"]
+
+[collect]
+toolkit = "gtk4"
+
+[desktop]
+wm_class = "org.panpak.Panpak"
+icon_svg = "share/icons/hicolor/scalable/apps/org.panpak.Panpak.svg"
+
+# No more than this: tests/window_package.py. Never the internet nor full access (PANPAK-FORMAT.md §9.11).
+[permissions]
+x11 = "fallback"
+
+[license]
+spdx = "MIT OR Apache-2.0"
+files = ["LICENSE-MIT", "LICENSE-APACHE"]
+bundled = "auto"
