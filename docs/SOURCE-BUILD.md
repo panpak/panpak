@@ -557,7 +557,7 @@ PANPAK_APP_KEY="ed25519:<64 hex> blake3:<64 hex>" ./build.sh --no-install
 ```
 
 If you build only the window and use the official `panpak`, the window opens, but it cannot install or update: build `panpak` too. An official release is made
-without the variable, and `panpak release --official` stops when it is set or when a program has another key.
+without the variable, a window of a build like this will say "test build", and `panpak release --official` stops when it is set or when a program has another key.
 
 ## 4. D-Bus names shared with a native app (F22 and F23): design
 

@@ -125,6 +125,17 @@ mod tests {
                 "another id"
             );
         }
+        // A conversion is signed here, whatever it says of itself.
+        let mut converted = man(ID, &k, &c, vec![]);
+        converted.origin = toml::from_str(
+            "converted_from = \"a.AppImage\"\nversion = \"1\"\nsigned_by_upstream = false\n",
+        )
+        .ok();
+        assert!(converted.origin.is_some());
+        assert!(!signed_by(
+            &format!("[panpak-app-key own {} {c}]", text(&k)),
+            &converted
+        ));
         // Without a key the answer is no for every app, not yes for any.
         for none in ["[panpak-app-key none ]", "", "[panpak-app-key official]"] {
             assert!(!signed_by(none, &ours), "{none}");

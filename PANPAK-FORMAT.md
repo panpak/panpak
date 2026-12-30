@@ -3843,9 +3843,9 @@ profiles (an account with an entry may run the file but not read it).
 
 The Panpak app manages the other apps, so a runtime MUST know it from any app that takes its name. It is the app of a start for which all of this holds:
 - it is installed, its id is `org.panpak.Panpak`, and it is not a conversion;
-- its verified manifest is signed by the key that was built into the runtime, or by one that the signed steps of the package lead to from that key and its recovery
+- it is the installed version (`current`), and its verified manifest has the key and the recovery commitment that were built into the runtime, or a key that the signed steps of the package lead to from that key and its recovery
   commitment (§3.2). The record of the key of the installed app does not count: it accepts two keys while an update changes them;
-- the isolated view works, and the app is not in protected mode and has no full access.
+- this start is in the isolated view, and the app is not in protected mode and has no full access.
 
 It is asked again at every start. A runtime without a built-in key knows no such app: the answer is no, never "any app with that id". No command and no file on the
 computer of the person changes the key. A package signed with the key of before a recovery is still taken by a runtime that has that key inside, until the runtime is

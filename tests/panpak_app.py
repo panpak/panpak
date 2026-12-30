@@ -22,6 +22,7 @@ RECOVERY = 'blake3:' + '5a' * 32
 BUILT_WITH = f'ed25519:{PUBLIC} {RECOVERY}'
 ID = 'org.panpak.Panpak'
 SAID = 'this is the Panpak app'
+NOT_IT = 'this app has the id of the Panpak app, and is not it'
 
 
 def run(args, env, ok=True):
@@ -58,6 +59,8 @@ class Home:
     def ours(self, app=ID, before=(), ok=True):
         p = run([*before, self.dir / '.local/bin' / app], self.env, ok)
         assert not ok or 'started' in p.stdout, p.stdout + p.stderr
+        # The start came to the question, so a no is an answer.
+        assert app != ID or (SAID in p.stderr) != (NOT_IT in p.stderr), p.stderr
         return SAID in p.stderr
 
 
@@ -81,17 +84,21 @@ def main():
         h.install(first)
         assert h.ours(), 'the installed app of the key'
         p = run([first], h.env, None)
-        assert SAID not in p.stderr, 'a package opened from its file: ' + p.stderr
+        assert SAID not in p.stderr and NOT_IT in p.stderr, 'a package opened from its file: ' + p.stderr
+        h.env['PANPAK_SOCKET_PROBE'] = str(h.dir / 'probe')
+        assert not h.ours(ok=None), 'a start of the socket probe, which is outside the view'
+        del h.env['PANPAK_SOCKET_PROBE']
         # A machine where bubblewrap cannot be used: whatever the start does, this is not the window of Panpak.
         no_view = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
-        assert not h.ours(before=no_view, ok=None), 'without the isolated view'
+        p = run([*no_view, h.dir / '.local/bin' / ID], h.env, False)
+        assert SAID not in p.stderr and 'started' not in p.stdout and 'PANPAK-E2009' in p.stderr, 'without the isolated view: ' + p.stderr
         print('the installed app of the key in the program is the one; not from its file, and not without the view PASS')
 
         trust = h.dir / f'data/panpak/apps/{ID}/trust'
         kept = trust.read_text()
         floor = next(l for l in kept.splitlines() if l.startswith('floor='))
         trust.write_text(kept.replace(floor, 'floor=99'))
-        assert not h.ours(ok=None), 'in protected mode'
+        assert not h.ours(), 'in protected mode'
         trust.write_text(kept)
         assert h.ours()
         print('not in protected mode PASS')
@@ -101,7 +108,8 @@ def main():
         h.install(h.pack(keys['next'], more='[permissions]\nhost = "on-request"\n'))
         assert h.ours()
         run([BIN / 'panpak', 'allow', ID], h.env)
-        assert not h.ours(), 'with full access'
+        p = run([h.dir / '.local/bin' / ID], h.env)
+        assert SAID not in p.stderr and 'started' in p.stdout, 'with full access: ' + p.stderr
         run([BIN / 'panpak', 'deny', ID], h.env)
         assert h.ours()
         print('after a signed change of the key; not with full access PASS')

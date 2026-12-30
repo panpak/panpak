@@ -3954,15 +3954,6 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
-    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one.
-    if installed_mode
-        && is_record
-        && protected.is_none()
-        && view_usable
-        && panpak_core::panpakapp::is_ours(&man)
-    {
-        stage("this is the Panpak app");
-    }
     // Every socket that the start makes for the view is in the folder of the app in the runtime folder: a runtime folder too long for the ones that
     // this start makes is refused here, before anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
     if view_usable {
@@ -4047,6 +4038,20 @@ fn real_main() -> Result<()> {
     // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
     let consent_dir = installed_mode.then_some(app_dir.as_path());
     without_view_consent(&man, consent_dir, view_usable)?;
+    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one. An app with full access is already away.
+    if man.app.id == panpak_core::panpakapp::ID {
+        let ours = installed_mode
+            && is_record
+            && is_current(&pkg, &app_dir)
+            && protected.is_none()
+            && in_view
+            && panpak_core::panpakapp::is_ours(&man);
+        stage(if ours {
+            "this is the Panpak app"
+        } else {
+            "this app has the id of the Panpak app, and is not it"
+        });
+    }
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
     let started_without = own_sandbox_off.is_some();
@@ -4494,6 +4499,13 @@ fn installed_start_checks(
     Ok(())
 }
 
+/// Whether `pkg` is the version that the store names as the installed one, and not a record or a package started by its own path.
+fn is_current(pkg: &Path, appdir: &Path) -> bool {
+    let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
+    let current = appdir.join("current");
+    pkg.file_name() == current.file_name() && real(pkg).is_some() && real(pkg) == real(&current)
+}
+
 /// The start outside the view, for the installed app to which the person gave full access (`direct`); it does not come back. Any other app comes back at once, and so does one
 /// that got the yes and cannot start outside any more: it opens protected, and that is said. `app_args` is None for what the desktop added (`named`: a file or an address): it
 /// is left out, and that is said too.
@@ -4512,13 +4524,8 @@ fn start_outside(
 ) -> Result<()> {
     use panpak_core::fullaccess::{answer, asks, may_be_given, on_request, possible, Answer};
     let appdir = store.join("apps").join(&man.app.id);
-    // Only the version that the store names as the installed one: the yes is not for a record or a package started by its own path.
-    let real = |p: &Path| p.parent().and_then(|d| fs::canonicalize(d).ok());
-    let current = appdir.join("current");
     if !asks(man)
-        || pkg.file_name() != current.file_name()
-        || real(pkg).is_none()
-        || real(pkg) != real(&current)
+        || !is_current(pkg, &appdir)
         // A change of the key that was stopped half way: which key is the app's is not settled, so nobody has full access until it is.
         || state.roots.len() != 1
         || answer(&appdir, man) == Some(Answer::No)

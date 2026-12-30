@@ -52,7 +52,8 @@ export SOURCE_DATE_EPOCH
 echo "build date (SOURCE_DATE_EPOCH): $SOURCE_DATE_EPOCH"
 export CARGO_INCREMENTAL=0
 # The build option of a distribution package (how panpak tells the person to update it) changes the binary: the reference build is the default one.
-unset PANPAK_UPDATED_BY
+# So does the key of a window of one's own.
+unset PANPAK_UPDATED_BY PANPAK_APP_KEY
 # No --offline: --locked pins versions (Cargo.lock), the network is only needed
 # at the first fetch and does not change the result.
 
