@@ -615,8 +615,7 @@ pub const MUST_UPDATE: &str = "{name} needs to be updated.";
 pub const MUST_UPDATE_OPEN: &str = "{name} needs to be updated. Close it and open it again.";
 pub const MUST_UPDATE_WHY: &str = "The author reported a problem in this version.";
 /// Only where it is true.
-pub const MUST_UPDATE_NO_INTERNET: &str =
-    "Until you update it, {name} works without the internet.";
+pub const MUST_UPDATE_NO_INTERNET: &str = "Until you update it, {name} works without the internet.";
 pub const FRONT_PARTS_MISSING: &str =
     "Some files of {name} are missing. Install it again: your data stays.";
 pub const FRONT_VERSION_UNKNOWN: &str = "Unknown version";
