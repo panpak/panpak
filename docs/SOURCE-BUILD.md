@@ -547,6 +547,18 @@ for step 8: the store works on chunks of the content (not of the package), and t
 references per chunk; and apps built in one pinned image should be encouraged (the image digest is a natural key
 for "these libraries are the same").
 
+### 3.8 A Panpak of your own, with its window
+
+Panpak lets only its own window manage the installed apps, and knows it by a key that is inside the program (PANPAK-FORMAT.md §9.11). If you build both, or
+package them for a distribution, sign the window with a key of yours (`panpak key new`) and give the key and its recovery commitment when you build:
+
+```sh
+PANPAK_APP_KEY="ed25519:<64 hex> blake3:<64 hex>" ./build.sh --no-install
+```
+
+If you build only the window and use the official `panpak`, the window opens, but it cannot install or update: build `panpak` too. An official release is made
+without the variable, and `panpak release --official` stops when it is set or when a program has another key.
+
 ## 4. D-Bus names shared with a native app (F22 and F23): design
 
 Design only; no code. The decision is the owner's. Everything was tested on a private session bus (a `dbus-daemon` of its own with the real

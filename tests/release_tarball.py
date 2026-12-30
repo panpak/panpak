@@ -64,6 +64,12 @@ def main():
             assert f'release/{b} cannot be read; nothing was made' in p.stderr and not out.exists(), (b, p.stderr)
             (tmp / 'away').rename(rel / b)
         print('panpak release stops when a program of the build is missing PASS')
+        # The official key of the Panpak app does not exist yet, so no build is official; a key given for a build of one's own is refused by itself.
+        official = [BIN / 'panpak', 'release', '--official', '--version', '9.9.9', '--secret-file', tmp / 'release.key', '--target', TARGET, '--out-dir', out]
+        for own, says in (({}, 'this is not an official build'), ({'PANPAK_APP_KEY': 'x'}, 'PANPAK_APP_KEY is set')):
+            p = run(official, {**env, **own}, cwd=work, ok=False)
+            assert says in p.stderr and not out.exists(), p.stderr
+        print('panpak release --official stops without the official key, and with a key of your own PASS')
         run([BIN / 'panpak', 'release', '--version', '9.9.9', '--secret-file', tmp / 'release.key', '--target', TARGET, '--out-dir', out], env, cwd=work)
         tar = out / f'panpak-9.9.9-{TARGET}.tar.gz'
         sidecar = Path(str(tar) + '.sha256')

@@ -95,7 +95,59 @@ fn parse(text: &str) -> Vec<Entry> {
     entries
 }
 
+/// The key of the Panpak app and its recovery commitment: from `PANPAK_APP_KEY` ("ed25519:<hex> blake3:<hex>") for a build of one's own, else from the file of
+/// the repository. Written as one text, so that `panpak release` can read it in the finished programs.
+fn app_key() {
+    let file = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("panpak-app-key.txt");
+    println!("cargo:rerun-if-changed={}", file.display());
+    println!("cargo:rerun-if-env-changed=PANPAK_APP_KEY");
+    let own = env::var("PANPAK_APP_KEY").ok().filter(|v| !v.is_empty());
+    let (kind, words): (&str, Vec<String>) = match own {
+        Some(v) => ("own", v.split_whitespace().map(str::to_string).collect()),
+        None => {
+            let text = fs::read_to_string(&file).unwrap();
+            let lines = text.lines().map(str::trim);
+            let set: Vec<&str> = lines
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect();
+            let value = |l: &&str, name: &str| {
+                let (k, v) = l.split_once('=').expect("a line is `name = value`");
+                assert_eq!(k.trim(), name, "the lines are `key`, then `recovery`");
+                v.trim().to_string()
+            };
+            let names = ["key", "recovery"];
+            let words: Vec<String> = set.iter().zip(names).map(|(l, n)| value(l, n)).collect();
+            assert_eq!(
+                set.len(),
+                words.len(),
+                "{} has more than two lines",
+                file.display()
+            );
+            (if set.is_empty() { "none" } else { "official" }, words)
+        }
+    };
+    let good = |w: &str, prefix: &str| {
+        w.strip_prefix(prefix).is_some_and(|h| {
+            h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    };
+    assert!(
+        kind == "none" || matches!(&words[..], [k, r] if good(k, "ed25519:") && good(r, "blake3:")),
+        "the key of the Panpak app (PANPAK_APP_KEY or {}) is `ed25519:` and `blake3:`, each with 64 lowercase hex characters",
+        file.display()
+    );
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("app_key.rs"),
+        format!(
+            "static BUILT_IN: &str = \"[panpak-app-key {kind} {}]\";\n",
+            words.join(" ")
+        ),
+    )
+    .unwrap();
+}
+
 fn main() {
+    app_key();
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
         .join("..")
         .join("po");

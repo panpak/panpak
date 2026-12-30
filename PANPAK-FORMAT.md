@@ -3839,6 +3839,19 @@ third row of the table by the folder of root, the profiles loaded, and the file 
 yet: the dialog of the first row, and the return of the dialog when a newer `panpak` brings a different sandbox helper or different
 profiles (an account with an entry may run the file but not read it).
 
+### 9.11 The window of Panpak [NORMATIVE for the policy; the mechanism is INFORMATIVE]
+
+The Panpak app manages the other apps, so a runtime MUST know it from any app that takes its name. It is the app of a start for which all of this holds:
+- it is installed, its id is `org.panpak.Panpak`, and it is not a conversion;
+- its verified manifest is signed by the key that was built into the runtime, or by one that the signed steps of the package lead to from that key and its recovery
+  commitment (§3.2). The record of the key of the installed app does not count: it accepts two keys while an update changes them;
+- the isolated view works, and the app is not in protected mode and has no full access.
+
+It is asked again at every start. A runtime without a built-in key knows no such app: the answer is no, never "any app with that id". No command and no file on the
+computer of the person changes the key. A package signed with the key of before a recovery is still taken by a runtime that has that key inside, until the runtime is
+updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, empty until the official key exists, and `PANPAK_APP_KEY` at build time gives another
+(docs/SOURCE-BUILD.md). For now the answer is only computed: the channel that it opens comes later.
+
 ## Appendix A — test vectors [NORMATIVE]
 
 Minimal valid package (1 file `bin/hi` = `hi\n`, 3 bytes; fake stub of

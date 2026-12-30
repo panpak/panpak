@@ -3954,6 +3954,15 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
+    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one.
+    if installed_mode
+        && is_record
+        && protected.is_none()
+        && view_usable
+        && panpak_core::panpakapp::is_ours(&man)
+    {
+        stage("this is the Panpak app");
+    }
     // Every socket that the start makes for the view is in the folder of the app in the runtime folder: a runtime folder too long for the ones that
     // this start makes is refused here, before anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
     if view_usable {

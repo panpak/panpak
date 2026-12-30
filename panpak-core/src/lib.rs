@@ -41,6 +41,7 @@ mod openchan;
 mod openurl;
 pub mod outside;
 pub mod owners;
+pub mod panpakapp;
 pub mod patch;
 pub mod pending;
 pub mod permissions;

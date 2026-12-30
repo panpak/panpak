@@ -1063,6 +1063,9 @@ Status of the project: pre-beta.
   `WAYLAND_DISPLAY` missing or wrong gives X11, as any program of the person outside the view can arrange. `install` and
   every start print a warning, `doctor <app>` says it too, and the explanation of X11 in the window and in `inspect` adds, where the scope is off for the app, that it can also reach some local
   services of the session. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
+- **KL-49 The window of Panpak is known by the key inside the program** (`PANPAK-FORMAT.md` §9.11). After a recovery of that key, a `panpak` that is not updated yet still
+  takes a window signed with the key of before, a thief's too, so a new `panpak` goes out together with the recovery. Who changes the program itself, or
+  builds it with another key, decides which window it trusts.
 - **KL-2 Copies of an app without X11 do not see each other's System V IPC.** Each copy has
   its own IPC namespace, so a single-instance guard that uses System V semaphores or
   shared memory does not find the other copy. In practice: such an app may open a second

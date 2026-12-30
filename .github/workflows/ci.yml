@@ -244,7 +244,7 @@ jobs:
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 15
         run: |
-          cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/failpoints --features panpak/failpoints,panpak-stub/failpoints -p panpak -p panpak-stub
+          PANPAK_APP_KEY="$(python3 tests/panpak_app.py --key)" cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/failpoints --features panpak/failpoints,panpak-stub/failpoints -p panpak -p panpak-stub
           ./scripts/check-no-failpoints.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub
           ./scripts/check-no-failpoints.sh --expect target/failpoints/x86_64-unknown-linux-musl/release/panpak target/failpoints/x86_64-unknown-linux-musl/release/panpak-stub
           ./scripts/check-no-fake-programs.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub target/x86_64-unknown-linux-musl/release/panpak-sandbox-helper
@@ -254,7 +254,9 @@ jobs:
       - name: The confirmation of the domain of an author (a local HTTPS server and a test authority; confirmed, not confirmed, contradicted, certificates that never confirm, Punycode, the release without the test hook)
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5
-        run: python3 tests/with_timeout.py 300 tests/domain_confirm.py
+        run: |
+          python3 tests/with_timeout.py 300 tests/domain_confirm.py
+          python3 tests/with_timeout.py 60 tests/panpak_app.py
       - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol, the Wayland, GLib and Enchant families; nothing of the package runs)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3

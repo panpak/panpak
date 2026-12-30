@@ -41,9 +41,12 @@ Creation (after `./build.sh --no-install`). The archive has every program that `
 PANPAK-FORMAT.md §9.10). When one is missing, `panpak release` names it and makes nothing:
 
 ```sh
-panpak release --version 1.4.0 --secret-file release.key \
+panpak release --official --version 1.4.0 --secret-file release.key \
   --target x86_64-unknown-linux-musl --out-dir dist/
 ```
+
+With `--official` nothing is made unless `panpak` and `panpak-stub` have the official key of the Panpak app inside (`panpak-core/panpak-app-key.txt`,
+PANPAK-FORMAT.md §9.11) and `PANPAK_APP_KEY` is not set. The key does not exist yet, so for now it always stops. Leave the option out for a release of your own.
 
 `panpak install-runtime <tarball> --release-key <ed25519:...>`
 verifies, in order: the SHA-256 (`.sha256`), the form of the signature (`.sig`), the signature
