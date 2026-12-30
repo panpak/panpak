@@ -124,6 +124,7 @@ impl Channel {
             store: store.to_path_buf(),
             limits: runtime.join("panpak-window"),
             live: AtomicUsize::new(0),
+            opener: panpak_core::hostprog::find("xdg-open"),
             linked: Mutex::new(None),
         });
         std::thread::Builder::new()
@@ -138,6 +139,8 @@ struct Actor {
     store: PathBuf,
     limits: PathBuf,
     live: AtomicUsize,
+    /// The program of the system that opens a page in the browser.
+    opener: Option<PathBuf>,
     /// When a page was opened last.
     linked: Mutex<Option<Instant>>,
 }
@@ -212,8 +215,8 @@ impl Actor {
         };
         if linked.is_none_or(|t| t.elapsed() >= LINK_EVERY) {
             *linked = Some(Instant::now());
-            if let Some(mut t) = opener::system_target() {
-                let _ = t.open_unless(address, false);
+            if let Some(program) = self.opener.clone() {
+                let _ = opener::SystemXdgOpen::new(program).open_unless(address, false);
             }
         }
     }
@@ -434,6 +437,54 @@ mod tests {
         for text in ["5\n99999999999\n".repeat(20).into_bytes(), vec![0xff; 5000]] {
             std::fs::write(limits.join("starts"), text).unwrap();
             assert!(may("org.example.a").is_some());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_page_of_panpak_opens_at_its_own_address_and_two_requests_open_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("panpak-window-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (opener, opened) = (dir.join("xdg-open"), dir.join("opened"));
+        let text = format!("#!/bin/sh\necho \"$#\" \"$@\" >> '{}'\n", opened.display());
+        std::fs::write(&opener, text).unwrap();
+        std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (mine, window) = UnixStream::pair().unwrap();
+        let actor = Arc::new(Actor {
+            out: Mutex::new(mine),
+            store: dir.join("store"),
+            limits: dir.join("limits"),
+            live: AtomicUsize::new(0),
+            opener: Some(opener),
+            linked: Mutex::new(None),
+        });
+        let mut answers = BufReader::new(window);
+        let mut ask = |line: &str| {
+            actor.clone().act(Request::parse(line.as_bytes()).unwrap());
+            let mut end = String::new();
+            answers.read_line(&mut end).unwrap();
+            end
+        };
+        assert_eq!(ask("1 1 link update"), "1 \n");
+        assert_eq!(ask("1 2 link update"), "2 \n");
+        let once = "1 https://panpak.org/update\n";
+        assert_eq!(std::fs::read_to_string(&opened).unwrap(), once);
+        // Later it opens again.
+        *actor.linked.lock().unwrap() = Instant::now().checked_sub(LINK_EVERY);
+        ask("1 3 link update");
+        assert_eq!(std::fs::read_to_string(&opened).unwrap(), once.repeat(2));
+        // The window cannot give an address, nor the name of a page that is not on the list.
+        for bad in [
+            "https://example.org/",
+            "update https://example.org/",
+            "Update",
+            "",
+        ] {
+            assert!(
+                Request::parse(format!("1 4 link {bad}").as_bytes()).is_none(),
+                "{bad}"
+            );
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

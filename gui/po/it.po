@@ -110,3 +110,12 @@ msgstr "Aggiornamento di {name} rifiutato"
 
 msgid "{name} works without limits."
 msgstr "{name} funziona senza limitazioni."
+
+msgid "Close Panpak and open it again. If it happens again, restart the computer."
+msgstr "Chiudi Panpak e riaprilo. Se succede ancora, riavvia il computer."
+
+msgid "This copy of Panpak cannot manage apps"
+msgstr "Questa copia di Panpak non può gestire le app"
+
+msgid "Open Panpak from the app menu."
+msgstr "Apri Panpak dal menu delle app."

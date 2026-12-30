@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The JSON contract of `panpak` (docs/JSON.md), read by the window. Fields that the window does not use are not here: a reader ignores what it does not know.
+use crate::channel::{Channel, Given, No};
 use serde::Deserialize;
 use std::{
     io::{ErrorKind, Read},
@@ -10,13 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CONTRACT: u32 = 1;
+pub const CONTRACT: u32 = 1;
 
 /// How long `panpak` may take for a page: a list on a slow disk after the computer was started takes a few seconds.
 pub const PATIENCE: Duration = Duration::from_secs(15);
 
 /// The most that is read of what `panpak` writes: a list of a thousand apps is about 2 MiB.
-const MOST: usize = 16 << 20;
+pub const MOST: usize = 16 << 20;
 
 /// The most that the details keep of what `panpak` wrote for people.
 const DETAILS: usize = 4000;
@@ -192,6 +193,10 @@ pub enum Trouble {
     Old { how: String, details: String },
     /// It took too long, it ended before it could answer, or what it wrote is no answer.
     Silent { details: String },
+    /// The way to `panpak` is gone while the window is open: only opening it again makes another.
+    Gone { details: String },
+    /// This window is not the installed one of this Panpak, so it has no way to `panpak`.
+    Copy,
     /// It answered with an error, in the words for the person.
     Said { text: String, details: String },
 }
@@ -284,19 +289,51 @@ impl Stream {
     }
 }
 
+/// How the window reaches `panpak`.
+#[derive(Clone)]
+pub enum Way {
+    /// It runs it: a window that no runtime started, for the tests and for who works on it.
+    Program(PathBuf),
+    Channel(Arc<Channel>),
+    /// It cannot, and this is why.
+    None(Trouble),
+}
+
 /// The `panpak` that the window asks.
 #[derive(Clone)]
 pub struct Panpak {
-    pub program: PathBuf,
+    pub way: Way,
     pub patience: Duration,
 }
 
 impl Panpak {
-    /// `PANPAK_BIN`, for the tests and until the window has a package; else the one of the `PATH`.
+    /// The channel that the runtime gave. With no runtime, `PANPAK_BIN` or the `panpak` of the `PATH`. Called first of all, see `channel::given`.
     pub fn of_this_computer() -> Panpak {
+        let way = match crate::channel::given() {
+            Given::Channel(c) => Way::Channel(c),
+            Given::Old => Way::None(Trouble::Old {
+                how: String::new(),
+                details: "protected mode".into(),
+            }),
+            Given::Copy => Way::None(Trouble::Copy),
+            Given::Nothing => {
+                Way::Program(std::env::var_os("PANPAK_BIN").map_or("panpak".into(), PathBuf::from))
+            }
+        };
         Panpak {
-            program: std::env::var_os("PANPAK_BIN").map_or("panpak".into(), PathBuf::from),
+            way,
             patience: PATIENCE,
+        }
+    }
+
+    /// Opens a page of Panpak in the browser; false when the window has to do it by itself.
+    pub fn link(&self, name: &str) -> bool {
+        match &self.way {
+            Way::Channel(c) => {
+                c.link(name);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -307,14 +344,30 @@ impl Panpak {
     /// Runs `panpak` with these arguments, each apart, never through a shell, and gives what it wrote on standard output. After `end` it is stopped. It waits, so
     /// it is never called from the thread of the window.
     fn run(&self, args: &[&str], end: Instant) -> Result<Vec<u8>, Trouble> {
-        let mut child = Command::new(&self.program)
+        let program = match &self.way {
+            Way::Program(p) => p,
+            Way::None(why) => return Err(why.clone()),
+            Way::Channel(c) => {
+                // The version of the contract is a word of its own there.
+                let words = args.iter().filter(|a| !a.starts_with("--"));
+                let words: Vec<&str> = words.copied().collect();
+                return c.document(CONTRACT, &words, end).map_err(|no| {
+                    let details = format!("the channel, {}: {no:?}", words.join(" "));
+                    match no {
+                        No::Channel => Trouble::Gone { details },
+                        No::Time | No::Document => Trouble::Silent { details },
+                    }
+                });
+            }
+        };
+        let mut child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| {
-                let details = format!("{}: {e}", self.program.display());
+                let details = format!("{}: {e}", program.display());
                 match e.kind() {
                     ErrorKind::NotFound | ErrorKind::PermissionDenied => {
                         Trouble::Missing { details }
@@ -487,7 +540,7 @@ mod tests {
         std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         Panpak {
-            program: p,
+            way: Way::Program(p),
             patience: Duration::from_secs(1),
         }
     }
@@ -504,7 +557,7 @@ mod tests {
             );
         };
         let none = Panpak {
-            program: "/nowhere/panpak".into(),
+            way: Way::Program("/nowhere/panpak".into()),
             patience: PATIENCE,
         };
         assert!(

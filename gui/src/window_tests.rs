@@ -129,7 +129,7 @@ fn every_page() {
     let mut ui = build(
         &app,
         Panpak {
-            program: "/nowhere/panpak".into(),
+            way: contract::Way::Program("/nowhere/panpak".into()),
             patience: Duration::from_secs(1),
         },
     );
@@ -162,8 +162,34 @@ fn every_page() {
     link(&ui);
     fits(&ui);
 
+    // In the view, with no channel or one that ends: the reason, and nothing to try again.
+    ui.panpak.way = contract::Way::None(contract::Trouble::Copy);
+    ui.load();
+    ui.wait_for(tr("This copy of Panpak cannot manage apps"));
+    ui.wait_for(tr("Open Panpak from the app menu."));
+    assert!(ui.button(tr("Close")).is_some() && ui.button(tr("Try again")).is_none());
+    fits(&ui);
+    let (mine, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    ui.panpak.way = contract::Way::Channel(channel::Channel::of(mine).unwrap());
+    // One that is stopped, and then one that ended: only opening the window again helps.
+    let gone = |ui: &Ui| {
+        ui.wait_for(tr(
+            "Close Panpak and open it again. If it happens again, restart the computer.",
+        ));
+        assert!(ui.button(tr("Close")).is_some() && ui.button(tr("Try again")).is_none());
+        fits(ui);
+    };
+    ui.load();
+    gone(&ui);
+    drop(theirs);
+    let (mine, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(theirs);
+    ui.panpak.way = contract::Way::Channel(channel::Channel::of(mine).unwrap());
+    ui.load();
+    gone(&ui);
+
     // From before the contract, and of a later one that says how it is updated.
-    ui.panpak.program = fake.program("exit 1");
+    ui.panpak.way = contract::Way::Program(fake.program("exit 1"));
     ui.load();
     ui.wait_for(tr("Panpak needs to be updated"));
     link(&ui);
@@ -171,12 +197,12 @@ fn every_page() {
     later["panpak_json"] = json!(9);
     later["data"]["json"] = json!({ "min": 8, "max": 9 });
     later["data"]["how_to_update"] = json!("Install the updates of your system.");
-    ui.panpak.program = fake.says(&[("version", later)]);
+    ui.panpak.way = contract::Way::Program(fake.says(&[("version", later)]));
     ui.load();
     ui.wait_for("Install the updates of your system.");
 
     // No answer: the details only after some tries, and "Try again" is what Enter presses.
-    ui.panpak.program = fake.program("echo stuck >&2; exec sleep 60");
+    ui.panpak.way = contract::Way::Program(fake.program("echo stuck >&2; exec sleep 60"));
     ui.tries.set(TRIES - 2);
     ui.load();
     ui.wait_for(tr("Panpak is not responding"));
@@ -195,14 +221,16 @@ fn every_page() {
     let mut said = example("error-not-installed");
     said["error"]["text"] = json!("The app's <b>list</b> & more");
     let version = example("version");
-    ui.panpak.program = fake.says(&[("version", version.clone()), ("list", said)]);
+    ui.panpak.way =
+        contract::Way::Program(fake.says(&[("version", version.clone()), ("list", said)]));
     ui.load();
     ui.wait_for("The app's <b>list</b> & more");
 
     // No app: a sentence, no search, and no button that does nothing.
     let mut empty = example("list");
     empty["data"]["apps"] = json!([]);
-    ui.panpak.program = fake.says(&[("version", version.clone()), ("list", empty)]);
+    ui.panpak.way =
+        contract::Way::Program(fake.says(&[("version", version.clone()), ("list", empty)]));
     ui.load();
     ui.wait_for(tr("No apps installed"));
     assert!(!ui.search.is_visible());
@@ -251,12 +279,12 @@ fn every_page() {
     gone["status"] = json!("data-only");
     gone["name"] = json!("Gone");
     list["data"]["apps"] = json!([one, two, three, gone]);
-    ui.panpak.program = fake.says(&[
+    ui.panpak.way = contract::Way::Program(fake.says(&[
         ("version", version),
         ("list", list),
         ("inspect", page),
         ("icon", example("icon")),
-    ]);
+    ]));
     ui.load();
     ui.wait_for("<b>Two</b>");
     let texts = ui.texts();
@@ -462,7 +490,7 @@ fn every_page() {
     // An app whose page does not come: the person reads why, and is not left with the list as it was.
     // The details come at the third time, also when the list is good each time.
     let docs = |c: &str| format!("[ $1 = inspect ] && {c}\ncat '{}'/$1", fake.dir.display());
-    ui.panpak.program = fake.program(&docs("exec sleep 5"));
+    ui.panpak.way = contract::Way::Program(fake.program(&docs("exec sleep 5")));
     for n in 1..=TRIES {
         open(&ui);
         ui.wait_for(tr("Panpak is not responding"));
