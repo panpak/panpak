@@ -3636,19 +3636,19 @@ fn lost_steps_warning(
     let Some(b) = before else {
         let later = man.release.as_ref().is_some_and(|r| r.revision > 1);
         return if rotated {
-            only_the_new_step(
-                id,
-                now,
-                "Give the last package that you published with --previous",
-            )
+            only_the_new_step(id, now, false)
         } else {
             (trust.command.is_some() && later).then(|| format!("with --sign-command the changes of the key of {id} come from the last package that you published: give it with --previous. If the key never changed, nothing is missing"))
         };
     };
-    let which = if installed {
-        "the installed version"
+    // `build` has no `--previous`.
+    let (which, give) = if installed {
+        ("the installed version", "")
     } else {
-        "the package given with --previous"
+        (
+            "the package given with --previous",
+            ". Give the last package that you published",
+        )
     };
     let pin = panpak_core::trust::Pin {
         root: b.root.join(" "),
@@ -3659,35 +3659,39 @@ fn lost_steps_warning(
         let key_is_right = b.root == now.root
             || (now.chain.last()).is_some_and(|s| s.by == "root" && b.root.contains(&s.from));
         return Some(if key_is_right {
-            format!("an app that has {which} will refuse this one (PANPAK-E1005): the recovery commitment is another, and a change of key keeps it the same. Compare {}, the one of that version, with the one of your own 24 words: only if it is the same, give it with --recovery or in PANPAK_RECOVERY", b.recovery)
+            format!("an app that has {which} will refuse this one (PANPAK-E1005): the recovery commitment is another, and only the 24 words can change it. Compare {}, the one of that version, with the one of your own 24 words: only if it is the same, give it with --recovery or in PANPAK_RECOVERY{give}", b.recovery)
         } else {
-            format!("an app that has {which} will refuse this one (PANPAK-E1005): it is signed with another key ({}), and no change of key leads from it to yours. Give the last package that you published", b.root.join(" "))
+            format!("an app that has {which} will refuse this one (PANPAK-E1005): that version is signed with another key ({}), and no change of key leads from it to yours{give}", b.root.join(" "))
         });
     }
     if panpak_core::trust::leaves_behind(id, b, now) {
-        return Some(format!("changes of the key of {id} in {which} are not in this one: an app that still has an older key will refuse this update (PANPAK-E1005). Give the last package that you published"));
+        return Some(format!("changes of the key of {id} in {which} are not in this one: an app that still has an older key will refuse this update (PANPAK-E1005){give}"));
     }
     if rotated && now.chain.len() == 1 && b.chain.is_empty() {
-        return only_the_new_step(
-            id,
-            now,
-            "The package given with --previous shows no change before this one",
-        );
+        return only_the_new_step(id, now, true);
     }
     None
 }
 
-/// The package carries the change of key made now, and no other.
-fn only_the_new_step(id: &str, now: &panpak_core::trust::Trust, what: &str) -> Option<String> {
+/// The package carries the change of key made now, and no other. `shown`: the package of before is there, and has no change.
+fn only_the_new_step(id: &str, now: &panpak_core::trust::Trust, shown: bool) -> Option<String> {
     let [step] = &now.chain[..] else { return None };
-    let (earlier, same) = if step.by == "recovery" {
-        (
-            format!("If the 24 words of {id} were used before"),
-            String::new(),
-        )
+    let by_recovery = step.by == "recovery";
+    let earlier = if by_recovery {
+        format!("If the 24 words of {id} were used before")
     } else {
-        // Nothing here says which commitment the apps have.
-        (format!("If the key of {id} was changed before"), format!(". The recovery commitment ({}) has to be the one of the packages that you published, or every app refuses this one", now.recovery))
+        format!("If the key of {id} was changed before")
+    };
+    let what = if shown {
+        "The package given with --previous shows no change before this one"
+    } else {
+        "Give the last package that you published with --previous"
+    };
+    // With no package before, nothing says which commitment the apps have.
+    let same = if by_recovery || shown {
+        String::new()
+    } else {
+        format!(". The recovery commitment ({}) has to be the one of the packages that you published, or every app refuses this one", now.recovery)
     };
     Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. If this is the first change, nothing is missing{same}"))
 }

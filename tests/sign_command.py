@@ -161,7 +161,7 @@ def main():
             assert steps == 0 and what in said and 'PANPAK-E1005' in said, said
         # A change of key with other words: nobody would follow it.
         _, _, said = pack(*old_token('d'), *token('e', 'e'), '--previous', v9)
-        assert 'a change of key keeps it the same' in said and rec['a'] in said, said
+        assert 'only the 24 words can change it' in said and rec['a'] in said, said
         # The same with no package before: nothing can be compared, and it says what has to hold.
         _, _, said = pack(*old_token('d'), *token('e', 'e'))
         assert f'({rec["e"]}) has to be the one of the packages that you published' in said, said
@@ -242,6 +242,7 @@ def main():
             more = ['--rotate-from-file', tmp / f'n{k - 1}.key', '--previous', last] if k else []
             last, steps, said = pack('--secret-file', tmp / f'n{k}.key', '--recovery', (tmp / 'n0.key.recovery').read_text().strip(), *more)
             assert steps == min(k, 8), (k, steps)
+            assert ('panpak pack: WARNING' in said) == (k == 1), (k, said)  # the first change
             notes.append('newest changes of key: an app that still has an older key cannot take this update' in said)
         assert notes == [False] * 9 + [True], notes
         print('more changes than a package holds PASS')
