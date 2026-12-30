@@ -7,6 +7,7 @@ tests/isolation.py | helper | the rules for isolated homes, imported by the test
 tests/limits.py | helper | the limits of memory, processes and time of a test on the computer of a person, started by isolation.py; the CI has its own machines and never uses it
 tests/fake_programs.py | helper | the builds that read a folder of fake programs (the feature test-fake-programs), imported by the tests that give Panpak a fake program
 tests/range_server.py | helper | an HTTP server with Range support, started by the tests of update
+tests/slow_archive.py | helper | a small archive of packages on https that can be slow, for the ignored test apt_and_a_server_that_sends_nearly_nothing
 tests/domain_server.py | helper | an HTTPS server that answers as the domain of an author, started by domain_confirm.py
 tests/dbus_lab.py | helper | the private bus, portals and fake backends of dbus_filter.py and privbus.py
 tests/dbus_fake_backend.py | helper | a fake portal backend for dbus_filter.py
