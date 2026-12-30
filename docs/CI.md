@@ -46,6 +46,10 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
 6. The same recipe on the image `ubuntu-24.04`, for an app that can have full access (PANPAK-FORMAT.md §3.1.14): the package must carry no glibc and pass `floor-check` against the three
    systems, and its program must name the libraries of the package by itself (`DT_RUNPATH`). It is not started. `tests/image_https.py` then checks, in the image just made, that apt stops at a server whose certificate is not valid.
 
+The packages of the two build images of steps 5 and 6 are kept in a cache, because the archives are slow on some days. Only a run on main writes it; a pull request reads it. A change of `image.rs` or `prepare.py` starts a new one from nothing. `PANPAK_BUILD_DEBS=<folder>` tells `panpak build` where they are:
+each file has the name of its SHA-256, and it goes to apt only when that is the hash in the lists of the archive, which apt checked by their signature. apt itself takes a package that is in its folder already when the size is right, and does not
+look at what is in it, so this check cannot be left to apt. A package that does not match is thrown away and downloaded again. When a step stops while an image is being made, the end of the log of the last command of apt is printed.
+
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
 and a library missing, a private gconv symbol, libglvnd on both sides), the rules of the Wayland family that a built package carries in
 `.panpak/wayland/` (each rule of PANPAK-FORMAT.md §7.7 and the refusals of `pack`), those of the GLib family (rules 1, 2 and 3, a member

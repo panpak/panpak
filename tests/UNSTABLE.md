@@ -26,6 +26,7 @@ A job that fails because of the machine or the network (apt locked, a download t
 
 | Job | Date | Symptom | Run again | Count |
 |---|---|---|---|---|
+| floor (the test package on `ubuntu-24.04`), main run of 32797010 (run 52728982632) | 2026-12-30 | `Build the test package on ubuntu-24.04 with panpak build` stopped at its limit of 10 minutes, twice, while the image was made from the packages of the archive | green the third time, one hour later. The log of apt was not printed, so the cause is not known. Since then the packages are kept (docs/CI.md) and the log is printed | 2 |
 | private-bus (pull request 95, and main run 317) | 2026-11-23 | `E: Could not get lock /var/lib/dpkg/lock` while installing packages; `apt-install.sh` tried 3 times, the last for 900 s | green | 2 |
 | fuzz-smoke (fuzz_path), main run of 499b8b7 | 2026-11-24 | `actions/checkout` failed twice: `Failed to connect to github.com port 443 after 135911 ms`; `gate` red because it needs that job | main run of b08ff0c green (the check-out is not repeated by hand: a later push ran the same jobs) | 1 |
 | private-bus (pull request 179, run 48092144002) | 2026-12-08 | `apt-install.sh` could not install the packages: three attempts timed out (180 s, 180 s, 900 s; status 124); `gate` red because it needs that job | green (the two failed jobs run again) | 1 |

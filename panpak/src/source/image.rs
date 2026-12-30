@@ -5,7 +5,9 @@
 //! per (digest, snapshot, packages).
 use super::{lock::Lock, sandbox};
 use anyhow::{bail, ensure, Context, Result};
+use panpak_core::safefs::Dir;
 use sha2::{Digest, Sha256};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -437,6 +439,14 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     online(update, k)?.run_logged(&log, "apt-get update")?;
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
     argv.extend(pk.iter().map(String::as_str));
+    if let Some(dir) = std::env::var_os(KEPT).filter(|v| !v.is_empty()) {
+        let kept = KeptDebs::bring(Path::new(&dir), &root, &shim, &argv)?;
+        // Downloaded first and kept, then installed: the base images take the packages away as soon as they are installed.
+        let only = [&argv[..], &["--download-only"]].concat();
+        let download = sandbox::Run::new(&root, &shim, &only);
+        online(download, k)?.run_logged(&log, "apt-get install --download-only")?;
+        kept.keep()?;
+    }
     let install = sandbox::Run::new(&root, &shim, &argv);
     online(install, k)?.run_logged(&log, "apt-get install")?;
     // Record what is in the image (name and version), so that a build can say which version of an image dependency it found.
@@ -486,6 +496,148 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         patch,
         patch_kept,
     })
+}
+
+/// A folder where the packages of the images are kept for the next image that is made from nothing, by their SHA-256 (the CI, docs/CI.md). apt takes a package that is in its own folder
+/// already when it has the right size, and does not look at what is in it, so every one is checked here against the lists of the archive, which apt verified by their signature.
+const KEPT: &str = "PANPAK_BUILD_DEBS";
+
+struct KeptDebs {
+    kept: Dir,
+    /// The folder of apt in the image, opened one folder after the other: a link in the image leads nowhere.
+    archives: Dir,
+    list: Vec<Deb>,
+}
+
+/// A package that apt needs: its file name, its size and its SHA-256 in the lists of the archive.
+#[derive(Debug, PartialEq)]
+struct Deb {
+    name: String,
+    size: u64,
+    sha: String,
+}
+
+impl KeptDebs {
+    /// Puts the packages that `install` (a command line of apt-get) needs, and that are kept, in the folder of apt.
+    fn bring(dir: &Path, root: &Path, shim: &Path, install: &[&str]) -> Result<Self> {
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        let hash = ["--print-uris", "-o", "Acquire::ForceHash=SHA256"];
+        let mut ask = sandbox::Run::new(root, shim, &[install, &hash].concat());
+        ask.net = false;
+        let out = ask.output()?;
+        ensure!(
+            out.status.success(),
+            "apt-get --print-uris failed in the image: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let mut archives = Dir::open_path(root)?;
+        for d in ["var", "cache", "apt", "archives"] {
+            archives = (archives.open_dir(OsStr::new(d)))
+                .context("var/cache/apt/archives of the image is not a folder")?;
+        }
+        let kept = Self {
+            kept: Dir::open_path(dir)?,
+            archives,
+            list: needed(&String::from_utf8_lossy(&out.stdout))?,
+        };
+        let n = kept.copy_in()?;
+        super::say(&format!(
+            "{n} of {} packages were kept from before",
+            kept.list.len()
+        ));
+        Ok(kept)
+    }
+
+    fn copy_in(&self) -> Result<usize> {
+        let mut n = 0;
+        for deb in &self.list {
+            let of_kept = format!("{}.deb", deb.sha);
+            if self.kept.lstat(OsStr::new(&of_kept))?.is_none() {
+                continue;
+            }
+            if copy_checked(deb, &self.kept, &of_kept, &self.archives, &deb.name)? {
+                n += 1;
+            } else {
+                super::say(&format!(
+                    "a kept package is not what the archive lists, and is downloaded again: {}",
+                    deb.name
+                ));
+            }
+        }
+        Ok(n)
+    }
+
+    /// Keeps the packages of this image. One that is there already is replaced, so a wrong one does not stay.
+    fn keep(&self) -> Result<()> {
+        for deb in &self.list {
+            let of_kept = format!("{}.deb", deb.sha);
+            let part = format!("{}.part", deb.sha);
+            if copy_checked(deb, &self.archives, &deb.name, &self.kept, &part)? {
+                self.kept
+                    .rename_over(OsStr::new(&part), &self.kept, OsStr::new(&of_kept))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Copies the file `name` of `from` to `new_name` in `to`, when it is the package `deb`: a regular file, with that size and that hash. What was written is what is hashed.
+fn copy_checked(deb: &Deb, from: &Dir, name: &str, to: &Dir, new_name: &str) -> Result<bool> {
+    let Ok(file) = from.open_file(OsStr::new(name)) else {
+        return Ok(false);
+    };
+    if file.metadata()?.len() != deb.size {
+        return Ok(false);
+    }
+    let new_name = OsStr::new(new_name);
+    if to.lstat(new_name)?.is_some() {
+        to.unlink(new_name)?;
+    }
+    let mut out = to.create_new_file(new_name, 0o644)?;
+    let (mut h, mut file) = (Sha256::new(), file.take(deb.size));
+    let mut buf = vec![0; 1 << 16];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+    }
+    let same = hex(&h.finalize()) == deb.sha;
+    if !same {
+        to.unlink(new_name)?;
+    }
+    Ok(same)
+}
+
+/// What `apt-get --print-uris` lists: `'<address>' <file name> <size> SHA256:<hash>`, one package on each line, among other lines.
+fn needed(text: &str) -> Result<Vec<Deb>> {
+    let mut list = Vec::new();
+    for l in text.lines().filter(|l| l.starts_with('\'')) {
+        let words: Vec<&str> = l.split(' ').collect();
+        let deb = match words[..] {
+            [_, name, size, hash] => (hash.strip_prefix("SHA256:"))
+                .zip(size.parse().ok())
+                .map(|(sha, size)| (name, size, sha)),
+            _ => None,
+        };
+        let good = deb.filter(|(name, _, sha)| {
+            name.ends_with(".deb")
+                && !name.contains('/')
+                && sha.len() == 64
+                && sha.bytes().all(|b| b.is_ascii_hexdigit())
+        });
+        let (name, size, sha) = good.with_context(|| {
+            format!("apt-get --print-uris names no package with its size and its SHA-256: {l}")
+        })?;
+        list.push(Deb {
+            name: name.to_string(),
+            size,
+            sha: sha.to_ascii_lowercase(),
+        });
+    }
+    Ok(list)
 }
 
 /// `name<TAB>version` for every installed package of the image.
@@ -727,6 +879,73 @@ pub fn chmod_all(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_package_enters_only_with_the_hash_that_the_archive_lists() {
+        let dir = std::env::temp_dir().join(format!("panpak-debs-{}", std::process::id()));
+        let (kept, archives) = (dir.join("kept"), dir.join("archives"));
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(&archives).unwrap();
+        let good = vec![7u8; 5000];
+        let sha = hex(&Sha256::digest(&good));
+        let said = format!("Reading package lists...\n'https://example.org/pool/a_1%3a2_amd64.deb' a_1%3a2_amd64.deb 5000 SHA256:{sha}\n");
+        let debs = KeptDebs {
+            kept: Dir::open_path(&kept).unwrap(),
+            archives: Dir::open_path(&archives).unwrap(),
+            list: needed(&said).unwrap(),
+        };
+        assert_eq!(debs.list.len(), 1);
+        let (file, of_apt) = (
+            kept.join(format!("{sha}.deb")),
+            archives.join("a_1%3a2_amd64.deb"),
+        );
+        assert_eq!(debs.copy_in().unwrap(), 0, "nothing is kept yet");
+        std::fs::write(&of_apt, &good).unwrap();
+        debs.keep().unwrap();
+        std::fs::remove_file(&of_apt).unwrap();
+        assert_eq!(debs.copy_in().unwrap(), 1);
+        assert_eq!(std::fs::read(&of_apt).unwrap(), good);
+        std::fs::remove_file(&of_apt).unwrap();
+        // One byte changed and the same size (apt would take it), a longer file, a link to a good one, a folder: none enters, and the download goes on.
+        let mut changed = good.clone();
+        changed[2500] ^= 1;
+        std::fs::write(dir.join("good"), &good).unwrap();
+        type Put<'a> = &'a dyn Fn();
+        let wrong: [Put; 4] = [
+            &|| std::fs::write(&file, &changed).unwrap(),
+            &|| std::fs::write(&file, vec![7u8; 5001]).unwrap(),
+            &|| {
+                std::fs::remove_file(&file).unwrap();
+                std::os::unix::fs::symlink(dir.join("good"), &file).unwrap();
+            },
+            &|| {
+                std::fs::remove_file(&file).unwrap();
+                std::fs::create_dir(&file).unwrap();
+            },
+        ];
+        for (k, put) in wrong.iter().enumerate() {
+            put();
+            assert_eq!(debs.copy_in().unwrap(), 0, "{k}");
+            assert!(!of_apt.exists(), "{k}");
+        }
+        std::fs::remove_dir(&file).unwrap();
+        // What was downloaded wrong is not kept. A good one takes the place of a wrong one.
+        std::fs::write(&of_apt, &changed).unwrap();
+        debs.keep().unwrap();
+        assert!(!file.exists());
+        std::fs::write(&file, &changed).unwrap();
+        std::fs::write(&of_apt, &good).unwrap();
+        debs.keep().unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), good);
+        for bad in [
+            "'u' a.deb 5",
+            "'u' a.deb 5 MD5Sum:00",
+            "'u' ../a.deb 5 SHA256:00",
+        ] {
+            assert!(needed(bad).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Builds the patched GTK for real (network, bubblewrap, half an hour): `cargo test -- --ignored builds_the_patched_packages`, with
     /// XDG_CACHE_HOME pointing at a scratch folder. Prints the hashes of the packages.
