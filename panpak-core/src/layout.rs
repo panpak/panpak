@@ -569,7 +569,7 @@ pub fn socket_isolation(
     x11_scope: bool,
 ) -> IsolationReport {
     let landlock_paths = abi.is_some_and(|a| a >= landlock::ABI::V9);
-    let x11 = perms.is_some_and(|p| p.x11 == Some(true));
+    let x11 = perms.is_some_and(crate::Permissions::has_x11);
     let landlock_abstract = abi.is_some_and(|a| a >= landlock::ABI::V6) && (!x11 || x11_scope);
     let level = if !view {
         SocketIsolation::NoView

@@ -2029,11 +2029,7 @@ fn build_ruleset(
     let new_abi = abi >= landlock::ABI::V4;
     let new_scope = abi >= landlock::ABI::V6;
     let new_unix = abi >= landlock::ABI::V9;
-    let x11 = man
-        .permissions
-        .as_ref()
-        .and_then(|p| p.x11)
-        .unwrap_or(false);
+    let x11 = man.permissions.as_ref().is_some_and(|p| p.has_x11());
     // A file that the app wrote is not started directly (W^X on `execve`): the rights of every writable place lack Execute, unless the package asks
     // for `exec_written`. The tree, `/usr` and the other read-only places keep theirs. `mmap` with PROT_EXEC is not a right of
     // Landlock and stays possible (PANPAK-FORMAT.md 3.1.8).
@@ -3850,6 +3846,7 @@ fn real_main() -> Result<()> {
     );
     let (mut man, raw_index) = verify(&mut f, &ft)?;
     panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
+    panpak_core::host::decide_x11(&mut man);
     let store = dirs::data_dir().context("no data dir")?.join("panpak");
     if is_record {
         panpak_core::record::ensure_in_store(&pkg, &store)?;
@@ -4091,7 +4088,7 @@ fn real_main() -> Result<()> {
         None => host_dirs.clone(),
     };
     let mut access = access_for(&man, &host_dirs, layered)?;
-    if man.permissions.as_ref().and_then(|p| p.x11) == Some(true) {
+    if man.permissions.as_ref().is_some_and(|p| p.has_x11()) {
         access.x11_path = x11_path_display(&tree, &entries);
     }
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
@@ -4352,6 +4349,10 @@ fn real_main() -> Result<()> {
     // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
     if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
+    }
+    // Still "fallback" after `decide_x11`: this session has Wayland, and the app is not told of a display that it does not get.
+    if man.permissions.as_ref().is_some_and(|p| p.x11_fallback()) {
+        cmd.env_remove("DISPLAY").env_remove("XAUTHORITY");
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
     #[cfg(target_arch = "x86_64")]
@@ -5300,7 +5301,7 @@ fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
 
 fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let perms = ctx.man.permissions.as_ref();
-    let x11 = perms.is_some_and(|p| p.x11 == Some(true));
+    let x11 = perms.is_some_and(|p| p.has_x11());
     // `/tmp` of the view is memory: the folder of the app in the system's /dev/shm, or a tmpfs of this copy with a cap. TMPDIR is the folder
     // for large temporary files, on disk, outside the cache of the app (`AppDirs::view_tmp`), at `/var/tmp` in the view: `real_main` set it
     // from the folders as the view shows them.

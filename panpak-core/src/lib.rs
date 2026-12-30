@@ -549,10 +549,27 @@ pub struct HomePath {
     /// `ro` or `rw`.
     pub access: String,
 }
+/// `permissions.x11`: `true`, `false` or a word. The one word is `X11_FALLBACK`; another is refused with "update panpak" (`validate`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum X11 {
+    Always(bool),
+    Word(String),
+}
+pub const X11_FALLBACK: &str = "fallback";
+impl Permissions {
+    /// The app has X11. `"fallback"` alone is no: the start makes it `true` where it holds (`host::decide_x11`), so a place that forgets to ask gives nothing.
+    pub fn has_x11(&self) -> bool {
+        self.x11 == Some(X11::Always(true))
+    }
+    pub fn x11_fallback(&self) -> bool {
+        matches!(&self.x11, Some(X11::Word(w)) if w == X11_FALLBACK)
+    }
+}
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Permissions {
-    /// X11 opt-in: disables ONLY the abstract Unix scope (signals stay).
-    pub x11: Option<bool>,
+    /// X11 opt-in: disables ONLY the abstract Unix scope (signals stay). `"fallback"`: only in a session without Wayland (PANPAK-FORMAT.md §3.1.2).
+    pub x11: Option<X11>,
     pub network: Option<bool>,
     /// Allowed outbound TCP ports (connect). Only with network=true.
     pub network_allow_tcp: Option<Vec<u16>>,

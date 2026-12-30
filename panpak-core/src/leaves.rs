@@ -183,7 +183,7 @@ fn decided(id: &str, subjects: &[String], sound: Sound) -> Option<Leaves> {
         "desktop-bus" => Leaves::Yes,
         // A request: the app opens in the view until the person gives it full access, and then the row "Protection" says that it is off.
         "outside" | "outside-on-request" => Leaves::No,
-        "x11" => Leaves::No,
+        "x11" | "x11-fallback" => Leaves::No,
         // Not a permission: where the protection is missing, the row "Protection" says that.
         "no-view" | "web-pages-open" | "session-sockets" => Leaves::No,
         // By a location that leads back to the home: the file services work outside the view.

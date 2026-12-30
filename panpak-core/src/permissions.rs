@@ -87,6 +87,9 @@ pub static ROWS: &[Row] = &[
     row("outside-on-request", Level::Attention, "security-low-symbolic", "\u{26a0}",
         "Can have full access to the computer, only if you give it.",
         ""),
+    row("x11-fallback", Level::Normal, "video-display-symbolic", "\u{25a1}",
+        "Uses old-style windows (X11) only where the computer has no others.",
+        ""),
     row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish."),
     row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See and control other X11 apps, what you type in them, and what you copy (X11)",
@@ -388,8 +391,10 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     if p.ssh_agent == Some(true) {
         out.push(item(lang, "ssh-agent", vec![]));
     }
-    if p.x11 == Some(true) {
+    if p.has_x11() {
         out.push(item(lang, "x11", vec![]));
+    } else if p.x11_fallback() {
+        out.push(item(lang, "x11-fallback", vec![]));
     }
     if p.audio == Some(true) {
         out.push(item(lang, "audio", vec![]));
@@ -890,6 +895,7 @@ const SHORT_TEXTS: &[&str] = &[
 fn covered_by(id: &str) -> Option<&'static str> {
     match id {
         "outside-on-request" => Some("outside"),
+        "x11-fallback" => Some("x11"),
         "folder-read" => Some("folder-write"),
         "home-path-read" => Some("home-path-write"),
         "home-secret-read" => Some("home-secret-write"),
@@ -955,7 +961,11 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
         crate::is_pulse_socket(s) && !(both_audio && s == "$XDG_RUNTIME_DIR/pulse/native")
     });
     let more_sound = more_native || session_sound(new, &n) && !session_sound(old, &o);
-    let more_x11 = has_field(new, |p| p.x11) && !has_field(old, |p| p.x11);
+    let x11 = |m: &Manifest| m.permissions.as_ref().is_some_and(Permissions::has_x11);
+    // Another server of X11 has other windows: its socket is new also beside the first.
+    let more_x11 = x11(new) && !x11(old) || more_sockets(old, new, crate::leaves::is_x11_socket);
+    let fallback = |m: &Manifest| m.permissions.as_ref().is_some_and(Permissions::x11_fallback);
+    let more_fallback = !x11(old) && !fallback(old);
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
     // A converted app that was closed when its own sandbox did not come on, and is not any more (`inner_sandbox_else`, PANPAK-FORMAT.md §3.1.13).
@@ -988,6 +998,7 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
             let more = match it.id {
                 "audio" => more_sound,
                 "x11" => more_x11,
+                "x11-fallback" => more_fallback,
                 "desktop-bus" => more_bus,
                 "pipewire" => more_pipewire,
                 _ => false,
@@ -1135,7 +1146,8 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     let dirs = has(&|p| p.xdg_dirs.as_ref().is_some_and(|d| !d.is_empty()));
     let socks = has(&|p| list(&p.sockets_allow));
     let x11 = has(&|p| {
-        p.x11 == Some(true)
+        p.has_x11()
+            || p.x11_fallback()
             || p.sockets_allow
                 .iter()
                 .flatten()
@@ -3018,6 +3030,15 @@ mod tests {
             ids(&m("audio = true"), &braces).is_empty(),
             "the socket of sound itself"
         );
+        // X11 only without Wayland, X11 always, and the socket alone, which has no key of the display. Another server of X11 has other windows.
+        let (fallback, none) = (m("x11 = \"fallback\""), m("x11 = false"));
+        let (x0, x1) = ("\"/tmp/.X11-unix/X0\"", "\"/tmp/.X11-unix/X1\"");
+        assert_eq!(ids(&none, &fallback), ["x11-fallback"]);
+        assert_eq!(ids(&socks(x0), &fallback), ["x11-fallback"]);
+        assert_eq!(ids(&fallback, &plain), ["x11"]);
+        assert!(ids(&plain, &fallback).is_empty() && ids(&fallback, &fallback).is_empty());
+        assert_eq!(ids(&socks(x0), &socks(&format!("{x0}, {x1}"))), ["x11"]);
+        assert!(ids(&socks(x0), &socks(x0)).is_empty());
         let again = socks("\"/var/run/dbus/system_bus_socket\"");
         assert!(ids(&socks(system), &again).is_empty(), "the same socket");
         // What only the files tell, with nothing else new.

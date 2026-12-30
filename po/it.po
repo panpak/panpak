@@ -245,6 +245,9 @@ msgstr "Usare il bus di messaggi di tutto il tuo desktop"
 msgid "Use the network"
 msgstr "Usare la rete"
 
+msgid "Uses old-style windows (X11) only where the computer has no others."
+msgstr "Usa le finestre di vecchio tipo (X11) solo dove il computer non ne ha altre."
+
 msgid "What it can do:"
 msgstr "Cosa può fare:"
 

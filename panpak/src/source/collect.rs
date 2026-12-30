@@ -154,7 +154,8 @@ fn x11_categories(
 
 /// True when the recipe gives the app the `x11` permission.
 fn wants_x11(r: &Recipe) -> bool {
-    r.permissions.as_ref().and_then(|p| p.x11) == Some(true)
+    let x11 = |p: &panpak_core::Permissions| p.has_x11() || p.x11_fallback();
+    r.permissions.as_ref().is_some_and(x11)
 }
 
 /// The plugin patterns of one category of the toolkit (`to`: its folder in the tree) for an app with or without `x11`.
@@ -2051,6 +2052,7 @@ mod tests {
             .unwrap()
         };
         assert!(wants_x11(&r("[permissions]\nx11 = true\n")));
+        assert!(wants_x11(&r("[permissions]\nx11 = \"fallback\"\n")));
         assert!(!wants_x11(&r("[permissions]\nx11 = false\n")));
         assert!(!wants_x11(&r("[permissions]\nnetwork = true\n")));
         assert!(!wants_x11(&r("")));

@@ -171,6 +171,17 @@ fn check_devices(list: &[String]) -> Result<()> {
 /// needs a newer panpak.
 pub const HOST_VALUES: &[&str] = &["never", "always", "on-request"];
 
+/// `permissions.x11`: a word that this panpak does not implement is "update panpak", as for `host`.
+fn check_x11(p: &crate::Permissions) -> Result<()> {
+    match &p.x11 {
+        Some(crate::X11::Word(w)) if w != crate::X11_FALLBACK => Err(coded(
+            ErrorCode::E0002,
+            format!("this package asks for X11 in a way ({w:?}) that this panpak does not know: update panpak to the latest version"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// `permissions.host`, `permissions.home` and `permissions.host_files` (§3.1.14). A malformed `host` is a bad field; a well formed one that this
 /// panpak does not implement is "update panpak", as for `inner_sandbox`. `host_files = "rw"` is reserved for a later version.
 fn check_outside(p: &crate::Permissions) -> Result<()> {
@@ -700,6 +711,14 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
             check_devices(d)?;
         }
         check_outside(p)?;
+        check_x11(p)?;
+        let display = man.host.as_ref().and_then(|h| h.display.as_ref());
+        if p.x11_fallback() && display.is_some_and(|d| !d.iter().any(|x| x == "wayland")) {
+            return Err(bad_field(
+                "permissions.x11",
+                "\"fallback\" is for an app that also opens with Wayland, and [host].display does not name \"wayland\": use x11 = true",
+            ));
+        }
         if let Err(e) = crate::dbus::check_dbus_own(
             p.dbus_own.as_deref().unwrap_or_default(),
             &man.app.id,
@@ -753,6 +772,22 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn x11_fallback_is_for_an_app_that_opens_with_wayland_too() {
+        let check = |x11: &str, display: &str| {
+            let m: Manifest = toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\nx11 = {x11}\n[host]\n{display}\n")).unwrap();
+            validate_manifest(&m)
+                .map_err(|e| (crate::code_of(&e, ErrorCode::E5001), e.to_string()))
+        };
+        for display in ["", "display = [\"wayland\"]", "display = [\"x11\", \"wayland\"]"] {
+            assert!(check("\"fallback\"", display).is_ok(), "{display}");
+        }
+        let (_, text) = check("\"fallback\"", "display = [\"x11\"]").unwrap_err();
+        assert!(text.contains("use x11 = true"), "{text}");
+        assert!(check("true", "display = [\"x11\"]").is_ok() && check("false", "").is_ok());
+        let (code, text) = check("\"nested\"", "").unwrap_err();
+        assert!(code == ErrorCode::E0002 && text.contains("update panpak"), "{text}");
+    }
     #[test]
     fn devices_is_a_list_of_known_categories() {
         let man = |v: &str| -> Manifest {

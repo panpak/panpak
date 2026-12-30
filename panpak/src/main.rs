@@ -6683,9 +6683,10 @@ fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     ))
 }
 
-/// True for an app with the `x11` permission.
+/// True for an app that gets X11 in this session.
 fn has_x11(man: &panpak_core::Manifest) -> bool {
-    man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
+    let man = panpak_core::host::seen_here(man);
+    man.permissions.as_ref().is_some_and(|p| p.has_x11())
 }
 
 /// The sign for an app with the `x11` permission (PANPAK-FORMAT.md §9), as the stub reads it: the system's libxcb, then every copy of libxcb in the
@@ -6717,8 +6718,14 @@ type InStore<'a> = (&'a panpak_core::Manifest, &'a [u8; 32], &'a [u8]);
 /// two versions tell, and the libxcb of the system, so nothing is kept: it is asked again each time that a staged version is shown or applied. A start with nothing staged
 /// never asks it.
 fn opens_more_sockets(store: &Path, old: InStore, new: InStore) -> bool {
-    has_x11(old.0)
-        && has_x11(new.0)
+    // In any session: the update is asked about once.
+    let may = |m: &panpak_core::Manifest| {
+        m.permissions
+            .as_ref()
+            .is_some_and(|p| p.has_x11() || p.x11_fallback())
+    };
+    may(old.0)
+        && may(new.0)
         && panpak_core::detect_abi().is_ok_and(|a| a >= landlock::ABI::V6)
         && more_sockets_open(
             panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
@@ -9152,6 +9159,7 @@ fn print_permissions(
     under_t: usize,
     x11: Option<panpak_core::xcbpath::Sign>,
 ) {
+    let man = &panpak_core::host::seen_here(man);
     for l in panpak_core::permissions::render_block(
         panpak_core::i18n::current(),
         perm_style(),
@@ -9804,6 +9812,11 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         .unwrap_or_else(|_| "?".into());
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
     let enf = perms::Enforced::detect();
+    // The page of an app holds for this session. The text of `inspect` says the rule where X11 is not given.
+    let here = panpak_core::host::seen_here(&man);
+    if json || has_x11(&here) {
+        man = here;
+    }
     let mut items = perms::items_with(lang, &man, perms::documents_available());
     perms::set_audio_detail(lang, &mut items, enf, &man);
     let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);

@@ -999,6 +999,29 @@ def main():
             assert rep['ns_ipc'] == host_ns['ipc'], 'IPC namespace must be shared with X11'
             assert rep['ns_pid'] != host_ns['pid']
             print('X11 only with the permission: ok')
+            # "fallback": X11 only where the session has no Wayland socket. The name of one that is not there does not count.
+            p = lab.install('[permissions]\nx11 = "fallback"\n')
+            assert 'X11' not in p.stdout, p.stdout
+            wayland = Path(lab.env['XDG_RUNTIME_DIR']) / lab.env['WAYLAND_DISPLAY']
+            said = 'Uses old-style windows (X11) only where the computer has no others.'
+            for name, x11 in ((wayland.name, False), (str(wayland), False), ('wayland-gone', True), (str(wayland) + '-gone', True), ('', True)):
+                lab.env['WAYLAND_DISPLAY'] = name
+                _, rep = run_report(lab, [], mask=False)
+                if x11:
+                    check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present')
+                else:
+                    check(rep, x11_dir='empty', sock_x11='nodisplay', env_DISPLAY='', home_xauthority='absent')
+                assert (rep['ns_ipc'] == host_ns['ipc']) == x11, (name, rep['ns_ipc'])
+                shown = lab.cli('inspect', app_dirs.ID).stdout
+                assert ('Old-style windows (X11).' in shown, said in shown) == (x11, not x11), (name, shown)
+                page = json.loads(lab.cli('inspect', app_dirs.ID, '--json').stdout)['permissions']
+                assert ('X11' in json.dumps(page)) == x11, (name, page)
+            # No display of either kind: nothing to give.
+            display = lab.env.pop('DISPLAY')
+            _, rep = run_report(lab, [], mask=False)
+            check(rep, x11_dir='empty', sock_x11='nodisplay')
+            lab.env.update(DISPLAY=display, WAYLAND_DISPLAY=wayland.name)
+            print('X11 only where the session has no Wayland: ok')
         else:
             isolation.skip_part('view: X11 only with the permission', 'no Xvfb; set PANPAK_XVFB')
 

@@ -210,6 +210,7 @@ const KEEPS_IN: &[&str] = &[
 #[cfg(test)]
 const REACHES_HOST: &[&str] = &[
     "x11",
+    "x11-fallback",
     "gvfs",
     "socket",
     "pipewire",

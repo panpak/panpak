@@ -243,7 +243,7 @@ hash = "<64 hex>"              # BLAKE3 of .panpak/sbom.cdx.json (§7.3)
 coverage = "best-effort"       # "build" or "best-effort"
 
 [permissions]                  # static, applied by Landlock
-x11 = false                    # opt-in: X11 access, default false
+x11 = false                    # opt-in: X11 access, default false; "fallback": only in a session without Wayland (§9)
 audio = false                  # opt-in: the PulseAudio socket of the session (playing and recording), default false; §9.2
 network = false                # master switch; false+ABI>=4 => TCP denied; true with no port below => the whole network, no filter
 network_allow_tcp = [80, 443]  # outbound ports (connect); only with network=true; with any port the filter stays
@@ -2787,6 +2787,14 @@ are not seen; they get input from an X11 app only when the compositor or a porta
 allows it after asking; THREAT-MODEL.md §3). `convert` declares the permission for every conversion (§7.9, "X11 and Wayland"). It is a
 signed concession to review before distributing the converted package.
 
+With `x11 = "fallback"` the app gets X11, all that `true` gives, only in a session without Wayland. The runtime decides once, at the start,
+before it reads the permissions, and the inner stub gets the answer. A session has Wayland when `WAYLAND_DISPLAY` is not empty and names a
+socket that is there: an absolute path, or a name in `$XDG_RUNTIME_DIR`. A value that names nothing does not count. The runtime MUST NOT connect
+to it. With Wayland the app gets nothing of X11, and `DISPLAY` and `XAUTHORITY` are taken out of its environment. A manifest with
+`"fallback"` whose `[host].display` does not name `wayland` is refused, by `pack` too. Another word is refused with `PANPAK-E0002`. `install` and the page
+of the app show the row of `x11` in a session of X11 and nothing with Wayland; `inspect` says the rule where X11 is not given. An update from
+`"fallback"` to `true` MUST ask, whatever the session; the opposite asks nothing.
+
 - App tree: Landlock read+execute, never write. After materialization,
   tree and blob files and dirs lose their write bits (`chmod a-w`,
   marker `trees/<hash>.readonly`): blobs are shared across trees and
@@ -3097,7 +3105,8 @@ Links in earlier parts of the path are followed (`/var/run` is a link on most sy
 socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once. Only
 `audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
 cannot do say what that socket allows. An update that goes from `audio = true` to such an entry alone MUST count it as new. An entry `/tmp/.X11-unix/X<number>` is shown with the
-row of `x11`, once; an update that goes from it to `x11 = true` MUST count that as new.
+row of `x11`, once; an update that goes from it to `x11 = true` or `"fallback"` MUST count that as new, and so MUST one that adds the socket of
+another X server.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs

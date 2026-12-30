@@ -143,6 +143,40 @@ pub struct Facts {
     pub private_bus: bool,
 }
 
+/// Whether the session has a Wayland socket: `WAYLAND_DISPLAY` names one that is there. Nothing connects to it.
+pub fn wayland_here() -> bool {
+    let set = |v: &str| std::env::var_os(v).filter(|x| !x.is_empty());
+    set("WAYLAND_DISPLAY").is_some_and(|w| {
+        let dir = std::path::PathBuf::from(set("XDG_RUNTIME_DIR").unwrap_or_default());
+        std::fs::metadata(dir.join(w))
+            .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
+    })
+}
+
+/// `x11 = "fallback"` at the start of the app: X11 in a session without Wayland, else nothing. Decided once, before anything reads the permissions; the inner stub gets
+/// the manifest with the answer in it.
+pub fn decide_x11(man: &mut crate::Manifest) {
+    if let Some(p) = man.permissions.as_mut().filter(|p| p.x11_fallback()) {
+        if !wayland_here() {
+            p.x11 = Some(crate::X11::Always(true));
+        }
+    }
+}
+
+/// The manifest for the rows of permissions on this computer: `x11 = "fallback"` is X11 or nothing by the session that asks. Without a session it stays as it is written,
+/// and has a row of its own. Never for the comparison of two versions.
+pub fn seen_here(man: &crate::Manifest) -> crate::Manifest {
+    let mut man = man.clone();
+    if let Some(p) = man.permissions.as_mut().filter(|p| p.x11_fallback()) {
+        if wayland_here() {
+            p.x11 = None;
+        } else if std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) {
+            p.x11 = Some(crate::X11::Always(true));
+        }
+    }
+    man
+}
+
 impl Facts {
     /// What this machine and this session have: everything `[host]` can ask. `install`, `update` and `doctor` use it (they can afford `ldd` and the search for
     /// `xdg-dbus-proxy`).
@@ -175,21 +209,8 @@ impl Facts {
             if set("DISPLAY") {
                 f.displays.push("x11".into());
             }
-            if let Some(w) = std::env::var_os("WAYLAND_DISPLAY").filter(|w| !w.is_empty()) {
-                let path = std::path::Path::new(&w);
-                let socket = if path.is_absolute() {
-                    path.to_path_buf()
-                } else {
-                    std::path::PathBuf::from(
-                        std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default(),
-                    )
-                    .join(path)
-                };
-                if std::fs::metadata(&socket)
-                    .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
-                {
-                    f.displays.push("wayland".into());
-                }
+            if wayland_here() {
+                f.displays.push("wayland".into());
             }
         }
         if machine {

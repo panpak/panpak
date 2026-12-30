@@ -370,7 +370,8 @@ pub fn is_graphical(man: &crate::Manifest) -> bool {
         .desktop
         .as_ref()
         .is_some_and(|d| d.wm_class.is_some() || d.icons.as_ref().is_some_and(|i| !i.is_empty()));
-    desktop || man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
+    let x11 = |p: &crate::Permissions| p.has_x11() || p.x11_fallback();
+    desktop || man.permissions.as_ref().is_some_and(x11)
 }
 
 /// The file of `<app folder>` that exists while the installed version is in protected mode (its content is the floor). A start looks for this one file and

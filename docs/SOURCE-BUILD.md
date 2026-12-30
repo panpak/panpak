@@ -212,7 +212,7 @@ package = "libgtk4-layer-shell-dev"   # must be in build.packages
 why = "linked from the system by pkg-config"   # required
 
 [collect]
-toolkit = "gtk4"             # gtk4 | qt6 | none (qt6 with permissions.x11 = true: the xcb plugin and its OpenGL integrations too, and QT_QPA_PLATFORM=wayland;xcb)
+toolkit = "gtk4"             # gtk4 | qt6 | none (qt6 with permissions.x11 = true or "fallback": the xcb plugin and its OpenGL integrations too, and QT_QPA_PLATFORM=wayland;xcb)
 # prefer_host = []   data = ["share/gtksourceview-5"]   exclude = ["include/*"]
 
 [desktop]                    # sizes default to [256, 128, 64, 48, 32]
