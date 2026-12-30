@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The Panpak app: the installed apps and the page of each one. It shows what `panpak` says (docs/JSON.md); it reads no file of the store, changes nothing and
-//! decides nothing.
+//! The Panpak app: the installed apps and the page of each one. It shows what `panpak` says (docs/JSON.md); it reads no file of the store and
+//! decides nothing. A click opens an app or puts in an update that is ready: `panpak` checks it again and does it.
 mod beside;
 mod channel;
 mod contract;
@@ -15,7 +15,7 @@ use contract::{
 use gtk::{gdk, gio, glib, pango};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -196,7 +196,6 @@ struct Group {
 /// What this window does, or did last, with an app.
 #[derive(Clone, Debug, PartialEq)]
 enum Work {
-    Opening,
     NotOpened {
         text: String,
         details: String,
@@ -253,6 +252,8 @@ struct Ui {
     /// The page of an app, when one is open.
     page: Rc<RefCell<Option<Parts>>>,
     works: Rc<RefCell<HashMap<String, Work>>>,
+    /// The apps that are being opened: an update of the same app has its own work.
+    opening: Rc<RefCell<HashSet<String>>>,
     /// The updates to do, one at a time, and whether one is being done.
     queue: Rc<RefCell<VecDeque<App>>>,
     updating: Rc<Cell<bool>>,
@@ -383,12 +384,16 @@ impl Ui {
     fn show_again(&self, list: &List) {
         let of = |l: &List, id: &str| l.apps.iter().find(|a| a.id == id).cloned();
         let before = self.shown.borrow().clone();
-        // What was said of an update holds for the version that was offered then.
+        // What was said of an update holds until the app has another version, or can have one. A failure may have taken the offer away: it is still said.
+        let works = self.works.borrow().clone();
         self.works.borrow_mut().retain(|id, w| match w {
-            Work::Opening | Work::NotOpened { .. } => of(list, id).is_some(),
+            Work::NotOpened { .. } => of(list, id).is_some(),
             Work::Failed(_) => of(list, id).is_some_and(|new| {
                 let old = before.as_ref().and_then(|l| of(l, id));
-                new.updates.now && old.is_some_and(|old| old.updates.offer == new.updates.offer)
+                old.is_some_and(|old| {
+                    let same = new.updates.now && old.updates.offer == new.updates.offer;
+                    old.version_text == new.version_text && (same || new.updates.offer.is_none())
+                })
             }),
             Work::Waiting | Work::Updating | Work::Updated => false,
         });
@@ -397,8 +402,11 @@ impl Ui {
             .borrow_mut()
             .retain(|id, _| version(before.as_ref(), id) == version(Some(list), id));
         if before.as_ref() == Some(list) {
-            for id in list.apps.iter().map(|a| &a.id) {
-                self.paint(id);
+            // Only what changed: the rest stays as the person left it.
+            for id in works.keys() {
+                if !self.works.borrow().contains_key(id) {
+                    self.paint(id);
+                }
             }
         } else {
             let search = self.search.text();
@@ -407,6 +415,9 @@ impl Ui {
                 .and_downcast::<gtk::ScrolledWindow>()
                 .map(|s| s.vadjustment());
             let (value, had) = (at.as_ref().map(|a| a.value()), self.focused());
+            let typing = gtk::prelude::GtkWindowExt::focus(&self.window)
+                .is_some_and(|f| f.is_ancestor(&self.search))
+                .then(|| self.search.position());
             self.clear();
             self.show_list(list);
             self.search.set_text(&search);
@@ -414,26 +425,36 @@ impl Ui {
             if let Some(had) = had {
                 self.focus(&had);
             }
+            if let Some(at) = typing {
+                self.search.grab_focus();
+                self.search.set_position(at);
+            }
             if let (Some(at), Some(value)) = (at, value) {
                 glib::idle_add_local_once(move || at.set_value(value));
             }
         }
         let open = self.page.borrow().as_ref().map(|p| p.app.clone());
-        if let Some(app) = open.filter(|a| of(list, &a.id).as_ref() != Some(a)) {
-            self.page_again(&app);
+        match open.map(|a| (of(list, &a.id).filter(|n| n.status != "data-only"), a)) {
+            Some((None, app)) => self.no_longer(&app),
+            Some((Some(now), app)) if now != app => self.page_again(&app),
+            _ => {}
         }
     }
 
-    /// Which app has the focus in the list, and which of its parts: 0 the row, 1 "Open", 2 "Update".
+    /// Which app has the focus in the list, and which of its parts: 0 the row or what is said in it, 1 "Open", 2 "Update". No app: "Update all".
     fn focused(&self) -> Option<(String, u8)> {
         let f = gtk::prelude::GtkWindowExt::focus(&self.window)?;
+        if self.all.borrow().as_ref().is_some_and(|a| *a == f) {
+            return Some((String::new(), 0));
+        }
         self.rows.borrow().iter().find_map(|(id, p)| {
             let is = |w: Option<&gtk::Widget>| w == Some(&f);
             let part = if is(p.open.as_ref().map(|b| b.upcast_ref())) {
                 1
             } else if is(Some(p.update.upcast_ref())) {
                 2
-            } else if is(p.row.as_ref().map(|r| r.upcast_ref())) {
+            } else if (p.row.as_ref()).is_some_and(|r| is(Some(r.upcast_ref())) || f.is_ancestor(r))
+            {
                 0
             } else {
                 return None;
@@ -443,6 +464,12 @@ impl Ui {
     }
 
     fn focus(&self, (id, part): &(String, u8)) {
+        if id.is_empty() {
+            if let Some(all) = self.all.borrow().as_ref() {
+                all.grab_focus();
+            }
+            return;
+        }
         let rows = self.rows.borrow();
         let Some(p) = rows.get(id) else { return };
         let done = match part {
@@ -460,6 +487,7 @@ impl Ui {
         self.queue.borrow_mut().clear();
         self.updating.set(false);
         self.works.borrow_mut().clear();
+        self.opening.borrow_mut().clear();
         self.shown.replace(None);
         self.nav.pop_to_tag(LIST);
         self.show_trouble(t);
@@ -471,6 +499,19 @@ impl Ui {
             None => self.works.borrow_mut().remove(id),
         };
         self.paint(id);
+        // The line changes where the focus is not: a screen reader is told.
+        let told = match self.works.borrow().get(id) {
+            Some(Work::Updated) => tr("Updated").to_string(),
+            Some(Work::Failed(f)) => f.said().to_string(),
+            Some(Work::NotOpened { text, .. }) => text.clone(),
+            _ => return,
+        };
+        if let Some(p) = self.rows.borrow().get(id) {
+            let told = format!("{}: {told}", p.app.name);
+            // Not through the window: without the bus of the screen readers, GTK 4.22 crashes there.
+            self.summary
+                .announce(&told, gtk::AccessibleAnnouncementPriority::Medium);
+        }
     }
 
     /// Shows the work of an app in its row and in its page.
@@ -493,15 +534,24 @@ impl Ui {
         let shown =
             p.app.updates.now && work != Some(&Work::Updated) && failed.is_none_or(|f| f.retry);
         p.update.set_visible(shown);
-        p.update.set_label(match failed {
-            Some(_) => tr("Try again"),
-            None => tr("Update"),
-        });
+        let (text, about) = match failed {
+            Some(_) => (
+                tr("Try again"),
+                format!("{}: {}", tr("Try again"), p.app.name),
+            ),
+            None => (
+                tr("Update"),
+                tr("Update {name}").replace("{name}", &p.app.name),
+            ),
+        };
+        p.update.set_label(text);
+        p.update
+            .update_property(&[gtk::accessible::Property::Label(&about)]);
         // It stays while the update is done, so that the row does not move.
         p.update
             .set_sensitive(!matches!(work, Some(Work::Updating | Work::Waiting)));
         if let Some(open) = &p.open {
-            open.set_sensitive(work != Some(&Work::Opening));
+            open.set_sensitive(!self.opening.borrow().contains(&p.app.id));
         }
         // The button of a page is in one of the lines that are made again.
         if p.row.is_none() {
@@ -517,43 +567,50 @@ impl Ui {
         } else {
             self.page_says(p, work);
         }
-        // A button that went away leaves the keyboard where it was.
-        if had && gtk::prelude::GtkWindowExt::focus(&self.window).is_none() {
-            let next = p.open.as_ref().is_some_and(|o| o.grab_focus());
-            if let (false, Some(r)) = (next, &p.row) {
-                r.grab_focus();
-            }
+        // A button that went away leaves the keyboard where it was. In the list that is the row: a second Enter must not open the app.
+        let lost = had || p.row.is_none();
+        if lost && gtk::prelude::GtkWindowExt::focus(&self.window).is_none() {
+            match (&p.row, &p.open) {
+                (Some(row), _) => row.grab_focus(),
+                (None, Some(open)) => open.grab_focus(),
+                (None, None) => false,
+            };
         }
     }
 
     fn start(&self, app: &App) {
         let id = app.id.clone();
-        if self.works.borrow().get(&id) == Some(&Work::Opening) {
+        if !self.opening.borrow_mut().insert(id.clone()) {
             return;
         }
-        // An update that goes on, or did not work, keeps its line: only "Open" waits.
-        let before = self.works.borrow().get(&id).cloned();
-        let before = before.filter(|w| !matches!(w, Work::NotOpened { .. }));
-        self.work(&id, Some(Work::Opening));
+        // What was said of the start before. An update keeps its line: only "Open" waits.
+        let not_opened = matches!(self.works.borrow().get(&id), Some(Work::NotOpened { .. }));
+        if not_opened {
+            self.works.borrow_mut().remove(&id);
+        }
+        self.paint(&id);
         let (ui, panpak, app, of) = (self.clone(), self.panpak.clone(), app.clone(), id.clone());
         away(
             move || panpak.operation(&["start", &of]),
-            move |end| match end {
-                End::Trouble(t) => ui.lost(&t),
-                End::Failed(f) if f.code == "PANPAK-E2004" => ui.no_longer(&app),
-                End::Failed(f) => {
-                    let text = if f.class == "busy" {
-                        f.text
-                    } else {
-                        tr("It did not start").to_string()
-                    };
-                    let details = f.detail;
-                    ui.work(&id, Some(Work::NotOpened { text, details }));
-                }
-                End::Result(_) => {
-                    ui.work(&id, before);
+            move |end| {
+                ui.opening.borrow_mut().remove(&id);
+                ui.paint(&id);
+                match end {
+                    End::Trouble(t) => ui.lost(&t),
+                    End::Failed(f) if f.code == "PANPAK-E2004" => ui.no_longer(&app),
+                    // Said, and gone: it is over in a few seconds.
+                    End::Failed(f) if f.class == "busy" => ui.toast(&f.text),
+                    End::Failed(f) => {
+                        let text = tr("It did not start").to_string();
+                        if ui.works.borrow().contains_key(&id) {
+                            // The line is of its update.
+                            return ui.toast(&format!("{}: {text}", app.name));
+                        }
+                        let details = f.detail;
+                        ui.work(&id, Some(Work::NotOpened { text, details }));
+                    }
                     // Now a copy is open.
-                    ui.refresh();
+                    End::Result(_) => ui.refresh(),
                 }
             },
         );
@@ -563,7 +620,10 @@ impl Ui {
     fn no_longer(&self, app: &App) {
         let text = tr("{name} is no longer installed.").replace("{name}", &app.name);
         self.toast(&text);
-        self.nav.pop_to_tag(LIST);
+        // The page of another app stays.
+        if (self.page.borrow().as_ref()).is_none_or(|p| p.app.id == app.id) {
+            self.nav.pop_to_tag(LIST);
+        }
         self.work(&app.id, None);
         self.refresh();
     }
@@ -741,28 +801,32 @@ impl Ui {
         let (updates, others): (Vec<&App>, Vec<&App>) = rest.into_iter().partition(|a| changing(a));
         // One group alone needs no title.
         let titled = !waiting.is_empty() || !updates.is_empty();
+        // "Update all" is one, for all of them, beside the title of the updates when there are any.
+        let now: Vec<App> = (l.apps.iter().filter(|a| a.updates.now).cloned()).collect();
+        let mut now = Some(now).filter(|n| n.len() > 1);
+        let place = if updates.is_empty() {
+            tr("Waiting for your answer")
+        } else {
+            tr("Updates")
+        };
         for (title, apps) in [
             (tr("Waiting for your answer"), waiting),
             (tr("Updates"), updates),
             (tr("Other apps"), others),
         ] {
             if !apps.is_empty() {
-                self.group(titled.then_some(title), &apps);
+                let all = if title == place { now.take() } else { None };
+                self.group(titled.then_some(title), &apps, all);
             }
         }
         self.nothing.set_visible(false);
         self.first.append(&self.nothing);
     }
 
-    fn group(&self, title: Option<&str>, apps: &[&App]) {
+    fn group(&self, title: Option<&str>, apps: &[&App], now: Option<Vec<App>>) {
         let whole = boxed(gtk::Orientation::Vertical, 12);
         if let Some(t) = title {
-            let now: Vec<App> = (apps.iter().filter(|a| a.updates.now))
-                .map(|a| App::clone(a))
-                .collect();
-            if now.len() < 2 {
-                whole.append(&heading(t));
-            } else {
+            if let Some(now) = now {
                 let line = boxed(gtk::Orientation::Horizontal, 12);
                 let title = heading(t);
                 title.set_hexpand(true);
@@ -774,6 +838,8 @@ impl Ui {
                 line.append(&all);
                 whole.append(&line);
                 self.all.replace(Some(all));
+            } else {
+                whole.append(&heading(t));
             }
         }
         let list = rows();
@@ -922,7 +988,7 @@ impl Ui {
                 return;
             }
             Some(Work::Failed(f)) => {
-                below(&f.title, true);
+                below(f.said(), true);
                 return;
             }
             Some(Work::NotOpened { text, details }) => {
@@ -938,7 +1004,7 @@ impl Ui {
                     l.append(&i);
                 }
             }
-            Some(Work::Opening) | None => {}
+            None => {}
         }
         for w in &app.waiting {
             below(&w.text, false);
@@ -950,15 +1016,17 @@ impl Ui {
             let (ui, of, r) = (self.clone(), app.clone(), r.clone());
             i.connect_clicked(move |_| ui.why_refused(&of, &r));
             l.append(&i);
-        } else if !app.waiting.is_empty() {
-        } else if let Some(l) = must_update(app) {
-            below(&l.text, true).append(&self.why_update(app));
+        } else if !app.waiting.is_empty() || must_update(app).is_some() {
         } else if app.updates.state == "ready" {
             below(&app.updates.text, false);
         } else if app.updates.state == "needs_newer_panpak" {
             below(tr("Panpak needs to be updated"), false);
         } else if !app.version_text.is_empty() {
             below(&app.version_text, false);
+        }
+        // Whatever else is said of the app.
+        if let Some(l) = must_update(app) {
+            below(&l.text, true).append(&self.why_update(app));
         }
         // What has no other place: protected mode, an app that is not whole.
         for l in others(app) {
@@ -1144,28 +1212,49 @@ impl Ui {
 
     /// The page that is open, made again for an app that changed.
     fn page_again(&self, app: &App) {
-        let (ui, panpak, id) = (self.clone(), self.panpak.clone(), app.id.clone());
+        let (ui, panpak, id, old) = (
+            self.clone(),
+            self.panpak.clone(),
+            app.id.clone(),
+            app.clone(),
+        );
         away(
             move || panpak.inspect(&id),
             move |r| {
-                let same =
-                    |ui: &Ui, id: &str| ui.page.borrow().as_ref().is_some_and(|p| p.app.id == id);
-                let Ok(Inspected {
-                    app: Some(app),
-                    permissions,
-                }) = r
-                else {
-                    return;
-                };
-                if !same(&ui, &app.id) {
+                let same = ui
+                    .page
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|p| p.app.id == old.id);
+                if !same {
                     return;
                 }
+                let (app, permissions) = match r {
+                    Ok(Inspected {
+                        app: Some(app),
+                        permissions,
+                    }) if app.status != "data-only" => (app, permissions),
+                    Ok(_) => return ui.no_longer(&old),
+                    Err(t @ Trouble::Gone { .. }) => return ui.lost(&t),
+                    // Slow, for example: what is shown stays.
+                    Err(_) => return,
+                };
+                let scrolled = |ui: &Ui| {
+                    let page = ui.page.borrow();
+                    let says = page.as_ref().map(|p| p.says.clone())?;
+                    let s = says.ancestor(gtk::ScrolledWindow::static_type());
+                    Some(s.and_downcast::<gtk::ScrolledWindow>()?.vadjustment())
+                };
+                let value = scrolled(&ui).map(|a| a.value());
                 let first = ui.nav.navigation_stack().item(0).and_downcast();
                 let Some(first) = first else { return };
                 let page = ui.app_page(&app, &permissions);
                 ui.nav.replace(&[first, page]);
                 if let Some(open) = ui.page.borrow().as_ref().and_then(|p| p.open.clone()) {
                     open.grab_focus();
+                }
+                if let (Some(at), Some(value)) = (scrolled(&ui), value) {
+                    glib::idle_add_local_once(move || at.set_value(value));
                 }
             },
         );
@@ -1307,7 +1396,7 @@ impl Ui {
             line
         };
         match work {
-            Some(Work::Failed(f)) => bad(&f.title, &f.text, &f.detail).append(&p.update),
+            Some(Work::Failed(f)) => bad(f.said(), &f.text, &f.detail).append(&p.update),
             Some(Work::NotOpened { text, details }) => {
                 bad(text, "", details);
             }
@@ -1330,7 +1419,14 @@ impl Ui {
             } else {
                 "org.panpak.Panpak-folder-download-symbolic"
             };
-            content.append(&alone(&notice(icon, &w.text, "").0, &[]));
+            let (line, words) = notice(icon, &w.text, "");
+            // Until the window can ask it, the terminal does.
+            if w.kind == "new_permissions" {
+                let command = label(&format!("panpak update {}", app.id), &["secondary"]);
+                command.set_selectable(true);
+                words.append(&command);
+            }
+            content.append(&alone(&line, &[]));
         }
         let going = match work {
             Some(Work::Updating) => Some(updating(app)),
@@ -1667,6 +1763,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         rows: Rc::default(),
         page: Rc::default(),
         works: Rc::default(),
+        opening: Rc::default(),
         queue: Rc::default(),
         updating: Rc::default(),
         all: Rc::default(),

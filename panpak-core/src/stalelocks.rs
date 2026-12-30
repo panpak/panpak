@@ -300,6 +300,24 @@ pub fn copies_lock_path(runtime_dir: &Path, space: &Space) -> PathBuf {
     app_runtime_dir(runtime_dir, space).join("lock")
 }
 
+/// Whether somebody holds the lock of the copies, read in the list of the kernel. Nothing is locked for the question: a start that applies an update tries that
+/// lock once, and must not find it taken by who only reads. When the list cannot be read the answer is yes.
+pub fn copies_open(runtime_dir: &Path, space: &Space) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let of = match std::fs::symlink_metadata(copies_lock_path(runtime_dir, space)) {
+        Ok(m) => m,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    let (major, minor) = (libc::major(of.dev()), libc::minor(of.dev()));
+    let file = format!("{major:02x}:{minor:02x}:{}", of.ino());
+    std::fs::read_to_string("/proc/locks").map_or(true, |t| {
+        t.lines().any(|l| {
+            let mut w = l.split_whitespace();
+            w.any(|w| w == "FLOCK") && w.any(|w| w == file)
+        })
+    })
+}
+
 /// Make the folder of an app in the runtime folder and write the id of the app in it (the file `id`), or check the one that is there. Two ids give
 /// the same short name only by a collision of 128 bits of SHA-256: about 2^128 work to match the id of another app, about 2^64 for two ids that one
 /// author chooses. A start whose id is not the one of the folder is refused, so two apps never share its router or its sockets (the lock of the copies, which a

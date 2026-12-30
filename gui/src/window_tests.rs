@@ -436,7 +436,12 @@ fn every_page() {
                     ],
                 ][usize::from(s("id") == "folder-write")];
                 let told = |t: &&String| says.iter().any(|w| t.starts_with(w));
-                assert!(texts.iter().any(|t| named(&t) && told(&t)), "{names:?}");
+                let and = tr("{first} and {last}")
+                    .replace("{first}", "")
+                    .replace("{last}", "");
+                let last = |t: &&String| names.len() < 2 || t.contains(&and);
+                let found = texts.iter().any(|t| named(&t) && told(&t) && last(&t));
+                assert!(found, "{names:?}");
             }
             _ => {
                 for part in ["title", "text", "more"] {
@@ -709,9 +714,9 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     });
     file("start-org.example.b", &error("PANPAK-E2008", "busy", true));
     row(ui, "b").0.unwrap().emit_clicked();
-    ui.wait("the full queue", || {
-        row(ui, "b").2.starts_with("The disk is full.")
-    });
+    // A full queue is over in seconds: it is said once, and the line of the failure before is gone.
+    ui.wait("the full queue", || row(ui, "b").0.unwrap().is_sensitive());
+    assert_eq!(row(ui, "b").2, "Version 2.0 of b");
     // One that was removed meanwhile.
     file(
         "start-org.example.b",
@@ -732,6 +737,80 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait_for("must needs it.");
     assert!(!ui.texts().iter().any(|t| t == "plain"));
     ui.search.set_text("");
+
+    // So does the keyboard: in the search with the cursor where it was, or on a button of a row.
+    let focus = |ui: &Ui| gtk::prelude::GtkWindowExt::focus(&ui.window);
+    ui.search.set_text("mu");
+    ui.search.grab_focus();
+    ui.search.set_position(1);
+    let mut other = first();
+    other[4] = done("plain");
+    file("list", &list(other.clone()));
+    ui.refresh();
+    ui.wait("the changed list", || {
+        ui.shown.borrow().as_ref().unwrap().apps[4].version_text == "Version 2.0 of plain"
+    });
+    assert!(focus(ui).unwrap().is_ancestor(&ui.search));
+    assert_eq!((ui.search.position(), ui.search.text().as_str()), (1, "mu"));
+    ui.search.set_text("");
+    ui.wait("every app", || ui.texts().iter().any(|t| t == "plain"));
+    assert!(row(ui, "b").0.unwrap().grab_focus());
+    file("list", &list(first()));
+    ui.refresh();
+    ui.wait("the list as before", || {
+        ui.shown.borrow().as_ref().unwrap().apps[4].version_text != "Version 2.0 of plain"
+    });
+    assert_eq!(focus(ui), row(ui, "b").0.map(|b| b.upcast()));
+
+    // A failure that takes the offer away is still said, with no button that would do nothing, until the app has another version.
+    file(
+        "update-org.example.a",
+        &error("PANPAK-E2000", "internal", true),
+    );
+    let mut without = first();
+    without[0] = app("a", json!({}));
+    file("after-update-org.example.a", &list(without.clone()));
+    row(ui, "a").1.emit_clicked();
+    ui.wait("the list without the offer", || {
+        ui.shown.borrow().as_ref().unwrap().apps[0]
+            .updates
+            .offer
+            .is_none()
+    });
+    let (_, again, words) = row(ui, "a");
+    assert_eq!(words, "It <b>failed</b>");
+    assert!(!again.is_visible());
+    without[0] = done("a");
+    file("list", &list(without.clone()));
+    ui.refresh();
+    ui.wait("the new version", || row(ui, "a").2 == "Version 2.0 of a");
+
+    // An app that must be updated says it beside a check that was refused, too.
+    without[3]["updates"]["refused"] = json!({ "code": "PANPAK-E1001", "date": 1, "title": "Refused", "text": "Not signed. It stays.", "detail": "A mistake.\n\nDo nothing. Go on.", "why": "Not signed.", "calm": "Do nothing." });
+    file("list", &list(without.clone()));
+    ui.refresh();
+    ui.wait("the refused check", || row(ui, "must").2.contains('|'));
+    assert!(row(ui, "must").2.contains("must needs it."));
+
+    // What the person opened on a page stays when nothing changed. A page of an app that is no longer there closes.
+    file("inspect", &doc(&without[3]));
+    ui.open_app("org.example.must");
+    ui.wait("the page", || ui.page.borrow().is_some());
+    let labels: Vec<gtk::Label> = ui.of_type();
+    let more = labels
+        .iter()
+        .find(|l| l.label().contains(tr("Show details")))
+        .unwrap();
+    assert!(more.emit_by_name::<bool>("activate-link", &[&"more"]));
+    let shown = ui.of_type::<gtk::Label>().len();
+    ui.refresh();
+    std::thread::sleep(Duration::from_millis(500));
+    while glib::MainContext::default().iteration(false) {}
+    assert_eq!(ui.of_type::<gtk::Label>().len(), shown);
+    without[3]["status"] = json!("data-only");
+    file("list", &list(without));
+    ui.refresh();
+    ui.wait("the list again", || ui.page.borrow().is_none());
 }
 
 /// A permission without a picture of ours would have the one of the theme, which is not the same on every desktop.

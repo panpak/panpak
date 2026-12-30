@@ -522,7 +522,7 @@ impl Panpak {
         self.ask("inspect", &[id], "", self.end())
     }
 
-    /// `start` or `update`: until its last line, however long it takes, because the app may ask the person something. It goes on when the window is closed.
+    /// `start` or `update`: until its last line. `started` says that the app was started, not that it opened: a question of the app may still be on the screen. It goes on when the window is closed.
     pub fn operation(&self, words: &[&str]) -> End {
         let mut last = Vec::new();
         match &self.way {
@@ -570,6 +570,17 @@ impl Panpak {
 
     pub fn icon(&self, id: &str) -> Option<Icon> {
         self.ask("icon", &[id], "", self.end()).ok()
+    }
+}
+
+impl Failure {
+    /// Its short sentence. An error of the channel has only the long one.
+    pub fn said(&self) -> &str {
+        if self.title.is_empty() {
+            &self.text
+        } else {
+            &self.title
+        }
     }
 }
 

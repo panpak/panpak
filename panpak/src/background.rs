@@ -194,7 +194,7 @@ pub fn installed_name_version(appdir: &Path) -> Option<(String, String)> {
 }
 
 /// Whether a copy of the app is open. The lock is held only for the question.
-pub fn copy_runs(app_id: &str) -> bool {
+fn copy_runs(app_id: &str) -> bool {
     remove::lock_no_copies(app_id, "the check").is_err()
 }
 

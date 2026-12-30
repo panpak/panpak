@@ -8,7 +8,7 @@ give a meaning to a key that it does not know. Status: version 1, before the fir
 - `panpak <command> --json=1 …`. `--json` alone asks for the version that this panpak speaks.
 - Standard output has one document, on one line, and nothing else (an operation has more: see below). Standard error has the text for people, as without the option, and is not part of the contract; an operation writes nothing there.
 - The exit status is the one of [ERRORS.md](ERRORS.md): 0 when the command did what was asked, 1 with an error.
-- The texts are in the language of the environment (`lang` says which one). Keys and field names never change with the language. Not translated yet: some error texts and the `problems` of an app.
+- The texts are in the language of the environment (`lang` says which one). Keys and field names never change with the language. Not translated yet: some error texts and most `problems` of an app.
 - The window of Panpak asks through a channel (PANPAK-FORMAT.md §9.11), which takes a part of these commands. `update` of the window itself is taken with any version of the contract, and answers in the one that this panpak speaks:
   a window that is too old can always be updated.
 - `update`, `rollback` and `remove` run one at a time for each person: another one gets an error of the class `busy`.
@@ -76,7 +76,7 @@ read that as "too old".
   app is updated.
 - `updates.offer`: only while a version is `ready`; what `update` takes. It names that version and the installed one: when either changes, `update` refuses it (class `busy`), and the list is read again.
 - `updates.now`: whether `update` would put that version in place at once. False while a copy of the app is open: the version starts the next time that the app is opened, and `update` would only say so (`staged`).
-- `updates.why`: for an app in protected mode whose update is ready and asks for nothing: why this version has to be updated, and that the app works without the internet meanwhile, only where that is true. Its line has the key `must_update`. Else empty.
+- `updates.why`: for an app in protected mode whose update is ready and asks for nothing: why this version has to be updated, and that the app works without the internet meanwhile, only where that is true (never while a copy is open: it may have the internet still). Its line has the key `must_update`. Else empty.
 - `updates.refused`: the last check found a package that is not of the author of the app (`PANPAK-E1001`, `E1004`, `E1005`), or that does not continue this version (`PANPAK-E4004`, `E4006`): `code`, `date` (seconds since 1970), `title`, `text`, `detail` (two paragraphs), `why` (the reason alone), `calm` (the sentence that starts the second paragraph: there is nothing to do). `null` after a check that
   ended well. An update that failed because of the network leaves no trace here: only its own `error` says it.
 - `updates.changes`: the last change of each kind that the author made since the app was installed on this computer, in rows with a `key` and a `text`: `host` (the updates come from another address), `key` (the key that signs the app).

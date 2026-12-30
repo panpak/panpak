@@ -300,7 +300,7 @@ What comes before the beta, in this order:
 1. **The Panpak app, first part**: a window that shows the installed apps, what each one can do and how it is updated.
 2. **Terminals.** A terminal has to run the shell, the settings and the programs of the person. Its package can ask to run with full access to the computer; the person decides, and
    No is the default answer ([decision 0012](docs/decisions/0012-outside-the-isolation-phase-a.md)).
-3. **The Panpak app, the rest**: open, update, remove, install and convert with a few clicks, with every question that matters asked in a window of its own.
+3. **The Panpak app, the rest**: remove, install and convert with a few clicks, with every question that matters asked in a window of its own.
 4. **`panpak build` for everyone**: a package from the sources of a project, beyond the example recipes.
 5. **More kinds of apps**: the wider permissions of decision 0012 (the home folder, processes, files of the system, the SSH agent), packages with more than one command and command-line
    programs that work in the folder where they are started, browsers built on the engine of Firefox, and a browser installed with Panpak as the default one.

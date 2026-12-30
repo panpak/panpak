@@ -408,12 +408,34 @@ fn previous(store: &Path, appdir: &Path, id: &str, installed: u64) -> Option<Pre
     })
 }
 
+/// What a click enters: the staged version, when it is the one that is shown (`version`) and waits for no answer.
+fn offer(appdir: &Path, version: &str) -> Option<String> {
+    let offer = panpak_core::pending::versions(appdir)?;
+    if panpak_core::pending::read_state(appdir)?.waits() {
+        return None;
+    }
+    let staged = panpak_core::record::open_verified(&panpak_core::pending::staged_record(appdir)?);
+    let same = panpak_core::version_said(&staged.ok()?.manifest) == version;
+    // The daily job may have staged another one meanwhile.
+    (same && panpak_core::pending::versions(appdir).as_ref() == Some(&offer)).then_some(offer)
+}
+
+/// Whether a copy of the app is open, asked without taking its lock.
+fn copy_open(id: &str) -> bool {
+    let space = store_dir().and_then(|s| panpak_core::owners::space_of_app(&s, id));
+    match (std::env::var_os("XDG_RUNTIME_DIR"), space) {
+        (Some(r), Ok(s)) => panpak_core::stalelocks::copies_open(Path::new(&r), &s),
+        _ => true,
+    }
+}
+
 /// Whether an app in protected mode is really without the internet: Panpak can take it away, and the person did not turn it back on.
 fn without_internet(reach: protected::Reach, back_on: bool) -> bool {
     !back_on && reach == protected::Reach::Kept
 }
 
 /// In protected mode, with the version that ends it ready and nothing to answer: the update is all that it takes, by a click (`now`) or by the next start. The sentence, and why.
+/// A copy that was open before the mode keeps its internet, so nothing is said of it then.
 fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
     let named = |t| fill(&tr(t), &[("name", name.to_string())]);
     let text = if now {
@@ -422,7 +444,7 @@ fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
         m::MUST_UPDATE_OPEN
     };
     let mut why = tr(m::MUST_UPDATE_WHY).into_owned();
-    if no_internet {
+    if now && no_internet {
         why = format!("{why} {}", named(m::MUST_UPDATE_NO_INTERNET));
     }
     (named(text), why)
@@ -535,8 +557,8 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     );
     if !gone {
         (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
-        up.offer = panpak_core::pending::versions(&appdir).filter(|_| up.ready.is_some());
-        up.now = up.offer.is_some() && !crate::background::copy_runs(&f.id);
+        up.offer = staged.as_ref().and_then(|s| offer(&appdir, &s.0));
+        up.now = up.offer.is_some() && !copy_open(&f.id);
     }
     let back = previous(&store, &appdir, &f.id, installed);
     let root = current
@@ -1297,7 +1319,8 @@ mod tests {
             assert!(why.starts_with("The author reported a problem"), "{why}");
             assert_eq!(why.contains("internet"), named, "{reach:?} {back_on}");
         }
-        let (open, _) = must_update("App", false, true);
+        let (open, why) = must_update("App", false, true);
+        assert!(!why.contains("internet"), "{why}");
         assert_eq!(
             open,
             "App needs to be updated. Close it and open it again."

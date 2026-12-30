@@ -450,9 +450,38 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
         assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH) }, 0);
         let app = l.app();
         assert_eq!(app["updates"]["now"], false, "{app}");
+        // That copy may have been open before the mode, with its internet.
+        let why = &app["updates"]["why"];
+        assert_eq!(why, "The author reported a problem in this version.");
         let line = app["lines"][0]["text"].as_str().unwrap();
         assert!(line.ends_with("Close it and open it again."), "{line}");
     }
+    // Reading takes no lock: a start that applies the update must never meet it.
+    {
+        use std::os::fd::AsRawFd;
+        let first = panpak_core::space::Space::first(ID).unwrap();
+        let lock = panpak_core::stalelocks::copies_lock_path(&l.runtime(), &first);
+        let lock = fs::File::open(lock).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..10 {
+                    l.app();
+                }
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                // SAFETY: flock on a descriptor of this test. Shared, so the list may see it, and any exclusive lock is met.
+                let got = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
+                assert_eq!(got, 0, "the list holds the lock of the copies");
+                // SAFETY: as above.
+                unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
+            }
+        });
+    }
+    // Without its state it is not known what the update asks.
+    fs::remove_file(&state).unwrap();
+    assert!(l.app()["updates"]["offer"].is_null());
     // One that asks for something more waits for an answer, as outside the mode.
     fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
     let app = l.app();
