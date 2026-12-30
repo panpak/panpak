@@ -1496,6 +1496,7 @@ pub fn run_bwrap<K>(
     capture: bool,
     ended: impl FnOnce(&K, bool, EndInfo, &[u8]),
     own: Option<OwnSandbox>,
+    channel: Option<crate::window::Channel>,
 ) -> Result<std::convert::Infallible> {
     use std::os::unix::process::ExitStatusExt;
     let args = bwrap_args(plan);
@@ -1513,9 +1514,13 @@ pub fn run_bwrap<K>(
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
+    if let Some(c) = &channel {
+        c.give(&mut cmd);
+    }
     let mut child = cmd
         .spawn()
         .with_context(|| format!("cannot run {program}"))?;
+    drop(channel);
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {

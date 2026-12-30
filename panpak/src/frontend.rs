@@ -839,13 +839,19 @@ pub fn start(id: &str) -> Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .current_dir(dirs::home_dir().context("no home dir")?);
-    // SAFETY: both calls are async-signal-safe. No descriptor of the front end goes to the app: only the three standard ones, which lead to /dev/null.
+    // The lock of a start that the window of Panpak asked for goes on to the stub, which keeps it from the app.
+    let given = panpak_core::window::start_lock_given();
+    if !given {
+        cmd.env_remove(panpak_core::window::START_LOCK);
+    }
+    let first = 3 + u32::from(given);
+    // SAFETY: both calls are async-signal-safe. No other descriptor of the front end goes to the app: only the three standard ones, which lead to /dev/null.
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             libc::setsid();
             if libc::syscall(
                 libc::SYS_close_range,
-                3u32,
+                first,
                 u32::MAX,
                 libc::CLOSE_RANGE_CLOEXEC,
             ) != 0
@@ -995,6 +1001,17 @@ fn sentences(
     })
 }
 
+/// One operation that changes something at a time for each person, whatever the number of front ends: the lock ends with this command.
+fn only_one() -> Result<fs::File> {
+    let lock = background::job_lock(&store_dir()?, "front-end")?;
+    lock.ok_or_else(|| {
+        coded(
+            ErrorCode::E2008,
+            "another operation of a front end is not done yet",
+        )
+    })
+}
+
 fn one_id<'a>(args: &'a [String], usage: &str) -> Result<&'a str> {
     match args {
         [a, id] | [id, a] if a == "--json" => Ok(id),
@@ -1017,6 +1034,7 @@ pub fn update(args: &[String]) -> Result<()> {
     };
     let _ = DOING.set((Doing::Update, id.to_string()));
     let a = about(id)?;
+    let _one = only_one()?;
     json::phase("check", m::STEP_CHECK);
     // The daily job writes the same notes: one at a time.
     let start = std::time::Instant::now();
@@ -1141,6 +1159,7 @@ pub fn rollback(args: &[String]) -> Result<()> {
     let id = one_id(args, "rollback --json <app-id>")?;
     let _ = DOING.set((Doing::GoBack, id.to_string()));
     let a = about(id)?;
+    let _one = only_one()?;
     json::last_chance_to_stop()?;
     let back = cmd_rollback(id, None)?;
     let version = panpak_core::record::open_verified(&back)
@@ -1159,6 +1178,7 @@ pub fn remove(args: &[String]) -> Result<()> {
     let id = one_id(args, "remove --json <app-id>")?;
     let _ = DOING.set((Doing::Remove, id.to_string()));
     let a = about(id)?;
+    let _one = only_one()?;
     json::last_chance_to_stop()?;
     remove::cmd_remove(id, false, false)?;
     let vals = [("name", a.name.clone())];

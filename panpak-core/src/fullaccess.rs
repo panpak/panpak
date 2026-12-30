@@ -22,7 +22,11 @@ pub enum Answer {
     No,
 }
 
+/// The window of Panpak never has it: outside the view it would have no channel, and nothing would hold what takes it.
 fn host(man: &Manifest) -> Option<&str> {
+    if man.app.id == crate::panpakapp::ID {
+        return None;
+    }
     man.permissions.as_ref()?.host.as_deref()
 }
 

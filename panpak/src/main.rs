@@ -3971,6 +3971,11 @@ fn pack_files(
     let pictures = pictures.unwrap_or_default();
     panpak_core::icon_paths(&pictures, &[".png", ".svg", ".svgz"])?;
     panpak_core::validate_manifest(&man)?;
+    ensure_code!(
+        man.app.id != panpak_core::panpakapp::ID || panpak_core::panpakapp::asks_little(&man),
+        ErrorCode::E5001,
+        "[permissions]: the window of Panpak never has full access or the internet (PANPAK-FORMAT.md section 9.11)"
+    );
     // Only `convert` writes `[origin]`: without the isolated view it is what lets a package start, without isolation and after the person allowed it
     // (PANPAK-FORMAT.md §7.9), so a package packed by hand may not say it was converted. It is no barrier against a modified tool: a signer that
     // writes it gets only what a converted AppImage gets.

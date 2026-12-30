@@ -706,6 +706,9 @@ msgstr ""
 msgid "Panpak does not know what {subject} allows."
 msgstr ""
 
+msgid "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor"
+msgstr ""
+
 msgid "Panpak is already working on {name}. Wait a moment and try again."
 msgstr ""
 
@@ -1337,6 +1340,9 @@ msgid "Very high risk"
 msgstr ""
 
 msgid "Videos"
+msgstr ""
+
+msgid "Wait a few seconds and try again."
 msgstr ""
 
 msgid "Wayland: the app's copy: {reason}"

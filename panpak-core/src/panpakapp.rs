@@ -34,6 +34,14 @@ pub fn is_ours(man: &crate::Manifest) -> bool {
     signed_by(built_in(), man)
 }
 
+/// Whether the manifest asks for no more than the window of Panpak may have: never full access, never the internet. `pack` makes no other package, and a start gives no channel to one,
+/// whoever signed it.
+pub fn asks_little(man: &crate::Manifest) -> bool {
+    man.permissions.as_ref().is_none_or(|p| {
+        p.host.as_deref().unwrap_or("never") == "never" && !crate::network_requested(Some(p))
+    })
+}
+
 fn signed_by(built_in: &str, man: &crate::Manifest) -> bool {
     man.app.id == ID
         && man.origin.is_none()

@@ -2068,3 +2068,9 @@ msgstr "Togliere la protezione delle sue pagine web."
 
 msgid "Reach some services of your session too."
 msgstr "Raggiungere anche alcuni servizi della tua sessione."
+
+msgid "Wait a few seconds and try again."
+msgstr "Aspetta qualche secondo e riprova."
+
+msgid "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor"
+msgstr "Panpak non si avvia: questo computer non gli permette di proteggere le app. Per sapere perché: panpak doctor"

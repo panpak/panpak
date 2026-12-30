@@ -113,8 +113,14 @@ pub fn prepare(args: &mut Vec<String>) -> Result<()> {
             )
         })?,
     };
+    // The window of Panpak can always be updated, also one that speaks another version: else it could never learn this one.
+    let mut words = args[2..].iter().filter(|a| !a.starts_with("--"));
+    let window = args[1] == "update"
+        && words
+            .next()
+            .is_some_and(|a| a == panpak_core::panpakapp::ID);
     ensure_code!(
-        wanted == CONTRACT,
+        wanted == CONTRACT || window,
         ErrorCode::E5010,
         "this panpak does not speak version {wanted} of the JSON contract (it speaks {CONTRACT})"
     );
