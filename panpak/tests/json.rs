@@ -382,12 +382,18 @@ fn an_app_with_missing_parts_says_what_to_do() {
     // Without its current version it still has its name.
     fs::remove_file(l.appdir(ID).join("current")).unwrap();
     let app = l.app();
-    assert_eq!((&app["name"], &app["problems"]), (&json!("Contract"), &said));
+    assert_eq!(
+        (&app["name"], &app["problems"]),
+        (&json!("Contract"), &said)
+    );
     // Not a part that is missing: installing it again is not known to be the answer.
     fs::write(l.appdir(ID).join("current"), "").unwrap();
     let problems = l.app()["problems"].clone();
     let problems = problems.as_array().unwrap();
-    assert!(problems.contains(&json!("`current` is not a link")), "{problems:?}");
+    assert!(
+        problems.contains(&json!("`current` is not a link")),
+        "{problems:?}"
+    );
 }
 
 /// "Up to date", the update that is ready and the way back are said only when they are true.
@@ -456,32 +462,30 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
         let line = app["lines"][0]["text"].as_str().unwrap();
         assert!(line.ends_with("Close it and open it again."), "{line}");
     }
-    // Reading takes no lock: a start that applies the update must never meet it.
-    {
-        use std::os::fd::AsRawFd;
-        let first = panpak_core::space::Space::first(ID).unwrap();
-        let lock = panpak_core::stalelocks::copies_lock_path(&l.runtime(), &first);
-        let lock = fs::File::open(lock).unwrap();
-        let stop = std::sync::atomic::AtomicBool::new(false);
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                for _ in 0..10 {
-                    l.app();
-                }
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            });
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                // SAFETY: flock on a descriptor of this test. Shared, so the list may see it, and any exclusive lock is met.
-                let got = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
-                assert_eq!(got, 0, "the list holds the lock of the copies");
-                // SAFETY: as above.
-                unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
-            }
-        });
-    }
+    // Reading takes no lock, and does not even make its file: a start that applies the update must never meet it.
+    let copies = l.runtime().join("panpak");
+    fs::remove_dir_all(&copies).unwrap();
+    assert_eq!(l.app()["updates"]["now"], true);
+    assert!(!copies.exists(), "the list made {}", copies.display());
     // Without its state it is not known what the update asks.
     fs::remove_file(&state).unwrap();
     assert!(l.app()["updates"]["offer"].is_null());
+    // Written over a version that could do more, it says that nothing is asked. Over this one something is.
+    fs::write(&state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
+    l.install(&l.package_asking(
+        "3.0",
+        3,
+        "[permissions]\nnetwork = true\nnotifications = true\n",
+    ));
+    l.link(ID, "current", "1.0");
+    l.link(ID, "pending", "3.0");
+    let app = l.app();
+    assert_eq!(app["updates"]["state"], "waits_for_you", "{app}");
+    assert!(
+        app["updates"]["offer"].is_null() && app["updates"]["now"] == false,
+        "{app}"
+    );
+    l.link(ID, "pending", "2.0");
     // One that asks for something more waits for an answer, as outside the mode.
     fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
     let app = l.app();

@@ -392,7 +392,9 @@ impl Ui {
                 let old = before.as_ref().and_then(|l| of(l, id));
                 old.is_some_and(|old| {
                     let same = new.updates.now && old.updates.offer == new.updates.offer;
-                    old.version_text == new.version_text && (same || new.updates.offer.is_none())
+                    // What waits for an answer now is more than what did not work before.
+                    let news = !same && (new.updates.offer.is_some() || !new.waiting.is_empty());
+                    old.version_text == new.version_text && !news
                 })
             }),
             Work::Waiting | Work::Updating | Work::Updated => false,
@@ -989,7 +991,6 @@ impl Ui {
             }
             Some(Work::Failed(f)) => {
                 below(f.said(), true);
-                return;
             }
             Some(Work::NotOpened { text, details }) => {
                 let l = below(text, true);
@@ -1016,7 +1017,10 @@ impl Ui {
             let (ui, of, r) = (self.clone(), app.clone(), r.clone());
             i.connect_clicked(move |_| ui.why_refused(&of, &r));
             l.append(&i);
-        } else if !app.waiting.is_empty() || must_update(app).is_some() {
+        } else if !app.waiting.is_empty()
+            || must_update(app).is_some()
+            || matches!(work, Some(Work::Failed(_)))
+        {
         } else if app.updates.state == "ready" {
             below(&app.updates.text, false);
         } else if app.updates.state == "needs_newer_panpak" {

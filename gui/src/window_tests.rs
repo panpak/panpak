@@ -780,6 +780,25 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     let (_, again, words) = row(ui, "a");
     assert_eq!(words, "It <b>failed</b>");
     assert!(!again.is_visible());
+    // It hides nothing else, and goes when something waits for an answer.
+    without[0]["problems"] = json!(["Its files are missing"]);
+    file("list", &list(without.clone()));
+    ui.refresh();
+    ui.wait("the problem", || {
+        row(ui, "a").2 == "It <b>failed</b>|Its files are missing"
+    });
+    without[0]["waiting"] =
+        json!([{ "kind": "new_permissions", "text": "It asks", "actions": [] }]);
+    file("list", &list(without.clone()));
+    ui.refresh();
+    ui.wait("what waits", || {
+        row(ui, "a").2 == "It asks|Its files are missing"
+    });
+    file("inspect", &doc(&without[0]));
+    ui.open_app("org.example.a");
+    ui.wait_for("panpak update org.example.a");
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
     without[0] = done("a");
     file("list", &list(without.clone()));
     ui.refresh();

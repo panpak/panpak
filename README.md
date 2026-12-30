@@ -297,7 +297,7 @@ What is done:
 
 What comes before the beta, in this order:
 
-1. **The Panpak app, first part**: a window that shows the installed apps, what each one can do and how it is updated.
+1. **The Panpak app, first part**: a window that shows the installed apps, what each one can do and how it is updated, opens them and updates them.
 2. **Terminals.** A terminal has to run the shell, the settings and the programs of the person. Its package can ask to run with full access to the computer; the person decides, and
    No is the default answer ([decision 0012](docs/decisions/0012-outside-the-isolation-phase-a.md)).
 3. **The Panpak app, the rest**: remove, install and convert with a few clicks, with every question that matters asked in a window of its own.

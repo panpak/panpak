@@ -557,7 +557,9 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     );
     if !gone {
         (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
-        up.offer = staged.as_ref().and_then(|s| offer(&appdir, &s.0));
+        // One that asks for more than this version waits for an answer, also when `pending-state` was written over another version.
+        let enters = staged.as_ref().filter(|(_, asks)| !asks);
+        up.offer = enters.and_then(|(v, _)| offer(&appdir, v));
         up.now = up.offer.is_some() && !copy_open(&f.id);
     }
     let back = previous(&store, &appdir, &f.id, installed);
@@ -652,10 +654,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     let tree = tree.unwrap_or_default();
     // One sentence, when all that is wrong is that parts of it are not there; `panpak list` names them.
     let problems = if f.parts_missing > 0 && f.parts_missing == f.problems.len() {
-        vec![fill(
-            &tr(m::FRONT_PARTS_MISSING),
-            &[("name", name.clone())],
-        )]
+        vec![fill(&tr(m::FRONT_PARTS_MISSING), &[("name", name.clone())])]
     } else {
         f.problems.iter().map(|p| own_text(p)).collect()
     };
@@ -1321,10 +1320,7 @@ mod tests {
         }
         let (open, why) = must_update("App", false, true);
         assert!(!why.contains("internet"), "{why}");
-        assert_eq!(
-            open,
-            "App needs to be updated. Close it and open it again."
-        );
+        assert_eq!(open, "App needs to be updated. Close it and open it again.");
     }
 
     #[test]
