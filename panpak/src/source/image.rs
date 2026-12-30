@@ -728,10 +728,11 @@ impl Apt<'_> {
         self.fetch(&[argv, &["--download-only"]].concat(), rule)
     }
 
-    /// Installs what `download` brought. It may not download: what is missing is an error, not a wait that nobody watches.
+    /// Installs what `download` brought, without the network: what is missing is an error, not a wait that nobody watches. (`--no-download` would refuse the rebuilt packages, local files.)
     fn install(&self, argv: &[&str]) -> Result<()> {
-        let argv = [argv, &["--no-download"]].concat();
-        self.run(&argv)?.run_logged(self.log, &argv[..2].join(" "))
+        let mut run = self.run(argv)?;
+        run.net = false;
+        run.run_logged(self.log, &argv[..2].join(" "))
     }
 
     fn fetch(&self, argv: &[&str], rule: sandbox::Stopped) -> Result<()> {
