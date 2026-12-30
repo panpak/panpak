@@ -3627,38 +3627,53 @@ fn trust_of_installed(app_id: &str) -> Option<panpak_core::trust::Trust> {
 fn lost_steps_warning(
     trust: &TrustArgs,
     before: Option<&panpak_core::trust::Trust>,
+    installed: Option<&panpak_core::trust::Trust>,
     man: &panpak_core::Manifest,
 ) -> Option<String> {
     let now = man.trust.as_ref()?;
     let id = &man.app.id;
+    // Whether an app that has the package of `b` takes the new one.
+    let refuses = |b: &panpak_core::trust::Trust| {
+        let pin = panpak_core::trust::Pin {
+            root: b.root.join(" "),
+            recovery: b.recovery.clone(),
+        };
+        panpak_core::trust::follow(id, &pin, now).is_err()
+    };
+    // The steps of the root before a recovery are not needed, and the oldest go when there are more than a package holds.
+    let left_out = |b: &panpak_core::trust::Trust| {
+        let recovered = b.chain.iter().any(|l| l.by == "recovery");
+        now.chain.len() < panpak_core::trust::MAX_CHAIN
+            && (b.chain.iter())
+                .any(|s| !now.chain.contains(s) && (s.by == "recovery" || !recovered))
+    };
+    // Never "use the commitment of that package": it may be of a thief of the signing key.
+    let compare = |b: &panpak_core::trust::Trust| {
+        format!("Compare its recovery commitment, {}, with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, that package is not yours", b.recovery)
+    };
+    if let Some(b) = installed.filter(|b| refuses(b)) {
+        return Some(format!("the installed version of {id} will refuse this package (PANPAK-E1005): it has the key {} and the recovery commitment {}. If the commitment is the one of your own 24 words, give it in PANPAK_RECOVERY", b.root.join(" "), b.recovery));
+    }
     if trust.rotation.is_none() {
         let Some(b) = before else {
             let later = man.release.as_ref().is_some_and(|r| r.revision > 1);
             return (trust.command.is_some() && later).then(|| format!("with --sign-command the changes of the key of {id} come from the last package that you published: give it with --previous. If the key never changed, nothing is missing"));
         };
-        let pin = panpak_core::trust::Pin {
-            root: b.root.first()?.clone(),
-            recovery: b.recovery.clone(),
+        return if refuses(b) && b.root == now.root {
+            Some(format!("an app that has the package given with --previous will refuse this one (PANPAK-E1005): the recovery commitment is another. {}", compare(b)))
+        } else if refuses(b) {
+            Some(format!("the package given with --previous is signed with another key ({}), and this one carries no change from that key: an app that has it will refuse this one (PANPAK-E1005). If that key is yours, make the change with --rotate-from-file or --rotate-from-command, or with the 24 words", b.root.join(" ")))
+        } else {
+            left_out(b).then(|| format!("changes of the key of {id} in the package given with --previous are not in this one: an app that still has an older key will refuse this update (PANPAK-E1005). Give the last package that you published"))
         };
-        if panpak_core::trust::follow(id, &pin, now).is_err() {
-            return Some(if b.root == now.root {
-                format!("the package given with --previous has the recovery commitment {}, and this one has {}: an app that has it will refuse this one (PANPAK-E1005). If the 24 words did not change, give the commitment of before with --recovery", b.recovery, now.recovery)
-            } else {
-                format!("the package given with --previous is signed with another key ({}), and this one carries no change from that key: an app that has it will refuse this one (PANPAK-E1005). If that key is yours, make the change with --rotate-from-file or --rotate-from-command, or with the 24 words", pin.root)
-            });
-        }
-        // The steps of the root before a recovery are not needed, and the oldest go when there are more than a package holds.
-        let left_out = |s: &panpak_core::trust::Step| {
-            !now.chain.contains(s)
-                && now.chain.len() < panpak_core::trust::MAX_CHAIN
-                && (s.by == "recovery" || !b.chain.iter().any(|l| l.by == "recovery"))
-        };
-        return b.chain.iter().any(left_out).then(|| format!("changes of the key of {id} in the package given with --previous are not in this one: an app that still has an older key will refuse this update (PANPAK-E1005). Give the last package that you published"));
     }
     // A change by the signing key keeps the commitment, or nobody follows it.
     if let (Some(s), Some(b)) = (now.chain.last(), before) {
         if s.by == "root" && b.root.contains(&s.from) && b.recovery != now.recovery {
-            return Some(format!("every app will refuse this package (PANPAK-E1005): a change of key needs the recovery key to stay the same. Make it again with --recovery {}", b.recovery));
+            return Some(format!("an app that has the package given with --previous will refuse this one (PANPAK-E1005): a change of key needs the recovery key to stay the same. {}", compare(b)));
+        }
+        if now.chain.len() > 1 && (refuses(b) || left_out(b)) {
+            return Some(format!("changes of the key of {id} in the package given with --previous are not in this one: an app that has it, or an older key, may refuse this update (PANPAK-E1005). Give the last package that you published"));
         }
     }
     let [step] = &now.chain[..] else { return None };
@@ -3698,7 +3713,13 @@ fn lost_steps_warning(
     } else {
         format!("If the key of {id} was changed before")
     };
-    Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. The first time, nothing is missing"))
+    // Nothing here says which commitment the apps have.
+    let same = if !by_recovery && before.is_none() {
+        format!(". Every app refuses it when the recovery commitment ({}) is not the one of the packages that you published: it stays the same when the key changes", now.recovery)
+    } else {
+        String::new()
+    };
+    Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. The first time, no change is missing{same}"))
 }
 
 /// The earlier release from the installed version of the app, if there is one and it carries the key that signs now.
@@ -4138,11 +4159,6 @@ fn pack_files(
             }
             Rotation::Command { command, key } => {
                 let old = panpak_core::parse_pubkey(key).context("--rotate-from-key")?;
-                ensure_code!(
-                    *key != derived,
-                    ErrorCode::E5002,
-                    "--rotate-from-key is the key that signs the package: nothing would change"
-                );
                 let msg =
                     panpak_core::trust::succession_message(id, false, &old, &new_vk, &new_rec);
                 eprintln!("panpak pack: the key before signs the change of key ({key})");
@@ -4150,6 +4166,11 @@ fn pack_files(
                 (key.clone(), sig)
             }
         };
+        ensure_code!(
+            by_recovery || from != derived,
+            ErrorCode::E5002,
+            "the key before is the key that signs the package: nothing would change"
+        );
         let step = panpak_core::trust::Step {
             by: if by_recovery { "recovery" } else { "root" }.to_string(),
             from,
@@ -4165,7 +4186,12 @@ fn pack_files(
             let old = with(&panpak_core::trust::read_chain(o, &man.app.id));
             chain = panpak_core::trust::fuller(chain, old);
         }
-        chain = panpak_core::trust::fuller(chain, with(earlier(Some(&step))));
+        let of_package = with(earlier(Some(&step)));
+        // The package before a recovery may be of a thief of the signing key, so any key may have signed it: the author has to look.
+        if let (true, true, Some(b)) = (by_recovery, of_package.len() > 1, &before) {
+            eprintln!("panpak pack: NOTE: the changes of key before this one come from the package given with --previous, signed with {}: it has to be the last one of {} that you published or that your readers got", b.root.join(" "), man.app.id);
+        }
+        chain = panpak_core::trust::fuller(chain, of_package);
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
         keep_beside = trust.chain_file.as_ref();
     } else {
@@ -4194,7 +4220,7 @@ fn pack_files(
         domain,
         chain,
     });
-    if let Some(w) = lost_steps_warning(trust, before.as_ref(), &man) {
+    if let Some(w) = lost_steps_warning(trust, before.as_ref(), installed.as_ref(), &man) {
         eprintln!("panpak pack: WARNING: {w}");
     }
     // The table is checked as a reader checks it (the domain fits the id, the forms are right): a package that install refuses must not exist.
@@ -4869,7 +4895,9 @@ fn pack_files(
     fout.finish(Some(0o755))?;
     // Not before the package is there: a pack that fails leaves no change of key for the next one.
     if let Some((f, id, chain)) = keep_beside {
-        panpak_core::trust::write_chain(f, &id, &chain)?;
+        panpak_core::trust::write_chain(f, &id, &chain).with_context(|| {
+            format!("the package is made, but the change of key was not kept in {}: give this package with --previous the next time", f.display())
+        })?;
     }
     match patches {
         Some(f) => f.finish(None)?,

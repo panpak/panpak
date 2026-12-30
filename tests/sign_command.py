@@ -138,7 +138,7 @@ def main():
         chain.unlink()
         # The commitment of the file beside the key is of the words that `key new` made with it, not of the ones that hold: it is never taken from the package.
         _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v8)
-        assert steps == 0 and f'has the recovery commitment {rec["a"]}' in said and 'with --recovery' in said, said
+        assert steps == 0 and 'the recovery commitment is another' in said and f'{rec["a"]}, with the one of your own 24 words' in said, said
         v9, steps, said = pack('--secret-file', tmp / 'd.key', '--recovery', rec['a'], '--previous', v8)
         assert steps == 3 and 'panpak pack: WARNING' not in said, said
         chain.write_text(kept)
@@ -154,12 +154,15 @@ def main():
         print('a new key in a file, and a file of the steps that was lost or cut PASS')
 
         # The package of another key of the author, or another commitment: made, with a warning that says which.
-        for args, what in ((token('e'), f'is signed with another key ({pub["d"]})'), (token('d', 'b'), f'has the recovery commitment {rec["a"]}')):
+        for args, what in ((token('e'), f'is signed with another key ({pub["d"]})'), (token('d', 'b'), 'the recovery commitment is another')):
             _, steps, said = pack(*args, '--previous', v9)
             assert steps == 0 and what in said and 'PANPAK-E1005' in said, said
         # A change of key with other words: nobody would follow it.
         _, _, said = pack(*old_token('d'), *token('e', 'e'), '--previous', v9)
-        assert f'every app will refuse this package (PANPAK-E1005)' in said and f'--recovery {rec["a"]}' in said, said
+        assert 'needs the recovery key to stay the same' in said and rec['a'] in said, said
+        # The same with no package before: nothing can be compared, and it says what has to hold.
+        _, _, said = pack(*old_token('d'), *token('e', 'e'))
+        assert f'({rec["e"]}) is not the one of the packages that you published' in said, said
         print('steps that do not lead to the key are left out, and it is said PASS')
 
         # Somebody else signs a step from a key of theirs to the key of the author, and a package with it: anybody can. Nothing of it enters, with a key in a command or in a file (whose
@@ -188,7 +191,20 @@ def main():
         assert steps == 1 and 'panpak pack: WARNING' not in said, said
         for old in (v2, v5, v9):
             follows(old, v14)
+        # Somebody who signed a package with the commitment of these words (it is public) can have a step of theirs taken here: `pack` says whose package it is.
+        assert f'signed with {pub["f"]}' in pack('--recover-with', tmp / 'f.words', *token('g', 'g'), '--previous', v14)[2]
         print('the 24 words with a new key in a command PASS')
+
+        # Nine changes: a package holds eight, and it is said.
+        last, notes = None, []
+        for k in range(10):
+            run('key', 'new', '-o', tmp / f'n{k}.key')
+            more = ['--rotate-from-file', tmp / f'n{k - 1}.key', '--previous', last] if k else []
+            last, steps, said = pack('--secret-file', tmp / f'n{k}.key', '--recovery', (tmp / 'n0.key.recovery').read_text().strip(), *more)
+            assert steps == min(k, 8), (k, steps)
+            notes.append('newest changes of key: an app that still has an older key has to be installed again' in said)
+        assert notes == [False] * 9 + [True], notes
+        print('more changes than a package holds PASS')
 
         # A token that does not sign, for the change or for the package: no package and no file beside a key.
         before = sorted(p.name for p in tmp.glob('*.chain'))

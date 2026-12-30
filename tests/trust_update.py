@@ -265,7 +265,7 @@ def main():
             # A change of the signing key that forgets --recovery drops the steps of the package before, and says it.
             new_key('l')
             pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
-            assert 'every app will refuse this package' in said['v7lost'] and 'needs the recovery key to stay the same' in said['v7lost'], said['v7lost']
+            assert 'needs the recovery key to stay the same' in said['v7lost'], said['v7lost']
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
             # A key used through a command: the steps come from the package before (tests/sign_command.py has every case).
             (tmp / 'signer.py').write_text(SIGNER)

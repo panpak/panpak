@@ -859,10 +859,11 @@ pub fn steps_of<'a>(earlier: &'a Trust, root: &str, step: Option<&Step>) -> &'a 
 }
 
 /// Of two lists that end at the same step: the first, unless the second has all of it and more. A longer list alone could be of a thief who wants to push the good steps out of the
-/// `MAX_CHAIN` that a package holds.
-pub fn fuller(first: Vec<Step>, mut second: Vec<Step>) -> Vec<Step> {
-    second.drain(..second.len().saturating_sub(MAX_CHAIN));
-    if second.len() > first.len() && first.iter().all(|s| second.contains(s)) {
+/// `MAX_CHAIN` that a package holds. The list is whole: the caller leaves the oldest out, and says so.
+pub fn fuller(first: Vec<Step>, second: Vec<Step>) -> Vec<Step> {
+    let newest = &second[second.len().saturating_sub(MAX_CHAIN)..];
+    let holds = |s: &Step| newest.contains(s);
+    if second.len() > first.len() && first.iter().rev().take(MAX_CHAIN).all(holds) {
         second
     } else {
         first
