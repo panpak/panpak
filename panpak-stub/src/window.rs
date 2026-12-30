@@ -234,7 +234,11 @@ impl Actor {
                 May::Start(lock) => lock,
                 no => {
                     let text = tr(panpak_core::messages::WINDOW_WAIT);
-                    let class = if matches!(no, May::Opening) { "opening" } else { "busy" };
+                    let class = if matches!(no, May::Opening) {
+                        "opening"
+                    } else {
+                        "busy"
+                    };
                     self.say(r.number, &refusal(class, &text));
                     return Ok(());
                 }
