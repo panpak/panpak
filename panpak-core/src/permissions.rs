@@ -963,14 +963,19 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     let more_sound = more_native || session_sound(new, &n) && !session_sound(old, &o);
     let x11 = |m: &Manifest| m.permissions.as_ref().is_some_and(Permissions::has_x11);
     // Another server of X11 has other windows: its socket is new also beside the first.
-    // From `x11 = true` to one socket alone the server is the same, without its key.
+    // From `x11 = true` alone to one socket alone the server is taken as the same, without its key.
     let listed = |m: &Manifest| -> usize {
         let all = m.permissions.iter().flat_map(|p| p.sockets_allow.iter());
         all.flatten()
             .filter(|s| crate::leaves::is_x11_socket(s))
             .count()
     };
-    let one_alone = x11(old) && !x11(new) && listed(new) == 1;
+    let may = |m: &Manifest| {
+        m.permissions
+            .as_ref()
+            .is_some_and(Permissions::may_have_x11)
+    };
+    let one_alone = x11(old) && listed(old) == 0 && !may(new) && listed(new) == 1;
     let more_server = !one_alone && more_sockets(old, new, crate::leaves::is_x11_socket);
     let more_x11 = x11(new) && !x11(old) || more_server;
     let fallback = |m: &Manifest| {
@@ -3056,6 +3061,11 @@ mod tests {
         let beside = m(&format!("x11 = true\nsockets_allow = [{x1}]"));
         assert_eq!(ids(&plain, &beside), ["x11"]);
         assert!(ids(&beside, &beside).is_empty() && ids(&plain, &socks(x0)).is_empty());
+        // One alone in the place of `true` is the same server only when nothing says that it is another.
+        let other = m(&format!("x11 = \"fallback\"\nsockets_allow = [{x1}]"));
+        assert_eq!(ids(&plain, &other), ["x11"]);
+        let listed = m(&format!("x11 = true\nsockets_allow = [{x0}]"));
+        assert_eq!(ids(&listed, &socks(x1)), ["x11"]);
         let again = socks("\"/var/run/dbus/system_bus_socket\"");
         assert!(ids(&socks(system), &again).is_empty(), "the same socket");
         // What only the files tell, with nothing else new.

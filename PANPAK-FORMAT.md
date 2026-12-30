@@ -2285,7 +2285,7 @@ record starts they get the runtime's library path, which has every library of th
 (a library of the system that the script's value would find first is not compared).
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
-of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree) and whether the app has its own sandbox at that start (§9.10), to the identity of the entry
+of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree) and whether the app has its own sandbox at that start (§9.10) and `x11 = "fallback"` gives it no X11 (§9), to the identity of the entry
 script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key gives a new probe (an update has a new
 root). Two kinds of failure are kept apart:
 - a refusal of what the script did (the rules above, the libraries, a probe with the start mark that wrote no frame or a damaged one) is kept with its
@@ -3106,7 +3106,7 @@ socket's own: an entry whose last part is `native`, the name of the PulseAudio s
 `audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
 cannot do say what that socket allows. An update that goes from `audio = true` to such an entry alone MUST count it as new. An entry `/tmp/.X11-unix/X<number>` is shown with the
 row of `x11`, once; an update that goes from it to `x11 = true` or `"fallback"` MUST count that as new, and so MUST one that adds the socket of
-another X server.
+another X server. The one exception is an update from `x11 = true`, with no such entry, to one entry alone: it is taken as the server that the app had.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
