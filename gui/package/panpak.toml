@@ -19,6 +19,8 @@ steps = [
   ["install", "-Dm755", "/work/target/release/panpak-gui", "/out/usr/bin/panpak-gui"],
   ["install", "-Dm644", "data/org.panpak.Panpak.svg", "/out/usr/share/icons/hicolor/scalable/apps/org.panpak.Panpak.svg"],
 ]
+memory = "2.4G"
+jobs = 16
 packages = ["cargo-1.97", "libgtk-4-dev", "libadwaita-1-dev", "libglib2.0-dev-bin", "librsvg2-common", "adwaita-icon-theme"]
 
 [collect]

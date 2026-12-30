@@ -11,7 +11,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 MAY = {'x11': 'fallback'}
 # The parts of a manifest that give an app something, or start it in another way. A new one is refused until somebody decides about it.
-KNOWN = {'app', 'format', 'release', 'runtime', 'trust', 'host', 'abi', 'desktop', 'license', 'provenance', 'permissions', 'env', 'update'}
+KNOWN = {'app', 'format', 'release', 'runtime', 'trust', 'host', 'abi', 'desktop', 'license', 'provenance', 'permissions', 'env', 'update', 'sbom'}
 ENV = {'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR', 'GSETTINGS_BACKEND', 'GDK_PIXBUF_MODULE_FILE'}  # of the toolkit gtk4 (panpak/src/source/collect.rs)
 
 

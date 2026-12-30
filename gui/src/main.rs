@@ -1136,6 +1136,8 @@ fn main() -> glib::ExitCode {
     // First of all: no thread and no other program may see the channel.
     let panpak = Panpak::of_this_computer();
     gio::resources_register_include!("panpak.gresource").expect("the resources of the program");
+    // The desktop finds the menu entry, and the icon, by this name. GTK takes the one of the program when there is no bus.
+    glib::set_prgname(Some(APP_ID));
     let app = adw::Application::builder().application_id(APP_ID).build();
     // A second start shows the window that is there.
     app.connect_activate(move |app| match app.active_window() {
