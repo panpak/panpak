@@ -1312,6 +1312,9 @@ msgstr ""
 msgid "Use your SSH keys to connect to servers, without reading them"
 msgstr ""
 
+msgid "Uses old-style windows (X11) only where the computer has no others."
+msgstr ""
+
 msgid "Version {now} stays."
 msgstr ""
 

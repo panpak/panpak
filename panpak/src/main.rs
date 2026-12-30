@@ -9182,6 +9182,7 @@ fn print_permissions(
 
 /// Print how the package is isolated on this machine, and its extra start arguments and variables. `x11`: the sign of `x11_sign`.
 fn print_isolation(man: &panpak_core::Manifest, x11: Option<panpak_core::xcbpath::Sign>) {
+    let man = &panpak_core::host::seen_here(man);
     let view = panpak_core::view_status();
     let iso = panpak_core::socket_isolation(
         panpak_core::detect_abi().ok(),

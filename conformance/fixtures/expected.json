@@ -965,6 +965,20 @@
   ],
   "ok": false
  },
+ "invalid-x11-fallback-without-wayland.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "permissions.x11"
+  ],
+  "ok": false
+ },
+ "invalid-x11-word.panpak": {
+  "code": "PANPAK-E0002",
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-xdg-access.panpak": {
   "code": "PANPAK-E0007",
   "err": [
@@ -1173,6 +1187,10 @@
   "ok": true
  },
  "valid-unknown-key-not-critical.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-x11-fallback.panpak": {
   "err": [],
   "ok": true
  },

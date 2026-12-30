@@ -2790,7 +2790,7 @@ signed concession to review before distributing the converted package.
 With `x11 = "fallback"` the app gets X11, all that `true` gives, only in a session without Wayland. The runtime decides once, at the start,
 before it reads the permissions, and the inner stub gets the answer. A session has Wayland when `WAYLAND_DISPLAY` is not empty and names a
 socket that is there: an absolute path, or a name in `$XDG_RUNTIME_DIR`. A value that names nothing does not count. The runtime MUST NOT connect
-to it. With Wayland the app gets nothing of X11, and `DISPLAY` and `XAUTHORITY` are taken out of its environment. A manifest with
+to it. With Wayland the app gets nothing of X11 from this permission (a socket in `sockets_allow` is still given), and `DISPLAY` and `XAUTHORITY` are taken out of its environment. A manifest with
 `"fallback"` whose `[host].display` does not name `wayland` is refused, by `pack` too. Another word is refused with `PANPAK-E0002`. `install` and the page
 of the app show the row of `x11` in a session of X11 and nothing with Wayland; `inspect` says the rule where X11 is not given. An update from
 `"fallback"` to `true` MUST ask, whatever the session; the opposite asks nothing.

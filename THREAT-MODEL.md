@@ -1058,8 +1058,9 @@ Status of the project: pre-beta.
   manager refuses it without the cookie, §3). The sign can be missing from a libxcb that reads the path (a compiler that writes the
   comparison inline): then the scope stays off, the side of before. Every converted app has `x11` (PANPAK-FORMAT.md §7.9). In practice: use
   Wayland where possible and do not grant `x11` to an app you do not trust. An author who needs X11 only for old sessions writes
-  `x11 = "fallback"`: with Wayland the app gets nothing of X11. If the Wayland socket is there but the compositor does not answer, the app
-  does not open: giving X11 then would let whoever stops the compositor open it. `install` and
+  `x11 = "fallback"`: with Wayland the app gets nothing of X11, and nothing below is printed for it. If the Wayland socket is there but the
+  compositor does not answer, the app does not open: otherwise a program that stops the compositor would gain it X11. A start with
+  `WAYLAND_DISPLAY` missing or wrong gives X11, as any program of the person outside the view can arrange. `install` and
   every start print a warning, `doctor <app>` says it too, and the explanation of X11 in the window and in `inspect` adds, where the scope is off for the app, that it can also reach some local
   services of the session. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
 - **KL-2 Copies of an app without X11 do not see each other's System V IPC.** Each copy has

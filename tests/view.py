@@ -1014,8 +1014,15 @@ def main():
                 assert (rep['ns_ipc'] == host_ns['ipc']) == x11, (name, rep['ns_ipc'])
                 shown = lab.cli('inspect', app_dirs.ID).stdout
                 assert ('Old-style windows (X11).' in shown, said in shown) == (x11, not x11), (name, shown)
-                page = json.loads(lab.cli('inspect', app_dirs.ID, '--json').stdout)['permissions']
+                page = json.loads(lab.cli('inspect', app_dirs.ID, '--json').stdout)['data']['permissions']
+                page = [page['can'], page['know']]
                 assert ('X11' in json.dumps(page)) == x11, (name, page)
+                # Said at a first install too, by the session in which it is made.
+                lab.cli('remove', '--yes', app_dirs.ID)
+                p = lab.install('[permissions]\nx11 = "fallback"\n')
+                assert ('Old-style windows (X11).' in p.stdout) == x11 and said not in p.stdout, (name, p.stdout)
+                # What it cannot do holds for the next session too.
+                assert 'It cannot watch other apps' not in p.stdout, p.stdout
             # No display of either kind: nothing to give.
             display = lab.env.pop('DISPLAY')
             _, rep = run_report(lab, [], mask=False)

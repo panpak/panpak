@@ -147,9 +147,11 @@ pub struct Facts {
 pub fn wayland_here() -> bool {
     let set = |v: &str| std::env::var_os(v).filter(|x| !x.is_empty());
     set("WAYLAND_DISPLAY").is_some_and(|w| {
-        let dir = std::path::PathBuf::from(set("XDG_RUNTIME_DIR").unwrap_or_default());
-        std::fs::metadata(dir.join(w))
-            .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
+        // As for the socket that the app gets (`view::implied_sockets`): never a name in the current folder.
+        let socket = std::path::PathBuf::from(set("XDG_RUNTIME_DIR").unwrap_or_default()).join(w);
+        socket.is_absolute()
+            && std::fs::metadata(&socket)
+                .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
     })
 }
 
@@ -169,7 +171,7 @@ pub fn seen_here(man: &crate::Manifest) -> crate::Manifest {
     let mut man = man.clone();
     if let Some(p) = man.permissions.as_mut().filter(|p| p.x11_fallback()) {
         if wayland_here() {
-            p.x11 = None;
+            p.x11 = Some(crate::X11::Word(crate::X11_NOT_HERE.into()));
         } else if std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) {
             p.x11 = Some(crate::X11::Always(true));
         }

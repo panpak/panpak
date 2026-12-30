@@ -400,9 +400,14 @@ HOST_VALUES = {"never", "always", "on-request"}
 
 
 def check_outside(man):
-    """`permissions.host`, `home` and `host_files` (section 3.1.14): a malformed `host` is invalid, a well formed one that this reader does not
+    """`permissions.x11` (section 9), a boolean or the word "fallback", and `permissions.host`, `home` and `host_files` (section 3.1.14): a malformed `host` is invalid, a well formed one that this reader does not
     implement is "update panpak"; `home` is "ro" or "rw"; `host_files` is "ro", and "rw" is reserved ("update panpak")."""
     p = man.get("permissions", {})
+    if isinstance(p.get("x11"), str):
+        if p["x11"] != "fallback":
+            raise Fail(f"permissions.x11 {p['x11']!r} is not implemented by this reader: update panpak")
+        if "wayland" not in man.get("host", {}).get("display", ["wayland"]):
+            raise Fail("invalid manifest field permissions.x11: \"fallback\" with a [host].display without wayland")
     if "host" in p:
         v = p["host"]
         if not (isinstance(v, str) and 1 <= len(v) <= 32 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in v)):

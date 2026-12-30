@@ -776,17 +776,23 @@ mod tests {
     fn x11_fallback_is_for_an_app_that_opens_with_wayland_too() {
         let check = |x11: &str, display: &str| {
             let m: Manifest = toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\nx11 = {x11}\n[host]\n{display}\n")).unwrap();
-            validate_manifest(&m)
-                .map_err(|e| (crate::code_of(&e, ErrorCode::E5001), e.to_string()))
+            validate_manifest(&m).map_err(|e| (crate::code_of(&e, ErrorCode::E5001), e.to_string()))
         };
-        for display in ["", "display = [\"wayland\"]", "display = [\"x11\", \"wayland\"]"] {
+        for display in [
+            "",
+            "display = [\"wayland\"]",
+            "display = [\"x11\", \"wayland\"]",
+        ] {
             assert!(check("\"fallback\"", display).is_ok(), "{display}");
         }
         let (_, text) = check("\"fallback\"", "display = [\"x11\"]").unwrap_err();
         assert!(text.contains("use x11 = true"), "{text}");
         assert!(check("true", "display = [\"x11\"]").is_ok() && check("false", "").is_ok());
         let (code, text) = check("\"nested\"", "").unwrap_err();
-        assert!(code == ErrorCode::E0002 && text.contains("update panpak"), "{text}");
+        assert!(
+            code == ErrorCode::E0002 && text.contains("update panpak"),
+            "{text}"
+        );
     }
     #[test]
     fn devices_is_a_list_of_known_categories() {

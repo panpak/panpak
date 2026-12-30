@@ -557,6 +557,8 @@ pub enum X11 {
     Word(String),
 }
 pub const X11_FALLBACK: &str = "fallback";
+/// Never in a package: `host::seen_here` puts it in the place of "fallback" where this session gives no X11.
+pub const X11_NOT_HERE: &str = "not here";
 impl Permissions {
     /// The app has X11. `"fallback"` alone is no: the start makes it `true` where it holds (`host::decide_x11`), so a place that forgets to ask gives nothing.
     pub fn has_x11(&self) -> bool {
@@ -565,10 +567,14 @@ impl Permissions {
     pub fn x11_fallback(&self) -> bool {
         matches!(&self.x11, Some(X11::Word(w)) if w == X11_FALLBACK)
     }
+    /// The app has X11 in some session, if not in this one: what it can never do is not said by the session of today.
+    pub fn may_have_x11(&self) -> bool {
+        !matches!(self.x11, None | Some(X11::Always(false)))
+    }
 }
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Permissions {
-    /// X11 opt-in: disables ONLY the abstract Unix scope (signals stay). `"fallback"`: only in a session without Wayland (PANPAK-FORMAT.md §3.1.2).
+    /// X11 opt-in: disables ONLY the abstract Unix scope (signals stay). `"fallback"`: only in a session without Wayland (PANPAK-FORMAT.md §9).
     pub x11: Option<X11>,
     pub network: Option<bool>,
     /// Allowed outbound TCP ports (connect). Only with network=true.

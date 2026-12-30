@@ -4311,6 +4311,10 @@ fn real_main() -> Result<()> {
         Some(v) => cmd.env("LD_LIBRARY_PATH", v),
         None => cmd.env_remove("LD_LIBRARY_PATH"),
     };
+    // Still "fallback" after `decide_x11`: this session has Wayland, and the app, its start script too, is not told of a display that it does not get.
+    if man.permissions.as_ref().is_some_and(|p| p.x11_fallback()) {
+        cmd.env_remove("DISPLAY").env_remove("XAUTHORITY");
+    }
     // The environment of the start script, recorded once per version and used at the next starts instead of the script (PANPAK-FORMAT.md §7.5). Only for an
     // installed app in the view; a start with an option goes through the script (an option can make the script choose another program).
     // Nothing is read for a start with an option, nor for an entry that the signed index marks as an ELF program (most apps: no system call is added).
@@ -4349,10 +4353,6 @@ fn real_main() -> Result<()> {
     // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
     if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
-    }
-    // Still "fallback" after `decide_x11`: this session has Wayland, and the app is not told of a display that it does not get.
-    if man.permissions.as_ref().is_some_and(|p| p.x11_fallback()) {
-        cmd.env_remove("DISPLAY").env_remove("XAUTHORITY");
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
     #[cfg(target_arch = "x86_64")]

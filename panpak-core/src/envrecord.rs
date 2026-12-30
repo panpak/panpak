@@ -879,8 +879,8 @@ impl Key {
     }
 }
 
-/// The BLAKE3 hash of the part of the manifest that a start uses: the entry, `[launch]` and `[env]`, and whether the app has its own sandbox at this start (it is taken
-/// out of the manifest where it cannot come on: a script may ask whether a user namespace can be made and add `--no-sandbox`).
+/// The BLAKE3 hash of the part of the manifest that a start uses: the entry, `[launch]` and `[env]`, whether the app has its own sandbox at this start (it is taken
+/// out of the manifest where it cannot come on: a script may ask whether a user namespace can be made and add `--no-sandbox`), and `x11 = "fallback"` that gives no X11.
 pub fn manifest_part(man: &crate::Manifest) -> String {
     let mut text = format!(
         "{:?}\n{:?}\n{:?}",
@@ -890,6 +890,10 @@ pub fn manifest_part(man: &crate::Manifest) -> String {
     );
     if let Some(p) = crate::inner_sandbox::of(man) {
         text.push_str(&format!("\nown sandbox: {}", p.name));
+    }
+    // Decided for this start (`host::decide_x11`): the script saw no display of X11.
+    if man.permissions.as_ref().is_some_and(|p| p.x11_fallback()) {
+        text.push_str("\nx11: not in this session");
     }
     crate::hex(blake3::hash(text.as_bytes()).as_bytes())
 }
@@ -1223,6 +1227,11 @@ mod tests {
         assert_ne!(a, manifest_part(&own));
         crate::inner_sandbox::leave_out(&mut own);
         assert_eq!(a, manifest_part(&own));
+        // The script of an app with `x11 = "fallback"` sees a display or not, by the session.
+        let mut x11 = base("[permissions]\nx11 = \"fallback\"\n");
+        assert_ne!(a, manifest_part(&x11));
+        x11.permissions.as_mut().unwrap().x11 = Some(crate::X11::Always(true));
+        assert_eq!(a, manifest_part(&x11));
     }
 
     #[test]
