@@ -56,7 +56,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png|file.svg>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
+    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --rotate-from-command <cmd> --rotate-from-key <old key> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png|file.svg>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...> [--allow-downgrade]
   panpak release [--official] --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data <app-id>   (every set of data of this id, and whose they are)\n  panpak data path [--space <name>] <app-id>\n  panpak data clear [--yes] [--unknown-owner] [--space <name>] <app-id>\n  panpak data unlock [--space <name>] <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak allow-own-programs [--undo] [--yes] <app-id>   (an app converted from an AppImage may start the programs that it downloads or makes)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
@@ -3168,17 +3168,14 @@ enum Recover {
 
 /// What the package says about trust, for the key in `secret_path`: the recovery commitment (from `--recovery` or the file `<key>.recovery` that `key new` made), and the
 /// succession to carry, if one is asked for.
-fn trust_args(
-    secret_path: &Path,
-    recovery: Option<&str>,
-    rotate_from: Option<&str>,
-    recover: Option<Recover>,
-) -> Result<TrustArgs> {
+fn trust_args(secret_path: &Path, recovery: Option<&str>, change: Change) -> Result<TrustArgs> {
     // The commitment: `--recovery`, else `PANPAK_RECOVERY` (like `PANPAK_SECRET_FILE`: for a script or a CI that signs with a key it holds), else the file that `key new` wrote.
     let from_env = std::env::var("PANPAK_RECOVERY")
         .ok()
         .filter(|v| !v.trim().is_empty());
-    let recovery = match recovery.map(str::to_string).or(from_env) {
+    let given = recovery.map(str::to_string).or(from_env);
+    let recovery_given = given.is_some();
+    let recovery = match given {
         Some(r) => r.trim().to_string(),
         None => {
             let mut f = secret_path.as_os_str().to_owned();
@@ -3191,38 +3188,74 @@ fn trust_args(
     };
     panpak_core::trust::parse_commitment(&recovery)
         .map_err(|e| coded(ErrorCode::E1000, format!("the recovery commitment: {e}")))?;
-    ensure_code!(
-        rotate_from.is_none() || recover.is_none(),
-        ErrorCode::E5002,
-        "--rotate-from-file and --recover are two ways to make a succession: give one"
-    );
-    let rotation = match (rotate_from, recover) {
-        (Some(f), _) => Some(Rotation::Root(panpak_core::read_secret_file(Path::new(f))?)),
-        (_, Some(Recover::Terminal)) => Some(Rotation::Recovery(panpak_core::hex(&phrase::ask()?))),
-        (_, Some(Recover::File(f))) => {
-            // The name is not repeated: it may be a mistyped word.
-            let text = fs::read_to_string(&f).context("read the file given to --recover-with")?;
-            Some(Rotation::Recovery(panpak_core::hex(
-                &panpak_core::trust::secret_of(&text)?,
-            )))
-        }
-        _ => None,
-    };
     // The chain kept beside the key; for a succession from another key file, the chain kept beside that one when this one has none yet.
-    let beside = |p: &Path| {
-        let mut f = p.as_os_str().to_owned();
-        f.push(".chain");
-        PathBuf::from(f)
-    };
-    let chain_file = beside(secret_path);
-    let chain_file_old = rotate_from.map(|o| beside(Path::new(o)));
     Ok(TrustArgs {
         recovery,
-        rotation,
-        command: None,
-        chain_file: Some(chain_file),
-        chain_file_old,
+        recovery_given,
+        chain_file: Some(chain_beside(secret_path)),
+        ..change.args()?
     })
+}
+
+fn chain_beside(secret: &Path) -> PathBuf {
+    let mut f = secret.as_os_str().to_owned();
+    f.push(".chain");
+    PathBuf::from(f)
+}
+
+/// The change of key that is asked for: at most one way.
+#[derive(Default)]
+struct Change {
+    /// `--rotate-from-file`.
+    file: Option<String>,
+    /// `--rotate-from-command`, and the key that it signs with (`--rotate-from-key`).
+    command: Option<String>,
+    key: Option<String>,
+    recover: Option<Recover>,
+}
+
+impl Change {
+    fn args(self) -> Result<TrustArgs> {
+        let ways = [
+            self.file.is_some(),
+            self.command.is_some(),
+            self.recover.is_some(),
+        ];
+        ensure_code!(
+            ways.iter().filter(|w| **w).count() <= 1,
+            ErrorCode::E5002,
+            "--rotate-from-file, --rotate-from-command and --recover are ways to make a succession: give one"
+        );
+        ensure_code!(
+            self.command.is_some() == self.key.is_some(),
+            ErrorCode::E5002,
+            "--rotate-from-command <command> and --rotate-from-key ed25519:<the key before, which the command signs with> go together"
+        );
+        let chain_file_old = self.file.as_deref().map(|f| chain_beside(Path::new(f)));
+        let rotation = match (self.file, self.command.zip(self.key), self.recover) {
+            (Some(f), ..) => Some(Rotation::Root(panpak_core::read_secret_file(Path::new(
+                &f,
+            ))?)),
+            (_, Some((command, key)), _) => Some(Rotation::Command { command, key }),
+            (.., Some(Recover::Terminal)) => {
+                Some(Rotation::Recovery(panpak_core::hex(&phrase::ask()?)))
+            }
+            (.., Some(Recover::File(f))) => {
+                // The name is not repeated: it may be a mistyped word.
+                let text =
+                    fs::read_to_string(&f).context("read the file given to --recover-with")?;
+                Some(Rotation::Recovery(panpak_core::hex(
+                    &panpak_core::trust::secret_of(&text)?,
+                )))
+            }
+            _ => None,
+        };
+        Ok(TrustArgs {
+            rotation,
+            chain_file_old,
+            ..Default::default()
+        })
+    }
 }
 
 /// Secret from `--secret-file` or, if absent, `PANPAK_SECRET_FILE` (a path,
@@ -3584,63 +3617,86 @@ fn trust_of_package(path: &Path, app_id: &str) -> Result<Option<panpak_core::tru
     Ok(man.trust.filter(|_| man.app.id == app_id))
 }
 
-/// What to say when the package may leave behind an app that missed a change of key: only the new step is in it, or, with `--sign-command`, no step though the earlier
-/// package shows a change. Not an error: at the first change of key it is normal.
+/// The same of the installed version of the app, for `build` and `convert`.
+fn trust_of_installed(app_id: &str) -> Option<panpak_core::trust::Trust> {
+    let current = store_dir().ok()?.join("apps").join(app_id).join("current");
+    let rec = panpak_core::durable::resolve_link(&current).ok()?;
+    let man = panpak_core::record::open_verified(&rec).ok()?.manifest;
+    man.trust.filter(|_| man.app.id == app_id)
+}
+
+/// What to say when the package may leave behind an app that missed a change of key: a step of the earlier package (`before`) is not in it, or only the new step is. Not an error:
+/// at the first change of key it is normal.
 fn lost_steps_warning(
     trust: &TrustArgs,
-    previous: &Previous,
+    before: Option<&panpak_core::trust::Trust>,
+    installed: bool,
     man: &panpak_core::Manifest,
 ) -> Option<String> {
     let now = man.trust.as_ref()?;
-    let before = match previous {
-        Previous::File(p) => trust_of_package(p, &man.app.id).ok()?,
-        _ => None,
-    };
     let id = &man.app.id;
-    if trust.rotation.is_none() {
-        let b = before.filter(|_| trust.command.is_some())?;
-        return (!b.chain.is_empty() || b.root != now.root).then(|| format!("a package signed with --sign-command carries no change of key, and the key of {id} was changed before: an app that still has the old key will refuse this update (PANPAK-E1005)"));
+    let rotated = trust.rotation.is_some();
+    let Some(b) = before else {
+        let later = man.release.as_ref().is_some_and(|r| r.revision > 1);
+        return if rotated {
+            only_the_new_step(id, now, false)
+        } else {
+            (trust.command.is_some() && later).then(|| format!("with --sign-command the changes of the key of {id} come from the last package that you published: give it with --previous. If the key never changed, nothing is missing"))
+        };
+    };
+    // `build` has no `--previous`.
+    let (which, give) = if installed {
+        ("the installed version", "")
+    } else {
+        (
+            "the package given with --previous",
+            ". Give the last package that you published",
+        )
+    };
+    let pin = panpak_core::trust::Pin {
+        root: b.root.join(" "),
+        recovery: b.recovery.clone(),
+    };
+    if panpak_core::trust::follow(id, &pin, now).is_err() {
+        // The same key, or a change that starts from it: only the commitment is wrong. Never "use the one of that package": it may be of a thief of the signing key.
+        let key_is_right = b.root == now.root
+            || (now.chain.last()).is_some_and(|s| s.by == "root" && b.root.contains(&s.from));
+        return Some(if key_is_right {
+            format!("an app that has {which} will refuse this one (PANPAK-E1005): the recovery commitment is another, and only the 24 words can change it. Compare {}, the one of that version, with the one of your own 24 words: only if it is the same, give it with --recovery or in PANPAK_RECOVERY{give}", b.recovery)
+        } else {
+            format!("an app that has {which} will refuse this one (PANPAK-E1005): that version is signed with another key ({}), and no change of key leads from it to yours{give}", b.root.join(" "))
+        });
     }
+    if panpak_core::trust::leaves_behind(id, b, now) {
+        return Some(format!("changes of the key of {id} in {which} are not in this one: an app that still has an older key will refuse this update (PANPAK-E1005){give}"));
+    }
+    if rotated && now.chain.len() == 1 && b.chain.is_empty() {
+        return only_the_new_step(id, now, true);
+    }
+    None
+}
+
+/// The package carries the change of key made now, and no other. `shown`: the package of before is there, and has no change.
+fn only_the_new_step(id: &str, now: &panpak_core::trust::Trust, shown: bool) -> Option<String> {
     let [step] = &now.chain[..] else { return None };
     let by_recovery = step.by == "recovery";
-    let what = match &before {
-        None => "Give the last package that you published with --previous",
-        // The same step made again.
-        Some(b)
-            if b.chain.last().is_some_and(|l| {
-                (&l.by, &l.from, &l.to, &l.recovery)
-                    == (&step.by, &step.from, &step.to, &step.recovery)
-            }) =>
-        {
-            return None
-        }
-        Some(b) => {
-            let from = panpak_core::parse_pubkey(&step.from).ok()?;
-            let is_before = if by_recovery {
-                b.recovery == panpak_core::trust::commitment_of(&from)
-            } else {
-                b.root.contains(&step.from)
-            };
-            if !is_before {
-                "The package given with --previous is not the one before this change: give the last package that you published"
-            } else if b.chain.is_empty() {
-                "The package given with --previous shows no change before this one"
-            } else if !by_recovery {
-                "The changes of key in the package given with --previous are not in this one: they need the recovery key to stay the same (--recovery)"
-            } else if b.chain.iter().any(|l| l.by == "recovery") {
-                "The changes of key in the package given with --previous do not lead to this one"
-            } else {
-                // Only steps of the key, which a recovery does not need.
-                return None;
-            }
-        }
-    };
     let earlier = if by_recovery {
         format!("If the 24 words of {id} were used before")
     } else {
         format!("If the key of {id} was changed before")
     };
-    Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. The first time, nothing is missing"))
+    let what = if shown {
+        "The package given with --previous shows no change before this one"
+    } else {
+        "Give the last package that you published with --previous"
+    };
+    // With no package before, nothing says which commitment the apps have.
+    let same = if by_recovery || shown {
+        String::new()
+    } else {
+        format!(". The recovery commitment ({}) has to be the one of the packages that you published, or every app refuses this one", now.recovery)
+    };
+    Some(format!("this package carries only the new change of key. {earlier}, an app that was not updated in between will refuse this update and the next ones (PANPAK-E1005). {what}. If this is the first change, nothing is missing{same}"))
 }
 
 /// The earlier release from the installed version of the app, if there is one and it carries the key that signs now.
@@ -3788,6 +3844,8 @@ fn pinned(appdir: &Path) -> Result<panpak_core::trust::Pin> {
 pub struct TrustArgs {
     /// `blake3:<hash of the recovery public key>`.
     pub recovery: String,
+    /// The author gave it, so it is not only the one that `key new` left beside the key.
+    pub recovery_given: bool,
     /// A succession that leads from an older key to this one, to carry in the package.
     pub rotation: Option<Rotation>,
     /// `--sign-command`: a command that gets the bytes to sign on its standard input and writes the 64 bytes of the signature; the key it signs with.
@@ -3801,6 +3859,11 @@ pub struct TrustArgs {
 pub enum Rotation {
     Root(String),
     Recovery(String),
+    /// The old root is in a token or in another program: the command that signs with it, and the key.
+    Command {
+        command: String,
+        key: String,
+    },
 }
 
 /// A domain as an author writes it, in the form that goes into the package: NFC, lowercase, NFC again (lowercasing can undo the first), then the labels that have other
@@ -4045,62 +4108,109 @@ fn pack_files(
         .and_then(|t| t.domain)
         .map(|d| normalized_domain(&d));
     // The chain: the successions kept beside the key that lead to this key, and the one asked for now.
-    let mut chain = match (&trust.chain_file, &trust.command) {
-        (Some(f), None) => panpak_core::trust::read_chain(f, &man.app.id),
-        _ => Vec::new(),
+    let beside = match &trust.chain_file {
+        Some(f) => panpak_core::trust::read_chain(f, &man.app.id),
+        None => Vec::new(),
     };
+    let before = match &previous {
+        Previous::File(p) => trust_of_package(p, &man.app.id)?,
+        Previous::Installed => trust_of_installed(&man.app.id),
+        Previous::None => None,
+    };
+    let earlier = |step: Option<&panpak_core::trust::Step>| {
+        (before.as_ref()).map_or(&[][..], |b| panpak_core::trust::steps_of(b, &derived, step))
+    };
+    let mut chain;
+    let mut keep_beside = None;
     if let Some(rot) = &trust.rotation {
         let new_vk = panpak_core::parse_pubkey(&derived)?;
         let new_rec = panpak_core::trust::parse_commitment(&trust.recovery)?;
-        let (by_recovery, signer) = match rot {
-            Rotation::Root(h) => (false, parse_secret(h)?),
-            Rotation::Recovery(h) => (true, parse_secret(h)?),
+        let id = &man.app.id;
+        let key_of = |sk: &ed25519_dalek::SigningKey| {
+            let k = panpak_core::hex(sk.verifying_key().as_bytes());
+            format!("ed25519:{k}")
+        };
+        let by_recovery = matches!(rot, Rotation::Recovery(_));
+        let from = match rot {
+            Rotation::Root(h) | Rotation::Recovery(h) => key_of(&parse_secret(h)?),
+            Rotation::Command { key, .. } => key.clone(),
+        };
+        ensure_code!(
+            by_recovery || from != derived,
+            ErrorCode::E5002,
+            "the old key is the key that signs the package: nothing would change"
+        );
+        // Only the 24 words can change the commitment, so no app would follow a change with another one: no package is made. What the apps have is in the file beside the old
+        // key, or in the package of before when the old key signed it. One of the two can be of before a recovery, so the author's word decides between them.
+        if !by_recovery {
+            let of_file = (trust.chain_file_old.as_ref())
+                .and_then(|f| panpak_core::trust::commitment_beside(f, id, &from))
+                .map(|c| (c, "the file of the changes beside the old key"));
+            let of_package = (before.as_ref())
+                .filter(|b| b.root.contains(&from))
+                .map(|b| (b.recovery.clone(), "the package given with --previous"));
+            let known: Vec<(String, &str)> = of_file.into_iter().chain(of_package).collect();
+            let other = known.iter().find(|(c, _)| *c != trust.recovery);
+            if let Some((expected, place)) = other {
+                ensure_code!(known.iter().any(|(c, _)| *c == trust.recovery), ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: expected {expected}, from {place}, and this package would have {}. Compare the first with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, {place} is of before you changed the words, or it is not yours: give the last package that you published", trust.recovery);
+                // For the package it is said below, with the rest of what it shows.
+                if known[0].0 == *expected {
+                    eprintln!("panpak pack: WARNING: {place} has another recovery commitment, {expected}. This package has {}: it has to be the one of your own 24 words", trust.recovery);
+                }
+            }
+            ensure_code!(trust.recovery_given || !known.is_empty(), ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: give it with --recovery (the one of the packages that you published, not the one that `key new` made with the new key)");
+        }
+        let sig = match rot {
+            Rotation::Root(h) | Rotation::Recovery(h) => {
+                let sk = parse_secret(h)?;
+                panpak_core::trust::sign_step(&sk, id, by_recovery, &new_vk, &new_rec).to_bytes()
+            }
+            Rotation::Command { command, key } => {
+                let old = panpak_core::parse_pubkey(key).context("--rotate-from-key")?;
+                let msg =
+                    panpak_core::trust::succession_message(id, false, &old, &new_vk, &new_rec);
+                eprintln!("panpak pack: the old key signs the change of key ({key})");
+                sign_with_command("--rotate-from-command", command, &msg, key)?
+            }
         };
         let step = panpak_core::trust::Step {
             by: if by_recovery { "recovery" } else { "root" }.to_string(),
-            from: format!(
-                "ed25519:{}",
-                panpak_core::hex(signer.verifying_key().as_bytes())
-            ),
+            from,
             to: derived.clone(),
             recovery: trust.recovery.clone(),
-            sig: panpak_core::hex(
-                &panpak_core::trust::sign_step(
-                    &signer,
-                    &man.app.id,
-                    by_recovery,
-                    &new_vk,
-                    &new_rec,
-                )
-                .to_bytes(),
-            ),
+            sig: panpak_core::hex(&sig),
         };
         // The steps so far: beside this key, or beside the one that signs the step. The recovery key has no file beside it, and a new key neither, and a
         // file can be lost: then they are in the earlier package.
         let with = |kept: &[_]| panpak_core::trust::with_step(&man.app.id, kept, step.clone());
-        chain = with(&chain);
-        if let (Some(o), None) = (&trust.chain_file_old, &trust.command) {
+        chain = with(&beside);
+        if let Some(o) = &trust.chain_file_old {
             let old = with(&panpak_core::trust::read_chain(o, &man.app.id));
-            if old.len() > chain.len() {
-                chain = old;
-            }
+            chain = panpak_core::trust::fuller(chain, old);
         }
-        if let (1, Previous::File(p)) = (chain.len(), &previous) {
-            let before = trust_of_package(p, &man.app.id)?;
-            chain = with(&before.map(|t| t.chain).unwrap_or_default());
+        let of_package = with(earlier(Some(&step)));
+        // The package before a recovery may be of a thief of the signing key, so any key may have signed it, and a step can be missing in it: the author has to look.
+        if let (true, Some(b)) = (by_recovery, &before) {
+            eprintln!("panpak pack: NOTE: the changes of key before this one are looked for in the package given with --previous, signed with {}: give the last package of {} that you made yourself", b.root.join(" "), man.app.id);
         }
+        chain = panpak_core::trust::fuller(chain, of_package);
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
-        if let (Some(f), None) = (&trust.chain_file, &trust.command) {
-            let keep = chain.len().saturating_sub(panpak_core::trust::MAX_CHAIN);
-            panpak_core::trust::write_chain(f, &man.app.id, &chain[keep..])?;
-        }
+        keep_beside = trust.chain_file.as_ref();
+    } else {
+        chain = panpak_core::trust::steps_kept(
+            &man.app.id,
+            beside,
+            earlier(None),
+            &derived,
+            &trust.recovery,
+        );
     }
-    // What does not lead to this key (a chain kept for another key) is not carried; the newest steps stay when the chain is long.
-    if chain.last().is_none_or(|s| s.to != derived) {
-        chain.clear();
-    }
+    // The newest steps stay when the chain is long.
     let keep = chain.len().saturating_sub(panpak_core::trust::MAX_CHAIN);
-    chain.drain(..keep);
+    if chain.drain(..keep).count() > 0 {
+        eprintln!("panpak pack: NOTE: a package holds the {} newest changes of key: an app that still has an older key cannot take this update", panpak_core::trust::MAX_CHAIN);
+    }
+    let keep_beside = keep_beside.map(|f| (f, man.app.id.clone(), chain.clone()));
     // A chain ends at the commitment of its last step (a step of the root keeps the one before, so it is not the one `key new` made for this key): the packages after it name that one.
     let recovery = chain
         .last()
@@ -4112,7 +4222,12 @@ fn pack_files(
         domain,
         chain,
     });
-    if let Some(w) = lost_steps_warning(trust, &previous, &man) {
+    if let Some(w) = lost_steps_warning(
+        trust,
+        before.as_ref(),
+        matches!(previous, Previous::Installed),
+        &man,
+    ) {
         eprintln!("panpak pack: WARNING: {w}");
     }
     // The table is checked as a reader checks it (the domain fits the id, the forms are right): a package that install refuses must not exist.
@@ -4762,7 +4877,12 @@ fn pack_files(
             use ed25519_dalek::Signer;
             sk.sign(&msg).to_bytes()
         }
-        (None, Some((cmd, public))) => sign_with_command(cmd, &msg, public)?,
+        (None, Some((cmd, public))) => {
+            if trust.rotation.is_some() {
+                eprintln!("panpak pack: the new key signs the package ({public})");
+            }
+            sign_with_command("--sign-command", cmd, &msg, public)?
+        }
         (None, None) => bail!("no signing key"),
     };
     fout.write_all(&toml_b)?;
@@ -4785,6 +4905,12 @@ fn pack_files(
         None => {
             let _ = fs::remove_file(&patches_path);
         }
+    }
+    // Not before the package is there: a pack that fails leaves no change of key for the next one.
+    if let Some((f, id, chain)) = keep_beside {
+        panpak_core::trust::write_chain(f, &id, &chain).with_context(|| {
+            format!("the package is made, but the change of key was not kept in {}: give this package with --previous the next time", f.display())
+        })?;
     }
     println!(
         "pack: {} references, {} unique chunks, {} entries, root={}",
@@ -5112,7 +5238,7 @@ struct Resign {
 
 /// Sign with an external command (a token, ssh-agent, an HSM): it gets the bytes on its standard input and writes the 64 bytes of the signature on its standard output.
 /// The signature is checked against the public key before it is used, so a command that answers wrong is an error here and not a package nobody can install.
-fn sign_with_command(cmd: &str, msg: &[u8], public: &str) -> Result<[u8; 64]> {
+fn sign_with_command(option: &str, cmd: &str, msg: &[u8], public: &str) -> Result<[u8; 64]> {
     use std::io::Write as _;
     let mut child = std::process::Command::new("/bin/sh")
         .arg("-c")
@@ -5121,29 +5247,31 @@ fn sign_with_command(cmd: &str, msg: &[u8], public: &str) -> Result<[u8; 64]> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
         .spawn()
-        .with_context(|| format!("--sign-command: cannot run {cmd:?}"))?;
+        .with_context(|| format!("{option}: cannot run {cmd:?}"))?;
     let mut stdin = child
         .stdin
         .take()
-        .context("--sign-command: no standard input")?;
+        .with_context(|| format!("{option}: no standard input"))?;
     let data = msg.to_vec();
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(&data);
     });
-    let out = child.wait_with_output().context("--sign-command: wait")?;
+    let out = child
+        .wait_with_output()
+        .with_context(|| format!("{option}: wait"))?;
     let _ = writer.join();
     ensure_code!(
         out.status.success(),
         ErrorCode::E1000,
-        "--sign-command {cmd:?} failed ({})",
+        "{option} {cmd:?} failed ({})",
         out.status
     );
-    ensure_code!(out.stdout.len() == 64, ErrorCode::E1000, "--sign-command {cmd:?} wrote {} bytes on its standard output, not the 64 of an ed25519 signature", out.stdout.len());
+    ensure_code!(out.stdout.len() == 64, ErrorCode::E1000, "{option} {cmd:?} wrote {} bytes on its standard output, not the 64 of an ed25519 signature", out.stdout.len());
     let mut sig = [0u8; 64];
     sig.copy_from_slice(&out.stdout);
     panpak_core::parse_pubkey(public)?
         .verify_strict(msg, &ed25519_dalek::Signature::from_bytes(&sig))
-        .map_err(|_| coded(ErrorCode::E1001, format!("--sign-command {cmd:?} signed with another key than {public}: the signature does not verify")))?;
+        .map_err(|_| coded(ErrorCode::E1001, format!("{option} {cmd:?} signed with another key than {public}: the signature does not verify")))?;
     Ok(sig)
 }
 
@@ -13785,8 +13913,8 @@ fn real_main() -> Result<()> {
             let dir = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "pack <folder>"))?;
             let mut stub = None;
             let mut secret_file = None;
-            let mut rotate_from = None;
-            let (mut recover, mut recovery, mut sign_command, mut public_key) = (None::<Recover>, None::<String>, None::<String>, None::<String>);
+            let mut change = Change::default();
+            let (mut recovery, mut sign_command, mut public_key) = (None::<String>, None::<String>, None::<String>);
             let mut previous: Option<String> = None;
             let mut level = ZSTD_LEVEL;
             let mut out = None;
@@ -13802,18 +13930,26 @@ fn real_main() -> Result<()> {
                         i += 2;
                     }
                     "--rotate-from-file" => {
-                        rotate_from = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--rotate-from-file <f>"))?.clone());
+                        change.file = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--rotate-from-file <f>"))?.clone());
                         i += 2;
                     }
-                    "--recover" | "--recover-with" if recover.is_some() => {
+                    "--rotate-from-command" => {
+                        change.command = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--rotate-from-command <command>"))?.clone());
+                        i += 2;
+                    }
+                    "--rotate-from-key" => {
+                        change.key = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--rotate-from-key ed25519:<hex>"))?.clone());
+                        i += 2;
+                    }
+                    "--recover" | "--recover-with" if change.recover.is_some() => {
                         bail_code!(ErrorCode::E5002, "--recover and --recover-with are two ways to give the 24 words: give one, once");
                     }
                     "--recover" => {
-                        recover = Some(Recover::Terminal);
+                        change.recover = Some(Recover::Terminal);
                         i += 1;
                     }
                     "--recover-with" => {
-                        recover = Some(Recover::File(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--recover-with <file with the 24 words> (or --recover, which asks for them)"))?.clone()));
+                        change.recover = Some(Recover::File(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--recover-with <file with the 24 words> (or --recover, which asks for them)"))?.clone()));
                         i += 2;
                     }
                     "--recovery" => {
@@ -13846,25 +13982,25 @@ fn real_main() -> Result<()> {
                 }
             }
             let out_p = out.map(PathBuf::from);
+            if matches!(change.recover, Some(Recover::Terminal)) {
+                // What can be told before is told before, not after 24 words.
+                let s = stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?;
+                for f in [Path::new(dir).join("panpak.toml"), PathBuf::from(s)] {
+                    ensure_code!(f.is_file(), ErrorCode::E5001, "{} is not there", f.display());
+                }
+            }
             let (secret, trust) = match sign_command {
                 Some(cmd) => {
-                    ensure_code!(secret_file.is_none() && rotate_from.is_none() && recover.is_none(), ErrorCode::E5002, "--sign-command signs with the key of the command: no --secret-file, --rotate-from-file, --recover or --recover-with with it\n{usage}", usage = usage());
+                    ensure_code!(secret_file.is_none(), ErrorCode::E5002, "--sign-command signs with the key of the command: no --secret-file with it\n{usage}", usage = usage());
                     let public = public_key.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --public-key ed25519:<the key the command signs with>"))?;
                     let recovery = recovery.clone().ok_or_else(|| coded(ErrorCode::E5002, "--sign-command needs --recovery blake3:<the commitment of your recovery key> (it is in the file `<secret key>.recovery` that `panpak key new` made)"))?;
                     panpak_core::trust::parse_commitment(&recovery).map_err(|e| coded(ErrorCode::E5002, format!("--recovery: {e}")))?;
-                    (String::new(), TrustArgs { recovery, rotation: None, command: Some((cmd, public)), ..Default::default() })
+                    (String::new(), TrustArgs { recovery, recovery_given: true, command: Some((cmd, public)), ..change.args()? })
                 }
                 None => {
                     ensure_code!(public_key.is_none(), ErrorCode::E5002, "--public-key is for --sign-command\n{usage}", usage = usage());
                     let (secret, path) = load_personal_secret(secret_file.as_deref())?;
-                    if matches!(recover, Some(Recover::Terminal)) {
-                        // What can be told before is told before, not after 24 words.
-                        let s = stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?;
-                        for f in [Path::new(dir).join("panpak.toml"), PathBuf::from(s)] {
-                            ensure_code!(f.is_file(), ErrorCode::E5001, "{} is not there", f.display());
-                        }
-                    }
-                    let trust = trust_args(&path, recovery.as_deref(), rotate_from.as_deref(), recover)?;
+                    let trust = trust_args(&path, recovery.as_deref(), change)?;
                     (secret, trust)
                 }
             };
@@ -14049,7 +14185,7 @@ fn real_main() -> Result<()> {
             // The arguments are checked before the personal key is made: a key is made when a package is about to be signed.
             ensure_code!(dir.is_dir(), ErrorCode::E5002, "build: {} is not a folder", dir.display());
             let (secret, secret_path) = load_personal_secret(secret_file.as_deref())?;
-            let trust = trust_args(&secret_path, None, None, None)?;
+            let trust = trust_args(&secret_path, None, Change::default())?;
             // The stub to embed: the one given, or the runtime that comes with this program (the file panpak-stub next to it), read where it is: `build`
             // does not install it, so that a build from a test folder leaves the installation alone.
             let stub = match stub {
@@ -14110,7 +14246,7 @@ fn real_main() -> Result<()> {
             ensure_code!(Path::new(src).is_file(), ErrorCode::E5002, "convert: {src} is not a file");
             ensure_code!(Path::new(stub).is_file(), ErrorCode::E5002, "convert: the stub {stub} is not a file");
             let (secret, secret_path) = load_personal_secret(secret_file.as_deref())?;
-            let trust = trust_args(&secret_path, None, None, None)?;
+            let trust = trust_args(&secret_path, None, Change::default())?;
             cmd_convert(ConvertArgs {
                 src: Path::new(src),
                 id,

@@ -190,7 +190,10 @@ def main():
 
             # 4. A thief of the signing key b: he can sign a succession to his own key that keeps the commitment (that is what the key is for), but never one that
             # changes the commitment.
-            greedy = pack('v4greedy', 't', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_t])
+            # `pack` stops that change when it can see the commitment of before; a thief does not show it (here: the key alone, and no --previous), and the app is what refuses.
+            (tmp / 'stolen.key').write_text((tmp / 'b.key').read_text())
+            (tmp / 'stolen.key').chmod(0o600)
+            greedy = pack('v4greedy', 't', release='[release]\nrevision = 7\nfloor = 2\n', extra=['--rotate-from-file', tmp / 'stolen.key', '--recovery', rec_t])
             serving(greedy)
             p = update(ok=False)
             assert 'PANPAK-E1005' in p.stderr and 'recovery commitment' in p.stderr, p.stderr
@@ -256,23 +259,26 @@ def main():
             pub_h, _ = new_key('h')
             (tmp / 'e.key.chain').unlink()
             by_key = pack('v7key', 'h', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key', '--recovery', rec_f])
-            # The package that carries only the new change of key says so, also when the steps of the package before do not lead to it; the others say nothing.
+            # The package that carries only the new change of key says so. With a package before that is not the one before this change, that is said. The others say nothing.
             new_key('i')
             pack('v7other', 'i', release='[release]\nrevision = 5\nfloor = 2\n', extra=['--previous', v2, *alone])
             only = 'carries only the new change of key'
             assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
-            assert only in said['v7other'] and 'is not the one before this change' in said['v7other'], said['v7other']
-            # A change of the signing key that forgets --recovery drops the steps of the package before, and says it.
+            assert 'is signed with another key' in said['v7other'] and 'Give the last package that you published' in said['v7other'], said['v7other']
+            # A change of the signing key that forgets --recovery makes no package.
             new_key('l')
-            pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
-            assert only in said['v7lost'] and 'they need the recovery key to stay the same' in said['v7lost'], said['v7lost']
+            lost = run([BIN / 'panpak', 'pack', tmp / 'tree-v7key', '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'l.key', '-o', tmp / 'v7lost.panpak', '--previous', of_e,
+                        '--rotate-from-file', tmp / 'e.key'], env, ok=False).stderr
+            assert f'a change of key keeps the recovery commitment, or no app takes the package: expected {rec_f}' in lost and not (tmp / 'v7lost.panpak').exists(), lost
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
-            # A key used through a command: the package carries no change of key.
+            # A key used through a command: the steps come from the package before (tests/sign_command.py has every case).
             (tmp / 'signer.py').write_text(SIGNER)
             signs = ['--sign-command', f'{sys.executable} {tmp}/signer.py {tmp}/h.key', '--public-key', pub_h, '--recovery', rec_f]
             pack('v8', None, extra=['--previous', by_key, *signs])
             pack('v9', None, extra=['--previous', tmp / 'v8.panpak', *signs])
-            assert '--sign-command carries no change of key' in said['v8'] and 'WARNING: a package signed' not in said['v9'], (said['v8'], said['v9'])
+            assert 'panpak pack: WARNING' not in said['v8'] + said['v9'], (said['v8'], said['v9'])
+            steps = [p.read_bytes().count(b'[[trust.chain]]') for p in (by_key, tmp / 'v8.panpak', tmp / 'v9.panpak')]
+            assert steps[0] > 0 and len(set(steps)) == 1, steps
             for n, two in enumerate((tmp / 'v5same.panpak', of_e, again, by_key)):
                 late = tmp / f'late-{n}'
                 shutil.copytree(tmp / 'data', late / 'data', symlinks=True)

@@ -96,16 +96,21 @@ def main():
             (t / 'panpak.toml').write_text(f'[app]\nid = "org.example.words"\nname = "Words"\nversion = "{version}"\nentry = "app"\n[release]\nrevision = {revision}\n')
             return t
 
-        # The words of the messages themselves (the source of the prompt, the usage, a normal `pack`, `stty`): a phrase with none of them is made, so that any word seen is a leak.
-        run('key', 'new', '-o', tmp / 'other.key')
+        def words_of(p):
+            return [w for line in p.stdout.split('RECOVERY PHRASE')[1].splitlines() if line.startswith('    ') for w in line.split()]
+
+        # The words of the messages themselves (the source of the prompt, the usage, a normal `pack`, one with other 24 words, `stty`): a phrase with none of them is made, so that any word seen is a leak.
+        (tmp / 'other.words').write_text(' '.join(words_of(run('key', 'new', '-o', tmp / 'other.key'))) + '\n')
         two = tree('2', 2)
         p = run('pack', two, '--stub', stub, '--secret-file', tmp / 'other.key', '-o', tmp / 'plain.panpak')
         usual = p.stdout + p.stderr + run('pack', two, '--nothing', ok=False).stderr
+        run('key', 'new', '-o', tmp / 'next.key')
+        p = run('pack', two, '--stub', stub, '--secret-file', tmp / 'next.key', '--recover-with', tmp / 'other.words', '-o', tmp / 'plain-recovered.panpak')
+        usual += p.stdout + p.stderr
         usual += Terminal(['/bin/sh', '-c', 'stty -a'], env).end()[1] + (ROOT / 'panpak/src/phrase.rs').read_text() + ' status word words tree new key panpak No such file or directory'
         for n in range(200):
             key = tmp / f'old-{n}.key'
-            out = run('key', 'new', '-o', key).stdout
-            words = [w for line in out.split('RECOVERY PHRASE')[1].splitlines() if line.startswith('    ') for w in line.split()]
+            words = words_of(run('key', 'new', '-o', key))
             if not set(words) & in_text(usual) and words[0] != words[1]:
                 break
         else:

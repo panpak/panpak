@@ -462,9 +462,10 @@ jobs:
           python3 tests/with_timeout.py 120 tests/install_over.py
           python3 tests/with_timeout.py 120 tests/full_access.py
       - name: Who may sign an app (key new, the first install, the succession of the key, the recovery key, a thief, a change of channel)
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
           python3 tests/with_timeout.py 120 tests/trust_update.py
+          python3 tests/with_timeout.py 60 tests/sign_command.py
           python3 tests/with_timeout.py 120 tests/recovery_words.py
       - name: The filter in front of the sound server (no module is loaded; bytes, descriptors, limits, the end)
         timeout-minutes: 3
@@ -1091,8 +1092,19 @@ jobs:
         run: |
           ./scripts/apt-install.sh bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The archives of the build images are slow on some days: the step below stopped twice at its limit (tests/UNSTABLE.md). Only main writes the copy; panpak checks the SHA-256 of
+      # each package against the signed lists before apt gets it. The key names what makes the images; a new key starts from nothing, so that old packages do not pile up.
+      - name: Restore the packages of the build images
+        id: image-debs
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/image-debs
+          key: image-debs-v1-${{ runner.os }}-${{ hashFiles('panpak/src/source/image.rs', 'tools/floor/prepare.py') }}
       - name: Build the test package on debian-14 with panpak build (the glibc family, the loader of the farm) and check it against the three floor systems
         timeout-minutes: 15
+        env:
+          PANPAK_BUILD_DEBS: ${{ runner.temp }}/image-debs
         run: |
           bin=target/x86_64-unknown-linux-musl/release
           work="$RUNNER_TEMP/floor-build"
@@ -1114,6 +1126,8 @@ jobs:
           exit "$rc"
       - name: Build the test package on ubuntu-24.04 with panpak build (no glibc family, for an app that can have full access) and check it against the three floor systems
         timeout-minutes: 10
+        env:
+          PANPAK_BUILD_DEBS: ${{ runner.temp }}/image-debs
         run: |
           bin=target/x86_64-unknown-linux-musl/release
           work="$RUNNER_TEMP/floor-build24"
@@ -1132,7 +1146,18 @@ jobs:
           python3 tests/image_https.py "$work"/cache/panpak/build/images/*/rootfs
           f="$RUNNER_TEMP/floor/systems"
           "$bin/panpak" floor-check "$work/probe24.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10"
-
+      - name: What the downloads of the build images were doing, when a step above did not end well
+        if: ${{ failure() }}
+        timeout-minutes: 1
+        run: |
+          find "$RUNNER_TEMP" -path '*/floor-build*' -name apt.log -printf '%p (last written %TT, now ' -exec date +%T\) \; -exec tail -n 40 {} \;
+      - name: Keep the packages of the build images (main only, and only when there was no copy with this key)
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.image-debs.outputs.cache-hit != 'true' }}
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/image-debs
+          key: image-debs-v1-${{ runner.os }}-${{ hashFiles('panpak/src/source/image.rs', 'tools/floor/prepare.py') }}
   distro:
     needs: [build-test, changes]
     if: ${{ !cancelled() && needs.changes.outputs.distro == 'true' && needs.build-test.result == 'success' }}

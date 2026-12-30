@@ -244,6 +244,12 @@ fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
     Ok(ed25519_dalek::Signature::from_bytes(&raw))
 }
 
+/// The commitment that the packages of the key `old` have, by the steps kept beside it: of the last one, when it leads to that key and its signature holds.
+pub fn commitment_beside(path: &Path, app_id: &str, old: &str) -> Option<String> {
+    let last = read_chain(path, app_id).pop()?;
+    (last.to == old && verify_step(app_id, &last).is_ok()).then_some(last.recovery)
+}
+
 /// The signature of a step, by the key it starts from.
 fn verify_step(app_id: &str, s: &Step) -> Result<()> {
     let (from, to) = (crate::parse_pubkey(&s.from)?, crate::parse_pubkey(&s.to)?);
@@ -319,6 +325,26 @@ pub fn follow_steps(app_id: &str, pin: &Pin, new: &Trust) -> Result<(usize, bool
         return Err(err("the succession does not end at the key and the recovery commitment that the package names: refused"));
     }
     Ok((followed, recovered))
+}
+
+/// Whether an app that still has one of the keys before the one of `earlier` (each step of its chain starts from one) cannot follow `new`. When `new` holds as many steps
+/// as a package can, the oldest were left out on purpose, and only the newest key is looked at.
+pub fn leaves_behind(app_id: &str, earlier: &Trust, new: &Trust) -> bool {
+    let skip = if new.chain.len() < MAX_CHAIN {
+        0
+    } else {
+        earlier.chain.len().saturating_sub(1)
+    };
+    earlier.chain.iter().skip(skip).any(|s| {
+        let (root, recovery) = if s.by == "recovery" {
+            // The step does not say which root was before it: no other step can start from this pin.
+            let from = crate::parse_pubkey(&s.from).map(|k| commitment_of(&k));
+            (String::new(), from.unwrap_or_default())
+        } else {
+            (s.from.clone(), s.recovery.clone())
+        };
+        follow(app_id, &Pin { root, recovery }, new).is_err()
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -824,6 +850,72 @@ pub fn with_step(app_id: &str, kept: &[Step], step: Step) -> Vec<Step> {
     back
 }
 
+/// The steps that an earlier package or a file carries to `root`, when every one of them holds and leads to the one after it; else none. Without the steps of the root before a
+/// recovery, which nobody needs.
+pub fn steps_to(app_id: &str, kept: &[Step], root: &str) -> Vec<Step> {
+    let Some((last, rest)) = kept.split_last().filter(|(l, _)| l.to == root) else {
+        return Vec::new();
+    };
+    if kept.iter().any(|s| verify_step(app_id, s).is_err()) {
+        return Vec::new();
+    }
+    let steps = with_step(app_id, rest, last.clone());
+    if kept.iter().any(|s| s.by != "root" && !steps.contains(s))
+        || !steps.iter().any(|s| s.by == "recovery") && steps.len() < kept.len()
+    {
+        return Vec::new();
+    }
+    steps
+}
+
+/// The steps of an earlier package that may go into a new one: it has to be signed by the key that signs now (`root`), or be the one before the change that is made now (`step`): signed
+/// by the key that the step starts from, or with the commitment of the recovery key that signs it. Anybody can sign a step of their own that leads to somebody else's key, so the
+/// steps of any other package are nothing.
+pub fn steps_of<'a>(earlier: &'a Trust, root: &str, step: Option<&Step>) -> &'a [Step] {
+    let signed_by = |k: &str| earlier.root.len() == 1 && earlier.root[0] == k;
+    let the_one_before = step.is_some_and(|s| match crate::parse_pubkey(&s.from) {
+        Ok(k) if s.by == "recovery" => commitment_of(&k) == earlier.recovery,
+        _ => signed_by(&s.from),
+    });
+    if signed_by(root) || the_one_before {
+        &earlier.chain
+    } else {
+        &[]
+    }
+}
+
+/// Of two lists that end at the same step: the first, unless the second has all of it and more. A longer list alone could be of a thief who wants to push the good steps out of the
+/// `MAX_CHAIN` that a package holds. The list is whole: the caller leaves the oldest out, and says so.
+pub fn fuller(first: Vec<Step>, second: Vec<Step>) -> Vec<Step> {
+    let newest = &second[second.len().saturating_sub(MAX_CHAIN)..];
+    let holds = |s: &Step| newest.contains(s);
+    if second.len() > first.len() && first.iter().rev().take(MAX_CHAIN).all(holds) {
+        second
+    } else {
+        first
+    }
+}
+
+/// Which steps a package signed with `root` carries when no new one is made: the ones of the file beside the key, or the ones of an earlier package (`steps_of`) when they are `fuller`
+/// and end at the commitment that the file says, or, without a file, that the author gives (`recovery`): a commitment is never taken from the package alone.
+pub fn steps_kept(
+    app_id: &str,
+    mut file: Vec<Step>,
+    earlier: &[Step],
+    root: &str,
+    recovery: &str,
+) -> Vec<Step> {
+    if file.last().is_none_or(|s| s.to != root) {
+        file.clear();
+    }
+    let end = file.last().map_or(recovery, |s| &s.recovery).to_string();
+    let mut earlier = steps_to(app_id, earlier, root);
+    if earlier.last().is_some_and(|s| s.recovery != end) {
+        earlier.clear();
+    }
+    fuller(file, earlier)
+}
+
 /// A step, signed.
 pub fn sign_step(
     signer: &ed25519_dalek::SigningKey,
@@ -902,6 +994,89 @@ mod tests {
         assert!(!domain_fits_id("example.org", "org.exampler.app"));
         assert!(!domain_fits_id("Example.org", "org.example.app"));
         assert!(!domain_fits_id("exa mple.org", "org.exa mple"));
+    }
+
+    #[test]
+    fn the_steps_of_an_earlier_package_are_taken_whole_or_not_at_all() {
+        let app = "org.example.app";
+        let k: Vec<SigningKey> = (1..=20).map(key).collect();
+        let c = |n: u8| commitment_of(&key(n).verifying_key());
+        let (c1, c2) = (c(31), c(32));
+        let root = |a: usize, b: usize| step(app, false, &k[a], &k[b], &c1);
+        let good = [root(0, 1), root(1, 2)];
+        let to = |kept: &[Step], n: usize| steps_to(app, kept, &pubkey(&k[n]));
+        assert_eq!(to(&good, 2), good);
+        assert!(
+            to(&[], 2).is_empty() && to(&good, 1).is_empty(),
+            "another key"
+        );
+        // One that does not hold, one of another app, one that does not lead to the next: none of them.
+        let mut forged = good.clone();
+        forged[0].sig = forged[1].sig.clone();
+        let of_other = [step("org.example.b", false, &k[0], &k[1], &c1), root(1, 2)];
+        for bad in [forged, of_other, [root(0, 3), root(1, 2)]] {
+            assert!(to(&bad, 2).is_empty(), "{bad:?}");
+        }
+        // The steps of the root before a recovery are not needed, and that is not a loss.
+        let back = step(app, true, &key(31), &k[4], &c2);
+        let after = step(app, false, &k[4], &k[5], &c2);
+        let all = [root(0, 1), back.clone(), after.clone()];
+        assert_eq!(to(&all, 5), [back, after]);
+
+        let kept = |file: &[Step], earlier: &[Step]| {
+            steps_kept(app, file.to_vec(), earlier, &pubkey(&k[2]), &c1)
+        };
+        assert_eq!(kept(&[], &good), good, "the file beside the key was lost");
+        assert_eq!(kept(&good, &[]), good);
+        assert_eq!(kept(&good, &good[1..]), good, "an older package has fewer");
+        assert_eq!(kept(&good[1..], &good), good, "all of the file and more");
+        assert_eq!(
+            kept(&[root(0, 1)], &good),
+            good,
+            "a file that leads to another key"
+        );
+        // A list made longer by a thief, who has old keys: the steps of the file would not be in it any more, or not in the newest eight.
+        let around = [root(0, 6), root(6, 7), root(7, 2)];
+        assert_eq!(kept(&good, &around), good);
+        let mut much = vec![good[0].clone(), root(1, 8)];
+        much.extend((8..15).map(|n| root(n, n + 1)));
+        much.extend([root(15, 1), good[1].clone()]);
+        assert!(good.iter().all(|s| much.contains(s)) && much.len() > MAX_CHAIN);
+        assert_eq!(kept(&good, &much), good);
+        // Another commitment at the end: never taken from the package, with a file and without.
+        let other = [good[0].clone(), step(app, true, &key(31), &k[2], &c2)];
+        assert!(kept(&[], &other).is_empty());
+        assert_eq!(kept(&good[..], &other), good);
+        let longer = [&good[..], &[step(app, true, &key(31), &k[2], &c2)]].concat();
+        assert_eq!(kept(&good, &longer), good, "a thief of the recovery key");
+    }
+
+    #[test]
+    fn the_steps_of_a_package_count_only_when_the_right_key_signed_it() {
+        let app = "org.example.app";
+        let (old, now, stranger, words) = (key(1), key(2), key(9), key(31));
+        let c = commitment_of(&words.verifying_key());
+        // Anybody can sign a step from a key of their own to the key of the author.
+        let theirs = step(app, false, &stranger, &now, &c);
+        assert!(verify_step(app, &theirs).is_ok());
+        let of = |signer: &SigningKey| trust(signer, &c, vec![theirs.clone()]);
+        assert!(steps_of(&of(&stranger), &pubkey(&now), None).is_empty());
+        assert_eq!(steps_of(&of(&now), &pubkey(&now), None).len(), 1);
+        // A change that is made now: the package of the key before it.
+        let change = step(app, false, &old, &now, &c);
+        for (signer, takes) in [(&old, 1), (&now, 1), (&stranger, 0)] {
+            let of = of(signer);
+            assert_eq!(steps_of(&of, &pubkey(&now), Some(&change)).len(), takes);
+        }
+        // The 24 words: the package may be of a thief of the signing key, but it has their commitment.
+        let back = step(app, true, &words, &now, &c);
+        assert_eq!(
+            steps_of(&of(&stranger), &pubkey(&now), Some(&back)).len(),
+            1
+        );
+        let mut other = of(&stranger);
+        other.recovery = commitment_of(&stranger.verifying_key());
+        assert!(steps_of(&other, &pubkey(&now), Some(&back)).is_empty());
     }
 
     #[test]
