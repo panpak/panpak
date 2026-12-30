@@ -7,9 +7,12 @@ keys of the test. Real binaries (build the release first), an isolated home.
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import isolation
 
@@ -27,6 +30,21 @@ if len(sys.argv) > 2:
     sys.exit('the token was taken away')
 sys.stdout.buffer.write(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(open(sys.argv[1]).read().strip())).sign(asked))
 '''
+
+
+def forge(package, out, secret):
+    """The same package with the key of `secret` as its root, signed by it: what a stranger can make of any package (PANPAK-FORMAT.md 5)."""
+    sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(secret))
+    data = bytearray(package.read_bytes())
+    foot = data[-80:]
+    version, flags = struct.unpack_from('<II', foot, 8)
+    at, size = struct.unpack_from('<QQ', foot, 32)
+    man = re.sub(rb'(?m)^root = \["ed25519:[0-9a-f]{64}"\]', f'root = ["ed25519:{sk.public_key().public_bytes_raw().hex()}"]'.encode(), bytes(data[at:at + size]), count=1)
+    assert len(man) == size and man != data[at:at + size]
+    data[at:at + size] = man
+    # The block of the signature: one entry (type, flags, length: 8 bytes), then its 64 bytes.
+    data[at + size + 8:at + size + 72] = sk.sign(b'panpak/package/v1\0' + struct.pack('<II', version, flags) + bytes(foot[48:80]) + man)
+    out.write_bytes(data)
 
 
 def main():
@@ -118,7 +136,10 @@ def main():
         chain = tmp / 'd.key.chain'
         kept = chain.read_text()
         chain.unlink()
-        v9, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v8)
+        # The commitment of the file beside the key is of the words that `key new` made with it, not of the ones that hold: it is never taken from the package.
+        _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v8)
+        assert steps == 0 and f'has the recovery commitment {rec["a"]}' in said and 'with --recovery' in said, said
+        v9, steps, said = pack('--secret-file', tmp / 'd.key', '--recovery', rec['a'], '--previous', v8)
         assert steps == 3 and 'panpak pack: WARNING' not in said, said
         chain.write_text(kept)
         _, steps, said = pack('--secret-file', tmp / 'd.key', '--previous', v7)
@@ -132,12 +153,33 @@ def main():
         chain.write_text(kept)
         print('a new key in a file, and a file of the steps that was lost or cut PASS')
 
-        # The package of somebody else, of another key of the author, or another commitment: made, with a warning.
-        lost = 'do not lead to this key and this recovery commitment'
-        for args in ((*token('e'), '--previous', v9), (*token('d', 'b'), '--previous', v9)):
-            _, steps, said = pack(*args)
-            assert steps == 0 and lost in said, said
+        # The package of another key of the author, or another commitment: made, with a warning that says which.
+        for args, what in ((token('e'), f'is signed with another key ({pub["d"]})'), (token('d', 'b'), f'has the recovery commitment {rec["a"]}')):
+            _, steps, said = pack(*args, '--previous', v9)
+            assert steps == 0 and what in said and 'PANPAK-E1005' in said, said
+        # A change of key with other words: nobody would follow it.
+        _, _, said = pack(*old_token('d'), *token('e', 'e'), '--previous', v9)
+        assert f'every app will refuse this package (PANPAK-E1005)' in said and f'--recovery {rec["a"]}' in said, said
         print('steps that do not lead to the key are left out, and it is said PASS')
+
+        # Somebody else signs a step from a key of theirs to the key of the author, and a package with it: anybody can. Nothing of it enters, with a key in a command or in a file (whose
+        # own file of the steps is not there), or beside a change of key.
+        thief = tmp / 'thief'
+        thief.mkdir()
+        run('key', 'new', '-o', thief / 't.key')
+        theirs = (thief / 't.key.recovery').read_text().strip()
+        (thief / 'to-e').write_text((tmp / 'e.key').read_text())
+        (thief / 'to-e').chmod(0o600)
+        # The test has both keys, so `pack` makes the step; a stranger writes the same bytes without the key of the author.
+        made, steps, _ = pack('--rotate-from-file', thief / 't.key', '--secret-file', thief / 'to-e', '--recovery', theirs)
+        assert steps == 1
+        forged = tmp / 'forged.panpak'
+        forge(made, forged, (thief / 't.key').read_text().strip())
+        for args, steps_of_ours in ((('--secret-file', tmp / 'e.key'), 0), (token('e'), 0), ((*old_token('e'), *token('g')), 1)):
+            out, steps, said = pack(*args, '--previous', forged)
+            text = out.read_bytes()
+            assert steps == steps_of_ours and theirs.encode() not in text and 'panpak pack: WARNING' in said, (args, steps, said)
+        print('a package of somebody else, with a step that leads to the key of the author, gives nothing PASS')
 
         # The 24 words, with the new key in a command: also when the token of before is lost. The changes of the key before are not needed.
         v13, steps, said = pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', v9)
@@ -150,17 +192,21 @@ def main():
 
         # A token that does not sign, for the change or for the package: no package and no file beside a key.
         before = sorted(p.name for p in tmp.glob('*.chain'))
-        for args in ((*old_token('f', 'broken'), *token('g', 'f')), (*old_token('f'), *token('g', 'f', 'broken')), (*old_token('g'), *token('g', 'f', 'broken'))):
+        for args in ((*old_token('f', 'broken'), *token('g', 'f')), (*old_token('f'), *token('g', 'f', 'broken'))):
             _, _, said = pack(*args, '--previous', v14, ok=False)
-            assert '--sign-command' in said, said
+            assert 'failed (' in said and ('--rotate-from-command' if 'broken' in args[1] else '--sign-command') in said, said
         # The command signs with another key than the one it was given for.
         _, _, said = pack('--rotate-from-command', by('a'), '--rotate-from-key', pub['f'], *token('g', 'f'), '--previous', v14, ok=False)
         assert 'PANPAK-E1001' in said, said
         assert sorted(p.name for p in tmp.glob('*.chain')) == before
         assert not [p.name for p in tmp.iterdir() if '.panpak' in p.name and p.suffix != '.panpak'], 'a part of a package was left'
-        # Ways that do not go together.
+        # The new key is in a file, and the package cannot be made: the change is not kept beside the key.
+        (tmp / 'not-there').mkdir()
+        run('pack', tmp / 'not-there', '--stub', BIN / 'panpak-stub', '-o', tmp / 'x.panpak', *old_token('f'), '--secret-file', tmp / 'g.key', '--recovery', rec['f'], ok=False)
+        assert not (tmp / 'g.key.chain').exists()
+        # Ways that do not go together, and a change to the same key.
         for args in ((*old_token('f'), '--rotate-from-file', tmp / 'a.key', *token('g', 'f')), ('--rotate-from-command', 'x', *token('g', 'f')), ('--rotate-from-key', pub['f'], *token('g', 'f')),
-                     ('--secret-file', tmp / 'a.key', *token('g', 'f'))):
+                     ('--secret-file', tmp / 'a.key', *token('g', 'f')), (*old_token('g'), *token('g', 'f'))):
             _, _, said = pack(*args, ok=False)
             assert 'PANPAK-E5002' in said, said
         print('a command that fails leaves nothing PASS')
