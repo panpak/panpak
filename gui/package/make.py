@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """The source and the recipe of the package of the Panpak app, from the last commit: `gui/package/make.py <new folder>`.
 
-`panpak build` gives no network to the steps, so the source has the crates inside (`cargo vendor`, at the versions of gui/Cargo.lock). The same commit gives the same bytes.
+`panpak build` gives no network to the steps, so the source has the crates inside (`cargo vendor`, at the versions of gui/Cargo.lock). The same commit gives the same bytes with the same cargo and Python.
 Then: `panpak build <folder> --source-file <folder>/panpak-app.tar.gz --secret-file <key>`, with the key that is built into panpak (docs/SOURCE-BUILD.md).
 """
 import gzip
@@ -35,6 +35,8 @@ def main():
     config = subprocess.run(['cargo', 'vendor', '--locked', '--manifest-path', GUI / 'Cargo.toml', vendor], check=True, stdout=subprocess.PIPE).stdout.decode()
     files['.cargo/config.toml'] = config.replace(str(vendor), 'vendor').encode()
     for p in sorted(vendor.rglob('*')):
+        if p.is_symlink():
+            sys.exit(f'{p} is a link: a crate has none')
         if p.is_file():
             files[f'vendor/{p.relative_to(vendor)}'] = p.read_bytes()
     raw = io.BytesIO()

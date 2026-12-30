@@ -327,7 +327,7 @@ impl Panpak {
     }
 
     /// Opens a page of Panpak in the browser; false when the window has to do it by itself.
-    pub fn link(&self, name: &str) -> bool {
+    pub fn link(&self, name: &'static str) -> bool {
         match &self.way {
             Way::Channel(c) => {
                 c.link(name);
@@ -351,7 +351,12 @@ impl Panpak {
                 // The version of the contract is a word of its own there.
                 let words = args.iter().filter(|a| !a.starts_with("--"));
                 let words: Vec<&str> = words.copied().collect();
-                return c.document(CONTRACT, &words, end).map_err(|no| {
+                let page = ["version", "list", "inspect"].contains(&words[0]);
+                let got = match page {
+                    true => c.page(CONTRACT, &words, end),
+                    false => c.document(CONTRACT, &words, end),
+                };
+                return got.map_err(|no| {
                     let details = format!("the channel, {}: {no:?}", words.join(" "));
                     match no {
                         No::Channel => Trouble::Gone { details },
@@ -430,10 +435,20 @@ impl Panpak {
     /// not looked at.
     fn speaks(&self, end: Instant) -> Result<String, Trouble> {
         let out = self.run(&["version", "--json"], end)?;
-        let v = serde_json::from_slice::<Envelope<Version>>(&out)
-            .ok()
-            .and_then(|e| e.data);
-        match v {
+        let doc = serde_json::from_slice::<Envelope<Version>>(&out).ok();
+        // It speaks this version and cannot answer now ("wait a few seconds"): it is not old.
+        if let Some(Envelope {
+            panpak_json: CONTRACT,
+            data: None,
+            error: Some(e),
+        }) = doc
+        {
+            return Err(Trouble::Said {
+                text: e.text,
+                details: e.technical,
+            });
+        }
+        match doc.and_then(|e| e.data) {
             Some(v) if (v.json.min..=v.json.max).contains(&CONTRACT) => Ok(v.how_to_update),
             Some(v) => Err(Trouble::Old {
                 how: v.how_to_update,
@@ -522,6 +537,23 @@ mod tests {
         for none in [&b"panpak 0.0"[..], b"", b"{\"panpak_json\": 1, "] {
             assert!(matches!(list(none), Trouble::Silent { .. }));
         }
+    }
+
+    #[test]
+    fn a_panpak_that_is_busy_is_not_an_old_one() {
+        let says = |out: &[u8]| {
+            let text = String::from_utf8(out.to_vec()).unwrap();
+            script("busy", &format!("cat <<'END'\n{text}\nEND"))
+                .list()
+                .unwrap_err()
+        };
+        let busy = br#"{"panpak_json":1,"error":{"code":"PANPAK-E2008","class":"busy","text":"Wait.","technical":"too many","retry":true}}"#;
+        assert!(matches!(says(busy), Trouble::Said { text, .. } if text == "Wait."));
+        assert!(matches!(says(b"panpak 0.0"), Trouble::Old { .. }));
+        assert!(matches!(
+            says(&example("error-version")),
+            Trouble::Old { .. }
+        ));
     }
 
     #[test]

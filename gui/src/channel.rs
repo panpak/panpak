@@ -25,10 +25,20 @@ pub enum Given {
 
 /// Called before any thread or program is started: the variable goes away, and the programs that the window starts do not get the descriptor.
 pub fn given() -> Given {
-    let Some(v) = std::env::var_os("PANPAK_WINDOW") else {
-        return Given::Nothing;
-    };
+    let mark = std::env::var_os("PANPAK_WINDOW");
     std::env::remove_var("PANPAK_WINDOW");
+    of_mark(mark, std::env::var_os("PANPAK_APP_ID").is_some())
+}
+
+/// `packaged`: a runtime started this program, so it never looks for a `panpak` by itself. A runtime from before the channel says nothing of the window.
+fn of_mark(mark: Option<std::ffi::OsString>, packaged: bool) -> Given {
+    let Some(v) = mark else {
+        return if packaged {
+            Given::Copy
+        } else {
+            Given::Nothing
+        };
+    };
     let fd = v
         .to_str()
         .and_then(|v| v.parse::<i32>().ok())
@@ -120,16 +130,20 @@ impl Channel {
             .ok_or(No::Channel)?
             .insert(number, send);
         let line = format!("{contract} {number} {}\n", words.join(" "));
-        let sent = self.out.lock().unwrap().write_all(line.as_bytes());
-        sent.map_err(|_| No::Channel)?;
+        let mut out = self.out.lock().unwrap();
+        if out.write_all(line.as_bytes()).is_err() {
+            // A part of the line may have left: nothing can follow it.
+            let _ = out.shutdown(std::net::Shutdown::Both);
+            return Err(No::Channel);
+        }
         Ok(lines)
     }
 
-    /// The one document that a command writes. When it does not come in time the other side is asked for its version: with no answer to that either, it is stopped, not slow.
-    pub fn document(&self, contract: u32, words: &[&str], end: Instant) -> Result<Vec<u8>, No> {
-        let got = self.answer(contract, words, end);
+    /// The one document that a command writes, for a page. When it does not come in time the other side is asked for its version: with no answer to that either, it is stopped, not slow.
+    pub fn page(&self, contract: u32, words: &[&str], end: Instant) -> Result<Vec<u8>, No> {
+        let got = self.document(contract, words, end);
         if got == Err(No::Time) {
-            let sign = self.answer(contract, &["version"], Instant::now() + SIGN_OF_LIFE);
+            let sign = self.document(contract, &["version"], Instant::now() + SIGN_OF_LIFE);
             if matches!(sign, Err(No::Time | No::Channel)) {
                 // What it would still say later has nobody to read it.
                 let _ = self.out.lock().unwrap().shutdown(std::net::Shutdown::Both);
@@ -139,7 +153,8 @@ impl Channel {
         got
     }
 
-    fn answer(&self, contract: u32, words: &[&str], end: Instant) -> Result<Vec<u8>, No> {
+    /// The one document that a command writes. One that does not come in time says nothing about the other side: what only adds to a page (a picture, a size) can be slow.
+    pub fn document(&self, contract: u32, words: &[&str], end: Instant) -> Result<Vec<u8>, No> {
         let lines = self.send(contract, words)?;
         let left = end.saturating_duration_since(Instant::now());
         lines.recv_timeout(left).map_err(|e| match e {
@@ -149,9 +164,10 @@ impl Channel {
         })
     }
 
-    /// Opens a page of Panpak in the browser. The window names it: it has no way to open an address.
-    pub fn link(&self, name: &str) {
-        let _ = self.send(crate::contract::CONTRACT, &["link", name]);
+    /// Opens a page of Panpak in the browser. The window names it: it has no way to open an address. It does not wait, so the thread of the window may ask.
+    pub fn link(self: &Arc<Self>, name: &'static str) {
+        let of = self.clone();
+        std::thread::spawn(move || of.send(crate::contract::CONTRACT, &["link", name]));
     }
 }
 
@@ -191,7 +207,7 @@ mod tests {
         // Too slow, but it says which version it is: this request may be tried again.
         let slow = {
             let c = c.clone();
-            std::thread::spawn(move || c.document(1, &["list"], Instant::now()))
+            std::thread::spawn(move || c.page(1, &["list"], Instant::now()))
         };
         line.clear();
         while !line.contains("1 5 version") {
@@ -213,8 +229,13 @@ mod tests {
     fn a_side_that_is_there_and_answers_nothing_is_gone_for_the_window() {
         let (mine, theirs) = UnixStream::pair().unwrap();
         let c = Channel::of(mine).unwrap();
+        // A picture that does not come is no reason to give up.
+        assert_eq!(
+            c.document(1, &["icon", "a.b"], Instant::now()),
+            Err(No::Time)
+        );
         let began = Instant::now();
-        assert_eq!(c.document(1, &["list"], began), Err(No::Channel));
+        assert_eq!(c.page(1, &["list"], began), Err(No::Channel));
         assert!(began.elapsed() >= SIGN_OF_LIFE);
         // At once from now on, and the other side sees the end.
         let began = Instant::now();
@@ -222,6 +243,35 @@ mod tests {
         assert!(began.elapsed() < SIGN_OF_LIFE);
         let mut all = String::new();
         (&theirs).read_to_string(&mut all).unwrap();
-        assert_eq!(all, "1 1 list\n1 2 version\n");
+        assert_eq!(all, "1 1 icon a.b\n1 2 list\n1 3 version\n");
+    }
+
+    #[test]
+    fn the_runtime_says_which_window_this_is() {
+        use std::os::fd::{AsRawFd, IntoRawFd};
+        let of = |mark: Option<&str>, packaged| of_mark(mark.map(Into::into), packaged);
+        assert!(matches!(of(None, false), Given::Nothing));
+        // In a package it never looks for a program of its own.
+        assert!(matches!(of(None, true), Given::Copy));
+        assert!(matches!(of(Some("old"), true), Given::Old));
+        for mark in ["copy", "", "2", "-1", "x"] {
+            assert!(matches!(of(Some(mark), true), Given::Copy), "{mark}");
+        }
+        let (mine, theirs) = UnixStream::pair().unwrap();
+        // As the runtime gives it: a child would get this one.
+        let given = mine.into_raw_fd();
+        // SAFETY: a descriptor of this test.
+        unsafe { libc::fcntl(given, libc::F_SETFD, 0) };
+        let Given::Channel(c) = of(Some(&given.to_string()), true) else {
+            panic!("no channel")
+        };
+        let kept = c.out.lock().unwrap().as_raw_fd();
+        // SAFETY: as above.
+        let flags = unsafe { libc::fcntl(kept, libc::F_GETFD) };
+        assert_eq!(flags, libc::FD_CLOEXEC);
+        c.link("update");
+        let mut line = String::new();
+        BufReader::new(theirs).read_line(&mut line).unwrap();
+        assert_eq!(line, "1 1 link update\n");
     }
 }

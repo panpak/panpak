@@ -124,7 +124,7 @@ impl Channel {
             store: store.to_path_buf(),
             limits: runtime.join("panpak-window"),
             live: AtomicUsize::new(0),
-            opener: panpak_core::hostprog::find("xdg-open"),
+            opener: None,
             linked: Mutex::new(None),
         });
         std::thread::Builder::new()
@@ -139,7 +139,7 @@ struct Actor {
     store: PathBuf,
     limits: PathBuf,
     live: AtomicUsize,
-    /// The program of the system that opens a page in the browser.
+    /// What opens a page in the browser, for the tests; else the `xdg-open` of the system, looked for at the click.
     opener: Option<PathBuf>,
     /// When a page was opened last.
     linked: Mutex<Option<Instant>>,
@@ -210,14 +210,19 @@ impl Actor {
     }
 
     fn open_page(&self, address: &str) {
-        let Ok(mut linked) = self.linked.lock() else {
-            return;
-        };
-        if linked.is_none_or(|t| t.elapsed() >= LINK_EVERY) {
-            *linked = Some(Instant::now());
-            if let Some(program) = self.opener.clone() {
-                let _ = opener::SystemXdgOpen::new(program).open_unless(address, false);
+        {
+            // Let go before the page opens: a browser can take longer than `LINK_EVERY` to start, and the requests that waited would each open one more.
+            let Ok(mut linked) = self.linked.lock() else {
+                return;
+            };
+            if linked.is_some_and(|t| t.elapsed() < LINK_EVERY) {
+                return;
             }
+            *linked = Some(Instant::now());
+        }
+        let system = || panpak_core::hostprog::find("xdg-open");
+        if let Some(program) = self.opener.clone().or_else(system) {
+            let _ = opener::SystemXdgOpen::new(program).open_unless(address, false);
         }
     }
 
@@ -444,10 +449,18 @@ mod tests {
     #[test]
     fn the_page_of_panpak_opens_at_its_own_address_and_two_requests_open_one() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::testutil::alone() {
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("panpak-window-page-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (opener, opened) = (dir.join("xdg-open"), dir.join("opened"));
-        let text = format!("#!/bin/sh\necho \"$#\" \"$@\" >> '{}'\n", opened.display());
+        // A browser that is slower to start than the time between two pages.
+        let slow = LINK_EVERY.as_millis() as f32 / 1000.0 + 0.5;
+        let text = format!(
+            "#!/bin/sh\necho \"$#\" \"$@\" >> '{}'\nexec sleep {slow}\n",
+            opened.display()
+        );
         std::fs::write(&opener, text).unwrap();
         std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (mine, window) = UnixStream::pair().unwrap();
@@ -460,19 +473,21 @@ mod tests {
             linked: Mutex::new(None),
         });
         let mut answers = BufReader::new(window);
-        let mut ask = |line: &str| {
-            actor.clone().act(Request::parse(line.as_bytes()).unwrap());
-            let mut end = String::new();
-            answers.read_line(&mut end).unwrap();
-            end
+        let mut ask = |numbers: std::ops::Range<u32>| {
+            for n in numbers.clone() {
+                let line = format!("1 {n} link update");
+                actor.clone().act(Request::parse(line.as_bytes()).unwrap());
+            }
+            for _ in numbers {
+                answers.read_line(&mut String::new()).unwrap();
+            }
         };
-        assert_eq!(ask("1 1 link update"), "1 \n");
-        assert_eq!(ask("1 2 link update"), "2 \n");
+        // Eight at once, as many as a window may ask.
+        ask(1..9);
         let once = "1 https://panpak.org/update\n";
         assert_eq!(std::fs::read_to_string(&opened).unwrap(), once);
         // Later it opens again.
-        *actor.linked.lock().unwrap() = Instant::now().checked_sub(LINK_EVERY);
-        ask("1 3 link update");
+        ask(9..10);
         assert_eq!(std::fs::read_to_string(&opened).unwrap(), once.repeat(2));
         // The window cannot give an address, nor the name of a page that is not on the list.
         for bad in [

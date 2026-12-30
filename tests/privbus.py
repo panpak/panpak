@@ -750,7 +750,7 @@ def scenario_protected_links(lab):
     need(opened == [], f'P: the system opener got {opened} in protected mode')
     need('is in protected mode: links do not open until you update' in lab.last_out, f'P: the person was not told: {lab.last_out[-400:]}')
     print('P   in protected mode OpenURI through the router opens nothing, the app is told, and so is the person: ok')
-    # An app with the id of the window of Panpak, whoever made it: an address could carry out the list of the apps (PANPAK-FORMAT.md §9.11). It works in no protected mode here.
+    # An app with the id of the window of Panpak, whoever made it: an address could carry out the list of the apps (PANPAK-FORMAT.md §9.11). Here it is not in protected mode.
     window = 'org.panpak.Panpak'
     lab.install(window)
     r = lab.run(window, 'link', '-')
