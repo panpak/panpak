@@ -3643,16 +3643,27 @@ fn lost_steps_warning(
     // The steps of the root before a recovery are not needed, and the oldest go when there are more than a package holds.
     let left_out = |b: &panpak_core::trust::Trust| {
         let recovered = b.chain.iter().any(|l| l.by == "recovery");
-        now.chain.len() < panpak_core::trust::MAX_CHAIN
-            && (b.chain.iter())
-                .any(|s| !now.chain.contains(s) && (s.by == "recovery" || !recovered))
+        let mut needed = (b.chain.iter()).filter(|s| s.by == "recovery" || !recovered);
+        let missing = |s: &panpak_core::trust::Step| !now.chain.contains(s);
+        if now.chain.len() < panpak_core::trust::MAX_CHAIN {
+            needed.any(missing)
+        } else {
+            needed.next_back().is_some_and(missing)
+        }
     };
     // Never "use the commitment of that package": it may be of a thief of the signing key.
     let compare = |b: &panpak_core::trust::Trust| {
-        format!("Compare its recovery commitment, {}, with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, that package is not yours", b.recovery)
+        format!("Compare its recovery commitment, {}, with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, that package is of before you changed the words, or it is not yours: do not copy it", b.recovery)
     };
     if let Some(b) = installed.filter(|b| refuses(b)) {
-        return Some(format!("the installed version of {id} will refuse this package (PANPAK-E1005): it has the key {} and the recovery commitment {}. If the commitment is the one of your own 24 words, give it in PANPAK_RECOVERY", b.root.join(" "), b.recovery));
+        let why = if b.root == now.root {
+            format!("its recovery commitment is another, {}. If it is the one of your own 24 words, give it in PANPAK_RECOVERY", b.recovery)
+        } else {
+            format!("it has another key, {}", b.root.join(" "))
+        };
+        return Some(format!(
+            "the installed version of {id} will refuse this package (PANPAK-E1005): {why}"
+        ));
     }
     if trust.rotation.is_none() {
         let Some(b) = before else {
@@ -4187,9 +4198,9 @@ fn pack_files(
             chain = panpak_core::trust::fuller(chain, old);
         }
         let of_package = with(earlier(Some(&step)));
-        // The package before a recovery may be of a thief of the signing key, so any key may have signed it: the author has to look.
-        if let (true, true, Some(b)) = (by_recovery, of_package.len() > 1, &before) {
-            eprintln!("panpak pack: NOTE: the changes of key before this one come from the package given with --previous, signed with {}: it has to be the last one of {} that you published or that your readers got", b.root.join(" "), man.app.id);
+        // The package before a recovery may be of a thief of the signing key, so any key may have signed it, and a step can be missing in it: the author has to look.
+        if let (true, Some(b)) = (by_recovery, &before) {
+            eprintln!("panpak pack: NOTE: the changes of key before this one are looked for in the package given with --previous, signed with {}: give the last package of {} that you made yourself", b.root.join(" "), man.app.id);
         }
         chain = panpak_core::trust::fuller(chain, of_package);
         // Kept beside the key, so that the next packages carry it without being asked. Only for a key in a file.
@@ -4206,7 +4217,7 @@ fn pack_files(
     // The newest steps stay when the chain is long.
     let keep = chain.len().saturating_sub(panpak_core::trust::MAX_CHAIN);
     if chain.drain(..keep).count() > 0 {
-        eprintln!("panpak pack: NOTE: a package holds the {} newest changes of key: an app that still has an older key has to be installed again", panpak_core::trust::MAX_CHAIN);
+        eprintln!("panpak pack: NOTE: a package holds the {} newest changes of key: an app that still has an older key cannot take this update", panpak_core::trust::MAX_CHAIN);
     }
     let keep_beside = keep_beside.map(|f| (f, man.app.id.clone(), chain.clone()));
     // A chain ends at the commitment of its last step (a step of the root keeps the one before, so it is not the one `key new` made for this key): the packages after it name that one.

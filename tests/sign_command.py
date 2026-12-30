@@ -191,7 +191,9 @@ def main():
         assert steps == 1 and 'panpak pack: WARNING' not in said, said
         for old in (v2, v5, v9):
             follows(old, v14)
-        # Somebody who signed a package with the commitment of these words (it is public) can have a step of theirs taken here: `pack` says whose package it is.
+        # Anybody can sign a package with the commitment of these words (it is public), with a step of theirs or without a good one: `pack` says whose package it is, also when it takes
+        # no step from it (v9 has only steps of the signing key).
+        assert f'signed with {pub["d"]}: give the last package' in pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', v9)[2]
         assert f'signed with {pub["f"]}' in pack('--recover-with', tmp / 'f.words', *token('g', 'g'), '--previous', v14)[2]
         print('the 24 words with a new key in a command PASS')
 
@@ -202,7 +204,7 @@ def main():
             more = ['--rotate-from-file', tmp / f'n{k - 1}.key', '--previous', last] if k else []
             last, steps, said = pack('--secret-file', tmp / f'n{k}.key', '--recovery', (tmp / 'n0.key.recovery').read_text().strip(), *more)
             assert steps == min(k, 8), (k, steps)
-            notes.append('newest changes of key: an app that still has an older key has to be installed again' in said)
+            notes.append('newest changes of key: an app that still has an older key cannot take this update' in said)
         assert notes == [False] * 9 + [True], notes
         print('more changes than a package holds PASS')
 
