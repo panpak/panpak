@@ -549,7 +549,7 @@ for "these libraries are the same").
 
 ### 3.8 A Panpak of your own, with its window
 
-Panpak knows its own window by a key that is inside the program (PANPAK-FORMAT.md §9.11). Only that window will be let manage the installed apps; for now nothing uses the answer. If you build both, or
+Panpak knows its own window by a key that is inside the program (PANPAK-FORMAT.md §9.11). Only that window will be allowed to manage the installed apps; for now nothing uses the answer. If you build both, or
 package them for a distribution, sign the window with a key of yours (`panpak key new`) and give the key and its recovery commitment when you build:
 
 ```sh
