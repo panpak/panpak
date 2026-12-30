@@ -5,7 +5,8 @@
 use anyhow::{bail, ensure, Context, Result};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::time::{Duration, Instant};
 
 /// The preload library, built by `build.rs`.
 const NOCHOWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nochown.so"));
@@ -25,6 +26,70 @@ pub struct Run {
     pub net: bool,
     pub cwd: Option<String>,
     pub argv: Vec<String>,
+}
+
+/// When a download counts as stopped: less than `least` bytes arrived in the last `window`. apt gives up on a server that is silent for 30 seconds, not on one that sends a byte now and
+/// then. There is no limit for the whole: a slow connection that goes on is left alone.
+#[derive(Clone, Copy)]
+pub struct Stopped {
+    pub window: Duration,
+    pub least: u64,
+}
+
+/// Longer than apt needs to give up on one silent file with its retries (about four minutes).
+pub const STOPPED: Stopped = Stopped {
+    window: Duration::from_secs(300),
+    least: 1_000_000,
+};
+
+/// The bytes of the files below a folder, links not followed. What goes away meanwhile does not count.
+fn bytes_in(dir: &Path) -> u64 {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => bytes_in(&e.path()),
+            Ok(m) if m.is_file() => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Runs a command that downloads into the folders `into`; `None` when it was ended because the download had stopped.
+fn watched(
+    cmd: &mut Command,
+    into: &[PathBuf],
+    rule: Stopped,
+) -> std::io::Result<Option<ExitStatus>> {
+    let mut child = cmd.spawn()?;
+    let now = || into.iter().map(|d| bytes_in(d)).sum::<u64>();
+    // What arrived since the start, at each look: apt takes files away too (a list that it unpacked), so only what grows is added.
+    let (mut size, mut arrived) = (now(), 0);
+    let mut looks = std::collections::VecDeque::from([(Instant::now(), 0)]);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        if looks
+            .back()
+            .is_some_and(|(at, _)| at.elapsed() < rule.window / 60)
+        {
+            continue;
+        }
+        let new = now();
+        arrived += new.saturating_sub(size);
+        size = new;
+        while looks.len() > 1 && looks[1].0.elapsed() >= rule.window {
+            looks.pop_front();
+        }
+        if looks[0].0.elapsed() >= rule.window && arrived - looks[0].1 < rule.least {
+            // bubblewrap was started with `--die-with-parent` and `--unshare-pid`: all that runs inside ends with it.
+            child.kill()?;
+            child.wait()?;
+            return Ok(None);
+        }
+        looks.push_back((Instant::now(), arrived));
+    }
 }
 
 /// Write the preload library where bubblewrap can bind it from.
@@ -182,18 +247,48 @@ impl Run {
 
     /// Run with the output to a log file; the error carries the end of the log.
     pub fn run_logged(&self, log: &Path, what: &str) -> Result<()> {
+        self.logged(log, what, None)
+    }
+
+    /// The same for a command that only downloads, into the folders `into` (as the host sees them): it ends when the download has stopped.
+    pub fn download_logged(
+        &self,
+        log: &Path,
+        what: &str,
+        into: &[PathBuf],
+        rule: Stopped,
+    ) -> Result<()> {
+        self.logged(log, what, Some((into, rule)))
+    }
+
+    fn logged(
+        &self,
+        log: &Path,
+        what: &str,
+        download: Option<(&[PathBuf], Stopped)>,
+    ) -> Result<()> {
         self.prepare()?;
         let out =
             std::fs::File::create(log).with_context(|| format!("create {}", log.display()))?;
-        let st = panpak_core::bwrap_command()?
-            .args(self.args())
+        let mut cmd = panpak_core::bwrap_command()?;
+        cmd.args(self.args())
             .stdin(Stdio::null())
             .stdout(out.try_clone()?)
-            .stderr(out)
-            .status()
-            .context(
-                "run bwrap (bubblewrap must be installed and allowed to make a user namespace)",
-            )?;
+            .stderr(out);
+        let ended = match download {
+            Some((into, rule)) => watched(&mut cmd, into, rule),
+            None => cmd.status().map(Some),
+        };
+        let Some(st) = ended.context(
+            "run bwrap (bubblewrap must be installed and allowed to make a user namespace)",
+        )?
+        else {
+            bail!(
+                "The download of the packages stopped: less than 1 MB arrived in 5 minutes. Try again later.\n{what}, the end of {}:\n{}",
+                log.display(),
+                tail(log, 25)
+            );
+        };
         if !st.success() {
             bail!(
                 "{what} failed ({st}); the end of {}:\n{}",
@@ -215,6 +310,100 @@ pub fn tail(p: &Path, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shell script that "downloads" into a folder, looked at with a window of 1.2 seconds and 1000 bytes.
+    fn download(name: &str, script: &str) -> (Option<ExitStatus>, Duration) {
+        let dir =
+            std::env::temp_dir().join(format!("panpak-stopped-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("partial")).unwrap();
+        // What is there before does not count.
+        std::fs::write(dir.join("before"), vec![0; 5000]).unwrap();
+        let rule = Stopped {
+            window: Duration::from_millis(1200),
+            least: 1000,
+        };
+        let began = Instant::now();
+        let mut sh = Command::new("sh");
+        sh.args(["-c", script]).current_dir(&dir);
+        let ended = watched(&mut sh, std::slice::from_ref(&dir), rule).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        (ended, began.elapsed())
+    }
+
+    #[test]
+    fn a_download_that_stopped_is_ended_and_a_slow_one_is_not() {
+        let ends = |name, script| {
+            let (ended, after) = download(name, script);
+            assert!(ended.is_none(), "{name}");
+            assert!(after >= Duration::from_millis(1200), "{name}: {after:?}");
+        };
+        ends("silent", "exec sleep 20");
+        ends(
+            "a byte now and then",
+            "while :; do printf x >> partial/a; sleep 0.1; done",
+        );
+        // It began well, then nothing more came.
+        ends("stops half way", "for i in 1 2 3 4 5 6 7 8; do head -c 900 /dev/zero >> partial/a; sleep 0.1; done; exec sleep 20");
+        let goes_on = |name, script, code| {
+            let (ended, _) = download(name, script);
+            assert_eq!(ended.and_then(|s| s.code()), Some(code), "{name}");
+        };
+        // Three windows long, each with a little more than the least; the file is moved and taken away meanwhile, as apt does.
+        goes_on("slow", "for i in $(seq 36); do head -c 300 /dev/zero >> partial/a; sleep 0.1; [ $((i % 9)) != 0 ] || mv partial/a done; [ $((i % 18)) != 0 ] || rm done; done", 0);
+        goes_on(
+            "small and done",
+            "head -c 10 /dev/zero > partial/a; mv partial/a a; sleep 0.8",
+            0,
+        );
+        goes_on("nothing to download", "exit 0", 0);
+        goes_on("it fails by itself", "exit 100", 100);
+    }
+
+    #[test]
+    fn nothing_that_a_stopped_download_started_goes_on() {
+        let mark = format!("271828.{}", std::process::id());
+        let mut cmd = panpak_core::bwrap_command().unwrap();
+        cmd.args([
+            "--die-with-parent",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "sh",
+            "-c",
+        ])
+        .arg(format!("setsid sleep {mark} & sleep {mark}"));
+        let left = || {
+            let all = std::fs::read_dir("/proc").unwrap().flatten();
+            all.filter_map(|p| std::fs::read(p.path().join("cmdline")).ok())
+                .filter(|c| {
+                    c.starts_with(b"sleep\0") && c.windows(mark.len()).any(|w| w == mark.as_bytes())
+                })
+                .count()
+        };
+        let rule = Stopped {
+            window: Duration::from_secs(2),
+            least: 1,
+        };
+        std::thread::scope(|s| {
+            let run = s.spawn(|| watched(&mut cmd, &[], rule).unwrap());
+            let began = Instant::now();
+            while left() < 2 && began.elapsed() < Duration::from_millis(1800) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(left(), 2, "both programs run before the end");
+            assert!(run.join().unwrap().is_none());
+        });
+        let began = Instant::now();
+        while left() > 0 && began.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(left(), 0);
+    }
 
     #[test]
     fn the_command_line_has_one_uid_no_network_and_the_shim() {

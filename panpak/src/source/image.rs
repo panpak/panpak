@@ -435,20 +435,26 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         }
     }
     let log = scratch.join("apt.log");
-    let update = sandbox::Run::new(&root, &shim, &["apt-get", "update", "-q", "--error-on=any"]);
-    online(update, k)?.run_logged(&log, "apt-get update")?;
+    let apt = Apt {
+        root: &root,
+        shim: &shim,
+        k,
+        log: &log,
+    };
+    apt.update()?;
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
     argv.extend(pk.iter().map(String::as_str));
-    if let Some(dir) = std::env::var_os(KEPT).filter(|v| !v.is_empty()) {
-        let kept = KeptDebs::bring(Path::new(&dir), &root, &shim, &argv)?;
-        // Downloaded first and kept, then installed: the base images take the packages away as soon as they are installed.
-        let only = [&argv[..], &["--download-only"]].concat();
-        let download = sandbox::Run::new(&root, &shim, &only);
-        online(download, k)?.run_logged(&log, "apt-get install --download-only")?;
+    let kept = match std::env::var_os(KEPT).filter(|v| !v.is_empty()) {
+        Some(dir) => Some(KeptDebs::bring(Path::new(&dir), &root, &shim, &argv)?),
+        None => None,
+    };
+    // Kept before they are installed: the base images take the packages away as soon as they are. Those that arrived whole are kept also when the download stopped.
+    let downloaded = apt.download(&argv, sandbox::STOPPED);
+    if let Some(kept) = kept {
         kept.keep()?;
     }
-    let install = sandbox::Run::new(&root, &shim, &argv);
-    online(install, k)?.run_logged(&log, "apt-get install")?;
+    downloaded?;
+    apt.install(&argv)?;
     // Record what is in the image (name and version), so that a build can say which version of an image dependency it found.
     let mut tsv = installed(&root, &shim)?;
     // Patched packages: the ones the image has are replaced by the rebuilt ones (built once for all images of this lock).
@@ -684,6 +690,49 @@ fn online(mut run: sandbox::Run, k: &Known) -> Result<sandbox::Run> {
     Ok(run)
 }
 
+/// apt in an image. What it downloads and what it installs are two commands: only while it downloads, nothing that arrives means that it stopped.
+struct Apt<'a> {
+    root: &'a Path,
+    shim: &'a Path,
+    k: &'a Known,
+    log: &'a Path,
+}
+
+impl Apt<'_> {
+    fn update(&self) -> Result<()> {
+        self.fetch(
+            &["apt-get", "update", "-q", "--error-on=any"],
+            sandbox::STOPPED,
+        )
+    }
+
+    fn get(&self, argv: &[&str]) -> Result<()> {
+        self.download(argv, sandbox::STOPPED)?;
+        self.install(argv)
+    }
+
+    fn download(&self, argv: &[&str], rule: sandbox::Stopped) -> Result<()> {
+        self.fetch(&[argv, &["--download-only"]].concat(), rule)
+    }
+
+    /// Installs what `download` brought. It may not download: what is missing is an error, not a wait that nobody watches.
+    fn install(&self, argv: &[&str]) -> Result<()> {
+        let argv = [argv, &["--no-download"]].concat();
+        online(sandbox::Run::new(self.root, self.shim, &argv), self.k)?
+            .run_logged(self.log, &argv[..2].join(" "))
+    }
+
+    fn fetch(&self, argv: &[&str], rule: sandbox::Stopped) -> Result<()> {
+        let into = ["var/lib/apt/lists", "var/cache/apt/archives"].map(|d| self.root.join(d));
+        online(sandbox::Run::new(self.root, self.shim, argv), self.k)?.download_logged(
+            self.log,
+            &format!("{} (download)", argv[..2].join(" ")),
+            &into,
+            rule,
+        )
+    }
+}
+
 /// The settings of apt in the image. The Ubuntu snapshots answer only on https: apt checks the server with the certificates that `online` gives. It checks the signature of the
 /// archive too, with the keyring of the base image, which is all that it has on plain http with Debian.
 fn apt_conf(k: &Known) -> String {
@@ -769,34 +818,31 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
     std::fs::create_dir_all(etc.join("apt.conf.d"))?;
     std::fs::write(etc.join("apt.conf.d/99panpak"), apt_conf(k))?;
     let log = scratch.join("build.log");
-    let step = |argv: &[&str], what: &str, mounts: bool| -> Result<()> {
-        let mut r = online(sandbox::Run::new(&root, &shim, argv), k)?;
-        if mounts {
-            r = r.bind(&work, "/work", true).bind(&out, "/out", true);
-        }
-        r.cwd = mounts.then(|| "/work".to_string());
-        r.run_logged(&log, what)
+    let apt = Apt {
+        root: &root,
+        shim: &shim,
+        k,
+        log: &log,
     };
-    step(
-        &["apt-get", "update", "-q", "--error-on=any"],
-        "apt-get update",
-        false,
-    )?;
-    step(
-        &[
-            "apt-get",
-            "install",
-            "-y",
-            "-q",
-            "ca-certificates",
-            "build-essential",
-            "dpkg-dev",
-            "fakeroot",
-            "patch",
-        ],
-        "apt-get install (build tools)",
-        false,
-    )?;
+    let in_work = |argv: &[&str]| -> Result<sandbox::Run> {
+        let mut r = online(sandbox::Run::new(&root, &shim, argv), k)?
+            .bind(&work, "/work", true)
+            .bind(&out, "/out", true);
+        r.cwd = Some("/work".to_string());
+        Ok(r)
+    };
+    apt.update()?;
+    apt.get(&[
+        "apt-get",
+        "install",
+        "-y",
+        "-q",
+        "ca-certificates",
+        "build-essential",
+        "dpkg-dev",
+        "fakeroot",
+        "patch",
+    ])?;
     let jobs = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2)
@@ -811,10 +857,13 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
                 format!("panpak.lock names a patch this panpak does not have: {entry}")
             })?;
         std::fs::write(work.join(p.name), p.text)?;
-        step(
-            &["apt-get", "build-dep", "-y", "-q", p.package],
-            "apt-get build-dep",
-            false,
+        apt.get(&["apt-get", "build-dep", "-y", "-q", p.package])?;
+        // The script below unpacks what is downloaded here.
+        in_work(&["apt-get", "source", "-q", "--download-only", p.package])?.download_logged(
+            &log,
+            "apt-get source",
+            std::slice::from_ref(&work),
+            sandbox::STOPPED,
         )?;
         let script = format!(
             "set -e\ncd /work\napt-get source -q {pkg}\ncd {pkg}-*/\npatch -p1 < /work/{name}\nV=$(dpkg-parsechangelog -S Version)\n\
@@ -825,11 +874,8 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
             pkg = p.package, name = p.name, suite = k.suite, epoch = epoch, jobs = jobs
         );
         std::fs::write(work.join("build.sh"), script)?;
-        step(
-            &["sh", "/work/build.sh"],
-            &format!("build of {} with {}", p.package, p.name),
-            true,
-        )?;
+        in_work(&["sh", "/work/build.sh"])?
+            .run_logged(&log, &format!("build of {} with {}", p.package, p.name))?;
     }
     std::fs::create_dir_all(&debs)?;
     let mut sums = String::new();
@@ -962,6 +1008,103 @@ mod tests {
         ] {
             assert!(needed(bad).is_err(), "{bad}");
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The apt of a real image against a slow server on https (tests/slow_archive.py), with a window of 6 seconds and 200 kB:
+    /// `PANPAK_TEST_ROOTFS=<a copy of the rootfs of an image, that the test may change> cargo test -p panpak -- --ignored apt_and_a_server --nocapture`.
+    #[test]
+    #[ignore]
+    fn apt_and_a_server_that_sends_nearly_nothing() {
+        use std::io::BufRead;
+        let root = PathBuf::from(std::env::var_os("PANPAK_TEST_ROOTFS").unwrap());
+        let dir = std::env::temp_dir().join(format!("panpak-slow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut server = std::process::Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/slow_archive.py"
+            ))
+            .arg(&dir)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut port = String::new();
+        std::io::BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut port)
+            .unwrap();
+        let etc = root.join("etc/apt");
+        std::fs::copy(dir.join("ca.pem"), etc.join("test-ca.pem")).unwrap();
+        let source = format!(
+            "deb [trusted=yes] https://127.0.0.1:{}/ x main\n",
+            port.trim()
+        );
+        std::fs::write(etc.join("sources.list"), source).unwrap();
+        let ca = "Acquire::https::CaInfo \"/etc/apt/test-ca.pem\";\n";
+        std::fs::write(etc.join("apt.conf.d/zz-test"), ca).unwrap();
+        let (shim, log) = (sandbox::shim_in(&dir).unwrap(), dir.join("apt.log"));
+        let apt = Apt {
+            root: &root,
+            shim: &shim,
+            k: known("ubuntu-24.04").unwrap(),
+            log: &log,
+        };
+        let rule = sandbox::Stopped {
+            window: std::time::Duration::from_secs(6),
+            least: 200_000,
+        };
+        let big = ["apt-get", "install", "-y", "-q", "panpak-test-big"];
+        let archives = root.join("var/cache/apt/archives");
+        let whole = |n: &str| {
+            let (got, sent) = (archives.join(n), dir.join(n));
+            std::fs::read(got).is_ok_and(|b| b == std::fs::read(sent).unwrap())
+        };
+        let (small_deb, big_deb) = (
+            "panpak-test-small_1_amd64.deb",
+            "panpak-test-big_1_amd64.deb",
+        );
+        let programs = || {
+            let all = std::fs::read_dir("/proc").unwrap().flatten();
+            all.filter_map(|p| std::fs::read(p.path().join("cmdline")).ok())
+                .filter(|c| c.windows(15).any(|w| w == b"panpak-test-big"))
+                .count()
+        };
+        apt.update().unwrap();
+        for mode in ["silent", "drip"] {
+            std::fs::write(dir.join("mode"), mode).unwrap();
+            let began = std::time::Instant::now();
+            let e = apt.download(&big, rule).unwrap_err().to_string();
+            eprintln!(
+                "{mode}: ended after {:.1} s\n{e}",
+                began.elapsed().as_secs_f32()
+            );
+            assert!(e.starts_with("The download of the packages stopped"), "{e}");
+            // The end of what runs in the image is the work of the kernel, in a moment.
+            let ended = std::time::Instant::now();
+            while programs() > 0 && ended.elapsed().as_secs() < 5 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert_eq!(programs(), 0, "{mode}");
+            assert!(whole(small_deb) && !whole(big_deb), "{mode}");
+        }
+        // Slow, for longer than two windows, but it goes on. The small one that arrived before is not asked for again.
+        std::fs::write(dir.join("mode"), "slow").unwrap();
+        std::fs::remove_file(dir.join("asked")).unwrap();
+        let began = std::time::Instant::now();
+        apt.download(&big, rule).unwrap();
+        let took = began.elapsed();
+        eprintln!("slow: done after {:.1} s", took.as_secs_f32());
+        assert!(took > 2 * rule.window && whole(big_deb));
+        let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+        assert!(!asked.contains("-small_"), "{asked}");
+        // Everything is there: nothing to download is not a download that stopped; and the installation needs no server.
+        apt.download(&big, rule).unwrap();
+        server.kill().unwrap();
+        server.wait().unwrap();
+        apt.install(&big).unwrap();
+        assert!(installed(&root, &shim)
+            .unwrap()
+            .contains("panpak-test-big\t1"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
