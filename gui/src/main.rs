@@ -392,8 +392,9 @@ impl Ui {
                 let old = before.as_ref().and_then(|l| of(l, id));
                 old.is_some_and(|old| {
                     let same = new.updates.now && old.updates.offer == new.updates.offer;
-                    // What waits for an answer now is more than what did not work before.
-                    let news = !same && (new.updates.offer.is_some() || !new.waiting.is_empty());
+                    // Something new that waits for an answer is more than what did not work before.
+                    let asks = !new.waiting.is_empty() && new.waiting != old.waiting;
+                    let news = !same && (new.updates.offer.is_some() || asks);
                     old.version_text == new.version_text && !news
                 })
             }),

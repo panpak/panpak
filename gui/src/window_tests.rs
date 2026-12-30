@@ -583,6 +583,11 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         (p.open.clone(), p.update.clone(), words.join("|"))
     };
     let all_button = |ui: &Ui| ui.all.borrow().clone();
+    let all_buttons = |ui: &Ui| {
+        let b: Vec<gtk::Button> = ui.of_type();
+        let all = Some(tr("Update all"));
+        b.iter().filter(|b| b.label().as_deref() == all).count()
+    };
 
     // Two that can be updated now, one that is open, one in protected mode, one with nothing, and this window.
     let first = || {
@@ -612,6 +617,21 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         .iter()
         .find(|b| b.tooltip_text().as_deref() == Some(about));
     assert!(i.is_some(), "no reason for the app that must be updated");
+
+    assert_eq!(all_buttons(ui), 1);
+    // One in each group: one button, beside the updates, for both.
+    let starts_not =
+        json!([{ "kind": "does_not_start", "text": "It does not start", "actions": [] }]);
+    let mut two = first();
+    two[1]["waiting"] = starts_not.clone();
+    two[3] = done("must");
+    file("list", &list(two));
+    ui.refresh();
+    ui.wait("two groups", || row(ui, "b").2 == "It does not start");
+    assert_eq!(all_buttons(ui), 1);
+    file("list", &list(first()));
+    ui.refresh();
+    ui.wait("one group", || row(ui, "b").2 == "b starts the next time");
 
     // All of them, one after the other: the one that fails does not stop the next, and stays with its reason; the open one is not asked for.
     file(
@@ -819,6 +839,28 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     file("list", &list(without.clone()));
     ui.refresh();
     ui.wait("the new version", || row(ui, "a").2 == "Version 2.0 of a");
+    // One that waited already, because it does not start, keeps the failure too.
+    let mut stuck = without.clone();
+    stuck[1]["waiting"] = starts_not.clone();
+    file("list", &list(stuck.clone()));
+    ui.refresh();
+    ui.wait("the app that does not start", || {
+        row(ui, "b").2 == "It does not start"
+    });
+    file(
+        "update-org.example.b",
+        &error("PANPAK-E2000", "internal", true),
+    );
+    stuck[1] = app("b", json!({ "waiting": starts_not }));
+    file("after-update-org.example.b", &list(stuck));
+    row(ui, "b").1.emit_clicked();
+    ui.wait("its list without the offer", || {
+        ui.shown.borrow().as_ref().unwrap().apps[1]
+            .updates
+            .offer
+            .is_none()
+    });
+    assert_eq!(row(ui, "b").2, "It <b>failed</b>|It does not start");
 
     // An app that must be updated says it beside a check that was refused, too.
     without[3]["updates"]["refused"] = json!({ "code": "PANPAK-E1001", "date": 1, "title": "Refused", "text": "Not signed. It stays.", "detail": "A mistake.\n\nDo nothing. Go on.", "why": "Not signed.", "calm": "Do nothing." });
