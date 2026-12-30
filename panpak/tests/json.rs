@@ -365,6 +365,31 @@ fn keys(lines: &Value) -> Vec<&str> {
     lines.iter().map(|l| l["key"].as_str().unwrap()).collect()
 }
 
+/// Parts of an app that are not there are one sentence for the person; what is wrong in another way keeps its own words.
+#[test]
+fn an_app_with_missing_parts_says_what_to_do() {
+    let l = Lab::new("parts");
+    l.install(&l.package("1.0", 1));
+    assert!(l.app()["problems"].as_array().unwrap().is_empty());
+    let menu = l.home.join(".local/share/applications");
+    for f in fs::read_dir(&menu).unwrap().flatten() {
+        if f.file_name().to_string_lossy().contains(ID) {
+            fs::remove_file(f.path()).unwrap();
+        }
+    }
+    let said = json!(["Some files of Contract are missing. Install it again: your data stays."]);
+    assert_eq!(l.app()["problems"], said);
+    // Without its current version it still has its name.
+    fs::remove_file(l.appdir(ID).join("current")).unwrap();
+    let app = l.app();
+    assert_eq!((&app["name"], &app["problems"]), (&json!("Contract"), &said));
+    // Not a part that is missing: installing it again is not known to be the answer.
+    fs::write(l.appdir(ID).join("current"), "").unwrap();
+    let problems = l.app()["problems"].clone();
+    let problems = problems.as_array().unwrap();
+    assert!(problems.contains(&json!("`current` is not a link")), "{problems:?}");
+}
+
 /// "Up to date", the update that is ready and the way back are said only when they are true.
 #[test]
 fn what_is_said_of_the_updates_is_what_the_store_knows() {

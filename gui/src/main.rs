@@ -1041,7 +1041,7 @@ impl Ui {
         self.asked.set(self.asked.get().wrapping_add(1));
         self.window.set_cursor(None);
         let head = boxed(gtk::Orientation::Horizontal, 20);
-        head.append(&logo(80, 72));
+        head.append(&logo(80));
         let names = boxed(gtk::Orientation::Vertical, 5);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
@@ -1394,17 +1394,14 @@ fn not_applied(level: &str) -> gtk::Box {
     mark
 }
 
-/// Our logo, on a white square.
-fn logo(side: i32, picture: i32) -> gtk::Image {
-    let image = gtk::Image::builder()
+/// Our logo.
+fn logo(side: i32) -> gtk::Image {
+    gtk::Image::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
         .icon_name(APP_ID)
-        .pixel_size(picture)
-        .css_classes(["logo"])
+        .pixel_size(side)
         .valign(gtk::Align::Center)
-        .build();
-    image.set_size_request(side, side);
-    image
+        .build()
 }
 
 fn heading(text: &str) -> gtk::Label {
@@ -1497,7 +1494,12 @@ fn permission(p: &Row) -> gtk::Box {
         .into_iter()
         .find(|name| theme.has_icon(name))
         .unwrap_or("org.panpak.Panpak-dialog-information-symbolic");
-    let folders = p.subjects.join(", ");
+    let folders = match p.subjects.as_slice() {
+        [first @ .., last] if !first.is_empty() => tr("{first} and {last}")
+            .replace("{last}", last)
+            .replace("{first}", &first.join(", ")),
+        names => names.concat(),
+    };
     let named = |text: &str| text.replace("{folders}", &folders);
     let writes = named(tr("It can read, change and delete the files in {folders}."));
     let reads = named(tr("It can read the files in {folders}."));
@@ -1505,6 +1507,8 @@ fn permission(p: &Row) -> gtk::Box {
         "folder-write" if !folders.is_empty() => (tr("Your folders"), writes.as_str()),
         "folder-read" if !folders.is_empty() => (tr("Your folders"), reads.as_str()),
         "network-any" => (tr("Internet access"), tr("Sites and network services")),
+        "printing" => (tr("Print"), ""),
+        "notifications" => (tr("Notifications"), ""),
         _ if p.title.is_empty() => (p.text.as_str(), ""),
         _ => (p.title.as_str(), p.text.as_str()),
     };
@@ -1570,7 +1574,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     titles.append(&summary);
     let left = boxed(gtk::Orientation::Horizontal, 18);
     left.set_hexpand(true);
-    left.append(&logo(60, 56));
+    left.append(&logo(60));
     left.append(&titles);
     let search = gtk::SearchEntry::builder()
         .placeholder_text(tr("Search your apps"))

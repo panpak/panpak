@@ -422,6 +422,8 @@ fn every_page() {
             // Every app has these two, and "Good to know" has the third.
             "windows" | "files-chosen" | "x11" => continue,
             "network-any" => assert!(has(tr("Internet access"))),
+            "printing" => assert!(has(tr("Print"))),
+            "notifications" => assert!(has(tr("Notifications"))),
             "folder-write" | "folder-read" => {
                 let names = r["subjects"].as_array().unwrap();
                 let named = |t: &&String| names.iter().all(|n| t.contains(n.as_str().unwrap()));

@@ -87,6 +87,15 @@ msgstr "Può leggere i file in {folders}."
 msgid "Internet access"
 msgstr "Accesso internet"
 
+msgid "{first} and {last}"
+msgstr "{first} e {last}"
+
+msgid "Print"
+msgstr "Stampa"
+
+msgid "Notifications"
+msgstr "Notifiche"
+
 msgid "Sites and network services"
 msgstr "Siti e servizi in rete"
 

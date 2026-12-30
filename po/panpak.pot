@@ -856,6 +856,9 @@ msgstr ""
 msgid "Since {date}"
 msgstr ""
 
+msgid "Some files of {name} are missing. Install it again: your data stays."
+msgstr ""
+
 msgid "Some of its files are still on this computer."
 msgstr ""
 

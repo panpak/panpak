@@ -14,7 +14,6 @@ toolbarview > .top-bar headerbar { background: none; color: #ffffff; min-height:
 .column { padding: 24px 32px 28px; }
 .column.head { padding: 0 32px 22px; color: #ffffff; }
 .column.head.compact, .head.compact { padding: 4px 28px 26px; color: #ffffff; }
-.logo { background: #ffffff; border-radius: 14px; }
 .list-title { font-size: 28px; font-weight: 700; letter-spacing: -.5px; }
 .app-title { font-size: 32px; font-weight: 700; letter-spacing: -.8px; }
 .explain-title { font-size: 22px; font-weight: 700; }
