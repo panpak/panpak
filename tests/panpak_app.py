@@ -7,9 +7,12 @@ The programs are the build with test points, made with a key of the test in PANP
 """
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import isolation
 
@@ -31,6 +34,21 @@ def run(args, env, ok=True):
     return p
 
 
+def signed_by_hand(package, out, key, change):
+    """`package` with its manifest changed by `change` and signed again by the key in the file `key` (PANPAK-FORMAT.md 5): what `pack` refuses to make."""
+    sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(key.read_text().strip()))
+    data = package.read_bytes()
+    foot = bytearray(data[-80:])
+    at, size = struct.unpack_from('<QQ', foot, 32)
+    man = change(data[at:at + size].decode()).encode()
+    assert man != data[at:at + size]
+    struct.pack_into('<Q', foot, 40, len(man))
+    block = bytearray(data[at + size:-80])
+    block[8:72] = sk.sign(b'panpak/package/v1\0' + foot[8:16] + foot[48:80] + man)
+    out.write_bytes(data[:at] + man + block + foot)
+    return out
+
+
 class Home:
     """An empty home, with the programs of `build`."""
 
@@ -42,11 +60,11 @@ class Home:
         for v in ('WAYLAND_DISPLAY', 'DISPLAY', 'PANPAK_RECOVERY', 'PANPAK_APP_KEY'):
             self.env.pop(v, None)
 
-    def pack(self, key, app=ID, more='', extra=()):
+    def pack(self, key, app=ID, more='', extra=(), program='#!/bin/sh\necho started\n'):
         self.n += 1
         tree = self.dir / f'tree{self.n}'
         tree.mkdir()
-        (tree / 'hello').write_text('#!/bin/sh\necho started\n')
+        (tree / 'hello').write_text(program)
         (tree / 'hello').chmod(0o755)
         (tree / 'panpak.toml').write_text(f'[app]\nid = "{app}"\nname = "Panpak"\nversion = "{self.n}"\nentry = "hello"\n[release]\nrevision = {self.n}\n{more}')
         out = self.dir / f'{self.n}.panpak'
@@ -95,7 +113,7 @@ def main():
         # A machine where bubblewrap cannot be used: whatever the start does, this is not the window of Panpak.
         no_view = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc', '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
         p = run([*no_view, h.dir / '.local/bin' / ID], h.env, False)
-        assert SAID not in p.stderr and 'started' not in p.stdout and 'PANPAK-E2009' in p.stderr, 'without the isolated view: ' + p.stderr
+        assert SAID not in p.stderr and 'started' not in p.stdout and 'PANPAK-E2009' in p.stderr and 'Panpak does not start: this computer' in p.stderr, 'without the isolated view: ' + p.stderr
         print('the installed app of the key in the program is the one; not from its file, and not without the view PASS')
 
         trust = h.dir / f'data/panpak/apps/{ID}/trust'
@@ -109,14 +127,19 @@ def main():
 
         h.install(h.pack(keys['next'], extra=['--rotate-from-file', keys['ours']]))
         assert h.ours(), 'a key that the signed step leads to'
-        h.install(h.pack(keys['next'], more='[permissions]\nhost = "on-request"\n'))
+        # A package that the right key signed, and that asks for full access or for the internet: `pack` does not make it. It stays in the view, it cannot be given full access, and it is not
+        # the window of Panpak.
+        for line, name in (('host = "always"', 'host'), ('host = "on-request"', 'host'), ('network = true', 'network')):
+            plain = h.pack(keys['next'], more='[permissions]\nnotifications = true\n')
+            h.install(signed_by_hand(plain, plain.with_suffix('.hand.panpak'), keys['next'],
+                                     lambda man: man.replace('notifications = true', line).replace('"permissions.notifications"', f'"permissions.{name}"')))
+            assert line.encode() in Path(os.path.realpath(store / f'apps/{ID}/current')).read_bytes(), line
+            p = run([BIN / 'panpak', 'allow', ID], h.env, None)
+            assert p.returncode != 0, (line, p.stdout)
+            assert not h.ours(), line
+        h.install(h.pack(keys['next']))
         assert h.ours()
-        run([BIN / 'panpak', 'allow', ID], h.env)
-        p = run([h.dir / '.local/bin' / ID], h.env)
-        assert SAID not in p.stderr and 'started' in p.stdout, 'with full access: ' + p.stderr
-        run([BIN / 'panpak', 'deny', ID], h.env)
-        assert h.ours()
-        print('after a signed change of the key; not with full access PASS')
+        print('after a signed change of the key; not a package that asks for full access or the internet, whoever signed it PASS')
 
         h = Home(tmp, 'other-key')
         h.install(h.pack(keys['other']))

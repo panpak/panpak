@@ -219,9 +219,9 @@ def main():
     # The output of the double build is written after it, through the descriptor of the run: `tee /dev/stderr` opened the file again from its
     # start and cut a log given with `2>log`.
     text = (ROOT / 'scripts/ci-local.sh').read_text()
-    # tests/domain_confirm.py and tests/panpak_app.py need the build with the test points, which ci-local does not make: skipped at both levels, as failpoints.py.
-    need(text.count('tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;') == 2,
-         'ci-local must skip tests/domain_confirm.py and tests/panpak_app.py at the round and the full level')
+    # tests/domain_confirm.py, tests/panpak_app.py and tests/window_channel.py need the build with the test points, which ci-local does not make: skipped at both levels, as failpoints.py.
+    need(text.count('tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/window_channel.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;') == 2,
+         'ci-local must skip tests/domain_confirm.py, tests/panpak_app.py and tests/window_channel.py at the round and the full level')
     # tests/remove_race.py needs target/debug/panpak, which the workflow builds in the step before it.
     need(text.count('lowrun cargo build --locked -p panpak\n') == 2, 'ci-local must build the debug panpak for tests/remove_race.py')
     need('/dev/stderr' not in text and text.count('out=$(./scripts/repro-build.sh --update); printf "%s\\n" "$out" >&2;') == 2,

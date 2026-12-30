@@ -80,6 +80,7 @@ mod userdirs;
 mod validate;
 mod view;
 pub mod wayland;
+pub mod window;
 pub mod writable;
 pub mod xcbpath;
 pub use elfsym::{

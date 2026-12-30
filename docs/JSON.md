@@ -9,6 +9,9 @@ give a meaning to a key that it does not know. Status: version 1, before the fir
 - Standard output has one document, on one line, and nothing else (an operation has more: see below). Standard error has the text for people, as without the option, and is not part of the contract; an operation writes nothing there.
 - The exit status is the one of [ERRORS.md](ERRORS.md): 0 when the command did what was asked, 1 with an error.
 - The texts are in the language of the environment (`lang` says which one). Keys and field names never change with the language. Not translated yet: some error texts and the `problems` of an app.
+- The window of Panpak asks through a channel (PANPAK-FORMAT.md §9.11), which takes a part of these commands. `update` of the window itself is taken with any version of the contract, and answers in the one that this panpak speaks:
+  a window that is too old can always be updated.
+- `update`, `rollback` and `remove` run one at a time for each person: another one gets an error of the class `busy`.
 - A file name goes after `--`; without it the argument is the id of an app, also when a file has that name.
 - **No option that answers in the place of the person goes with `--json`** (`--yes`, `--trust-first-key`, `--accept-new-permissions`, …). The rule is a list of what is allowed, so an option added
   later is refused too (`PANPAK-E5012`). `--allow-insecure-http` goes with it: it answers nothing, and only lets an address of this computer itself be asked without TLS, for tests.

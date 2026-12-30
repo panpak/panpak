@@ -255,10 +255,12 @@ jobs:
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5
         run: python3 tests/with_timeout.py 300 tests/domain_confirm.py
-      - name: The window of Panpak is known by the key inside the program (real starts of the build with the key of the test)
+      - name: The window of Panpak is known by the key inside the program (real starts of the build with the key of the test), and its channel
         if: ${{ matrix.shard == 'points' }}
-        timeout-minutes: 2
-        run: python3 tests/with_timeout.py 60 tests/panpak_app.py
+        timeout-minutes: 6
+        run: |
+          python3 tests/with_timeout.py 90 tests/panpak_app.py
+          python3 tests/with_timeout.py 200 tests/window_channel.py
       - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol, the Wayland, GLib and Enchant families; nothing of the package runs)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
@@ -460,9 +462,10 @@ jobs:
           python3 tests/with_timeout.py 120 tests/install_over.py
           python3 tests/with_timeout.py 120 tests/full_access.py
       - name: Who may sign an app (key new, the first install, the succession of the key, the recovery key, a thief, a change of channel)
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
           python3 tests/with_timeout.py 120 tests/trust_update.py
+          python3 tests/with_timeout.py 60 tests/sign_command.py
           python3 tests/with_timeout.py 120 tests/recovery_words.py
       - name: The filter in front of the sound server (no module is loaded; bytes, descriptors, limits, the end)
         timeout-minutes: 3
@@ -840,6 +843,7 @@ jobs:
           - fuzz_dbus_names
           - fuzz_journal
           - fuzz_wayland
+          - fuzz_window
           - fuzz_receiver
           - fuzz_icon
           - fuzz_router

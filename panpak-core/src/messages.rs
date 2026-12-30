@@ -102,6 +102,8 @@ pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd did not allow it ({err
 pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
+pub const START_WINDOW_NEEDS_VIEW: &str =
+    "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor";
 // Without the isolated view a package converted from an AppImage starts only without isolation, after the person allowed it (PANPAK-FORMAT.md
 // §7.9): the question of the stub on a terminal (four lines, then the line of what Panpak still does, permissions::NO_VIEW_LINE, comes second),
 // the line after yes, the refusal after no, and the refusal of a start with no terminal (the text of the notification, under NOT_STARTED_TITLE).
@@ -512,6 +514,7 @@ pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} was updated.";
 pub const OPERATION_REMOVED: &str =
     "{name} was removed. Its settings and data stay on this computer.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
+pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const FAILED_TITLE: &str = "The update to {version} failed";
 pub const FAILED_TITLE_UNKNOWN: &str = "The update failed";
 pub const FAILED_NETWORK: &str = "The connection was interrupted. Version {now} stays.";
@@ -863,6 +866,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
+    START_WINDOW_NEEDS_VIEW,
     NO_VIEW_ASK,
     NO_VIEW_ASK_UNSIGNED,
     NO_VIEW_ASK_NO,
@@ -1252,6 +1256,7 @@ pub const ALL: &[&str] = &[
     OPERATION_UPDATED_UNKNOWN,
     OPERATION_REMOVED,
     OPERATION_OFFER_CHANGED,
+    WINDOW_WAIT,
     FAILED_TITLE,
     FAILED_TITLE_UNKNOWN,
     FAILED_NETWORK,

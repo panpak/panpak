@@ -1100,6 +1100,10 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    the recovery does not need them, and one made by a thief could stop an app. Steps that come from an earlier package MUST be checked (the signature, and that each leads to the next):
    the package may be of the thief.
    A new root (a succession) is asked of the domain of the author too, before any of the new version is downloaded (§3.2.1).
+   *Where the author's tool takes the steps from* (INFORMATIVE; `panpak pack`): the file beside the signing key (`<key>.chain`), and the package given with `--previous` (for `build` and `convert`, the installed version). A package counts only when the key that signs now signed it, or, for a
+   change of key made now, when it is the one before it: signed by the key that signs the step, or with the commitment of the recovery key that does. Anybody can sign a step of their own that leads to the author's key. Its steps enter only when every
+   one holds and they end at the commitment of the file, or at the one that the author gives: a commitment never comes from a package alone. The file wins, unless the package has all of its steps and more. `pack` says when an app that has that
+   package would refuse the new one, and does not make a change of the signing key whose commitment is neither the one of the steps beside the old key nor the one of the package that the old key signed, or that the author did not give when there is neither.
 5. Without a valid chain a key change means that the person removes the app and installs it again. The data that stayed are then of the earlier key, and are given to the new one
    only when the person says so (§6.11).
 
@@ -3845,12 +3849,25 @@ The Panpak app manages the other apps, so a runtime MUST know it from any app th
 - it is installed, its id is `org.panpak.Panpak`, and it is not a conversion;
 - it is the installed version (`current`), and its verified manifest has the key and the recovery commitment that were built into the runtime, or a key that the signed steps of the package lead to from that key and its recovery
   commitment (§3.2). The record of the key of the installed app does not count: it accepts two keys while an update changes them;
-- this start is in the isolated view, so it is not one with full access, and the app is not in protected mode.
+- its verified manifest asks neither for full access nor for the internet, whoever signed it;
+- this start is in the isolated view, and the app is not in protected mode.
 
 It is asked again at every start. A runtime without a built-in key knows no such app: the answer is no, never "any app with that id". No command and no file on the
 computer of the person changes the key. A package signed with the key of before a recovery is still taken by a runtime that has that key inside, until the runtime is
 updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, empty until the official key exists, and `PANPAK_APP_KEY` at build time gives another
-(docs/SOURCE-BUILD.md). For now the answer is only computed: the channel that it opens comes later.
+(docs/SOURCE-BUILD.md).
+
+**The channel.** Only that app gets a way to ask `panpak`, and the runtime MUST take what it asks as coming from a hostile program: it shows names and pictures of other packages. In this implementation:
+- It is a socket pair with no name, made at the start. The window inherits one end; no other program of the start has it. `PANPAK_WINDOW` holds its number. An app with the id of the window that gets none has `old` there in
+  protected mode and `copy` in every other case (another key, or none in this build; opened from its file); any other app has no such variable.
+- A request is a line of at most 4096 bytes: `<contract> <number> <operation> [<app id>] [<offer>]`, one space between the words. The operations are a closed list: `version`, `list`, `inspect`, `sizes`, `icon`, `protected`, `start` (not of the
+  window itself), `update` with the offer that the list gave, and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
+- Each line of an answer starts with the number and a space; a line with nothing after them ends the answer. The rest of the line is a document of `docs/JSON.md`.
+- The lines are read by a process with no rights, as for the addresses (§9.3), which passes on only what is a request and ends at the third line that is not, or at once at a line that is too long. The outer stub reads them again and runs the `panpak` of the store, with the arguments apart
+  and in a session of its own: an update that began goes on when the window is closed.
+- Limits for each person, whatever the number of windows: one operation that changes something at a time, one start at a time for each app, ten starts in a minute. For each window: eight requests at a time, and a document of at most 4 MiB.
+- The window has no other way to open an address: neither `xdg-open` nor the portal does it for this app.
+- `permissions.host` has no effect for this id. `pack` refuses it, and the internet too; a package made by hand that asks for the internet starts with `copy`.
 
 ## Appendix A — test vectors [NORMATIVE]
 

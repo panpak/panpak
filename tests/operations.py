@@ -19,6 +19,8 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'conformance'))
+from b3 import blake3  # noqa: E402
 import isolation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -342,10 +344,15 @@ def main():
         serve(later)
         run('background', '--force', '--allow-insecure-http', ID)
         assert app()['updates']['state'] == 'ready', app()
+        ready = app()['updates']['offer'].split(':')[0]
         events(run('rollback', '--json', ID))
         a = app()
         assert a['version'] == '5.0' and a['updates']['state'] == 'waits_for_you' and a['updates']['offer'] is None, a
         _, last = update()
+        assert last['data']['result'] == 'unanswered' and app()['version'] == '5.0', last
+        # The list makes no offer of it. A front end that makes one up, from what it saw and the version that is installed, gets the same answer.
+        made_up = f"{ready}:{blake3((tmp / 'data/panpak/apps' / ID / 'current').read_bytes()).hex()}"
+        _, last = update(made_up)
         assert last['data']['result'] == 'unanswered' and app()['version'] == '5.0', last
         print('a question that nobody answered PASS')
 

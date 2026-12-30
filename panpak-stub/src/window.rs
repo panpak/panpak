@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The channel of the window of Panpak: how it asks `panpak`, which is outside its view (PANPAK-FORMAT.md §9.11). Only the start that `panpakapp::is_ours` knows gets one: a socket
+//! pair with no name, whose one end the window inherits. What the window writes is read by a process with no rights (`main_reader`, confined like the receiver), which passes on
+//! only lines that are requests (`panpak_core::window`). The outer stub reads them again and runs the `panpak` of the store. It never reads what the window wrote.
+use crate::{opener, receiver};
+use anyhow::{ensure, Context, Result};
+use panpak_core::i18n::tr;
+use panpak_core::window::{Request, MAX_LINE, START_LOCK};
+use std::{
+    fs::File,
+    io::{BufRead, BufReader, Read, Write},
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::unix::{fs::OpenOptionsExt, net::UnixStream, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering::SeqCst},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+/// The argument that makes the stub the reader.
+pub const FLAG: &str = "--panpak-window-reader";
+
+/// Lines that are not requests, after which the channel ends: a window that is in order writes none.
+const MAX_BAD: u32 = 3;
+/// Commands that run at the same time. The window asks for a few.
+const MAX_LIVE: usize = 8;
+/// The longest document that is passed on: a list of a thousand apps is about 2 MiB.
+const MAX_DOCUMENT: u64 = 4 << 20;
+/// A command that only reads is ended after this time.
+const READ_SECONDS: u32 = 60;
+/// How long the window may leave an answer unread.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Apps that the windows of this person may open in a minute.
+const STARTS: usize = 10;
+/// The page of Panpak opens once in this time.
+const LINK_EVERY: Duration = Duration::from_secs(3);
+
+/// The process that reads the window: 0 is the end of the window, an error is a window that does not write requests.
+pub fn main_reader() -> Result<()> {
+    // SAFETY: the parent put these two descriptors here, and this process owns them.
+    let (window, actor) = unsafe {
+        (
+            UnixStream::from_raw_fd(receiver::LISTEN_FD),
+            UnixStream::from_raw_fd(receiver::ACTOR_FD),
+        )
+    };
+    receiver::confine()?;
+    read_requests(window, actor)
+}
+
+/// A line without its end; `None` for the end of the stream, an error or a longer line. Nobody can make this process keep more than `MAX_LINE`.
+fn next_line(from: &mut impl BufRead) -> Option<Vec<u8>> {
+    let mut line = Vec::new();
+    from.take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    (line.pop() == Some(b'\n')).then_some(line)
+}
+
+fn read_requests(window: impl Read, mut actor: impl Write) -> Result<()> {
+    let mut lines = BufReader::new(window);
+    let mut bad = 0;
+    while !lines.fill_buf()?.is_empty() {
+        let mut line = next_line(&mut lines).context("a line that is too long, or has no end")?;
+        if Request::parse(&line).is_some() {
+            line.push(b'\n');
+            actor.write_all(&line)?;
+        } else {
+            bad += 1;
+            ensure!(bad < MAX_BAD, "too many lines that are not requests");
+        }
+    }
+    Ok(())
+}
+
+/// The channel: the end of the window, to be inherited by the view, and ours.
+pub struct Channel {
+    theirs: OwnedFd,
+    mine: UnixStream,
+}
+
+impl Channel {
+    pub fn new() -> Result<Channel> {
+        let (theirs, mine) = UnixStream::pair()?;
+        Ok(Channel {
+            theirs: theirs.into(),
+            mine,
+        })
+    }
+
+    pub fn fd(&self) -> i32 {
+        self.theirs.as_raw_fd()
+    }
+
+    /// Only this program inherits it. To be dropped after the start: the channel ends when the window has the last copy and closes it.
+    pub fn give(&self, cmd: &mut Command) {
+        let fd = self.fd();
+        // SAFETY: the closure calls only fcntl (async-signal-safe).
+        unsafe {
+            cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+                0 => Ok(()),
+                _ => Err(std::io::Error::last_os_error()),
+            })
+        };
+    }
+
+    /// Starts the reader and answers from now on. Called in the scope of the app, by the main thread: the reader ends with the thread that started it. `store` is the one of this
+    /// app, `runtime` the runtime folder of the person, where the limits are kept.
+    pub fn serve(&self, store: &Path, runtime: &Path) -> Result<()> {
+        let (from_reader, of_reader) = UnixStream::pair()?;
+        let (w, a) = (self.mine.as_raw_fd(), of_reader.as_raw_fd());
+        let mut cmd = Command::new(std::env::current_exe().context("path of the stub")?);
+        cmd.arg(FLAG)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        // SAFETY: the closure calls only fcntl, dup2 and close_range (async-signal-safe).
+        unsafe { cmd.pre_exec(move || opener::place_fds(w, a)) };
+        let reader = cmd.spawn().context("start the reader of the window")?;
+        self.mine.set_write_timeout(Some(WRITE_TIMEOUT))?;
+        let actor = Arc::new(Actor {
+            out: Mutex::new(self.mine.try_clone()?),
+            store: store.to_path_buf(),
+            limits: runtime.join("panpak-window"),
+            live: AtomicUsize::new(0),
+            linked: Mutex::new(None),
+        });
+        std::thread::Builder::new()
+            .name("window".into())
+            .spawn(move || actor.run(from_reader, reader))?;
+        Ok(())
+    }
+}
+
+struct Actor {
+    out: Mutex<UnixStream>,
+    store: PathBuf,
+    limits: PathBuf,
+    live: AtomicUsize,
+    /// When a page was opened last.
+    linked: Mutex<Option<Instant>>,
+}
+
+impl Actor {
+    fn run(self: Arc<Self>, requests: UnixStream, mut reader: Child) {
+        let mut requests = BufReader::new(requests);
+        // Read again, with the same limit: the reader is the process that a hostile window would try to take.
+        while let Some(r) = next_line(&mut requests).as_deref().and_then(Request::parse) {
+            self.clone().act(r);
+        }
+        // The window sees the end of the channel; an update that began goes on.
+        if let Ok(out) = self.out.lock() {
+            let _ = out.shutdown(std::net::Shutdown::Both);
+        }
+        let _ = reader.kill();
+        let _ = reader.wait();
+    }
+
+    /// A line of the answer to `number`; an empty one is its end. One that the window does not take ends the channel.
+    fn say(&self, number: u32, line: &str) {
+        let Ok(mut out) = self.out.lock() else { return };
+        let line = format!("{number} {line}\n");
+        if out.write_all(line.as_bytes()).is_err() {
+            let _ = out.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn busy(&self, number: u32) {
+        let text = tr(panpak_core::messages::WINDOW_WAIT);
+        self.say(number, &busy_document(&text));
+        self.say(number, "");
+    }
+
+    fn act(self: Arc<Self>, r: Request) {
+        // Only this thread adds.
+        if self.live.load(SeqCst) >= MAX_LIVE {
+            return self.busy(r.number);
+        }
+        self.live.fetch_add(1, SeqCst);
+        let of = self.clone();
+        let number = r.number;
+        let work = std::thread::Builder::new().spawn(move || {
+            let done = match r.address() {
+                Some(address) => {
+                    of.open_page(address);
+                    Ok(())
+                }
+                None => of.command(&r),
+            };
+            if let Err(e) = done {
+                let why = panpak_core::err_text(&e);
+                // Not `eprintln!`: it stops the thread when nobody reads, and the place of this request would never come back.
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "panpak: the window asked {}: {why}",
+                    r.ask
+                );
+            }
+            of.say(r.number, "");
+            of.live.fetch_sub(1, SeqCst);
+        });
+        if work.is_err() {
+            self.live.fetch_sub(1, SeqCst);
+            self.busy(number);
+        }
+    }
+
+    fn open_page(&self, address: &str) {
+        let Ok(mut linked) = self.linked.lock() else {
+            return;
+        };
+        if linked.is_none_or(|t| t.elapsed() >= LINK_EVERY) {
+            *linked = Some(Instant::now());
+            if let Some(mut t) = opener::system_target() {
+                let _ = t.open_unless(address, false);
+            }
+        }
+    }
+
+    /// Runs the `panpak` of the store and passes on the lines that it writes.
+    fn command(&self, r: &Request) -> Result<()> {
+        let Some(args) = r.args() else { return Ok(()) };
+        let lock = match (r.ask, &r.what) {
+            ("start", Some(id)) => match may_start(&self.store, &self.limits, id)? {
+                Some(lock) => lock,
+                None => {
+                    let text = tr(panpak_core::messages::WINDOW_WAIT);
+                    self.say(r.number, &busy_document(&text));
+                    return Ok(());
+                }
+            },
+            _ => None,
+        };
+        let held = lock.as_ref().map(|l| l.as_raw_fd());
+        let reads = !["update", "start"].contains(&r.ask);
+        let mut cmd = Command::new(self.store.join("bin/panpak"));
+        cmd.args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if held.is_some() {
+            cmd.env(START_LOCK, "3");
+        }
+        // A session of its own: an update that began ends its work when the window is closed. An alarm stays through the exec.
+        // SAFETY: only async-signal-safe calls.
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::setsid();
+                match held {
+                    // The same number twice would keep the mark that closes it.
+                    Some(3) => _ = libc::fcntl(3, libc::F_SETFD, 0),
+                    Some(l) => _ = libc::dup2(l, 3),
+                    None => {}
+                }
+                opener::close_from(3 + u32::from(held.is_some()));
+                if reads {
+                    libc::alarm(READ_SECONDS);
+                }
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().context("run the panpak of the store")?;
+        // From here only the start that was made holds it.
+        drop(lock);
+        let mut out = BufReader::new(child.stdout.take().context("no output")?);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match out.by_ref().take(MAX_DOCUMENT).read_line(&mut line) {
+                Ok(1..) if line.ends_with('\n') => self.say(r.number, line.trim_end()),
+                _ => break,
+            }
+        }
+        // It does not write any more: it ends by itself, or it finds nobody that reads.
+        drop(out);
+        let _ = child.wait();
+        Ok(())
+    }
+}
+
+fn busy_document(text: &str) -> String {
+    // The text is ours, of the catalogs: no quote, no backslash.
+    let text: String = text.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
+    format!(
+        r#"{{"panpak_json":1,"panpak":"{}","lang":"{}","error":{{"code":"PANPAK-E2008","class":"busy","text":"{text}","technical":"PANPAK-E2008: too many requests of the window","retry":true}}}}"#,
+        env!("CARGO_PKG_VERSION"),
+        panpak_core::i18n::current().map_or("en", |c| c.name)
+    )
+}
+
+/// `STARTS` in a minute for all apps, and one at a time for each, whatever the number of windows. `None`: not now. Else the lock that the start holds until the app enters its view,
+/// its questions included ([`keep_start_lock`]). There is none for an app that is not installed, which `panpak` refuses: an id that somebody made up leaves no file here.
+fn may_start(store: &Path, limits: &Path, id: &str) -> Result<Option<Option<File>>> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(limits)?;
+    let open = |name: &str| {
+        File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(limits.join(name))
+            .with_context(|| format!("{}/{name}", limits.display()))
+    };
+    // SAFETY: flock on a descriptor that the file owns.
+    let lock = |f: &File, how| unsafe { libc::flock(f.as_raw_fd(), how) } == 0;
+    let mut starts = open("starts")?;
+    ensure!(lock(&starts, libc::LOCK_EX), "the lock of the starts");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let mut text = Vec::new();
+    (&starts).take(4096).read_to_end(&mut text)?;
+    // A time that is not of the last minute does not count, nor one that is still to come: the clock was changed.
+    let mut last: Vec<u64> = String::from_utf8_lossy(&text)
+        .lines()
+        .filter_map(|l| l.parse().ok())
+        .filter(|t| (now.saturating_sub(59)..=now).contains(t))
+        .collect();
+    if last.len() >= STARTS {
+        return Ok(None);
+    }
+    let mut app = None;
+    if store.join("apps").join(id).join("current").exists() {
+        let f = open(&format!("start-{id}"))?;
+        if !lock(&f, libc::LOCK_EX | libc::LOCK_NB) {
+            return Ok(None);
+        }
+        app = Some(f);
+    }
+    last.push(now);
+    let text: String = last.iter().map(|t| format!("{t}\n")).collect();
+    std::io::Seek::rewind(&mut starts)?;
+    starts.set_len(0)?;
+    starts.write_all(text.as_bytes())?;
+    Ok(Some(app))
+}
+
+static HELD: Mutex<Option<File>> = Mutex::new(None);
+
+/// In the stub that starts an app: the lock that came from the window through `panpak start`, if one did. No program that this start runs gets it.
+pub fn keep_start_lock() {
+    let given = panpak_core::window::start_lock_given();
+    std::env::remove_var(START_LOCK);
+    if given {
+        // SAFETY: `panpak start` left the lock at this number and nothing else here owns it.
+        let f = unsafe {
+            if libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC) != 0 {
+                return;
+            }
+            File::from_raw_fd(3)
+        };
+        if let Ok(mut h) = HELD.lock() {
+            *h = Some(f);
+        }
+    }
+}
+
+/// The app enters its view, or starts outside it: it may be started again. A start that becomes the app, or that ends, loses the lock by itself.
+pub fn release_start_lock() {
+    if let Ok(mut h) = HELD.lock() {
+        *h = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reader_passes_on_requests_and_gives_up_on_a_window_that_writes_others() {
+        let read = |text: &str| {
+            let mut out = Vec::new();
+            let r = read_requests(text.as_bytes(), &mut out);
+            (String::from_utf8(out).unwrap(), r.is_ok())
+        };
+        let ok = "1 1 list\n1 2 icon org.example.app\n";
+        assert_eq!(read(ok), (ok.to_string(), true));
+        assert_eq!(
+            read("1 1 rm\n1 2 list\nx\n1 3 list\n"),
+            ("1 2 list\n1 3 list\n".into(), true)
+        );
+        assert_eq!(
+            read("x\nx\n1 2 list\nx\n1 3 list\n"),
+            ("1 2 list\n".into(), false)
+        );
+        // A line with no end, and one that is too long, whatever is in it.
+        assert_eq!(read("1 1 list"), (String::new(), false));
+        assert!(!read(&format!("1 1 list{}\n1 2 list\n", " ".repeat(MAX_LINE))).1);
+    }
+
+    #[test]
+    fn a_line_with_no_end_is_not_kept_whoever_writes_it() {
+        let mut much = BufReader::new(std::io::repeat(b'x').take(1 << 20));
+        assert_eq!(next_line(&mut much), None);
+        let left = much.into_inner().limit();
+        assert!(left > (1 << 20) - 3 * 8192, "{left} bytes were not read");
+        let mut two = BufReader::new(&b"1 1 list\nx"[..]);
+        assert_eq!(next_line(&mut two).as_deref(), Some(&b"1 1 list"[..]));
+        assert_eq!(next_line(&mut two), None);
+    }
+
+    #[test]
+    fn an_app_starts_once_at_a_time_and_all_of_them_ten_times_in_a_minute() {
+        let dir = std::env::temp_dir().join(format!("panpak-window-{}", std::process::id()));
+        let (store, limits) = (dir.join("store"), dir.join("limits"));
+        for id in ["org.example.a", "org.example.b"] {
+            std::fs::create_dir_all(store.join("apps").join(id).join("current")).unwrap();
+        }
+        let may = |id: &str| may_start(&store, &limits, id).unwrap();
+        let files = || std::fs::read_dir(&limits).unwrap().count();
+        let first = may("org.example.a");
+        assert!(matches!(first, Some(Some(_))));
+        assert!(may("org.example.a").is_none(), "its start is not done");
+        assert!(may("org.example.b").is_some(), "another app is not held up");
+        drop(first);
+        // Not installed: `panpak` says so. It counts, and leaves nothing.
+        assert!(matches!(may("org.example.none"), Some(None)));
+        for _ in 3..STARTS {
+            assert!(may("org.example.a").is_some());
+        }
+        assert!(may("org.example.a").is_none() && may("org.example.b").is_none());
+        for n in 0..1000 {
+            assert!(may(&format!("org.example.x{n}")).is_none());
+        }
+        assert_eq!(files(), 3, "the count and the two apps");
+        // Starts of long ago, of a clock that was wrong, and a file that is not ours any more.
+        for text in ["5\n99999999999\n".repeat(20).into_bytes(), vec![0xff; 5000]] {
+            std::fs::write(limits.join("starts"), text).unwrap();
+            assert!(may("org.example.a").is_some());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

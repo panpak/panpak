@@ -5,7 +5,7 @@
 //! | Kind | Signed by | Message | Verified by |
 //! |---|---|---|---|
 //! | package | `pack`, `convert`, `resign`, `build` (also with `--sign-command`) | `package_message` | `verify_parts` (an install, a record), `update`, the SBOM of an address, the answer of `--sign-command`, and the reader of a manifest that asks for a newer panpak |
-//! | succession of a key (by the root, or by the recovery key) | `pack --rotate-from-file`, `--recover-with` | `trust::succession_message` | `trust::follow` |
+//! | succession of a key (by the root, or by the recovery key) | `pack --rotate-from-file`, `--rotate-from-command`, `--recover`, `--recover-with` | `trust::succession_message` | `trust::follow`, the answer of `--rotate-from-command` |
 //! | release archive | `release` | `releasesig::message` | `install-runtime` |
 //!
 //! A new kind gets a label here first: the tests below compare every kind with all the others.
@@ -102,8 +102,8 @@ mod tests {
         }
         let want = [
             // Package: `pack` and `resign` sign, by the key or by `sign_with_command` (its definition, its callers, its check); `update` and the SBOM of an address
-            // verify. Succession: the callers of `sign_step`. Release: `release` signs, `install-runtime` verifies.
-            ("panpak/src/main.rs", 10),
+            // verify. Succession: the caller of `sign_step`, and `sign_with_command` for a step. Release: `release` signs, `install-runtime` verifies.
+            ("panpak/src/main.rs", 11),
             // Package: the two readers of a signed manifest.
             ("panpak-core/src/lib.rs", 2),
             // Release: the message and its check.

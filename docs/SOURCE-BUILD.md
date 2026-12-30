@@ -516,8 +516,8 @@ to `pack`, which would draw it with the library of the system (PANPAK-FORMAT.md 
 
 For 13a: the local key made by `panpak keygen`, in a file outside the repository, used by `panpak pack --secret-file`.
 How it will be replaced by the CI key of step 9 without changing the format: the format already carries the key in
-`[trust]` (`root`, `recovery`, and a `chain` of successions made by `pack --rotate-from-file`, `--recover` or `--recover-with`; the steps before are in the file beside the key, or in the package
-given with `--previous`, which has to be the author's own last one; `pack` warns when it finds none, and a package signed with `--sign-command` carries none): a package signed by
+`[trust]` (`root`, `recovery`, and a `chain` of successions made by `pack --rotate-from-file`, `--rotate-from-command`, `--recover` or `--recover-with`; the steps before are in the file beside the key, or in the package
+given with `--previous`, which has to be the author's own last one; `pack` warns when steps are missing): a package signed by
 the CI key can carry a succession signed by the old one when users already trust it; for apps that were never
 distributed, the package is simply signed again. The certification of the CI key (step 9) is a separate statement
 about a key, so it sits next to the package (an optional field or file that readers that do not know it ignore, as
@@ -551,14 +551,14 @@ for "these libraries are the same").
 
 ### 3.8 A Panpak of your own, with its window
 
-Panpak knows its own window by a key that is inside the program (PANPAK-FORMAT.md §9.11). Only that window will be allowed to manage the installed apps; for now nothing uses the answer. If you build both, or
+Panpak knows its own window by a key that is inside the program (PANPAK-FORMAT.md §9.11). Only that window may ask `panpak` to manage the installed apps. If you build both, or
 package them for a distribution, sign the window with a key of yours (`panpak key new`) and give the key and its recovery commitment when you build:
 
 ```sh
 PANPAK_APP_KEY="ed25519:<64 hex> blake3:<64 hex>" ./build.sh --no-install
 ```
 
-If you build only the window and use the official `panpak`, the window will open, but it will not be able to install or update: build `panpak` too. An official release is made
+If you build only the window and use the official `panpak`, the window will open, but it will not be able to manage the apps: build `panpak` too. An official release is made
 without the variable, a window of a build like this will say "test build", and `panpak release --official` stops when it is set or when a program has another key.
 
 ## 4. D-Bus names shared with a native app (F22 and F23): design

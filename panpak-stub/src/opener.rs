@@ -200,6 +200,10 @@ impl Target for SystemXdgOpen {
     fn open(&mut self, url: &str) -> Result<(), String> {
         let forbidden = ADDRESSES_FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst);
         if forbidden {
+            // Protected mode always has a notice: without one this is the window of Panpak, which never opens an address.
+            if NOTICE.get().is_none() {
+                return Err("this app cannot open addresses".into());
+            }
             tell_refusal();
         }
         self.open_unless(url, forbidden)
@@ -208,7 +212,7 @@ impl Target for SystemXdgOpen {
 
 impl SystemXdgOpen {
     /// `open`, with the answer to "is the app in protected mode" given by the caller (the tests do not touch the flag of the process).
-    fn open_unless(&mut self, url: &str, forbidden: bool) -> Result<(), String> {
+    pub fn open_unless(&mut self, url: &str, forbidden: bool) -> Result<(), String> {
         use std::sync::atomic::Ordering::SeqCst;
         if forbidden {
             return Err("this app is in protected mode: it cannot open addresses".into());
@@ -329,7 +333,7 @@ impl Receiver {
 }
 
 /// Close every descriptor from `first` up (at the `exec`). Async-signal-safe, like `close_from_3`.
-fn close_from(first: u32) {
+pub fn close_from(first: u32) {
     const CLOSE_RANGE_CLOEXEC: u32 = 4;
     // SAFETY: close_range is async-signal-safe; the descriptors are this process's own.
     unsafe {
@@ -343,7 +347,7 @@ fn close_from(first: u32) {
 
 /// In the child, before the exec: put the two sockets on the descriptors the receiver expects and close the rest.
 /// Async-signal-safe calls only. The sockets are first moved out of the way, since either may already be 3 or 4.
-fn place_fds(listener: i32, actor: i32) -> std::io::Result<()> {
+pub fn place_fds(listener: i32, actor: i32) -> std::io::Result<()> {
     // SAFETY: fcntl and dup2 on this process's own descriptors.
     unsafe {
         let l = libc::fcntl(listener, libc::F_DUPFD, 10);

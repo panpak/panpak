@@ -45,6 +45,7 @@ mod soundfilter;
 #[cfg(test)]
 mod testutil;
 mod view;
+mod window;
 mod wxhint;
 
 /// A file that is past this size is written by several threads at once, each a part of it (the others are one piece of work).
@@ -3720,6 +3721,7 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
 }
 
 fn real_main() -> Result<()> {
+    window::keep_start_lock();
     // The recorder of the probe of the start script (envprobe.rs): this stub mounted over a program of the tree. First of all: it may have any name.
     if let Some(code) = envprobe::recorder() {
         std::process::exit(code);
@@ -3745,6 +3747,10 @@ fn real_main() -> Result<()> {
     // The receiver of the open channel (see receiver.rs): started by the outer stub with its two sockets.
     if args.get(1).map(|s| s.as_str()) == Some(receiver::FLAG) {
         return receiver::main_receiver();
+    }
+    // The reader of the channel of the window of Panpak (see window.rs).
+    if args.get(1).map(|s| s.as_str()) == Some(window::FLAG) {
+        return window::main_reader();
     }
     // The router of the private bus of an app (see busrouter.rs): started by the stub of the first copy with the control listener.
     if args.get(1).map(|s| s.as_str()) == Some(busrouter::FLAG) {
@@ -4038,18 +4044,27 @@ fn real_main() -> Result<()> {
     // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
     let consent_dir = installed_mode.then_some(app_dir.as_path());
     without_view_consent(&man, consent_dir, view_usable)?;
-    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one. A start with full access is already away.
+    // The window of Panpak (PANPAK-FORMAT.md §9.11): asked again at every start, of the manifest verified for this one. It never has full access (`fullaccess::asks`).
+    let mut window = None;
     if man.app.id == panpak_core::panpakapp::ID {
-        let ours = installed_mode
+        let the_one = installed_mode
             && is_record
             && is_current(&pkg, &app_dir)
-            && protected.is_none()
             && in_view
-            && panpak_core::panpakapp::is_ours(&man);
+            && panpak_core::panpakapp::is_ours(&man)
+            && panpak_core::panpakapp::asks_little(&man);
+        let ours = the_one && protected.is_none();
         stage(if ours {
             "this is the Panpak app"
         } else {
             "this app has the id of the Panpak app, and is not it"
+        });
+        // Its links are names that the channel knows: an address could carry out the list of the apps.
+        opener::forbid_addresses(true, None);
+        window = Some(match (ours, the_one) {
+            (true, _) => None,
+            (_, true) => Some(panpak_core::window::OLD),
+            _ => Some(panpak_core::window::COPY),
         });
     }
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
@@ -4374,6 +4389,7 @@ fn real_main() -> Result<()> {
         // The probe measures the sandbox as it is without the view. The app runs as a child and
         // this process stays as the supervisor.
         sandbox(&tree, &man, &access, allow_unfiltered, open_arg)?;
+        window::release_start_lock();
         std::process::exit(probe::run(cmd, log)?);
     }
     #[cfg(not(target_arch = "x86_64"))]
@@ -4451,6 +4467,8 @@ fn real_main() -> Result<()> {
             hidden: panpak_core::abi::hidden_system_dirs(&plan),
             dbus: std::cell::Cell::new(dbus_early),
             theme: std::cell::Cell::new(theme_query),
+            window,
+            store: &store,
         };
         stage("entering the view");
         enter_view(&ctx, &mut cmd)?;
@@ -4608,6 +4626,8 @@ fn start_outside(
     // Only the view uses the answer: the two queries end here.
     drop(theme.take());
     stage("starting outside the view");
+    // This process stays beside the app, so it would keep the lock as long as the app is open.
+    window::release_start_lock();
     match direct::run(
         cmd,
         &direct::End {
@@ -4951,6 +4971,9 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
         messages as m,
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    if man.app.id == panpak_core::panpakapp::ID {
+        return coded(ErrorCode::E2009, tr(m::START_WINDOW_NEEDS_VIEW));
+    }
     coded(
         ErrorCode::E2009,
         fill(&tr(m::START_NEEDS_VIEW), &[("name", name)]),
@@ -5246,6 +5269,9 @@ struct ViewStart<'a> {
     dbus: std::cell::Cell<Option<Result<dbus_layer::Layer>>>,
     /// The `gsettings` query for the dark-theme hint, collected as late as the job allows.
     theme: std::cell::Cell<Option<InterfaceQuery>>,
+    /// For the app with the id of the window of Panpak: why it has no channel, or `None` inside when it is the window and gets one.
+    window: Option<Option<&'static str>>,
+    store: &'a Path,
 }
 
 /// Start the app in the isolated view: build the job for the inner stub and replace this
@@ -5737,6 +5763,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             cmd.env(k, v);
         }
     }
+    let mut channel = None;
+    if let Some(why) = ctx.window {
+        let value = match (why, ctx.runtime_dir) {
+            (None, Some(_)) => channel.insert(window::Channel::new()?).fd().to_string(),
+            _ => why.unwrap_or(panpak_core::window::COPY).to_string(),
+        };
+        cmd.env(panpak_core::window::ENV, value);
+    }
     let parts = view::Job::command_of(cmd)?;
     let job = view::Job {
         version: view::JOB_VERSION,
@@ -5803,6 +5837,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     if let Some(f) = sound_filter.as_mut() {
         start_sound_filter(ctx, f);
     }
+    if let (Some(c), Some(runtime)) = (&channel, ctx.runtime_dir) {
+        c.serve(ctx.store, runtime)?;
+    }
     // The receiver of the open channel, started here so that it is in the scope of the app with the rest (§9.5).
     let opener_server = opener_server.and_then(|p| match p.spawn() {
         Ok(s) => Some(s),
@@ -5820,6 +5857,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         env: view_env(&job.env_set),
         ..plan
     };
+    window::release_start_lock();
     let exit = ctx.exit_job.clone();
     let watch = ctx.watch.clone();
     // The log is the one of the last start only: the one of the start before is gone now.
@@ -5841,7 +5879,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     });
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
     match (opener_server, shared, dbus, wayland, sound_filter) {
-        (None, None, None, None, None) if exit.is_none() && watch.is_none() && own.is_none() => {
+        (None, None, None, None, None)
+            if exit.is_none() && watch.is_none() && own.is_none() && channel.is_none() =>
+        {
             match view::exec_bwrap(&plan)? {}
         }
         (server, shared, dbus, wayland, sound) => match view::run_bwrap(
@@ -5883,6 +5923,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                 }
             },
             own,
+            channel,
         )? {},
     }
 }
