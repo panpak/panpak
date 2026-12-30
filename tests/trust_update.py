@@ -190,7 +190,10 @@ def main():
 
             # 4. A thief of the signing key b: he can sign a succession to his own key that keeps the commitment (that is what the key is for), but never one that
             # changes the commitment.
-            greedy = pack('v4greedy', 't', extra=['--previous', v3d, '--rotate-from-file', tmp / 'b.key', '--recovery', rec_t])
+            # `pack` stops that change when it can see the commitment of before; a thief does not show it (here: the key alone, and no --previous), and the app is what refuses.
+            (tmp / 'stolen.key').write_text((tmp / 'b.key').read_text())
+            (tmp / 'stolen.key').chmod(0o600)
+            greedy = pack('v4greedy', 't', release='[release]\nrevision = 7\nfloor = 2\n', extra=['--rotate-from-file', tmp / 'stolen.key', '--recovery', rec_t])
             serving(greedy)
             p = update(ok=False)
             assert 'PANPAK-E1005' in p.stderr and 'recovery commitment' in p.stderr, p.stderr
@@ -262,10 +265,11 @@ def main():
             only = 'carries only the new change of key'
             assert only in said['v7alone'] and 'you published with --previous' in said['v7alone'], said['v7alone']
             assert 'is signed with another key' in said['v7other'] and 'Give the last package that you published' in said['v7other'], said['v7other']
-            # A change of the signing key that forgets --recovery drops the steps of the package before, and says it.
+            # A change of the signing key that forgets --recovery makes no package.
             new_key('l')
-            pack('v7lost', 'l', release='[release]\nrevision = 6\nfloor = 2\n', extra=['--previous', of_e, '--rotate-from-file', tmp / 'e.key'])
-            assert 'only the 24 words can change it' in said['v7lost'], said['v7lost']
+            lost = run([BIN / 'panpak', 'pack', tmp / 'tree-v7key', '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'l.key', '-o', tmp / 'v7lost.panpak', '--previous', of_e,
+                        '--rotate-from-file', tmp / 'e.key'], env, ok=False).stderr
+            assert f'a change of key keeps the recovery commitment, or no app takes the package: expected {rec_f}' in lost and not (tmp / 'v7lost.panpak').exists(), lost
             assert not [n for n in ('v1', 'v2', 'v3b', 'v5same', 'v6e', 'v7again', 'v7key') if 'WARNING: this package' in said[n]], said
             # A key used through a command: the steps come from the package before (tests/sign_command.py has every case).
             (tmp / 'signer.py').write_text(SIGNER)

@@ -4121,26 +4121,39 @@ fn pack_files(
             format!("ed25519:{k}")
         };
         let by_recovery = matches!(rot, Rotation::Recovery(_));
-        let (from, sig) = match rot {
-            Rotation::Root(h) | Rotation::Recovery(h) => {
-                let sk = parse_secret(h)?;
-                let sig = panpak_core::trust::sign_step(&sk, id, by_recovery, &new_vk, &new_rec);
-                (key_of(&sk), sig.to_bytes())
-            }
-            Rotation::Command { command, key } => {
-                let old = panpak_core::parse_pubkey(key).context("--rotate-from-key")?;
-                let msg =
-                    panpak_core::trust::succession_message(id, false, &old, &new_vk, &new_rec);
-                eprintln!("panpak pack: the old key signs the change of key ({key})");
-                let sig = sign_with_command("--rotate-from-command", command, &msg, key)?;
-                (key.clone(), sig)
-            }
+        let from = match rot {
+            Rotation::Root(h) | Rotation::Recovery(h) => key_of(&parse_secret(h)?),
+            Rotation::Command { key, .. } => key.clone(),
         };
         ensure_code!(
             by_recovery || from != derived,
             ErrorCode::E5002,
             "the old key is the key that signs the package: nothing would change"
         );
+        // Only the 24 words can change the commitment, so no app would follow this change: no package is made. What the apps have is in the file beside the old key, or in the
+        // package of before when the old key signed it.
+        let of_file = (trust.chain_file_old.as_ref())
+            .and_then(|f| panpak_core::trust::read_chain(f, id).pop())
+            .map(|s| (s.recovery, "the file of the changes beside the old key"));
+        let of_package = (before.as_ref())
+            .filter(|b| b.root.contains(&from))
+            .map(|b| (b.recovery.clone(), "the package given with --previous"));
+        if let (false, Some((expected, place))) = (by_recovery, of_file.or(of_package)) {
+            ensure_code!(expected == trust.recovery, ErrorCode::E5002, "a change of key keeps the recovery commitment, or no app takes the package: expected {expected}, from {place}, and this package would have {}. Compare the first with the one of your own 24 words: if it is the same, give it with --recovery; if it is not, {place} is not yours", trust.recovery);
+        }
+        let sig = match rot {
+            Rotation::Root(h) | Rotation::Recovery(h) => {
+                let sk = parse_secret(h)?;
+                panpak_core::trust::sign_step(&sk, id, by_recovery, &new_vk, &new_rec).to_bytes()
+            }
+            Rotation::Command { command, key } => {
+                let old = panpak_core::parse_pubkey(key).context("--rotate-from-key")?;
+                let msg =
+                    panpak_core::trust::succession_message(id, false, &old, &new_vk, &new_rec);
+                eprintln!("panpak pack: the old key signs the change of key ({key})");
+                sign_with_command("--rotate-from-command", command, &msg, key)?
+            }
+        };
         let step = panpak_core::trust::Step {
             by: if by_recovery { "recovery" } else { "root" }.to_string(),
             from,

@@ -82,6 +82,10 @@ def main():
         def old_token(name, *more):
             return ['--rotate-from-command', by(name, *more), '--rotate-from-key', pub[name]]
 
+        def written():
+            """Every file under the folder of the test, with its size and time, but the notes that the signing program of the test leaves."""
+            return {str(p): (p.lstat().st_size, p.lstat().st_mtime_ns) for p in tmp.rglob('*') if not p.is_dir() and p.suffix != '.asked'}
+
         def pack(*args, ok=True):
             """One more version: the package, the number of its steps, what was said."""
             nonlocal n
@@ -92,8 +96,11 @@ def main():
             (tree / 'hello').chmod(0o755)
             (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Token"\nversion = "{n}"\nentry = "hello"\n[release]\nrevision = {n}\n')
             out = tmp / f'{n}.panpak'
+            before = written()
             p = run('pack', tree, '--stub', BIN / 'panpak-stub', '-o', out, *args, ok=ok)
             assert out.exists() == ok, 'a package was left' if out.exists() else 'no package'
+            # What is refused writes no file at all: no package, no part of one, no steps beside a key.
+            assert ok or written() == before, set(written().items()) ^ set(before.items())
             return out, out.read_bytes().count(b'[[trust.chain]]') if ok else 0, p.stderr
 
         def follows(first, last):
@@ -159,9 +166,15 @@ def main():
         for args, what in ((token('e'), f'is signed with another key ({pub["d"]})'), (token('d', 'b'), 'the recovery commitment is another')):
             _, steps, said = pack(*args, '--previous', v9)
             assert steps == 0 and what in said and 'PANPAK-E1005' in said, said
-        # A change of key with other words: nobody would follow it.
-        _, _, said = pack(*old_token('d'), *token('e', 'e'), '--previous', v9)
-        assert 'only the 24 words can change it' in said and rec['a'] in said, said
+        # A change of key with other words: no app would follow it, so there is no package, and it says which commitment was expected and where that comes from. The old key is not asked to
+        # sign. With the old key in a command or in a file; from the package of before, and from the file beside the old key.
+        (tmp / 'd.key.asked').unlink(missing_ok=True)
+        for args, place in (((*old_token('d'), *token('e', 'e'), '--previous', v9), 'the package given with --previous'),
+                            (('--rotate-from-file', tmp / 'd.key', *token('e', 'e')), 'the file of the changes beside the old key'),
+                            (('--rotate-from-file', tmp / 'd.key', '--secret-file', tmp / 'e.key', '--previous', v9), 'the file of the changes beside the old key')):
+            _, _, said = pack(*args, ok=False)
+            assert f'PANPAK-E5002: a change of key keeps the recovery commitment, or no app takes the package: expected {rec["a"]}, from {place}' in said and rec['e'] in said, said
+        assert not (tmp / 'd.key.asked').exists()
         # The same with no package before: nothing can be compared, and it says what has to hold.
         _, _, said = pack(*old_token('d'), *token('e', 'e'))
         assert f'({rec["e"]}) has to be the one of the packages that you published' in said, said
@@ -171,7 +184,8 @@ def main():
         # own file of the steps is not there), or beside a change of key.
         thief = tmp / 'thief'
         thief.mkdir()
-        run('key', 'new', '-o', thief / 't.key')
+        p = run('key', 'new', '-o', thief / 't.key')
+        pub_t = next(line.split()[-1] for line in p.stdout.splitlines() if line.startswith('key:'))
         theirs = (thief / 't.key.recovery').read_text().strip()
         (thief / 'to-e').write_text((tmp / 'e.key').read_text())
         (thief / 'to-e').chmod(0o600)
@@ -184,6 +198,18 @@ def main():
             out, steps, said = pack(*args, '--previous', forged)
             text = out.read_bytes()
             assert steps == steps_of_ours and theirs.encode() not in text and 'panpak pack: WARNING' in said, (args, steps, said)
+        # The same when the steps of the author are in the file beside the key: they stay, in the package and in the file.
+        (thief / 'to-d').write_text((tmp / 'd.key').read_text())
+        (thief / 'to-d').chmod(0o600)
+        made, _, _ = pack('--rotate-from-file', thief / 't.key', '--secret-file', thief / 'to-d', '--recovery', theirs)
+        forge(made, forged, (thief / 't.key').read_text().strip())
+        for args, steps_of_ours in ((('--secret-file', tmp / 'd.key'), 3), ((*old_token('d'), '--secret-file', tmp / 'x.key', '--recovery', rec['a']), 1), (('--rotate-from-file', tmp / 'd.key', *token('e')), 4)):
+            if tmp / 'x.key' in args:
+                run('key', 'new', '-o', tmp / 'x.key')
+            out, steps, said = pack(*args, '--previous', forged)
+            text = out.read_bytes()
+            assert steps == steps_of_ours and theirs.encode() not in text and pub_t.encode() not in text and 'panpak pack: WARNING' in said, (args, steps, said)
+        assert chain.read_text() == kept and theirs not in (tmp / 'x.key.chain').read_text()
         print('a package of somebody else, with a step that leads to the key of the author, gives nothing PASS')
 
         # The 24 words, with the new key in a command: also when the token of before is lost. The changes of the key before are not needed.
@@ -197,6 +223,9 @@ def main():
         # no step from it (v9 has only steps of the signing key).
         assert f'signed with {pub["d"]}: give the last package' in pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', v9)[2]
         assert f'signed with {pub["f"]}' in pack('--recover-with', tmp / 'f.words', *token('g', 'g'), '--previous', v14)[2]
+        stranger, _, _ = pack('--secret-file', thief / 't.key', '--recovery', rec['a'])
+        _, steps, said = pack('--recover-with', tmp / 'a.words', *token('f', 'f'), '--previous', stranger)
+        assert steps == 1 and f'signed with {pub_t}: give the last package' in said, said
         print('the 24 words with a new key in a command PASS')
 
         # After a recovery the changes of the signing key before it are not needed: nothing to say, with a key in a file too (the package of the recovery was never published).

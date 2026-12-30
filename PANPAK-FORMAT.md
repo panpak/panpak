@@ -1103,7 +1103,7 @@ then Punycode (RFC 3492) for each label with characters outside ASCII.
    *Where the author's tool takes the steps from* (INFORMATIVE; `panpak pack`): the file beside the signing key (`<key>.chain`), and the package given with `--previous` (for `build` and `convert`, the installed version). A package counts only when the key that signs now signed it, or, for a
    change of key made now, when it is the one before it: signed by the key that signs the step, or with the commitment of the recovery key that does. Anybody can sign a step of their own that leads to the author's key. Its steps enter only when every
    one holds and they end at the commitment of the file, or at the one that the author gives: a commitment never comes from a package alone. The file wins, unless the package has all of its steps and more. `pack` says when an app that has that
-   package would refuse the new one.
+   package would refuse the new one, and does not make a change of the signing key with another commitment than the one of the steps beside the old key, or of the package that the old key signed.
 5. Without a valid chain a key change means that the person removes the app and installs it again. The data that stayed are then of the earlier key, and are given to the new one
    only when the person says so (§6.11).
 
