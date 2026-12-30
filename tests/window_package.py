@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """What the package of the Panpak app may do (PANPAK-FORMAT.md §9.11): `window_package.py <package>`. It prints the permissions of the package and fails when there is
-one that was not decided, or anything else in the manifest that was not: folders, names on the bus, sound, X11 where there is Wayland, the internet, full access, a file type or an address that it opens. It checks no signature. With no package it reads
+one that was not decided, or another part or key that gives an app something: folders, names on the bus, sound, X11 where there is Wayland, the internet, full access, a file type or an address that it opens. It checks no signature. With no package it reads
 the recipe (gui/package/panpak.toml), which is what the CI does."""
 from pathlib import Path
 import struct

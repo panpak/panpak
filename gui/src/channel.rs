@@ -30,7 +30,7 @@ pub fn given() -> Given {
     of_mark(mark, std::env::var_os("PANPAK_APP_ID").is_some())
 }
 
-/// `packaged`: a runtime started this program, so it never looks for a `panpak` by itself. A runtime from before the channel says nothing of the window.
+/// `packaged`: a runtime started this program, so it never looks for a `panpak` by itself. A runtime from before the channel says nothing of the window. (A build started by hand from a terminal that is a Panpak app counts as one too.)
 fn of_mark(mark: Option<std::ffi::OsString>, packaged: bool) -> Given {
     let Some(v) = mark else {
         return if packaged {

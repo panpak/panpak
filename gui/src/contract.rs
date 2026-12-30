@@ -432,7 +432,7 @@ impl Panpak {
     }
 
     /// Whether this `panpak` speaks the contract of the window, and how it is updated. The form of this one document never changes, so the number in front is
-    /// not looked at.
+    /// looked at only for an error.
     fn speaks(&self, end: Instant) -> Result<String, Trouble> {
         let out = self.run(&["version", "--json"], end)?;
         let doc = serde_json::from_slice::<Envelope<Version>>(&out).ok();
@@ -554,6 +554,26 @@ mod tests {
             says(&example("error-version")),
             Trouble::Old { .. }
         ));
+    }
+
+    #[test]
+    fn only_a_page_asks_whether_somebody_is_still_there() {
+        let asked = |ask: &dyn Fn(&Panpak)| {
+            let (mine, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            let c = Channel::of(mine).unwrap();
+            ask(&Panpak {
+                way: Way::Channel(c.clone()),
+                patience: Duration::ZERO,
+            });
+            theirs.set_nonblocking(true).unwrap();
+            let mut all = Vec::new();
+            let _ = theirs.read_to_end(&mut all);
+            String::from_utf8(all).unwrap()
+        };
+        let quiet = asked(&|p| assert!(p.icon("a.b").is_none() && p.sizes("a.b").is_none()));
+        assert_eq!(quiet, "1 1 icon a.b\n1 2 sizes a.b\n");
+        let page = asked(&|p| assert!(matches!(p.inspect("a.b"), Err(Trouble::Gone { .. }))));
+        assert_eq!(page, "1 1 inspect a.b\n1 2 version\n");
     }
 
     #[test]
