@@ -128,10 +128,10 @@ mod tests {
         // A conversion is signed here, whatever it says of itself.
         let mut converted = man(ID, &k, &c, vec![]);
         converted.origin = toml::from_str(
-            "converted_from = \"a.AppImage\"\nversion = \"1\"\nsigned_by_upstream = false\n",
+            "converted_from = \"a.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n",
         )
-        .ok();
-        assert!(converted.origin.is_some());
+        .map(Some)
+        .unwrap();
         assert!(!signed_by(
             &format!("[panpak-app-key own {} {c}]", text(&k)),
             &converted

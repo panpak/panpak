@@ -85,6 +85,10 @@ def main():
         assert h.ours(), 'the installed app of the key'
         p = run([first], h.env, None)
         assert SAID not in p.stderr and NOT_IT in p.stderr, 'a package opened from its file: ' + p.stderr
+        store = h.dir / 'data/panpak'
+        record = os.path.realpath(store / f'apps/{ID}/current')
+        p = run([next(iter(sorted(store.glob('runtimes/*/panpak-stub')))), 'run', record], h.env, None)
+        assert SAID not in p.stderr and NOT_IT in p.stderr, 'a record of the store by its own path: ' + p.stderr
         h.env['PANPAK_SOCKET_PROBE'] = str(h.dir / 'probe')
         assert not h.ours(ok=None), 'a start of the socket probe, which is outside the view'
         del h.env['PANPAK_SOCKET_PROBE']
