@@ -416,6 +416,10 @@ mod tests {
 
     #[test]
     fn an_app_starts_once_at_a_time_and_all_of_them_ten_times_in_a_minute() {
+        // A program that another test starts in that moment has the locks too, until it runs.
+        if !crate::testutil::alone() {
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("panpak-window-{}", std::process::id()));
         let (store, limits) = (dir.join("store"), dir.join("limits"));
         for id in ["org.example.a", "org.example.b"] {

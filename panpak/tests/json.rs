@@ -471,22 +471,6 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
     // Without its state it is not known what the update asks.
     fs::remove_file(&state).unwrap();
     assert!(l.app()["updates"]["offer"].is_null());
-    // Written over a version that could do more, it says that nothing is asked. Over this one something is.
-    fs::write(&state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
-    l.install(&l.package_asking(
-        "3.0",
-        3,
-        "[permissions]\nnetwork = true\nnotifications = true\n",
-    ));
-    l.link(ID, "current", "1.0");
-    l.link(ID, "pending", "3.0");
-    let app = l.app();
-    assert_eq!(app["updates"]["state"], "waits_for_you", "{app}");
-    assert!(
-        app["updates"]["offer"].is_null() && app["updates"]["now"] == false,
-        "{app}"
-    );
-    l.link(ID, "pending", "2.0");
     // One that asks for something more waits for an answer, as outside the mode.
     fs::write(&state, "needs_accept=1\nsecurity=0\naccepted=0\n").unwrap();
     let app = l.app();
@@ -513,6 +497,29 @@ fn what_is_said_of_the_updates_is_what_the_store_knows() {
     assert_ne!(app["updates"]["state"], "current");
     assert!(!keys(&app["lines"]).contains(&"current"));
     assert_eq!(app["version_text"], "");
+}
+
+/// `pending-state` was written over a version that could do more: it says that nothing is asked. Over the version of now something is, so no button enters it.
+#[test]
+fn an_update_that_asks_over_the_version_of_now_has_no_button() {
+    let l = Lab::new("less");
+    l.install(&l.package("1.0", 1));
+    let more = "[permissions]\nnetwork = true\nnotifications = true\n";
+    let more = l.package_asking("2.0", 2, more);
+    let yes = ["install", "--yes", "--accept-new-permissions"];
+    let o = l.cli("C", &[&yes[..], &[more.to_str().unwrap()]].concat());
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    l.link(ID, "current", "1.0");
+    l.link(ID, "pending", "2.0");
+    let state = l.appdir(ID).join("pending-state");
+    fs::write(state, "needs_accept=0\nsecurity=0\naccepted=0\n").unwrap();
+    let app = l.app();
+    let updates = &app["updates"];
+    assert_eq!(updates["state"], "waits_for_you", "{app}");
+    assert!(
+        updates["offer"].is_null() && updates["now"] == false,
+        "{app}"
+    );
 }
 
 /// Only the data of an app that was removed: no app, no version, nothing to update.
