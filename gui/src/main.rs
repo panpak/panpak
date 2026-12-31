@@ -579,6 +579,9 @@ impl Ui {
             area.set_visible(coming.is_some());
             area.queue_draw();
         }
+        if let Some(open) = &p.open {
+            open.set_sensitive(!self.opening.borrow().contains(&p.app.id));
+        }
         // Only the number changed: a button that was made again would lose the click and the keyboard.
         if let (Some(w @ Work::Downloading(_)), Some(l)) = (work, p.coming.upgrade()) {
             if l.is_ancestor(&p.says) {
@@ -614,9 +617,6 @@ impl Ui {
         let works = matches!(work, Some(Work::Updating | Work::Waiting));
         p.update
             .set_sensitive(!works && !(looks && self.updating.get()));
-        if let Some(open) = &p.open {
-            open.set_sensitive(!self.opening.borrow().contains(&p.app.id));
-        }
         // The button of a page is in one of the lines that are made again.
         if p.row.is_none() {
             if let Some(line) = p.update.parent().and_downcast::<gtk::Box>() {

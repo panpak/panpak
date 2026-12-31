@@ -592,7 +592,7 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // `<command>-<id>` is its answer, and `after-<command>-<id>` the list from then on.
     let d = fake.dir.display();
     let program = fake.program(&format!(
-        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
+        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
     ));
     let row = |ui: &Ui, id: &str| {
         let rows = ui.rows.borrow();
@@ -928,6 +928,16 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     assert_eq!(of_checks(), "a b c");
     let b = row(ui, "b").1;
     assert!(b.is_visible() && b.label().as_deref() == Some(tr("Update")));
+    // The version that is here is the newest one: "Update" stays for it, during the rest of the search too.
+    file("check-org.example.b", &end("ready"));
+    file("hold-c", "");
+    file("asked", "");
+    ui.check_or_stop();
+    ui.wait("the app after it", || of_checks() == "a b c");
+    let b = row(ui, "b").1;
+    assert!(b.is_visible() && b.label().as_deref() == Some(tr("Update")));
+    fs::remove_file(fake.dir.join("hold-c")).unwrap();
+    ui.wait("the end of it", || searched(ui));
     // No server answers: it is the connection, said once and on no app. The system may say so at the first.
     file("check-org.example.c", &none);
     file("check-org.example.a", &none);

@@ -157,7 +157,7 @@ impl Ui {
         let came = matches!(self.works.borrow().get(&app.id), Some(Work::Downloading(_)));
         self.work(&app.id, None);
         let mut shown = Vec::new();
-        let (mut again, mut newer) = (None, false);
+        let mut again = None;
         let (mut over, mut gone) = (None, None);
         {
             let mut s = self.checking.borrow_mut();
@@ -205,10 +205,7 @@ impl Ui {
                             let of_start = |w: &Work| matches!(w, Work::NotOpened { .. });
                             again = s.before.take().filter(of_start);
                         }
-                        End::Result(_) => {
-                            s.news = true;
-                            newer = app.updates.now;
-                        }
+                        End::Result(_) => s.news = true,
                         End::Trouble(_) => unreachable!("seen above"),
                     }
                 }
@@ -220,10 +217,6 @@ impl Ui {
         }
         if again.is_some() {
             self.work(&app.id, again);
-        }
-        if newer {
-            // "Update" was for the version of before: the list, at the end, has the one that is here now.
-            self.work(&app.id, Some(Work::Checking));
         }
         for (id, f) in shown {
             self.work(&id, Some(Work::NotChecked(f)));
