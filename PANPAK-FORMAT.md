@@ -1564,7 +1564,7 @@ waiting, applies and says so on standard error, or leaves the update for later (
 
 ### 6.7 The background job and its state [NORMATIVE for what it must not do; the rest is INFORMATIVE]
 
-`panpak background [--force] [--exit] <app id>` is the job of one app. It is started in two ways, always detached (its own session), at the lowest CPU priority (nice 19) and I/O class (idle):
+`panpak background [--force] [--exit] <app id>` is the job of one app. It is started in three ways, always detached (its own session), at the lowest CPU priority (nice 19) and I/O class (idle):
 
 - **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<h>/lock`, §9.2) can be
   taken, and no copy of an older runtime holds the lock where that runtime put it (`$XDG_RUNTIME_DIR/panpak/<id>/lock`), no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
@@ -1572,12 +1572,12 @@ waiting, applies and says so on standard error, or leaves the update for later (
 - **At the start of an app** when `apps/<id>/update-state` says the daily job is due (`next_check` is in the past, or there is no file, or `needs_stamp` is not the
   one of this panpak; one small read), 20 s after the start, for the app that never ends.
 - **At every start of an app in protected mode** (§3.1.10), at once: only the check and the notice below (1 and 2), for the version that ends the mode. `protected_try` keeps when it was last tried; it is written before the network is used, and a start less
-  than 10 minutes later does not try, whatever came of it. `next_check` and `failures` stay as they are, so the daily job is neither put off nor brought forward. Panpak looks, outside the app: the app stays without the internet, and its start does not wait. With
+  than 10 minutes later does not try, whatever came of it. The daily job keeps its own times: `next_check` and `failures` do not change, and a job that was due when the search began is still due after it. At its end the search writes only what it found. Panpak looks, outside the app, which gets no internet for this, and its start does not wait. With
   `background.updates` off nothing is looked for or downloaded.
 
 A start never waits for the network. At a start the stub only does what needs no network and no wait: it applies a staged update when no copy runs (the fallback for what the exit work did not do, for example after a
 shutdown), and when files are noted as damaged it says so on standard error with the command (`panpak repair <id>`) and starts the app anyway; an app whose files are missing does not start (PANPAK-E2007, with the same command).
-The job does nothing when another job of the app holds `locks/<id>.bg`, or when it is not due (without `--exit`). The environment variable `PANPAK_NO_BACKGROUND` keeps the stub from starting it at all. A job MUST NOT change what a
+The job does nothing when another job of the app holds `locks/<id>.bg`, or when it is not due (without `--exit`; the search in protected mode has its own time). An update that a person asks for waits for `locks/<id>.bg`, because both download into the same folder. The environment variable `PANPAK_NO_BACKGROUND` keeps the stub from starting it at all. A job MUST NOT change what a
 running app runs: it stages (6.6), applies only when no copy runs, and repairs only when no copy runs.
 
 1. **The check**, when `background.updates` is on and the app has an update URL: `panpak update --stage` (6.6), so with the same checks of the signature and the pin, and nothing is asked. Success: `failures=0`, next check in 24 h.

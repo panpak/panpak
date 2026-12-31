@@ -72,6 +72,27 @@ pub fn write_job(appdir: &Path, s: &BgState) -> Result<()> {
     write(appdir, &s)
 }
 
+/// What a search in protected mode writes at its end: only what it found. A repair, or a person, may have changed the rest since it began. `due`: the daily job was due when the search began,
+/// and it still is, also when what made it so is what the search found.
+pub fn write_search(appdir: &Path, found: BgState, due: Option<u64>) -> Result<()> {
+    let now = read(appdir);
+    let next_check = due.map_or(now.next_check, |d| now.next_check.min(d));
+    let s = BgState {
+        last_check: found.last_check,
+        notified: found.notified,
+        needs_version: found.needs_version,
+        needs_kind: found.needs_kind,
+        needs_level: found.needs_level,
+        needs_have: found.needs_have,
+        needs_stamp: found.needs_stamp,
+        needs_notified: found.needs_notified,
+        protected_try: found.protected_try,
+        next_check,
+        ..now
+    };
+    write(appdir, &s)
+}
+
 /// A week: how often an update that needs a newer panpak is checked again while this panpak does not change.
 pub const WEEK: u64 = 7 * DAY;
 
@@ -321,6 +342,45 @@ mod tests {
         assert!(!s.may_search(5000) && !s.may_search(5000 + PROTECTED_EVERY - 1));
         assert!(s.may_search(5000 + PROTECTED_EVERY));
         assert!(s.may_search(4999), "the clock was put back");
+    }
+
+    #[test]
+    fn a_search_writes_only_what_it_found_and_leaves_the_daily_job_due() {
+        let d = std::env::temp_dir().join(format!("panpak-bgstate-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // Due because this panpak is another one than the one that saw the update; and a file was damaged.
+        let mut began = BgState {
+            next_check: 9000,
+            damaged: 1,
+            damaged_first: "a".into(),
+            needs_version: "3".into(),
+            needs_stamp: "000000000000".into(),
+            ..Default::default()
+        };
+        assert!(began.due_at(1000));
+        // A repair ended meanwhile.
+        write(
+            &d,
+            &BgState {
+                damaged: 0,
+                damaged_first: String::new(),
+                cursor: 7,
+                ..began.clone()
+            },
+        )
+        .unwrap();
+        began.protected_try = 1000;
+        began.last_check = 1000;
+        began.clear_needs();
+        write_search(&d, began.clone(), Some(1000)).unwrap();
+        let s = read(&d);
+        assert_eq!((s.damaged, s.cursor), (0, 7));
+        assert_eq!((s.protected_try, s.last_check), (1000, 1000));
+        assert!(s.needs_version.is_empty() && s.due_at(1000));
+        // Not due: the time of the daily job stays.
+        write_search(&d, began, None).unwrap();
+        assert_eq!(read(&d).next_check, 1000);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

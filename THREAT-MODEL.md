@@ -1716,7 +1716,7 @@ Status of the project: pre-beta.
   nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
   the same app. It is the price of not downloading a toolkit again for each app. Updates do it however the app was installed; no setting turns it
   off. Flatpak and OSTree do the same: a pull asks only for the objects that the local repository does not have. A setting can be added later if it
-  is needed.
+  is needed. The server also sees when a check is made: about once a day, and for an app in protected mode at its starts, at most every 10 minutes, so it can tell when that app is used. `background.updates = false` turns both off.
 - **KL-39 The ranges show the languages of the person.** `install` from an address, `update`, `repair` and the daily job download only the
   translations of the languages of the person and of English (PANPAK-FORMAT.md §7.8). The server of a package therefore learns which languages
   the person uses, and when one is added (the job asks for the files of that language alone). The languages are read from the environment, the

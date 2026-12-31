@@ -13,6 +13,7 @@
    automatic updates off, and after two starts close together.
 6. `background` with the setting off does no check and no reading.
 """
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -285,6 +286,15 @@ def main():
             cur = (appdir / 'current').readlink()
             assert search(int(time.time()) - 601, '--allow-insecure-http') == (True, True) and (appdir / 'current').readlink() == cur, 'staged, not applied'
             assert run([stub, 'run', appdir / 'current'], envn).stdout.strip() == 'version 4'
+
+            # An update that a person asks for waits for a job at work, which writes in the same folder.
+            with open(store / 'locks' / f'{ID}.bg', 'a') as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                asked = subprocess.Popen([panpak, 'update', '--stage', '--allow-insecure-http', ID], env=envn, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                time.sleep(1)
+                assert asked.poll() is None, asked.communicate()
+            said = asked.communicate(timeout=30)[0]
+            assert asked.returncode == 0, said
 
             # The starts themselves: one search for those that are close together, and none for an app that is not in protected mode.
             def starts(marked):

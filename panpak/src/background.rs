@@ -306,12 +306,13 @@ fn search_protected(app_id: &str, store: &Path, appdir: &Path, allow_insecure: b
     if !st.may_search(now) {
         return Ok(());
     }
+    let due = st.due_at(now);
     // Before the network: a search that fails, or is stopped, counts too.
     st.protected_try = now;
     bgstate::write(appdir, &st)?;
     check(app_id, appdir, &mut st, now, allow_insecure);
     tell_security(app_id, appdir, &mut st);
-    bgstate::write_job(appdir, &st)
+    bgstate::write_search(appdir, st, due.then_some(now))
 }
 
 /// `panpak background [--force] [--after-start] [--allow-insecure-http] <app id>`.
@@ -412,15 +413,40 @@ pub fn cmd_background(
     bgstate::write_job(&appdir, &st)
 }
 
+/// The same lock for an update that a person asked for: a job at work downloads the same version into the same folder and writes the same notes, so it ends first.
+/// `None` where no job was ever at work: a command that is refused leaves no file behind.
+pub(crate) fn wait_job(store: &Path, app_id: &str) -> Result<Option<File>> {
+    panpak_core::validate_app_id(app_id)?;
+    if fs::symlink_metadata(job_path(store, app_id)).is_err() {
+        return Ok(None);
+    }
+    let start = std::time::Instant::now();
+    loop {
+        crate::json::stop_if_asked()?;
+        if let Some(l) = job_lock(store, app_id)? {
+            return Ok(Some(l));
+        }
+        ensure_code!(
+            start.elapsed() < crate::patience(),
+            ErrorCode::E2008,
+            "another panpak command is working on {app_id}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn job_path(store: &Path, app_id: &str) -> std::path::PathBuf {
+    store.join("locks").join(format!("{app_id}.bg"))
+}
+
 /// The lock of the job of one app: `<store>/locks/<id>.bg`, taken without waiting. `None` when another job holds it.
 pub(crate) fn job_lock(store: &Path, app_id: &str) -> Result<Option<File>> {
     use std::os::unix::io::AsRawFd;
-    let dir = store.join("locks");
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(store.join("locks"))?;
     let f = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join(format!("{app_id}.bg")))?;
+        .open(job_path(store, app_id))?;
     // SAFETY: flock on a descriptor that `f` owns.
     let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     Ok((r == 0).then_some(f))

@@ -261,7 +261,14 @@ mod tests {
         assert!(matches!(of(None, false), Given::Nothing));
         // In a package it never looks for a program of its own.
         assert!(matches!(of(None, true), Given::Copy));
-        assert!(matches!(of(Some("old"), true), Given::Old));
+        assert!(matches!(
+            of(Some("old"), true),
+            Given::Old { by_hand: false }
+        ));
+        assert!(matches!(
+            of(Some("old-by-hand"), true),
+            Given::Old { by_hand: true }
+        ));
         for mark in ["copy", "", "2", "-1", "x"] {
             assert!(matches!(of(Some(mark), true), Given::Copy), "{mark}");
         }

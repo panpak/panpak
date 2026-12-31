@@ -145,16 +145,19 @@ pub(crate) fn cmd_update_all(
             );
             Line::NoUpdates
         } else {
-            match cmd_update(
-                &id,
-                yes,
-                false,
-                allow,
-                allow_insecure,
-                timeout_secs,
-                stage_only,
-                true,
-            ) {
+            let job = crate::background::wait_job(&store, &id);
+            match job.and_then(|_job| {
+                cmd_update(
+                    &id,
+                    yes,
+                    false,
+                    allow,
+                    allow_insecure,
+                    timeout_secs,
+                    stage_only,
+                    true,
+                )
+            }) {
                 Ok(UpdateOutcome::UpToDate { version }) => {
                     println!(
                         "{}",

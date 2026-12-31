@@ -1103,21 +1103,8 @@ pub fn update(args: &[String]) -> Result<()> {
     let a = about(id)?;
     let _one = only_one()?;
     json::phase("check", m::STEP_CHECK);
-    // The daily job writes the same notes: one at a time.
-    let start = std::time::Instant::now();
     let store = store_dir()?;
-    let _job = loop {
-        json::stop_if_asked()?;
-        if let Some(l) = background::job_lock(&store, id)? {
-            break l;
-        }
-        ensure_code!(
-            start.elapsed() < patience(),
-            ErrorCode::E2008,
-            "another panpak command is working on {id}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
+    let _job = background::wait_job(&store, id)?;
     let done = match offer {
         Some(o) => enter(&store, id, &a.appdir, o),
         None => cmd_update(

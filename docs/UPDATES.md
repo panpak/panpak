@@ -5,6 +5,7 @@ This page is for the person who uses Panpak. The rules for implementers are in P
 ## Short version
 
 - An app checks for an update **once a day**, in the background, at the lowest CPU priority and with idle disk priority. The check starts 20 s after the app starts, or when the last copy of the app ends. It never delays the start of the app and never changes the version that is running.
+- An app in **protected mode** (its author reported a serious problem in the version you have) looks for the fix **at every start**, at once, but not more than once every 10 minutes. Panpak looks for it, not the app, so the app needs no internet for this.
 - A new version is **downloaded and checked** (signature and pinned key) when the check finds one. Nothing is asked at this point.
 - The new version is **applied when the app is closed** and no copy of it is running. The next start is the new version.
 - A version that asks for **new permissions**, or that can do more than the one you have (for example it no longer protects its web pages), is not applied by itself. It waits until you accept it (`panpak update <id>` or the "Update now" window). When it also fixes a security problem
@@ -46,7 +47,7 @@ The new versions of these apps can do more: they need your yes. Check them one a
 
 ## Turning it off
 
-- `panpak config set background.updates false` turns the check off for every app. Updates then come only from `panpak update <id>`.
+- `panpak config set background.updates false` turns the check off for every app, also in protected mode. Updates then come only from `panpak update <id>`.
 - `panpak config set background.verify_mb 0` turns the daily reading of files off.
 - The environment variable `PANPAK_NO_BACKGROUND=1` keeps the stub from starting the job at all (for measures and tests).
 
@@ -61,4 +62,4 @@ The new versions of these apps can do more: they need your yes. Check them one a
 
 ## Where the state is
 
-`~/.local/share/panpak/apps/<id>/update-state` holds the time of the last and of the next check and what the job found. The file is plain text.
+`~/.local/share/panpak/apps/<id>/update-state` holds the time of the last and of the next check, of the last search in protected mode, and what the job found. The file is plain text.

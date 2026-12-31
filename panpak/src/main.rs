@@ -14514,7 +14514,9 @@ fn real_main() -> Result<()> {
                 }
                 return Ok(());
             }
-            cmd_update(id.ok_or_else(|| coded(ErrorCode::E5002, "update <app-id> | update --all"))?, yes, accept_new, allow, insecure, timeout, stage, false)?;
+            let id = id.ok_or_else(|| coded(ErrorCode::E5002, "update <app-id> | update --all"))?;
+            let _job = background::wait_job(&store_dir()?, id)?;
+            cmd_update(id, yes, accept_new, allow, insecure, timeout, stage, false)?;
             Ok(())
         }
         Some("background") => {
