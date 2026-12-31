@@ -43,12 +43,16 @@ pub struct BgState {
     /// When an update was refused because it is not of the author of the app, and the code of the error; 0 and empty after a check that ended well.
     pub refused_at: u64,
     pub refused_code: String,
-    /// When a start in protected mode last looked for the version that ends it, whatever came of it.
-    pub protected_try: u64,
+    /// When a start in protected mode may look again for the version that ends it.
+    pub protected_next: u64,
+    /// The last of those searches ended because the disk is full, and the person was told.
+    pub protected_full: bool,
 }
 
 /// In protected mode every start looks for the version that ends it, and not more often than this, in seconds.
 pub const PROTECTED_EVERY: u64 = 600;
+/// The same after a version that was downloaded and could not enter: it would be downloaded again.
+pub const PROTECTED_AGAIN: u64 = 3600;
 
 /// The app has a good new version, or is at the last one: the refusal of an earlier package is no longer the last word. Only a note, so no error.
 pub fn forget_refusal(appdir: &Path) {
@@ -86,7 +90,8 @@ pub fn write_search(appdir: &Path, found: BgState, due: Option<u64>) -> Result<(
         needs_have: found.needs_have,
         needs_stamp: found.needs_stamp,
         needs_notified: found.needs_notified,
-        protected_try: found.protected_try,
+        protected_next: found.protected_next,
+        protected_full: found.protected_full,
         next_check,
         ..now
     };
@@ -130,9 +135,9 @@ impl BgState {
         self.next_check <= now
             || (!self.needs_version.is_empty() && self.needs_stamp != crate::reader_stamp())
     }
-    /// May a start in protected mode look for an update at `now`? A last time in the future is of a clock that was wrong.
+    /// May a start in protected mode look for an update at `now`? A time that is further than the longest wait is of a clock that was wrong.
     pub fn may_search(&self, now: u64) -> bool {
-        self.protected_try > now || now - self.protected_try >= PROTECTED_EVERY
+        self.protected_next <= now || self.protected_next - now > PROTECTED_AGAIN
     }
     /// An update needs a newer panpak, and this is still the panpak that saw it.
     pub fn needs_newer_now(&self) -> bool {
@@ -203,7 +208,8 @@ pub fn parse(text: &str) -> BgState {
             "needs_notified" => s.needs_notified = clean_word(v, 64),
             "refused_at" => s.refused_at = n(),
             "refused_code" => s.refused_code = clean_word(v, 12),
-            "protected_try" => s.protected_try = n(),
+            "protected_next" => s.protected_next = n(),
+            "protected_full" => s.protected_full = n() == 1,
             "notified" => {
                 s.notified = v
                     .trim()
@@ -225,10 +231,10 @@ pub fn render(s: &BgState) -> String {
         .filter(|c| !c.is_control())
         .collect();
     format!(
-        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\nneeds_version={}\nneeds_kind={}\nneeds_level={}\nneeds_have={}\nneeds_stamp={}\nneeds_notified={}\nrefused_at={}\nrefused_code={}\nprotected_try={}\n",
+        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\nneeds_version={}\nneeds_kind={}\nneeds_level={}\nneeds_have={}\nneeds_stamp={}\nneeds_notified={}\nrefused_at={}\nrefused_code={}\nprotected_next={}\nprotected_full={}\n",
         s.last_check, s.next_check, s.failures, s.cursor, s.verify_day, s.verified_bytes, s.last_round, s.damaged, first, s.notified,
         clean_word(&s.needs_version, 64), s.needs_kind, s.needs_level, s.needs_have, s.needs_stamp, clean_word(&s.needs_notified, 64),
-        s.refused_at, clean_word(&s.refused_code, 12), s.protected_try
+        s.refused_at, clean_word(&s.refused_code, 12), s.protected_next, u8::from(s.protected_full)
     )
 }
 
@@ -282,7 +288,8 @@ mod tests {
             needs_notified: "2.0 beta".into(),
             refused_at: 1_798_000_000,
             refused_code: "PANPAK-E1001".into(),
-            protected_try: 1_798_000_001,
+            protected_next: 1_798_000_001,
+            protected_full: true,
         };
         assert_eq!(parse(&render(&s)), s);
         let junk = parse("next_check=banana\n\0\nfailures=99999999999\ndamaged_first=a\x1b[31mb\nnotified=zz12\n=\nx");
@@ -338,9 +345,11 @@ mod tests {
     fn a_start_in_protected_mode_looks_at_most_every_ten_minutes() {
         let mut s = BgState::default();
         assert!(s.may_search(now()), "never tried");
-        s.protected_try = 5000;
+        s.protected_next = 5000 + PROTECTED_EVERY;
         assert!(!s.may_search(5000) && !s.may_search(5000 + PROTECTED_EVERY - 1));
         assert!(s.may_search(5000 + PROTECTED_EVERY));
+        s.protected_next = 5000 + PROTECTED_AGAIN;
+        assert!(!s.may_search(5000));
         assert!(s.may_search(4999), "the clock was put back");
     }
 
@@ -369,13 +378,13 @@ mod tests {
             },
         )
         .unwrap();
-        began.protected_try = 1000;
+        began.protected_next = 1600;
         began.last_check = 1000;
         began.clear_needs();
         write_search(&d, began.clone(), Some(1000)).unwrap();
         let s = read(&d);
         assert_eq!((s.damaged, s.cursor), (0, 7));
-        assert_eq!((s.protected_try, s.last_check), (1000, 1000));
+        assert_eq!((s.protected_next, s.last_check), (1600, 1000));
         assert!(s.needs_version.is_empty() && s.due_at(1000));
         // Not due: the time of the daily job stays.
         write_search(&d, began, None).unwrap();

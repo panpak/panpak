@@ -1010,6 +1010,7 @@ fn cmd_update(
         let (nf, _) = remote.fetch(&staging, &needed)?;
         n_fetched = nf;
         downloaded = remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
+        background::downloaded();
         panpak_core::failpoint!("update.chunks_fetched");
         json::phase("prepare", panpak_core::messages::STEP_PREPARE);
         let _app_lock = panpak_core::applock::lock_for(&store, app_id, patience())?;

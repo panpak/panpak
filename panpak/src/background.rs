@@ -201,8 +201,21 @@ fn copy_runs(app_id: &str) -> bool {
 /// How a check for an update ended.
 enum Checked {
     Well,
-    NeedsNewer { told: bool },
-    Failed,
+    NeedsNewer {
+        told: bool,
+    },
+    /// `again`: nothing was downloaded for nothing (no network, for example), so it costs little to try again soon.
+    Failed {
+        again: bool,
+        full: bool,
+    },
+}
+
+/// This process downloaded a new version whole.
+static DOWNLOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn downloaded() {
+    DOWNLOADED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The check of an app: what is new is staged, never applied here. When the next one is due is the caller's.
@@ -249,7 +262,12 @@ fn check(app_id: &str, appdir: &Path, st: &mut BgState, now: u64, allow_insecure
                 "panpak: the check for an update of {app_id} failed: {}",
                 panpak_core::err_text(&e)
             );
-            Checked::Failed
+            let full = panpak_core::is_storage_full(&e);
+            let whole = DOWNLOADED.load(std::sync::atomic::Ordering::Relaxed);
+            Checked::Failed {
+                again: !(full || whole),
+                full,
+            }
         }
     }
 }
@@ -288,6 +306,22 @@ fn tell_security(app_id: &str, appdir: &Path, st: &mut BgState) {
     }
 }
 
+/// The disk is full, so the version that fixes the app cannot come in.
+fn tell_full(app_id: &str, appdir: &Path) -> bool {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let Some((name, version)) = installed_name_version(appdir) else {
+        return false;
+    };
+    let text = tr(m::for_version(m::FAILED_SPACE, &version));
+    Notice {
+        id: format!("panpak-update-{app_id}"),
+        title: name,
+        body: fill(&text, &[("now", version)]),
+    }
+    .show()
+}
+
 fn has_address(appdir: &Path) -> bool {
     fs::read_to_string(appdir.join("update.url")).is_ok_and(|u| !u.trim().is_empty())
 }
@@ -308,9 +342,15 @@ fn search_protected(app_id: &str, store: &Path, appdir: &Path, allow_insecure: b
     }
     let due = st.due_at(now);
     // Before the network: a search that fails, or is stopped, counts too.
-    st.protected_try = now;
+    st.protected_next = now + bgstate::PROTECTED_EVERY;
     bgstate::write(appdir, &st)?;
-    check(app_id, appdir, &mut st, now, allow_insecure);
+    let ended = check(app_id, appdir, &mut st, now, allow_insecure);
+    let full = matches!(ended, Checked::Failed { full: true, .. });
+    if matches!(ended, Checked::Failed { again: false, .. }) {
+        st.protected_next = now + bgstate::PROTECTED_AGAIN;
+    }
+    // Said once, until a search ends in another way: only the person can make room.
+    st.protected_full = full && (st.protected_full || tell_full(app_id, appdir));
     tell_security(app_id, appdir, &mut st);
     bgstate::write_search(appdir, st, due.then_some(now))
 }
@@ -383,7 +423,7 @@ pub fn cmd_background(
             // Nothing is tried again until the panpak changes, or for a week (a day while the person was not told).
             Checked::NeedsNewer { told: true } => (0, now + bgstate::WEEK),
             Checked::NeedsNewer { told: false } => (0, now + bgstate::DAY),
-            Checked::Failed => (st.failures + 1, now + bgstate::backoff(st.failures + 1)),
+            Checked::Failed { .. } => (st.failures + 1, now + bgstate::backoff(st.failures + 1)),
         };
     } else {
         st.next_check = now + bgstate::DAY;

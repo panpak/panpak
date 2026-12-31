@@ -266,25 +266,33 @@ def main():
             # 4b'. protected mode: a start looks for the version that ends it, and the daily job keeps its own times
             mark, tomorrow = appdir / 'protected', int(time.time()) + 80000
 
-            def search(tried, *flags, env=env):
+            def search(ago, *flags, env=env, later=600):
+                last = int(time.time()) - ago if ago else 0
                 mark.write_text('9\n')  # every time: a command that looks at the app takes away a mark that no floor explains
-                (appdir / 'update-state').write_text(f'next_check={tomorrow}\nfailures=3\nprotected_try={tried}\n')
+                (appdir / 'update-state').write_text(f'next_check={tomorrow}\nfailures=3\nprotected_next={last + 600 if ago else 0}\n')
                 t0 = time.time()
                 run([panpak, 'background', '--after-start', *flags, ID], env)
                 assert time.time() - t0 < 15, 'a search does not wait the 20 s of the daily job'
                 st = state(appdir)
                 assert (st['next_check'], st['failures']) == (str(tomorrow), '3'), st
-                return int(st['protected_try']) >= int(t0), (appdir / 'pending').is_symlink()
+                return int(t0) + later <= int(st['protected_next']) <= time.time() + later, (appdir / 'pending').is_symlink()
 
             assert search(0, '--allow-insecure-http') == (True, False), 'none to be had'
             (serve / 'remote.panpak').write_bytes(v4)
             assert search(0) == (True, False), 'a search that fails (plain http) counts for the ten minutes'
-            assert search(int(time.time()) - 500, '--allow-insecure-http') == (False, False), 'not twice in ten minutes'
+            assert search(500, '--allow-insecure-http') == (False, False), 'not twice in ten minutes'
+            # Downloaded whole, and damaged: an hour, since it would be downloaded again.
+            spoiled = bytearray(v4)
+            at = v4.index(b'version 4') if b'version 4' in v4 else len(v4) // 2
+            spoiled[at] ^= 1
+            (serve / 'remote.panpak').write_bytes(spoiled)
+            assert search(0, '--allow-insecure-http', later=3600) == (True, False), 'an hour after a download that could not enter'
+            (serve / 'remote.panpak').write_bytes(v4)
             run([panpak, 'config', 'set', 'background.updates', 'off'], envn)
             assert search(0, '--allow-insecure-http') == (False, False), 'nothing is looked for with the automatic updates off'
             run([panpak, 'config', 'set', 'background.updates', 'on'], envn)
             cur = (appdir / 'current').readlink()
-            assert search(int(time.time()) - 601, '--allow-insecure-http') == (True, True) and (appdir / 'current').readlink() == cur, 'staged, not applied'
+            assert search(601, '--allow-insecure-http') == (True, True) and (appdir / 'current').readlink() == cur, 'staged, not applied'
             assert run([stub, 'run', appdir / 'current'], envn).stdout.strip() == 'version 4'
 
             # An update that a person asks for waits for a job at work, which writes in the same folder.
@@ -306,7 +314,7 @@ def main():
                 (appdir / 'update-state').write_text(f'next_check={tomorrow}\n')
                 both = [subprocess.Popen([stub, 'run', appdir / 'current'], env=env, stdout=subprocess.PIPE, text=True) for _ in range(2)]
                 assert [p.communicate(timeout=30)[0].strip() for p in both] == ['version 4'] * 2
-                return lambda: int(state(appdir).get('protected_try', '0'))
+                return lambda: int(state(appdir).get('protected_next', '0'))
 
             tried = starts(True)
             wait_for(tried)
