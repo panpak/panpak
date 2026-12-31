@@ -1267,9 +1267,10 @@ fn the_question(app: &adw::Application, narrow: bool) {
         .into_iter()
         .find(|l| l.text().starts_with("3 file"))
         .unwrap();
-    assert_eq!(stays.opacity(), 0.0);
+    assert!(!stays.is_child_visible());
     choice.set_active(true);
-    assert_eq!(stays.opacity(), 1.0);
+    spin(50);
+    assert!(stays.is_child_visible() && stays.is_mapped());
     yes.emit_clicked();
     // One answer, whatever comes after it.
     no.emit_clicked();

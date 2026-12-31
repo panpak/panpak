@@ -165,15 +165,13 @@ pub fn build(
         line.append(&choice);
         body.append(&line);
         if let Some(s) = &d.stays {
-            // Its room is there from the beginning: nothing moves below the pointer.
-            let stays = label(s, &["secondary"]);
-            stays.set_opacity(0.0);
-            stays.set_accessible_role(gtk::AccessibleRole::Status);
-            stays.update_state(&[gtk::accessible::State::Hidden(true)]);
+            // Its room is there from the beginning: nothing moves below the pointer. Hidden, it is not read aloud either.
+            let stays = gtk::Stack::builder().vhomogeneous(true).build();
+            stays.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("off"));
+            stays.add_named(&label(s, &["secondary"]), Some("on"));
             let of = stays.clone();
             choice.connect_toggled(move |c| {
-                of.set_opacity(if c.is_active() { 1.0 } else { 0.0 });
-                of.update_state(&[gtk::accessible::State::Hidden(!c.is_active())]);
+                of.set_visible_child_name(if c.is_active() { "on" } else { "off" });
             });
             body.append(&stays);
         }
