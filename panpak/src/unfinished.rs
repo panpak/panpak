@@ -28,7 +28,8 @@ pub fn is(appdir: &Path) -> bool {
             return false;
         };
         // (What a stop left of `current` while it was made, `durable::replace_symlink`, leads nowhere yet.)
-        if kind.is_symlink() && !name.to_string_lossy().starts_with("current.tmp") {
+        let half_made = name.to_string_lossy().starts_with("current.tmp");
+        if name == "current" || kind.is_symlink() && !half_made {
             return false;
         }
         marked |= name == MARK;
