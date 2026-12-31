@@ -11366,6 +11366,7 @@ fn install(
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
     let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    unfinished::refuse_link(&store.join("apps").join(&man.app.id))?;
     // What is installed must be known before a package takes its place. Made with a newer panpak, or not readable now: nothing is replaced. Damaged or missing: the package
     // repairs the app (below).
     let link = store.join("apps").join(&man.app.id).join("current");

@@ -566,6 +566,83 @@ fn a_refused_first_install_leaves_nothing() {
     );
 }
 
+/// The folder of an app is a link to a folder that is not of the store: whatever is in it, no command writes or deletes anything there.
+#[test]
+fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
+    let l = Lab::new("linked");
+    let pkg = l.package("1.0", 1);
+    let pkg = pkg.to_str().unwrap();
+    let install = ["install", "--yes", "--trust-first-key", pkg];
+    let apps = l.home.join(".local/share/panpak/apps");
+    fs::create_dir_all(&apps).unwrap();
+    let whole = |d: &Path| {
+        let mut all = Vec::new();
+        let mut todo = vec![d.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in fs::read_dir(&d).unwrap() {
+                let e = e.unwrap();
+                let m = e.metadata().unwrap();
+                if m.is_dir() {
+                    todo.push(e.path());
+                }
+                let text = fs::read(e.path()).unwrap_or_default();
+                all.push((e.path(), text, m.modified().unwrap()));
+            }
+        }
+        all.sort();
+        all
+    };
+    for (n, files) in [
+        &[][..],
+        &["unfinished"],
+        &["unfinished", "mine", "photos/one"],
+        &["unfinished/mine"],
+        &["unfinished", "trust", "current"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let outside = l.home.join(format!("outside{n}"));
+        for f in *files {
+            let f = outside.join(f);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "mine").unwrap();
+        }
+        fs::create_dir_all(&outside).unwrap();
+        let before = whole(&outside);
+        for args in [
+            &["list"][..],
+            &["list", "--json"],
+            &["gc"],
+            &install,
+            &["remove", "--yes", ID],
+            &["remove", "--yes", "--purge-data", ID],
+        ] {
+            if fs::symlink_metadata(l.appdir(ID)).is_err() {
+                std::os::unix::fs::symlink(&outside, l.appdir(ID)).unwrap();
+            }
+            let o = l.cli("C", args);
+            let said = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(whole(&outside), before, "{files:?} {args:?}: {said}");
+            if args[0] == "install" {
+                assert!(
+                    !o.status.success() && said.contains("a link is not followed"),
+                    "{said}"
+                );
+            }
+        }
+        let _ = fs::remove_file(l.appdir(ID));
+    }
+    // A folder of that name, in a real folder of an app, is no mark: the collection leaves what is there.
+    let inside = l.appdir(ID).join("unfinished");
+    fs::create_dir_all(&inside).unwrap();
+    fs::write(inside.join("mine"), "mine").unwrap();
+    for args in [&["list"][..], &["gc"]] {
+        l.cli("C", args);
+        assert_eq!(fs::read(inside.join("mine")).unwrap(), b"mine", "{args:?}");
+    }
+}
+
 /// Only the data of an app that was removed: no app, no version, nothing to update.
 #[test]
 fn what_is_left_of_an_app_is_not_an_app() {
