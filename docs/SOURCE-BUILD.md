@@ -566,7 +566,7 @@ panpak build /path/to/new-folder --source-file /path/to/new-folder/panpak-app.ta
 python3 tests/window_package.py /path/to/new-folder/org.panpak.Panpak.panpak
 ```
 
-It asks for one permission, X11 where there is no Wayland; the last command fails when there is another. The texts of GTK itself are translated only where the system has them ("Images", above). The licenses of the crates are in `share/licenses/org.panpak.Panpak/THIRD-PARTY-LICENSES`, made from `gui/Cargo.lock` by `gui/package/licenses.py`; the same command, run from the same commit, fails when one is missing. The Rust standard library is not in the list.
+It asks for one permission, X11 where there is no Wayland; the last command fails when there is another. The texts of GTK itself are translated only where the system has them ("Images", above). The licenses of the crates are in `share/licenses/org.panpak.Panpak/THIRD-PARTY-LICENSES`, made from `gui/Cargo.lock` by `gui/package/licenses.py`; the same command, run from the same commit, fails when one is missing. The ones of the Rust standard library, which `Cargo.lock` does not name, are beside it in `RUST-STANDARD-LIBRARY`.
 
 If you build only the window and use the official `panpak`, the window will open, but it will not be able to manage the apps: build `panpak` too. An official release is made
 without the variable, a window of a build like this will say "test build", and `panpak release --official` stops when it is set or when a program has another key.

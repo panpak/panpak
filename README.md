@@ -425,6 +425,6 @@ with new permissions wait for you), `panpak rollback <app-id>` (back to the prev
 Code: Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or MIT ([LICENSE-MIT](LICENSE-MIT)), at
 your option. Specification and documents: [CC BY 4.0](LICENSE-DOCS), with a patent non-assertion
 statement for conforming implementations (PANPAK-FORMAT.md, Appendix D). Third-party components:
-[THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES). Contributions under the DCO, see
+[THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES) and [TOOLCHAIN-LICENSES](TOOLCHAIN-LICENSES). Contributions under the DCO, see
 [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md). The name and logo:
 [TRADEMARKS.md](TRADEMARKS.md).

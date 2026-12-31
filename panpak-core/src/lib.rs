@@ -1882,7 +1882,7 @@ pub fn verify_chunk(c: &Chunk, data: &[u8]) -> Result<()> {
 }
 
 /// Reserved directory (inside the package tree) for what `pack` generates: the license texts
-/// (NOTICE, LICENSE-*, THIRD-PARTY-LICENSES) in `.panpak/licenses` and the cleaned icons in `.panpak/icons`.
+/// (NOTICE, LICENSE-*, THIRD-PARTY-LICENSES, TOOLCHAIN-LICENSES) in `.panpak/licenses` and the cleaned icons in `.panpak/icons`.
 /// Normal entries: the format is unchanged. User trees must not use the `.panpak` top level.
 pub const LICENSES_DIR: &str = ".panpak/licenses";
 pub const ICONS_DIR: &str = ".panpak/icons";

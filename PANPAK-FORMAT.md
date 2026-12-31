@@ -3948,7 +3948,7 @@ allowed but verified one by one; symbol-version comparison
 ## Appendix D — licensing, embedded licenses and patents [INFORMATIVE]
 
 **Embedded license texts.** `panpak pack` adds NOTICE and the license texts
-(`LICENSE-MIT`, `LICENSE-APACHE`, `THIRD-PARTY-LICENSES`) to every package as
+(`LICENSE-MIT`, `LICENSE-APACHE`, `THIRD-PARTY-LICENSES`, `TOOLCHAIN-LICENSES`) to every package as
 ordinary regular files under `.panpak/licenses/`, because the runtime stub is
 redistributed inside third-party packages. This uses the normal tree and index
 rules of §4 and changes nothing in the file format, the manifest or the

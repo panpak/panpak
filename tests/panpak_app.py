@@ -82,6 +82,26 @@ class Home:
         return SAID in p.stderr
 
 
+def release_checks_the_app(h, keys):
+    """`panpak release --app-package`: only the app of the key, and only one that passes tests/window_package.py. (The programs of this release are three words: nothing is made of them.)"""
+    work, target = h.dir / 'release', 'x86_64-unknown-linux-musl'
+    (work / f'target/{target}/release').mkdir(parents=True)
+    for name in ('panpak', 'panpak-stub', 'panpak-sandbox-helper'):
+        (work / f'target/{target}/release' / name).write_text(name)
+    (work / 'tests').symlink_to(ROOT / 'tests')
+    (work / 'gui').symlink_to(ROOT / 'gui')
+    out = work / 'dist'
+
+    def release(package):
+        return subprocess.run([str(h.build / 'panpak'), 'release', '--version', '9.9.9', '--secret-file', str(keys['ours']), '--target', target, '--out-dir', str(out), '--app-package', str(package)],
+                              env=h.env, cwd=work, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+    for package, says in ((h.pack(keys['other']), 'is not the Panpak app signed with the key'), (h.pack(keys['ours'], app='org.example.other'), 'is not the Panpak app signed with the key'),
+                          (h.pack(keys['ours']), 'did not pass tests/window_package.py')):
+        p = release(package)
+        assert p.returncode and says in p.stderr and not out.exists(), p.stdout + p.stderr
+
+
 def main():
     if sys.argv[1:] == ['--key']:
         return print(BUILT_WITH)
@@ -107,6 +127,7 @@ def main():
         record = os.path.realpath(store / f'apps/{ID}/current')
         p = run([next(iter(sorted(store.glob('runtimes/*/panpak-stub')))), 'run', record], h.env, None)
         assert SAID not in p.stderr and NOT_IT in p.stderr, 'a record of the store by its own path: ' + p.stderr
+        release_checks_the_app(h, keys)
         h.env['PANPAK_SOCKET_PROBE'] = str(h.dir / 'probe')
         assert not h.ours(ok=None), 'a start of the socket probe, which is outside the view'
         del h.env['PANPAK_SOCKET_PROBE']

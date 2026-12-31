@@ -382,6 +382,7 @@ jobs:
         run: |
           python3 tests/with_timeout.py 120 tests/abi_cache.py
           python3 tests/with_timeout.py 120 tests/licenses.py
+          python3 -I scripts/toolchain-licenses.py --check
       - name: A start against a removal (needs the debug panpak, which has the hook that makes a removal slow)
         timeout-minutes: 4
         run: |

@@ -103,7 +103,7 @@ if [ "$level" = quick ]; then
 	# The list must be read for sure: a base that is not a commit, or has no merge base with HEAD, or a git diff that fails, is a doubt.
 	if git rev-parse --verify --quiet "$base^{commit}" >/dev/null && git merge-base "$base" HEAD >/dev/null 2>&1 &&
 		changed_all=$(set -o pipefail; git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null | tr '\0' '\n'); then
-		compiled=$(printf '%s\n' "$changed_all" | grep -E '\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|panpak-sandbox-helper|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
+		compiled=$(printf '%s\n' "$changed_all" | grep -E '\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|panpak-sandbox-helper|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|TOOLCHAIN-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
 	else
 		unreadable=true
 		compiled="the changed files of $base...HEAD could not be read"

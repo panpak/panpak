@@ -18,6 +18,8 @@ system = "custom"
 steps = [
   ["env", "PATH=/usr/lib/rust-1.97/bin:/usr/bin:/bin", "CARGO_HOME=/work/cargo", "cargo", "build", "--release", "--locked", "--offline", "--target-dir", "/work/target"],
   ["install", "-Dm755", "/work/target/release/panpak-gui", "/out/usr/bin/panpak-gui"],
+  # The standard library of Rust is compiled into the program: its licenses, as the package of Ubuntu has them.
+  ["install", "-Dm644", "/usr/share/doc/libstd-rust-1.97-dev/copyright", "/out/usr/share/licenses/org.panpak.Panpak/RUST-STANDARD-LIBRARY"],
   ["install", "-Dm644", "data/org.panpak.Panpak.svg", "/out/usr/share/icons/hicolor/scalable/apps/org.panpak.Panpak.svg"],
 ]
 memory = "2.4G"

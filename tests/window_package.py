@@ -96,6 +96,10 @@ def main():
         sys.exit(f'{what} does not carry the license of:\n' + '\n'.join(missing))
     if carried != whole:
         sys.exit(f'{what} names every crate, but the texts are not the ones of this commit')
+    if len(sys.argv) > 1:
+        rust = (file_of(data, 'share/licenses/org.panpak.Panpak/RUST-STANDARD-LIBRARY') or b'').decode()
+        if 'Upstream-Name: rust' not in rust and 'The Rust Project Developers' not in rust:
+            sys.exit(f'{what} does not carry the licenses of the Rust standard library')
     print(f'{what} carries the licenses of the {len(crates)} crates of the app PASS')
 
 
