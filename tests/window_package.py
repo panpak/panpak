@@ -2,13 +2,17 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """What the package of the Panpak app may do (PANPAK-FORMAT.md §9.11): `window_package.py <package>`. It prints the permissions of the package and fails when there is
 one that was not decided, or another part or key that gives an app something: folders, names on the bus, sound, X11 where there is Wayland, the internet, full access, a file type or an address that it opens. It checks no signature. With no package it reads
-the recipe (gui/package/panpak.toml), which is what the CI does."""
+the recipe (gui/package/panpak.toml), which is what the CI does. In both it looks for the licenses of every crate that is compiled into the app."""
 from pathlib import Path
 import struct
+import subprocess
 import sys
+import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'gui/package'))
+import licenses  # noqa: E402
 MAY = {'x11': 'fallback'}
 # Everything that the manifest of the package may have. What is new is refused until somebody decides about it.
 KNOWN = {'app', 'format', 'release', 'runtime', 'trust', 'host', 'abi', 'desktop', 'license', 'provenance', 'permissions', 'env', 'update', 'sbom'}
@@ -29,6 +33,32 @@ def problems(man):
     return out
 
 
+def unzstd(data):
+    return subprocess.run(['zstd', '-dc'], input=data, stdout=subprocess.PIPE, check=True).stdout
+
+
+def file_of(data, path):
+    """The bytes of a file of the package (PANPAK-FORMAT.md §2 and §4), or None."""
+    off, size = struct.unpack_from('<QQ', data, len(data) - 64)
+    raw = unzstd(data[off:off + size])
+    name = path.encode()
+    at = raw.find(struct.pack('<H', len(name)) + name)
+    if at < 0:
+        return None
+    kind, _mode, length, n = struct.unpack_from('<BIQI', raw, at + 2 + len(name))
+    assert kind == 0, f'{path} is not a file'
+    out = b''
+    for chunk in struct.unpack_from(f'<{n}I', raw, at + 2 + len(name) + 17):
+        _hash, start, packed, _full = struct.unpack_from('<32sQII', raw, 4 + 48 * chunk)
+        out += unzstd(data[start:start + packed])
+    assert len(out) == length, path
+    return out
+
+
+def without_license(text, crates):
+    return [licenses.title(c) for c in crates if licenses.title(c) not in text.splitlines()]
+
+
 def main():
     good = {'app': {'id': 'org.panpak.Panpak'}, 'permissions': {'x11': 'fallback'}}
     assert problems(good) == []
@@ -37,18 +67,36 @@ def main():
         assert len(problems({**good, 'permissions': {**good['permissions'], **more}})) == 1, more
     assert problems({**good, 'permissions': {}}) and problems({**good, 'launch': {}}) and problems({**good, 'desktop': {'schemes': ['x']}})
     assert problems({**good, 'update': {'url': 'https://example.org/'}}) and problems({**good, 'env': {'LD_PRELOAD': 'x'}})
+    crates = licenses.crates()
+    whole = licenses.text(crates)
+    assert len(crates) > 40 and without_license(whole, crates) == [] and 'Permission is hereby granted' in whole
+    assert without_license(whole, [*crates, {'name': 'new', 'version': '1.0.0', 'license': 'MIT'}]) == ['  - new 1.0.0  [MIT]']
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            licenses.text([{'name': 'new', 'version': '1.0.0', 'license': 'MIT', 'manifest_path': f'{empty}/Cargo.toml'}])
+            raise AssertionError('a crate without the text of its license')
+        except SystemExit as e:
+            assert 'new 1.0.0' in str(e), e
     if len(sys.argv) == 1:
         recipe = (ROOT / 'gui/package/panpak.toml').read_text().replace('@EPOCH@', '0')
         what, man = 'the recipe', {k: v for k, v in tomllib.loads(recipe).items() if k not in ('source', 'build', 'collect')}
+        carried = whole if licenses.NAME in man['license']['files'] else ''
     else:
         data = Path(sys.argv[1]).read_bytes()
         at, size = struct.unpack_from('<QQ', data, len(data) - 48)
         what, man = 'the package', tomllib.loads(data[at:at + size].decode())
+        carried = (file_of(data, f'share/licenses/org.panpak.Panpak/{licenses.NAME}') or b'').decode()
     print(f'{what} of the Panpak app: permissions {man.get("permissions", {})}, env {sorted(man.get("env", {}))}')
     bad = problems(man)
     if bad:
         sys.exit(f'{what} has what was not decided: ' + '; '.join(bad))
     print(f'{what} asks for what was decided and no more PASS')
+    missing = without_license(carried, crates)
+    if missing:
+        sys.exit(f'{what} does not carry the license of:\n' + '\n'.join(missing))
+    if carried != whole:
+        sys.exit(f'{what} names every crate, but the texts are not the ones of this commit')
+    print(f'{what} carries the licenses of the {len(crates)} crates of the app PASS')
 
 
 if __name__ == '__main__':
