@@ -376,7 +376,8 @@ def main():
 
         def start():
             p = subprocess.run([str(tmp / 'data/panpak/bin/panpak-stub'), 'run', str(appdir / 'current')], env=dict(env, PANPAK_NO_BACKGROUND='1'), capture_output=True, text=True, timeout=30)
-            return p.stdout.strip()
+            # The version, which the app says last: a note on the menu entry can come before it.
+            return p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ''
 
         run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', r1)
         serve(r1)
@@ -442,9 +443,7 @@ def main():
             _, last = update(a['updates']['offer'])
             assert last['data']['result'] == 'staged', last
             assert not app()['updates']['now'] and must() == ['Needs to be updated. Close it and open it again.'], app()
-        ran = start()
-        # (A note on the menu entry can come before what the app says.)
-        assert ran.splitlines()[-1] == '4.0' and must() == [], (ran, app())
+        assert start() == '4.0' and must() == []
         trust.write_text(trust.read_text().replace('floor=4', floor))
         run('install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', r3)
         # On again before that click: it is one like any other.
