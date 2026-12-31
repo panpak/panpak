@@ -258,7 +258,14 @@ def together(lab):
         folders = {k: d for k, d in lab.folders(other).items() if d.exists()}
         before = {str(f): (f.lstat().st_ino, f.read_bytes()) for f in [homes / other / '.config/labels', homes / '.owners' / other]}
         lab.cli('remove', '--yes', '--purge-data', ID)
-        assert not (homes / one).exists() and all(d.exists() for d in folders.values()) and {f: (os.lstat(f).st_ino, Path(f).read_bytes()) for f in before} == before
+        # Only what looks like documents stays of the one that was removed: what `fill` made in its home, where there was any.
+        left = sorted(str(p.relative_to(homes / one)) for p in (homes / one).rglob('*'))
+        assert left in ([], ['of-the-owner', 'read-only']), left
+        if left:
+            lab.cli('data', 'clear', '--yes', '--space', one, ID)
+        assert not (homes / one).exists()
+        assert all(d.exists() for d in folders.values()), {k: d.exists() for k, d in folders.items()}
+        assert {f: (os.lstat(f).st_ino, Path(f).read_bytes()) for f in before} == before
         assert p.poll() is None, 'the app that ran ended with the removal of the other one'
         (homes / other / 'hold').unlink()
         out, _ = p.communicate(timeout=60)

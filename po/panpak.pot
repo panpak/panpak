@@ -967,7 +967,7 @@ msgstr ""
 msgid "The connection was interrupted. Version {now} stays."
 msgstr ""
 
-msgid "The data of {id} was not deleted: the app was installed again. To delete it: panpak data clear {id}"
+msgid "The data of {id} was not deleted: the app was used again meanwhile. To delete it: panpak data clear --space {space} {id}"
 msgstr ""
 
 msgid "The data that is here now is not touched. It stays in: {paths}"
@@ -1790,6 +1790,9 @@ msgid "{domain} sent the request to another address"
 msgstr ""
 
 msgid "{first} and {last}"
+msgstr ""
+
+msgid "{id} was removed (or is being removed): nothing to start"
 msgstr ""
 
 msgid "{link} is a link that leads to {target}."

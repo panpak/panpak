@@ -359,7 +359,7 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     // The data stays, and the output says where and how much.
     assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());
     assert!(
-        t.contains(e.userdata(A).to_str().unwrap()) && t.contains("--purge-data"),
+        t.contains(e.userdata(A).to_str().unwrap()) && t.contains("panpak data clear"),
         "{t}"
     );
     // The runtime stays.
@@ -623,6 +623,18 @@ fn a_removal_with_the_data_that_stops_anywhere_is_finished_with_the_data() {
         assert!(names(&e.store().join("packages")).is_empty(), "{at}");
         assert!(e.store().join("userdata/.owners").join(A).is_file(), "{at}");
     }
+    // With no documents nothing is left to say something about.
+    let e = env("purge-kill-bare");
+    e.install(A, "1", "a");
+    e.fake_data(A);
+    let _ = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
+        .env("PANPAK_TEST_KILL_AT", "finished")
+        .output();
+    let t = text(&cli(&e.home, &["list"]));
+    assert!(
+        t.contains("finished an interrupted removal") && !t.contains("not certain"),
+        "{t}"
+    );
     // Without the choice, nothing of the data goes when the removal is finished.
     let e = env("keep-kill");
     e.install(A, "1", "a");
@@ -635,25 +647,120 @@ fn a_removal_with_the_data_that_stops_anywhere_is_finished_with_the_data() {
     assert!(files(&home) == before && e.cache(A).join("file").exists());
 }
 
-#[test]
-fn an_interrupted_removal_does_not_delete_the_data_of_an_app_that_came_back() {
-    let e = env("purge-back");
+/// The app with documents, and its removal with the data stopped when the app was gone and the data were not.
+fn stopped_before_the_data(name: &str) -> (Env, PathBuf, Vec<String>) {
+    let e = env(name);
     e.install(A, "1", "a");
     let home = fake_documents(&e);
     let _ = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
         .env("PANPAK_TEST_KILL_AT", "app")
         .output();
+    let before = files(&home);
+    assert!(before.contains(&".state".to_string()), "nothing went yet");
+    (e, home, before)
+}
+
+#[test]
+fn an_interrupted_removal_takes_nothing_from_an_app_that_came_back() {
+    let (e, home, before) = stopped_before_the_data("purge-back");
     // An install finishes what was interrupted before anything else. Here it did not see it, as when something held the app in that moment.
     let (removing, aside) = (e.store().join("removing"), e.home.join("aside"));
     fs::rename(&removing, &aside).unwrap();
-    e.install(A, "1", "a");
-    let before = files(&home);
+    let root = e.install(A, "1", "a");
     let _ = fs::remove_dir(&removing);
     fs::rename(&aside, &removing).unwrap();
     let o = cli(&e.home, &["list"]);
-    assert!(text(&o).contains("was installed again"), "{}", text(&o));
+    let t = text(&o);
+    assert!(
+        t.contains("was used again meanwhile") && t.contains(&format!("--space {A} {A}")),
+        "{t}"
+    );
     assert_eq!(files(&home), before);
     assert!(e.cache(A).join("file").exists() && names(&removing).is_empty());
+    // The same version has the same record and the same tree: they are of the app that is there now.
+    assert!(e.store().join("packages").join(rec_of(&e, A, "1")).exists());
+    assert!(e
+        .store()
+        .join("trees")
+        .join(&root)
+        .join(".complete")
+        .exists());
+    let o = cli(&e.home, &["verify", A]);
+    assert!(o.status.success(), "{}", text(&o));
+}
+
+#[test]
+fn an_interrupted_removal_leaves_data_that_were_used_again_or_are_of_another_owner() {
+    // A package file used them: its start leaves a mark.
+    let (e, home, before) = stopped_before_the_data("purge-used");
+    panpak_core::removal::data_are_used(&e.store(), A);
+    let t = text(&cli(&e.home, &["list"]));
+    assert!(t.contains("was used again meanwhile"), "{t}");
+    assert!(files(&home) == before && names(&e.store().join("removing")).is_empty());
+
+    // The note names another key, or cannot be read.
+    for broken in [false, true] {
+        let (e, home, before) = stopped_before_the_data(&format!("purge-owner-{broken}"));
+        let entry = e
+            .store()
+            .join("removing")
+            .join(&names(&e.store().join("removing"))[0]);
+        if broken {
+            fs::write(e.store().join("userdata/.owners").join(A), "x").unwrap();
+        } else {
+            let journal = fs::read_to_string(entry.join("journal")).unwrap();
+            let other = journal.replace("owner ed25519:", "owner ed25519:00");
+            assert_ne!(journal, other);
+            fs::write(entry.join("journal"), other).unwrap();
+        }
+        // The folder of the app has its key too, and would write the note again.
+        let _ = fs::remove_dir_all(entry.join("app"));
+        let t = text(&cli(&e.home, &["list"]));
+        assert!(t.contains("not certain whose it is"), "{t}");
+        assert!(files(&home) == before && names(&e.store().join("removing")).is_empty());
+    }
+}
+
+#[test]
+fn an_interrupted_removal_does_not_outlive_an_install_and_a_removal_that_keeps_the_data() {
+    use std::os::fd::AsRawFd;
+    let (e, home, before) = stopped_before_the_data("purge-later");
+    let removing = e.store().join("removing");
+    // Another command holds what is left of it, during the install and during the next removal.
+    let held = fs::File::open(removing.join(&names(&removing)[0])).unwrap();
+    // SAFETY: flock on a descriptor that `held` owns.
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+    e.install(A, "1", "a");
+    let o = e.remove(&[A]);
+    assert!(o.status.success() && files(&home) == before, "{}", text(&o));
+    assert_eq!(names(&removing).len(), 1);
+    drop(held);
+    let t = text(&cli(&e.home, &["list"]));
+    assert!(t.contains("was used again meanwhile"), "{t}");
+    assert!(files(&home) == before && e.cache(A).join("file").exists());
+    assert!(names(&removing).is_empty());
+}
+
+#[test]
+fn an_interrupted_removal_waits_for_who_uses_the_app_and_says_once_what_it_cannot_delete() {
+    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+    let (e, home, before) = stopped_before_the_data("purge-busy");
+    let lock = fs::File::create(e.store().join("locks").join(format!("{A}.lock"))).unwrap();
+    // SAFETY: flock on a descriptor that `lock` owns.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    cli(&e.home, &["list"]);
+    assert!(files(&home) == before && names(&e.store().join("removing")).len() == 1);
+    drop(lock);
+    // A folder that the app closed even to its owner.
+    let shut = home.join(".config/shut/in");
+    fs::create_dir_all(&shut).unwrap();
+    let shut = shut.parent().unwrap();
+    fs::set_permissions(shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let said = |o: &Output| text(o).contains("shut");
+    assert!(said(&cli(&e.home, &["list"])) && !said(&cli(&e.home, &["list"])));
+    fs::set_permissions(shut, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(names(&e.store().join("removing")).is_empty());
+    assert_eq!(files(&home), DOCUMENTS);
 }
 
 #[test]
@@ -1422,10 +1529,7 @@ fn remove_reports_version_and_space_and_a_second_run_has_nothing_to_do() {
         first.starts_with(&format!("removed {A} 1.2: freed ")),
         "{out}"
     );
-    assert!(
-        out.contains("kept (use `panpak remove --purge-data"),
-        "{out}"
-    );
+    assert!(out.contains("kept (use `panpak data clear"), "{out}");
     assert!(
         out.contains("launcher ") && out.contains("desktop entry "),
         "{out}"
@@ -1444,7 +1548,7 @@ fn remove_reports_version_and_space_and_a_second_run_has_nothing_to_do() {
     );
     // The data of the removed app is still there, so the message says how to delete it.
     assert!(
-        se.contains("settings and data") && se.contains("--purge-data"),
+        se.contains("settings and data") && se.contains("panpak data clear"),
         "{se}"
     );
     assert!(!so.contains("removed"), "{so}");

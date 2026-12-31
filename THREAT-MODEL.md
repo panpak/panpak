@@ -277,7 +277,12 @@ entry. A link put in place of a folder must not make the command delete somethin
 - The folder of the app is moved to `removing/` by one rename before anything shared is deleted, with a journal. If the
   process is killed, the next command finishes from the journal, which is parsed strictly (package names are plain file names,
   roots are 64 hex digits) so that a damaged or planted journal cannot name a path outside the store. A fuzz target
-  (`fuzz_journal`) covers the parser. An install of the same id first finishes any interrupted removal.
+  (`fuzz_journal`) covers the parser. An install of the same id first finishes any interrupted removal that nothing holds up.
+- When the person chose to delete the data too, the journal says so, and any later command can finish it, one that only reads (`panpak list`) too. It takes the lock of the app and that of its copies without waiting, and leaves the work to a later command when one is held. It deletes nothing
+  when the app is installed again or a package file used the data meanwhile (its start leaves a mark), when the note on whose the data are names another key than the journal, or none; and an app that was installed again loses neither its record nor its tree. What cannot be deleted is said once.
+  A package file runs the runtime that is in it: one made with a Panpak from before this rule leaves no mark, so its new settings can go with the old ones (its documents stay, and data of another owner too).
+- **The files that look like documents stay** when the data of an app are deleted (PANPAK-FORMAT.md §9.6): a person may have saved them there. So an app can leave visible files behind, which take room and are only files; they are never run or opened by Panpak. A file whose name begins with a dot, or in a folder whose name does, is not one of them: notes and archives that an app keeps in such a folder go with its data. The count that is said is bounded (5000 files, 2 seconds, folders of at
+  most 5000 names); when it is not known no number is said, and what stays is the same.
 - A removal cannot run while a copy of the app is alive (the lock of the copies); the lock is held for the whole removal.
   A copy that a runtime before the short folder name of PANPAK-FORMAT.md §9.2 started holds the lock where that runtime put it, and the removal looks
   at that one too; a `panpak` command older than the runtime that started a copy does not see that copy.

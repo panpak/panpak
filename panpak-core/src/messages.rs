@@ -116,6 +116,8 @@ pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system l
 pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
 /// A start that waited `sharedtmp::LOCK_WAIT` for the lock of its app and gave up (PANPAK-E2012); the notification has the name of the app in its title
 /// and shows the first line of the error, at most 200 characters with the code: the text stays below that, in every language.
+/// A start that waited for a removal.
+pub const START_REMOVED: &str = "{name} was removed, or its removal is still going on.";
 pub const START_LOCK_BUSY: &str = "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again.";
 pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
 // `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
@@ -831,8 +833,8 @@ pub const DOCUMENTS_GO_MANY: &str = "The files that look like yours will be dele
 /// What a deletion of the data leaves: files that a person may have saved in the private home of the app.
 pub const DOCUMENTS_STAYED: &str = "{n} files that look like yours are still here.";
 pub const DOCUMENTS_STAYED_ONE: &str = "1 file that looks like yours is still here.";
-/// A removal that was interrupted, finished after the app was installed again.
-pub const DATA_STAYS_INSTALLED_AGAIN: &str = "The data of {id} was not deleted: the app was installed again. To delete it: panpak data clear {id}";
+/// A removal that was interrupted, finished after the app was installed again or started from its file.
+pub const DATA_STAYS_USED_AGAIN: &str = "The data of {id} was not deleted: the app was used again meanwhile. To delete it: panpak data clear --space {space} {id}";
 // `panpak doctor`: the file that says whose the data of an app are could not be written, or is damaged.
 pub const DOCTOR_OWNER: &str = "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}";
 pub const OWNER_WHY_DAMAGED: &str = "the file is damaged";
@@ -902,6 +904,7 @@ pub const ALL: &[&str] = &[
     NO_VIEW_ALLOWED,
     NO_VIEW_REFUSED,
     NO_VIEW_NOT_ASKED,
+    START_REMOVED,
     START_LOCK_BUSY,
     NO_VIEW_ALLOW_NOT_CONVERTED,
     NO_VIEW_ALLOW_NEEDS_VIEW,
@@ -1186,7 +1189,7 @@ pub const ALL: &[&str] = &[
     DOCUMENTS_GO_MANY,
     DOCUMENTS_STAYED,
     DOCUMENTS_STAYED_ONE,
-    DATA_STAYS_INSTALLED_AGAIN,
+    DATA_STAYS_USED_AGAIN,
     DOCTOR_OWNER,
     OWNER_WHY_DAMAGED,
     OWNER_WHY_UNKNOWN,

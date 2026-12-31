@@ -126,6 +126,8 @@ pub struct Removed {
     pub failed: u64,
     /// The files that look like documents, left where they are ([`Dir::remove_all_but_documents`]).
     pub documents: u64,
+    /// What they take on the disk.
+    pub documents_bytes: u64,
 }
 
 /// A file that a person may have saved: with something in it, and neither hidden nor in a hidden folder (the caller does not enter those). No kind of file is known by its name.
@@ -488,37 +490,41 @@ impl Dir {
         self.remove(name, true)
     }
 
-    /// How many files [`Dir::remove_all_but_documents`] would leave in this folder. `None` when they are more than `most`, or the time is over: what stays does not depend on it.
-    pub fn documents(&self, most: u64, until: std::time::Instant) -> Option<u64> {
-        let mut n = 0;
-        self.count_documents(most, until, 1, &mut n).then_some(n)
+    /// How many files [`Dir::remove_all_but_documents`] would leave in this folder, and what they take on the disk. `None` when it is not known: more than `most`, no time left, or something
+    /// that could not be read. What stays does not depend on it.
+    pub fn documents(&self, most: usize, until: std::time::Instant) -> Option<(u64, u64)> {
+        let mut sum = (0, 0);
+        self.count_documents(self.fstat().ok()?.dev, most, until, 1, &mut sum)?;
+        Some(sum)
     }
 
     fn count_documents(
         &self,
-        most: u64,
+        dev: u64,
+        most: usize,
         until: std::time::Instant,
         depth: usize,
-        n: &mut u64,
-    ) -> bool {
-        for name in self.list().unwrap_or_default() {
-            if *n > most || std::time::Instant::now() >= until {
-                return false;
+        sum: &mut (u64, u64),
+    ) -> Option<()> {
+        // A folder with more names than this is not read whole.
+        for name in self.list_at_most(most).ok()?? {
+            if sum.0 > most as u64 || std::time::Instant::now() >= until {
+                return None;
             }
-            match self.lstat(&name) {
-                Ok(Some(st)) if is_document(&name, &st) => *n += 1,
-                Ok(Some(st)) if st.kind == Kind::Dir && !is_hidden(&name) && depth < MAX_DEPTH => {
-                    let Ok(d) = self.open_dir(&name) else {
-                        continue;
-                    };
-                    if !d.count_documents(most, until, depth + 1, n) {
-                        return false;
-                    }
+            let Some(st) = self.lstat(&name).ok()? else {
+                continue;
+            };
+            if is_document(&name, &st) {
+                *sum = (sum.0 + 1, sum.1 + st.blocks * 512);
+            } else if st.kind == Kind::Dir && !is_hidden(&name) {
+                if st.dev != dev || depth >= MAX_DEPTH {
+                    return None;
                 }
-                _ => {}
+                let d = self.open_dir(&name).ok()?;
+                d.count_documents(dev, most, until, depth + 1, sum)?;
             }
         }
-        *n <= most
+        (sum.0 <= most as u64).then_some(())
     }
 
     fn remove(&self, name: &OsStr, documents_stay: bool) -> io::Result<Removed> {
@@ -585,6 +591,7 @@ impl Dir {
             };
             if documents_stay && is_document(&name, &st) {
                 out.documents += 1;
+                out.documents_bytes += st.blocks * 512;
                 continue;
             }
             if st.kind != Kind::Dir {
@@ -803,6 +810,65 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_looks_like_a_document_is_counted_and_stays() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let far = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let base = scratch("documents");
+        let home = base.join("home");
+        fs::create_dir_all(home.join("a/b/.git")).unwrap();
+        fs::create_dir_all(home.join(".config/x")).unwrap();
+        fs::create_dir_all(home.join("empty/too")).unwrap();
+        for f in [
+            "a/one",
+            "a/b/two",
+            "a/b/.git/index",
+            ".config/x/three",
+            ".four",
+        ] {
+            fs::write(home.join(f), "text").unwrap();
+        }
+        fs::write(home.join("empty/file"), "").unwrap();
+        fs::write(base.join("outside"), "text").unwrap();
+        symlink(base.join("outside"), home.join("a/link")).unwrap();
+        symlink(&base, home.join("folder")).unwrap();
+        let count = |most| Dir::open_path(&home).unwrap().documents(most, far());
+        assert_eq!(count(100).unwrap().0, 2);
+        // Not known: too many, no time, a folder that cannot be read.
+        assert_eq!(count(1), None);
+        let now = std::time::Instant::now();
+        assert_eq!(Dir::open_path(&home).unwrap().documents(100, now), None);
+        fs::set_permissions(home.join("a/b"), fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(count(100), None);
+        fs::set_permissions(home.join("a/b"), fs::Permissions::from_mode(0o700)).unwrap();
+
+        let root = Dir::open_path(&base).unwrap();
+        let r = root.remove_all_but_documents(OsStr::new("home")).unwrap();
+        assert_eq!((r.documents, r.failed), (2, 0), "{:?}", r.failures);
+        let left = |p: &Path| {
+            let mut v: Vec<_> = (fs::read_dir(p).unwrap().flatten())
+                .map(|e| e.file_name())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            (left(&home), left(&home.join("a")), left(&home.join("a/b"))),
+            (
+                vec!["a".into()],
+                vec!["b".into(), "one".into()],
+                vec!["two".into()]
+            )
+        );
+        assert!(base.join("outside").exists());
+        // With none the folder itself goes.
+        fs::remove_dir_all(home.join("a")).unwrap();
+        fs::create_dir_all(home.join("b/c")).unwrap();
+        root.remove_all_but_documents(OsStr::new("home")).unwrap();
+        assert!(!home.exists());
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

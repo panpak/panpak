@@ -25,6 +25,26 @@ pub struct Journal {
     pub roots: Vec<String>,
     /// The space whose data the person chose to delete too (§6.11). None: the data stay.
     pub data: Option<Space>,
+    /// The key of the owner of those data when the person chose: they are deleted later only if they are still of that one.
+    pub owner: Option<String>,
+}
+
+/// In the folder of an interrupted removal: the app was installed, or started from its file, after it, so the data are not deleted any more.
+pub const DATA_USED: &str = "used";
+
+/// An install of `id`, or a start of its package file: a removal that was interrupted before it deleted the data does not do it later. Call it with the lock of the app or of its copies, which
+/// the end of that removal wants too. There is nothing to do on nearly every computer.
+pub fn data_are_used(store: &std::path::Path, id: &str) {
+    let of = format!("{id}.");
+    let entries = std::fs::read_dir(store.join("removing"));
+    for e in entries.into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(&of) {
+            let mark = e.path().join(DATA_USED);
+            if let Err(e) = std::fs::File::create(&mark) {
+                eprintln!("panpak: cannot write {}: {e}", mark.display());
+            }
+        }
+    }
 }
 
 /// The temporary file of a record that was being written (`<record>.tmp<process number>`): what a kill leaves, and nothing else.
@@ -61,6 +81,9 @@ impl Journal {
         }
         if let Some(d) = &self.data {
             s.push_str(&format!("data {}\n", d.name()));
+        }
+        if let Some(o) = &self.owner {
+            s.push_str(&format!("owner {o}\n"));
         }
         s
     }
@@ -118,6 +141,12 @@ impl Journal {
                         return Err(bad("two data lines"));
                     }
                 }
+                // Only compared, never used as a key.
+                "owner" => {
+                    if j.owner.replace(val.to_string()).is_some() {
+                        return Err(bad("two owner lines"));
+                    }
+                }
                 _ => return Err(bad("unknown line")),
             }
         }
@@ -141,6 +170,7 @@ mod tests {
             packages: vec!["org.example.app@1.0@0123456789ab.rec".into()],
             roots: vec!["a".repeat(64)],
             data: None,
+            owner: None,
         }
     }
 

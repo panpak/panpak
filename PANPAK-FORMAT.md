@@ -1732,7 +1732,7 @@ are some. `--use-existing-data` gives the only data that a question would be abo
 The same holds when the name `<id>` goes to a new owner with nothing in it: when they cannot be taken away, that owner gets a name with an `@`. The new owner is written before the spaces that it leaves, so a stop in between leaves data that are found. The
 warnings of the owner before are kept. The space that the package had, if any, gets `left=1`: it is listed, and not found by its key any more.
 
-*Deleting.* `panpak data <id>` lists the spaces, their size and whose they are. `data clear` and `remove --purge-data` delete the space of the installed app; with no app installed and more than one space, the person names it
+*Deleting.* `panpak data <id>` lists the spaces, their size and whose they are. `data clear` deletes the space of the installed app; `remove --purge-data` too, but for the files that look like documents, and then the file of the owner stays with them (§9.6); with no app installed and more than one space, the person names it
 (`panpak data clear --space <name>`; `remove --purge-data` then removes nothing and says so). What was asked about is looked at again once the locks are held, and nothing is deleted when it changed. They MUST NOT delete data whose owner is not certain, and say why: no file, a damaged one, one that is of a newer client, an installed app whose key record cannot be read: its removal takes the app and its entries on the desktop, and nothing of any space. `data clear --unknown-owner` deletes them after a
 question that `--yes` does not answer.
 
@@ -3479,8 +3479,8 @@ gives for one app.
    marker of §3.1.5 for this app, and the icon files `panpak.<id>.png` of the app (regular files only), and leave anything else (a file of the user, a link) alone and say so; then refresh the
    desktop database;
 3. move `apps/<id>` into `removing/<id>.<n>/app` with one rename, after writing a journal (`panpak-removal 1`, the
-   app id, the package file names of the app, the tree roots it used and, when its data go too, a line `data <space>`) beside it. From the rename on, an interrupted
-   removal is finished by the next `panpak` command that uses the store, from the journal alone, the data included: by the rules of step 6, and not when the app was installed again meanwhile, when something uses them, or when it is not certain any more whose they are (§6.11). A journal is checked
+   app id, the package file names of the app, the tree roots it used and, when its data go too, the lines `data <space>` and `owner <key>`) beside it. From the rename on, an interrupted
+   removal is finished by the next `panpak` command that uses the store, from the journal alone, the data included: by the rules of step 6, and not when the app was installed again or a package file used them meanwhile (an install, and the start of a package file, put a file `used` in the folder of the removal, under the lock of the app or of its copies), nor when the owner that §6.11 keeps is not the one of the journal. When something holds the app or the data a later command does it. Of an app that is installed again a client MUST NOT delete the packages that the journal names. A journal is checked
    name by name before anything is deleted: package names are plain file names ending in `.panpak`, roots are 64
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
@@ -3509,7 +3509,7 @@ entered; a walk does not cross to another file system and stops at 512 levels, l
 error; an id with nothing at all is `PANPAK-E2004` ("not installed: nothing to remove"), and so is an id with only data left when
 `--purge-data` is not given (the message names the data and the command that deletes it). A removal that succeeds prints
 `removed <id> <version>: freed <size>`, where the size is the packages, the trees that no other app's package uses and, with
-`--purge-data`, the data and cache; the shared blobs are not counted. It then lists what went (launcher, entry, icons, store
+`--purge-data`, the data and cache but for the documents that stay; the shared blobs are not counted. It then lists what went (launcher, entry, icons, store
 folder), what was kept and where the data is. Not done yet (step 8): the removal of unused entries of the resolution cache and of blobs and chunks that no tree
 uses (garbage collection of the store). `panpak remove` takes back the documents that the document portal of the desktop gave the app, and
 leaves its permissions in the permission store with the data (§6.11; THREAT-MODEL.md, "Removal").

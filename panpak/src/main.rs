@@ -10962,9 +10962,12 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
         println!("  {} ({})", root.display(), remove::human(tree_bytes(root)));
     }
     // Here they go too: it is the way for who wants everything away.
-    match remove::documents_in(&dirs.root) {
+    match remove::documents_in(&dirs.root).map(|d| d.0) {
         Some(0) => {}
-        Some(1) => println!("{}", panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_ONE)),
+        Some(1) => println!(
+            "{}",
+            panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_ONE)
+        ),
         Some(n) => println!(
             "{}",
             panpak_core::i18n::fill(
@@ -10972,7 +10975,10 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
                 &[("n", n.to_string())]
             )
         ),
-        None => println!("{}", panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_MANY)),
+        None => println!(
+            "{}",
+            panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_MANY)
+        ),
     }
     if let Some(why) = &unsure {
         println!("It is not certain whose it is: {why}.");
@@ -11463,6 +11469,8 @@ fn install(
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
     let store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
+    // One that something held up, so that it was not finished above.
+    panpak_core::removal::data_are_used(&store, &man.app.id);
     unfinished::refuse_link(&store.join("apps").join(&man.app.id))?;
     // What is installed must be known before a package takes its place. Made with a newer panpak, or not readable now: nothing is replaced. Damaged or missing: the package
     // repairs the app (below).
