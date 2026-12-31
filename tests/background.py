@@ -23,6 +23,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -383,7 +384,23 @@ def main():
                 time.sleep(1)
                 assert asked.poll() is None, asked.communicate()
             said = asked.communicate(timeout=30)[0]
-            assert asked.returncode == 0, said
+            assert asked.returncode == 0 and 'already downloading' not in said, said
+            # While its download goes on the person reads it, once. Who stops waiting stops nothing: the job has its lock and its files.
+            pieces = store / 'staging' / ID / ('0' * 64)
+            pieces.mkdir(parents=True)
+            with open(store / 'locks' / f'{ID}.bg', 'a') as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                notes = [open(tmp / f'waits-{n}', 'w+') for n in range(2)]
+                two = [subprocess.Popen([panpak, 'update', '--stage', '--allow-insecure-http', ID], env=envn, stdout=subprocess.DEVNULL, stderr=n) for n in notes]
+                told = lambda: [Path(n.name).read_text().count('is already downloading the update of') for n in notes]
+                n = 0
+                while told() != [1, 1] and n < 150:
+                    (pieces / str(n)).write_bytes(b'x')
+                    n += 1
+                    time.sleep(0.2)
+                two[0].send_signal(signal.SIGINT)
+                assert two[0].wait(10) == -signal.SIGINT and two[1].poll() is None and len(list(pieces.iterdir())) == n
+            assert two[1].wait(30) == 0 and told() == [1, 1], (n, [Path(f.name).read_text() for f in notes])
 
             # The starts themselves: one search for those that are close together, and none for an app that is not in protected mode.
             def starts(marked):

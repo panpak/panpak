@@ -130,6 +130,8 @@ fn every_page() {
         },
     );
 
+    // Here the buttons are pressed as soon as they are there; the moment in which they do nothing has its own steps.
+    ui.settle.set(Duration::ZERO);
     if narrow {
         ui.window.set_default_size(360, 694);
     }
@@ -592,7 +594,7 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // `<command>-<id>` is its answer, and `after-<command>-<id>` the list from then on.
     let d = fake.dir.display();
     let program = fake.program(&format!(
-        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
+        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
     ));
     let row = |ui: &Ui, id: &str| {
         let rows = ui.rows.borrow();
@@ -1006,6 +1008,109 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
             && row(ui, "a").1.is_visible()
     });
     assert_eq!(of_checks(), "a");
+    // "Cancel" becomes "Update" in the same place, by the mouse or by Enter: for a moment it does nothing. Then it does, in the list and on the page.
+    file("update-org.example.a", &end("done"));
+    file("inspect", &doc(&app("a", ready("a", true))));
+    for on_the_page in [false, true] {
+        file(
+            "after-update-org.example.a",
+            &list(vec![done("a"), of_host("b", "two")]),
+        );
+        file(
+            "list",
+            &list(vec![app("a", ready("a", true)), of_host("b", "two")]),
+        );
+        ui.settle.set(Duration::ZERO);
+        ui.load();
+        ui.wait("the ready app", || {
+            ui.rows.borrow().contains_key("org.example.a") && row(ui, "a").1.is_visible()
+        });
+        if on_the_page {
+            ui.open_app("org.example.a");
+            ui.wait("its page", || ui.page.borrow().is_some());
+        }
+        let button = |ui: &Ui| {
+            if on_the_page {
+                on_page(ui)
+            } else {
+                row(ui, "a").1
+            }
+        };
+        let coming = json!({ "done": 1, "total": 100, "version": "2.0" });
+        let coming: contract::Progress = serde_json::from_value(coming).unwrap();
+        ui.work("org.example.a", Some(Work::Downloading(coming)));
+        assert_eq!(button(ui).label().as_deref(), Some(tr("Cancel")));
+        ui.settle.set(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(1100));
+        ui.work("org.example.a", None);
+        assert_eq!(button(ui).label().as_deref(), Some(tr("Update")));
+        file("asked", "");
+        button(ui).emit_clicked();
+        assert!(ui.works.borrow().is_empty(), "a late click updated the app");
+        std::thread::sleep(Duration::from_millis(1100));
+        button(ui).emit_clicked();
+        ui.wait("the click that was meant", || {
+            asked().contains("update --json=1 org.example.a")
+        });
+        ui.wait("its end", || {
+            !ui.updating.get() && ui.works.borrow().is_empty()
+        });
+        if on_the_page {
+            ui.nav.pop();
+            ui.wait("the list", || ui.page.borrow().is_none());
+        }
+    }
+    fs::remove_file(fake.dir.join("after-update-org.example.a")).unwrap();
+    // "Update all" with an app that is open and one that is not: only the closed one is updated now. The list says of the other when it starts, and nobody says that it was updated.
+    ui.settle.set(Duration::ZERO);
+    let ready_ones = [("a", true), ("b", true)].map(|(id, now)| app(id, ready(id, now)));
+    file("list", &list(ready_ones.to_vec()));
+    let next = "Version 2.0 starts the next time";
+    let staged =
+        json!({ "panpak_json": 1, "data": { "event": "end", "result": "staged", "text": next } });
+    file("update-org.example.a", &staged.to_string());
+    file("update-org.example.b", &end("done"));
+    file(
+        "after-update-org.example.b",
+        &list(vec![app("a", ready("a", false)), done("b")]),
+    );
+    file("asked", "");
+    file("hold-b", "");
+    ui.load();
+    ui.wait("two ready apps", || {
+        ui.rows.borrow().len() == 2 && all_button(ui).is_some()
+    });
+    all_button(ui).unwrap().emit_clicked();
+    // The one that is open is done, and says it while the other one goes on.
+    ui.wait("the open one", || row(ui, "a").2 == next);
+    assert!(!row(ui, "a").1.is_visible() && ui.updating.get());
+    fs::remove_file(fake.dir.join("hold-b")).unwrap();
+    ui.wait("both", || {
+        !ui.updating.get()
+            && ui.rows.borrow().contains_key("org.example.b")
+            && row(ui, "b").2 == "Version 2.0 of b"
+    });
+    assert!(asked().contains("org.example.a") && asked().contains("org.example.b"));
+    assert!(row(ui, "a").2.contains("a starts the next time") && !row(ui, "a").1.is_visible());
+    fs::remove_file(fake.dir.join("after-update-org.example.b")).unwrap();
+    // The rows change places: "Open" of an app may be where the one of another was. The same list again changes nothing.
+    file("start-org.example.b", &end("started"));
+    ui.settle.set(Duration::from_secs(1));
+    let of = |ids: &[&str]| list(ids.iter().map(|id| of_host(id, "one")).collect());
+    file("list", &of(&["a", "b"]));
+    ui.load();
+    ui.wait("two apps", || ui.rows.borrow().len() == 2);
+    std::thread::sleep(Duration::from_millis(1100));
+    for (ids, moved) in [(&["a", "b"][..], false), (&["b"][..], true)] {
+        file("list", &of(ids));
+        file("asked", "");
+        ui.load();
+        ui.wait("the list", || ui.rows.borrow().len() == ids.len());
+        row(ui, "b").0.unwrap().emit_clicked();
+        assert_eq!(ui.opening.borrow().is_empty(), moved);
+        ui.wait("the start", || ui.opening.borrow().is_empty());
+    }
+    ui.settle.set(Duration::ZERO);
     // Nothing to look for.
     search(&[]);
     ui.wait("no app", || notice(ui, tr("No app updates itself.")));

@@ -724,6 +724,9 @@ msgstr ""
 msgid "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor"
 msgstr ""
 
+msgid "Panpak is already downloading the update of {name}: waiting for it to finish."
+msgstr ""
+
 msgid "Panpak is already working on {name}. Wait a moment and try again."
 msgstr ""
 

@@ -79,7 +79,7 @@ pub struct Updates {
     pub ready: Option<String>,
     /// What `update` takes so that only that version enters.
     pub offer: Option<String>,
-    /// `update` would put it in place now: no copy of the app is open.
+    /// There is something to press: no copy of the app is open, or the version would not start by itself the next time.
     pub now: bool,
     /// Why this version has to be updated (protected mode), when nothing but the update is needed; else empty.
     pub why: String,
@@ -444,14 +444,14 @@ fn ready_now(version: &str) -> String {
 
 /// In protected mode, with the version that ends it ready and nothing to answer: the update is all that it takes, by a click (`now`) or by the next start. The sentence, and why.
 /// A copy that was open before the mode keeps its internet, so nothing is said of it then.
-fn must_update(name: &str, now: bool, by_hand: bool, no_internet: bool) -> (String, String) {
-    let text = if now || by_hand {
+fn must_update(name: &str, now: bool, open: bool, no_internet: bool) -> (String, String) {
+    let text = if now {
         m::MUST_UPDATE
     } else {
         m::MUST_UPDATE_OPEN
     };
     let mut why = tr(m::MUST_UPDATE_WHY).into_owned();
-    if now && no_internet {
+    if !open && no_internet {
         why = format!(
             "{why} {}",
             fill(
@@ -568,17 +568,19 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         },
         &f.updates_source,
     );
-    let mut by_hand = false;
+    let mut open = false;
     if !gone {
         (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
         // One that asks for more than this version waits for an answer, also when `pending-state` was written over another version.
         let enters = staged.as_ref().filter(|(_, asks)| !asks);
         up.offer = enters.and_then(|(v, _)| offer(&appdir, v));
-        up.now = up.offer.is_some() && !copy_open(&f.id);
-        // Looked for by hand with the automatic updates off: it does not start by itself the next time.
-        by_hand = panpak_core::pending::read_state(&appdir)
+        // With a copy open a version enters by itself at the next start, so there is nothing to click. One that was looked for by hand with the automatic updates off does not: the click
+        // makes it one like any other, and the copy that is open is not touched.
+        let by_hand = panpak_core::pending::read_state(&appdir)
             .is_some_and(|s| !s.waits() && !s.enters_by_itself(checks_on));
-        if let (true, Some(v)) = (up.now || by_hand, &up.ready) {
+        open = copy_open(&f.id);
+        up.now = up.offer.is_some() && (!open || by_hand);
+        if let (true, Some(v)) = (up.now, &up.ready) {
             up.text = ready_now(v);
         }
     }
@@ -600,7 +602,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     if let Some(back_on) = f.protected {
         let no_internet = without_internet(protected::reach_of(&appdir), back_on);
         if up.offer.is_some() {
-            let (text, why) = must_update(&name, up.now, by_hand, no_internet);
+            let (text, why) = must_update(&name, up.now, open, no_internet);
             lines.push(keyed("must_update", text));
             up.why = why;
         } else if no_internet {
@@ -1387,9 +1389,13 @@ mod tests {
             assert!(why.starts_with("The author reported a problem"), "{why}");
             assert_eq!(why.contains("internet"), named, "{reach:?} {back_on}");
         }
-        let (open, why) = must_update("App", false, false, true);
+        let (open, why) = must_update("App", false, true, true);
         assert!(!why.contains("internet"), "{why}");
         assert_eq!(open, "Needs to be updated. Close it and open it again.");
+        // Open, and only a click brings it in.
+        let (open, why) = must_update("App", true, true, true);
+        assert!(!why.contains("internet"), "{why}");
+        assert_eq!(open, "Needs to be updated.");
     }
 
     #[test]

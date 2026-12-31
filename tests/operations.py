@@ -376,7 +376,8 @@ def main():
 
         def start():
             p = subprocess.run([str(tmp / 'data/panpak/bin/panpak-stub'), 'run', str(appdir / 'current')], env=dict(env, PANPAK_NO_BACKGROUND='1'), capture_output=True, text=True, timeout=30)
-            return p.stdout.strip()
+            # The version, which the app says last: a note on the menu entry can come before it.
+            return p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ''
 
         run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', r1)
         serve(r1)
@@ -404,9 +405,10 @@ def main():
         run('background', '--exit', ID)
         a = app()
         assert (a['version'], a['updates']['now'], a['updates']['text']) == ('2.0', True, 'Version 3.0 is ready'), a
+        # With the app open too: the next start would not bring it in.
         with open_copy():
             a = app()
-            assert (a['updates']['now'], a['updates']['text']) == (False, 'Version 3.0 is ready'), a
+            assert (a['updates']['now'], a['updates']['text']) == (True, 'Version 3.0 is ready'), a
         _, last = update(app()['updates']['offer'])
         assert last['data']['result'] == 'done' and app()['version'] == '3.0' and start() == '3.0', last
         # A click with a copy open: the person asked for it, so it enters when the copy is closed. Also in the terminal.
@@ -415,8 +417,10 @@ def main():
             check()
             with open_copy():
                 if by == 'window':
-                    _, last = update(f"{blake3(Path(os.path.realpath(appdir / 'pending')).read_bytes()).hex()}:{blake3(Path(os.path.realpath(appdir / 'current')).read_bytes()).hex()}")
+                    _, last = update(app()['updates']['offer'])
                     assert last['data']['result'] == 'staged', last
+                    a = app()
+                    assert (a['version'], a['updates']['now'], a['updates']['text']) == ('3.0', False, 'Version 4.0 starts the next time you open the app'), a
                 else:
                     run('update', '--allow-insecure-http', ID)
             assert start() == version.name.split('-')[0], by
@@ -424,6 +428,23 @@ def main():
         serve(r1, 'missing')
         _, last = check(ok=False)
         assert last['error']['title'] and last['error']['text'] == 'Version 5.0 stays.' and last['error']['class'] == 'internal', last
+        run('install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', r3)
+        # The same in protected mode: the floor of the author is the version that was found.
+        trust = appdir / 'trust'
+        kept = trust.read_text()
+        floor = next(l for l in kept.splitlines() if l.startswith('floor='))
+        trust.write_text(kept.replace(floor, 'floor=4'))
+        serve(r4)
+        check()
+        must = lambda: [l['text'] for l in app()['lines'] if l['key'] == 'must_update']
+        with open_copy():
+            a = app()
+            assert a['updates']['now'] and must() == ['Needs to be updated.'] and 'internet' not in a['updates']['why'], a
+            _, last = update(a['updates']['offer'])
+            assert last['data']['result'] == 'staged', last
+            assert not app()['updates']['now'] and must() == ['Needs to be updated. Close it and open it again.'], app()
+        assert start() == '4.0' and must() == []
+        trust.write_text(trust.read_text().replace('floor=4', floor))
         run('install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', r3)
         # On again before that click: it is one like any other.
         serve(r4)
