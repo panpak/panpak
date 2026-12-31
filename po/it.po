@@ -1337,11 +1337,17 @@ msgstr "un avviso: l'autore ha segnalato un problema grave in alcune versioni, e
 msgid "Some files of {name} are missing. Install it again: your data stays."
 msgstr "Mancano dei file di {name}. Installala di nuovo: i tuoi dati restano."
 
-msgid "{name} needs to be updated."
-msgstr "{name} deve essere aggiornata."
+msgid "Needs to be updated."
+msgstr "Deve essere aggiornata."
 
-msgid "{name} needs to be updated. Close it and open it again."
-msgstr "{name} deve essere aggiornata. Chiudila e riaprila."
+msgid "Needs to be updated. Close it and open it again."
+msgstr "Deve essere aggiornata. Chiudila e riaprila."
+
+msgid "Version {version} is ready"
+msgstr "È pronta la versione {version}"
+
+msgid "The new version is ready"
+msgstr "È pronta la nuova versione"
 
 msgid "The author reported a problem in this version."
 msgstr "L'autore ha segnalato un problema in questa versione."

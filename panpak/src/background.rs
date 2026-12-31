@@ -198,6 +198,122 @@ fn copy_runs(app_id: &str) -> bool {
     remove::lock_no_copies(app_id, "the check").is_err()
 }
 
+/// How a check for an update ended.
+enum Checked {
+    Well,
+    NeedsNewer { told: bool },
+    Failed,
+}
+
+/// The check of an app: what is new is staged, never applied here. When the next one is due is the caller's.
+fn check(app_id: &str, appdir: &Path, st: &mut BgState, now: u64, allow_insecure: bool) -> Checked {
+    match cmd_update(
+        app_id,
+        false,
+        false,
+        panpak_core::release::Allow::default(),
+        allow_insecure,
+        30,
+        true,
+        false,
+    ) {
+        Ok(_) => {
+            st.last_check = now;
+            st.clear_needs();
+            Checked::Well
+        }
+        // An update that this panpak cannot read is not a failure (only the end, the manifest and the signature are read). The person is told once per version.
+        Err(e) if panpak_core::needs_newer(&e).is_some() => {
+            let n = panpak_core::needs_newer(&e).expect("checked");
+            st.last_check = now;
+            st.set_needs(n);
+            // A notice that nobody could see is tried again by the job of the next day.
+            if st.needs_notified != st.needs_version
+                && installed_name_version(appdir).is_some_and(|(name, installed)| {
+                    needs_newer(app_id, &name, &st.needs_version, &installed).show()
+                })
+            {
+                st.needs_notified = st.needs_version.clone();
+            }
+            eprintln!("panpak: {}", panpak_core::err_text(&e));
+            Checked::NeedsNewer {
+                told: st.needs_notified == st.needs_version,
+            }
+        }
+        Err(e) => {
+            // Only a note: the rest of the job does not wait for it.
+            if panpak_core::refusal(&e).is_some() {
+                let _ = bgstate::note(appdir, Some(&e), now);
+            }
+            eprintln!(
+                "panpak: the check for an update of {app_id} failed: {}",
+                panpak_core::err_text(&e)
+            );
+            Checked::Failed
+        }
+    }
+}
+
+/// A security update that is not applied, because the app runs or because it asks for a new permission and waits for the person: one notice per version.
+fn tell_security(app_id: &str, appdir: &Path, st: &mut BgState) {
+    if let (Some(staged), Some(state)) = (
+        panpak_core::pending::staged_record(appdir),
+        panpak_core::pending::read_state(appdir),
+    ) {
+        if state.security {
+            if let Ok(o) = panpak_core::record::open_verified(&staged) {
+                let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
+                let name = &o.manifest.app.name;
+                // A version that the author has withdrawn meanwhile is never applied.
+                let revision = o.manifest.release.as_ref().map_or(0, |r| r.revision);
+                let withdrawn = panpak_core::trust::read_known(appdir)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|s| revision < s.floor_in_force());
+                if !withdrawn
+                    && st.notified != root12
+                    && (state.waits() || copy_runs(app_id))
+                    // One that could not be shown is tried again by the next job: nothing else tells the person of an update that waits.
+                    && if state.waits() {
+                        security_waits(app_id, name)
+                    } else {
+                        security_ready(app_id, name, panpak_core::version_said(&o.manifest))
+                    }
+                    .show()
+                {
+                    st.notified = root12;
+                }
+            }
+        }
+    }
+}
+
+fn has_address(appdir: &Path) -> bool {
+    fs::read_to_string(appdir.join("update.url")).is_ok_and(|u| !u.trim().is_empty())
+}
+
+/// At a start of an app in protected mode: look for the version that ends it, at most every `PROTECTED_EVERY` seconds whatever comes of it. The daily job keeps its own times.
+fn search_protected(app_id: &str, store: &Path, appdir: &Path, allow_insecure: bool) -> Result<()> {
+    if !panpak_core::config::load().updates || !has_address(appdir) {
+        return Ok(());
+    }
+    // Another job of the app is at work: it looks for the update too.
+    let Some(_job) = job_lock(store, app_id)? else {
+        return Ok(());
+    };
+    let now = bgstate::now();
+    let mut st = bgstate::read(appdir);
+    if !st.may_search(now) {
+        return Ok(());
+    }
+    // Before the network: a search that fails, or is stopped, counts too.
+    st.protected_try = now;
+    bgstate::write(appdir, &st)?;
+    check(app_id, appdir, &mut st, now, allow_insecure);
+    tell_security(app_id, appdir, &mut st);
+    bgstate::write_job(appdir, &st)
+}
+
 /// `panpak background [--force] [--after-start] [--allow-insecure-http] <app id>`.
 pub fn cmd_background(
     app_id: &str,
@@ -231,6 +347,14 @@ pub fn cmd_background(
         cmd_repair_if_damaged(app_id, allow_insecure)?;
         gc::after(&store, &[]);
     }
+    if after_start && panpak_core::release::is_marked_protected(&appdir) {
+        if let Err(e) = search_protected(app_id, &store, &appdir, allow_insecure) {
+            eprintln!("panpak: {app_id}: {}", panpak_core::err_text(&e));
+        }
+        if !force && !bgstate::due(&appdir, bgstate::now()) {
+            return Ok(());
+        }
+    }
     if after_start {
         // The start of the app comes first: nothing of this competes with it. (The app may be gone when the wait ends: then there is nothing to do.)
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -250,91 +374,22 @@ pub fn cmd_background(
     let mut st = bgstate::read(&appdir);
 
     // 1. The update: staged, never applied here.
-    let has_url = fs::read_to_string(appdir.join("update.url")).is_ok_and(|u| !u.trim().is_empty());
+    let has_url = has_address(&appdir);
     if config.updates && has_url {
-        match cmd_update(
-            app_id,
-            false,
-            false,
-            panpak_core::release::Allow::default(),
-            allow_insecure,
-            30,
-            true,
-            false,
-        ) {
-            Ok(_) => {
-                st.failures = 0;
-                st.last_check = now;
-                st.next_check = now + bgstate::DAY;
-                st.clear_needs();
-            }
-            // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (a day while the person was not told; only the end, the
-            // manifest and the signature are read). The person is told once per version.
-            Err(e) if panpak_core::needs_newer(&e).is_some() => {
-                let n = panpak_core::needs_newer(&e).expect("checked");
-                st.failures = 0;
-                st.last_check = now;
-                st.set_needs(n);
-                // A notice that nobody could see is tried again by the job of the next day.
-                if st.needs_notified != st.needs_version
-                    && installed_name_version(&appdir).is_some_and(|(name, installed)| {
-                        needs_newer(app_id, &name, &st.needs_version, &installed).show()
-                    })
-                {
-                    st.needs_notified = st.needs_version.clone();
-                }
-                let told = st.needs_notified == st.needs_version;
-                st.next_check = now + if told { bgstate::WEEK } else { bgstate::DAY };
-                eprintln!("panpak: {}", panpak_core::err_text(&e));
-            }
-            Err(e) => {
-                st.failures += 1;
-                st.next_check = now + bgstate::backoff(st.failures);
-                // Only a note: the rest of the job does not wait for it.
-                if panpak_core::refusal(&e).is_some() {
-                    let _ = bgstate::note(&appdir, Some(&e), now);
-                }
-                eprintln!(
-                    "panpak: the check for an update of {app_id} failed: {}",
-                    panpak_core::err_text(&e)
-                );
-            }
-        }
+        let ended = check(app_id, &appdir, &mut st, now, allow_insecure);
+        (st.failures, st.next_check) = match ended {
+            Checked::Well => (0, now + bgstate::DAY),
+            // Nothing is tried again until the panpak changes, or for a week (a day while the person was not told).
+            Checked::NeedsNewer { told: true } => (0, now + bgstate::WEEK),
+            Checked::NeedsNewer { told: false } => (0, now + bgstate::DAY),
+            Checked::Failed => (st.failures + 1, now + bgstate::backoff(st.failures + 1)),
+        };
     } else {
         st.next_check = now + bgstate::DAY;
     }
 
-    // 2. A security update that is not applied, because the app runs or because it asks for a new permission and waits for the person: one notice per version.
-    if let (Some(staged), Some(state)) = (
-        panpak_core::pending::staged_record(&appdir),
-        panpak_core::pending::read_state(&appdir),
-    ) {
-        if state.security {
-            if let Ok(o) = panpak_core::record::open_verified(&staged) {
-                let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
-                let name = &o.manifest.app.name;
-                // A version that the author has withdrawn meanwhile is never applied.
-                let revision = o.manifest.release.as_ref().map_or(0, |r| r.revision);
-                let withdrawn = panpak_core::trust::read_known(&appdir)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|s| revision < s.floor_in_force());
-                if !withdrawn
-                    && st.notified != root12
-                    && (state.waits() || copy_runs(app_id))
-                    // One that could not be shown is tried again by the next job: nothing else tells the person of an update that waits.
-                    && if state.waits() {
-                        security_waits(app_id, name)
-                    } else {
-                        security_ready(app_id, name, panpak_core::version_said(&o.manifest))
-                    }
-                    .show()
-                {
-                    st.notified = root12;
-                }
-            }
-        }
-    }
+    // 2. A security update that is not applied.
+    tell_security(app_id, &appdir, &mut st);
 
     // 3. A language of the person that the tree of the installed version left out (PANPAK-FORMAT.md §7.8): its translations are downloaded by the
     // repair, from the address of the app, when no copy runs.

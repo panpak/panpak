@@ -8,7 +8,7 @@
 /// The longest line.
 pub const MAX_LINE: usize = 4096;
 
-/// The variable that tells the window what it has: the number of its descriptor, `OLD` or `COPY`.
+/// The variable that tells the window what it has: the number of its descriptor, `OLD`, `OLD_BY_HAND` or `COPY`.
 pub const ENV: &str = "PANPAK_WINDOW";
 /// Set to 3 when that descriptor is the lock of a start that the window asked for: from the runtime to `panpak start`, and from it to the stub.
 pub const START_LOCK: &str = "PANPAK_START_LOCK";
@@ -20,6 +20,8 @@ pub fn start_lock_given() -> bool {
 
 /// No channel: the app is in protected mode, which ends with a newer Panpak.
 pub const OLD: &str = "old";
+/// The same, where the person turned the automatic updates off: nothing looks for that Panpak.
+pub const OLD_BY_HAND: &str = "old-by-hand";
 /// No channel: this start is not of the installed window of this Panpak.
 pub const COPY: &str = "copy";
 

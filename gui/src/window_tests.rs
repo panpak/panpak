@@ -165,6 +165,32 @@ fn every_page() {
     ui.wait_for(tr("Open Panpak from the app menu."));
     assert!(ui.button(tr("Close")).is_some() && ui.button(tr("Try again")).is_none());
     fits(&ui);
+    // In protected mode: only opening it again helps, or the command where nothing looks for the update. No link, because none would open.
+    for (by_hand, said) in [
+        (
+            false,
+            &[
+                "Close Panpak and open it again in a few minutes.",
+                "If it happens again: panpak.org/update",
+            ][..],
+        ),
+        (
+            true,
+            &["Automatic updates are off. To update Panpak: panpak update org.panpak.Panpak"],
+        ),
+    ] {
+        ui.panpak.way = contract::Way::None(contract::Trouble::Protected { by_hand });
+        ui.load();
+        ui.wait_for(tr("Panpak needs to be updated"));
+        for s in said {
+            ui.wait_for(tr(s));
+        }
+        assert!(ui.button(tr("Close")).is_some() && ui.button(tr("Try again")).is_none());
+        let l: Vec<gtk::Label> = ui.of_type();
+        assert!(l.iter().all(|l| !l.label().contains("<a ")));
+        assert_eq!(l.iter().filter(|l| l.is_selectable()).count(), said.len());
+        fits(&ui);
+    }
     let (mine, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     ui.panpak.way = contract::Way::Channel(channel::Channel::of(mine).unwrap());
     // One that is stopped, and then one that ended: only opening the window again helps.

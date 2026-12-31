@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- **An app in protected mode looks for its fix at every start**, at most every 10 minutes, and not once a day: Panpak looks for it, outside the app, and the start does not wait. With the automatic updates off nothing is looked for (PANPAK-FORMAT.md §6.7).
+  When it is Panpak itself that has to be updated, its app says to close it and open it again in a few minutes, or the command where the automatic updates are off.
 - **The Panpak app opens the apps and puts in the updates that are ready** (gui/): "Open" on every app, "Update" where a new version is ready and the app is closed, and "Update all" with two or more. An update that asks for something more is never
   part of it: it waits for an answer. What does not succeed is said in the line of the app, with the reason on its page, and the others go on. `list --json` says it with `updates.now` and `updates.why` (docs/JSON.md).
-- **An app that its author asks to update says so in one sentence**: "{name} needs to be updated.", or to close it and open it again. An app with missing files says "Some files of {name} are missing. Install it again: your data stays."
+- **An app that its author asks to update says so in one sentence**: "Needs to be updated.", or to close it and open it again. An app with missing files says "Some files of {name} are missing. Install it again: your data stays."
 - In the Panpak app, two permissions have a short name ("Print", "Notifications"), the last folder of a list comes after "and", and the icon of Panpak has a white square, so it is seen on a dark desktop.
 - **`panpak build` does not wait without end for the packages of an image.** When less than 1 MB arrived in 5 minutes it stops and says so; before, a server that sent a byte now and then held it for ever (docs/SOURCE-BUILD.md).
 - **An update that lets an app do more is asked about, also when it asks for no new permission** (PANPAK-FORMAT.md §3.3): it gives up the protection of its web pages, it goes from the message bus of the system to the one of the session or from the

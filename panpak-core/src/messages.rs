@@ -324,6 +324,7 @@ pub fn for_version(text: &'static str, version: &str) -> &'static str {
         NEEDS_NEWER_BODY => NEEDS_NEWER_BODY_UNKNOWN,
         DOCTOR_NEEDS_NEWER => DOCTOR_NEEDS_NEWER_UNKNOWN,
         FRONT_UPDATE_READY => FRONT_UPDATE_READY_UNKNOWN,
+        FRONT_UPDATE_NOW => FRONT_UPDATE_NOW_UNKNOWN,
         FRONT_NEW_PERMISSIONS => FRONT_NEW_PERMISSIONS_UNKNOWN,
         UPDATE_ALL_READY => UPDATE_ALL_READY_UNKNOWN,
         UPDATE_ALL_NEEDS_OK => UPDATE_ALL_NEEDS_OK_UNKNOWN,
@@ -599,6 +600,9 @@ pub const FRONT_VERSION: &str = "Version {version}";
 pub const FRONT_VERSION_CURRENT: &str = "Version {version}, up to date";
 pub const FRONT_VERSION_BY_HAND: &str = "Version {version}, manual update";
 pub const FRONT_UPDATE_READY: &str = "Version {version} starts the next time you open the app";
+/// The same with the app closed: a click puts it in place.
+pub const FRONT_UPDATE_NOW: &str = "Version {version} is ready";
+pub const FRONT_UPDATE_NOW_UNKNOWN: &str = "The new version is ready";
 pub const FRONT_UPDATE_ASKS: &str = "The new version can do more: it needs your yes";
 pub const FRONT_UPDATES_BY_HAND: &str = "Manual";
 pub const FRONT_UPDATES_OFF: &str = "The checks are off";
@@ -611,8 +615,8 @@ pub const FRONT_NEW_PERMISSIONS: &str =
     "Version {version} of {name} can do more: it needs your yes";
 pub const FRONT_SEE: &str = "See";
 /// Protected mode, with the version that ends it ready and nothing to answer: the app is closed, or open.
-pub const MUST_UPDATE: &str = "{name} needs to be updated.";
-pub const MUST_UPDATE_OPEN: &str = "{name} needs to be updated. Close it and open it again.";
+pub const MUST_UPDATE: &str = "Needs to be updated.";
+pub const MUST_UPDATE_OPEN: &str = "Needs to be updated. Close it and open it again.";
 pub const MUST_UPDATE_WHY: &str = "The author reported a problem in this version.";
 /// Only where it is true.
 pub const MUST_UPDATE_NO_INTERNET: &str = "Until you update it, {name} works without the internet.";
@@ -1039,6 +1043,8 @@ pub const ALL: &[&str] = &[
     NEEDS_NEWER_BODY_UNKNOWN,
     DOCTOR_NEEDS_NEWER_UNKNOWN,
     FRONT_UPDATE_READY_UNKNOWN,
+    FRONT_UPDATE_NOW,
+    FRONT_UPDATE_NOW_UNKNOWN,
     FRONT_NEW_PERMISSIONS_UNKNOWN,
     UPDATE_ALL_READY_UNKNOWN,
     UPDATE_ALL_NEEDS_OK_UNKNOWN,

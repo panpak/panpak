@@ -17,8 +17,10 @@ pub enum Given {
     /// Not started by a runtime that knows the window: a build that is tried by hand, and the tests.
     Nothing,
     Channel(Arc<Channel>),
-    /// This start is in protected mode.
-    Old,
+    /// This start is in protected mode. `by_hand`: the automatic updates are off.
+    Old {
+        by_hand: bool,
+    },
     /// Not the installed window of this Panpak.
     Copy,
 }
@@ -49,7 +51,8 @@ fn of_mark(mark: Option<std::ffi::OsString>, packaged: bool) -> Given {
             Ok(s) => Channel::of(s).map_or(Given::Copy, Given::Channel),
             Err(_) => Given::Copy,
         },
-        None if v == "old" => Given::Old,
+        None if v == "old" => Given::Old { by_hand: false },
+        None if v == "old-by-hand" => Given::Old { by_hand: true },
         None => Given::Copy,
     }
 }

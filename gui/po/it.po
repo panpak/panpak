@@ -170,3 +170,12 @@ msgstr "{name} deve essere aggiornata."
 
 msgid "About this problem"
 msgstr "Informazioni sul problema"
+
+msgid "Close Panpak and open it again in a few minutes."
+msgstr "Chiudi Panpak e riaprilo tra qualche minuto."
+
+msgid "If it happens again: panpak.org/update"
+msgstr "Se succede ancora: panpak.org/update"
+
+msgid "Automatic updates are off. To update Panpak: panpak update org.panpak.Panpak"
+msgstr "Gli aggiornamenti automatici sono spenti. Per aggiornare Panpak: panpak update org.panpak.Panpak"

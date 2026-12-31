@@ -353,6 +353,10 @@ def main():
         trust.write_text(kept.replace(next(l for l in kept.splitlines() if l.startswith('floor=')), 'floor=99'))
         out, p = window(h)
         assert (out['mark'], out['sockets']) == ('old', '[]'), p
+        run([BIN / 'panpak', 'config', 'set', 'background.updates', 'off'], h.env)
+        out, p = window(h)
+        assert (out['mark'], out['sockets']) == ('old-by-hand', '[]'), p
+        run([BIN / 'panpak', 'config', 'set', 'background.updates', 'on'], h.env)
         trust.write_text(kept)
         o = Home(tmp, 'other')
         o.install(o.pack(keys['other'], program=WINDOW))

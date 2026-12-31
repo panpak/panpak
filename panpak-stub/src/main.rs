@@ -3481,9 +3481,10 @@ fn background_work(pkg: &Path) {
         spawn_detached(&panpak, &["rollback", "--ask", &id]);
     }
     // `PANPAK_NO_BACKGROUND` (set by the tests, and by whoever packages panpak for a machine without a network) keeps the daily job from starting.
-    if !state.due_at(panpak_core::bgstate::now())
-        || std::env::var_os("PANPAK_NO_BACKGROUND").is_some()
-    {
+    // In protected mode every start looks for the version that ends it (the job asks again whether it may).
+    let now = panpak_core::bgstate::now();
+    let search = state.may_search(now) && panpak_core::release::is_marked_protected(&appdir);
+    if !(search || state.due_at(now)) || std::env::var_os("PANPAK_NO_BACKGROUND").is_some() {
         return;
     }
     use std::os::unix::process::CommandExt;
@@ -4063,7 +4064,8 @@ fn real_main() -> Result<()> {
         opener::forbid_addresses(true, None);
         window = Some(match (ours, the_one) {
             (true, _) => None,
-            (_, true) => Some(panpak_core::window::OLD),
+            (_, true) if panpak_core::config::load().updates => Some(panpak_core::window::OLD),
+            (_, true) => Some(panpak_core::window::OLD_BY_HAND),
             _ => Some(panpak_core::window::COPY),
         });
     }

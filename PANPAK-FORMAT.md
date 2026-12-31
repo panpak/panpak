@@ -1571,6 +1571,9 @@ waiting, applies and says so on standard error, or leaves the update for later (
   permissions waits), repairs the files that were found damaged (this may use the network), and then does the rest of the job if it is due.
 - **At the start of an app** when `apps/<id>/update-state` says the daily job is due (`next_check` is in the past, or there is no file, or `needs_stamp` is not the
   one of this panpak; one small read), 20 s after the start, for the app that never ends.
+- **At every start of an app in protected mode** (§3.1.10), at once: only the check and the notice below (1 and 2), for the version that ends the mode. `protected_try` keeps when it was last tried; it is written before the network is used, and a start less
+  than 10 minutes later does not try, whatever came of it. `next_check` and `failures` stay as they are, so the daily job is neither put off nor brought forward. Panpak looks, outside the app: the app stays without the internet, and its start does not wait. With
+  `background.updates` off nothing is looked for or downloaded.
 
 A start never waits for the network. At a start the stub only does what needs no network and no wait: it applies a staged update when no copy runs (the fallback for what the exit work did not do, for example after a
 shutdown), and when files are noted as damaged it says so on standard error with the command (`panpak repair <id>`) and starts the app anyway; an app whose files are missing does not start (PANPAK-E2007, with the same command).
@@ -1599,7 +1602,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
    too, and is read again from the disk. When the state of the cache cannot be known (a file of another user), nothing is dropped. The verification of `install`, `update` and `repair` keeps the cache: the files are used next.
 
 `update-state` is a text file of `key=value` lines (`last_check`, `next_check`, `failures`, `cursor`, `verify_day`, `verified_bytes`, `last_round`, `damaged`, `damaged_first`, `notified`, `needs_version`,
-`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`, `refused_at`, `refused_code`: when a check last refused a package that is not of the author, or that does not continue the installed version, and the code of the error; emptied by a check that ends well, of the job or of a person, and what the job writes at its end MUST NOT bring back one that was emptied since it began); a reader treats an
+`needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`, `refused_at`, `refused_code`, `protected_try`; `refused_at` and `refused_code`: when a check last refused a package that is not of the author, or that does not continue the installed version, and the code of the error; emptied by a check that ends well, of the job or of a person, and what the job writes at its end MUST NOT bring back one that was emptied since it began); a reader treats an
 unknown line as absent and a bad number as 0, and nothing in it is trusted for anything but the schedule of the job and what to tell the user.
 
 The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, `[translations] languages = "<groups>"` (the languages whose translations are written, §7.8; none by default), and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.
@@ -3859,7 +3862,7 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
 
 **The channel.** Only that app gets a way to ask `panpak`, and the runtime MUST take what it asks as coming from a hostile program: it shows names and pictures of other packages. In this implementation:
 - It is a socket pair with no name, made at the start. The window inherits one end; no other program of the start has it. `PANPAK_WINDOW` holds its number. An app with the id of the window that gets none has `old` there in
-  protected mode and `copy` in every other case (another key, or none in this build; opened from its file); any other app has no such variable.
+  protected mode (`old-by-hand` when `background.updates` is off) and `copy` in every other case (another key, or none in this build; opened from its file); any other app has no such variable.
 - A request is a line of at most 4096 bytes: `<contract> <number> <operation> [<app id>] [<offer>]`, one space between the words. The operations are a closed list: `version`, `list`, `inspect`, `sizes`, `icon`, `protected`, `start` (not of the
   window itself), `update` with the offer that the list gave, and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
 - Each line of an answer starts with the number and a space; a line with nothing after them ends the answer. The rest of the line is a document of `docs/JSON.md`.

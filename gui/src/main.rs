@@ -373,7 +373,10 @@ impl Ui {
                 }
                 match r {
                     Ok(list) => ui.show_again(&list),
-                    Err(t @ (Trouble::Gone { .. } | Trouble::Old { .. })) => ui.lost(&t),
+                    Err(
+                        t
+                        @ (Trouble::Gone { .. } | Trouble::Old { .. } | Trouble::Protected { .. }),
+                    ) => ui.lost(&t),
                     // Slow, for example: what is shown stays.
                     Err(_) => {}
                 }
@@ -704,6 +707,15 @@ impl Ui {
                 },
                 details.as_str(),
             ),
+            Trouble::Protected { by_hand } => (
+                tr("Panpak needs to be updated"),
+                if *by_hand {
+                    tr("Automatic updates are off. To update Panpak: panpak update org.panpak.Panpak")
+                } else {
+                    tr("Close Panpak and open it again in a few minutes.")
+                },
+                "",
+            ),
             Trouble::Silent { details } => (
                 tr("Panpak is not responding"),
                 tr("Your apps have not changed. Wait a moment, then press Try again."),
@@ -729,6 +741,12 @@ impl Ui {
             link.connect_activate_link(move |_, _| panpak.link("update").into());
             below.append(&link);
         }
+        if matches!(t, Trouble::Protected { by_hand: false }) {
+            // No link: in protected mode nothing opens an address. It is there to be copied.
+            let page = centred(tr("If it happens again: panpak.org/update"));
+            page.add_css_class("dim");
+            below.append(&page);
+        }
         let buttons = boxed(gtk::Orientation::Horizontal, 12);
         buttons.set_halign(gtk::Align::Center);
         buttons.set_homogeneous(true);
@@ -744,7 +762,10 @@ impl Ui {
         let close = button(tr("Close"), &["pill"]);
         close.connect_clicked(move |_| window.close());
         // Trying again would find the same.
-        let first = if matches!(t, Trouble::Gone { .. } | Trouble::Copy) {
+        let first = if matches!(
+            t,
+            Trouble::Gone { .. } | Trouble::Copy | Trouble::Protected { .. }
+        ) {
             close.add_css_class("suggested-action");
             close
         } else {
@@ -1555,10 +1576,15 @@ fn others(app: &App) -> impl Iterator<Item = &contract::Keyed> {
 
 /// A text with the address of the page as a link. It can be selected, so it can be copied where the link does not open.
 fn with_link(text: &str) -> gtk::Label {
-    let l = label("", &[]);
+    let l = centred("");
     let whole = glib::markup_escape_text(text);
     let link = format!("<a href=\"https://{PAGE}\">{PAGE}</a>");
     l.set_markup(&whole.replace(PAGE, &link));
+    l
+}
+
+fn centred(text: &str) -> gtk::Label {
+    let l = label(text, &[]);
     l.set_selectable(true);
     l.set_justify(gtk::Justification::Center);
     l.set_xalign(0.5);

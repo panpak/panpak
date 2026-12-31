@@ -73,7 +73,7 @@ read that as "too old".
   check this app.
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the
   person went back to this one, for example), `unknown` (the last checks failed or refused a package, the version cannot be read, or its author reported a problem in it), `none`; `text` says how the
-  app is updated.
+  app is updated, or for `ready` which version is ready (`now`) or starts the next time.
 - `updates.offer`: only while a version is `ready`; what `update` takes. It names that version and the installed one: when either changes, `update` refuses it (class `busy`), and the list is read again.
 - `updates.now`: whether `update` would put that version in place at once. False while a copy of the app is open: the version starts the next time that the app is opened, and `update` would only say so (`staged`).
 - `updates.why`: for an app in protected mode whose update is ready and asks for nothing: why this version has to be updated, and that the app works without the internet meanwhile, only where that is true (never while a copy is open: it may have the internet still). Its line has the key `must_update`. Else empty.

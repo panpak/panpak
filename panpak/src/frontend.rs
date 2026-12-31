@@ -434,10 +434,17 @@ fn without_internet(reach: protected::Reach, back_on: bool) -> bool {
     !back_on && reach == protected::Reach::Kept
 }
 
+/// The version that is ready, for an app that is closed: `update` puts it in place.
+fn ready_now(version: &str) -> String {
+    fill(
+        &tr(m::for_version(m::FRONT_UPDATE_NOW, version)),
+        &[("version", version.to_string())],
+    )
+}
+
 /// In protected mode, with the version that ends it ready and nothing to answer: the update is all that it takes, by a click (`now`) or by the next start. The sentence, and why.
 /// A copy that was open before the mode keeps its internet, so nothing is said of it then.
 fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
-    let named = |t| fill(&tr(t), &[("name", name.to_string())]);
     let text = if now {
         m::MUST_UPDATE
     } else {
@@ -445,9 +452,15 @@ fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
     };
     let mut why = tr(m::MUST_UPDATE_WHY).into_owned();
     if now && no_internet {
-        why = format!("{why} {}", named(m::MUST_UPDATE_NO_INTERNET));
+        why = format!(
+            "{why} {}",
+            fill(
+                &tr(m::MUST_UPDATE_NO_INTERNET),
+                &[("name", name.to_string())]
+            )
+        );
     }
-    (named(text), why)
+    (tr(text).into_owned(), why)
 }
 
 fn waiting(
@@ -561,6 +574,9 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         let enters = staged.as_ref().filter(|(_, asks)| !asks);
         up.offer = enters.and_then(|(v, _)| offer(&appdir, v));
         up.now = up.offer.is_some() && !copy_open(&f.id);
+        if let (true, Some(v)) = (up.now, &up.ready) {
+            up.text = ready_now(v);
+        }
     }
     let back = previous(&store, &appdir, &f.id, installed);
     let root = current
@@ -1314,13 +1330,13 @@ mod tests {
             (Reach::DoesNotStart, false, false),
         ] {
             let (text, why) = must_update("App", true, without_internet(reach, back_on));
-            assert_eq!(text, "App needs to be updated.");
+            assert_eq!(text, "Needs to be updated.");
             assert!(why.starts_with("The author reported a problem"), "{why}");
             assert_eq!(why.contains("internet"), named, "{reach:?} {back_on}");
         }
         let (open, why) = must_update("App", false, true);
         assert!(!why.contains("internet"), "{why}");
-        assert_eq!(open, "App needs to be updated. Close it and open it again.");
+        assert_eq!(open, "Needs to be updated. Close it and open it again.");
     }
 
     #[test]

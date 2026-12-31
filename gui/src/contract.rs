@@ -240,6 +240,8 @@ pub enum Trouble {
     Missing { details: String },
     /// It does not speak this version of the contract. `how` is the line that says how it is updated, empty when it does not know.
     Old { how: String, details: String },
+    /// This Panpak is in protected mode. Every start of it looks for the version that ends the mode, unless the automatic updates are off (`by_hand`).
+    Protected { by_hand: bool },
     /// It took too long, it ended before it could answer, or what it wrote is no answer.
     Silent { details: String },
     /// The way to `panpak` is gone while the window is open: only opening it again makes another.
@@ -360,10 +362,7 @@ impl Panpak {
     pub fn of_this_computer() -> Panpak {
         let way = match crate::channel::given() {
             Given::Channel(c) => Way::Channel(c),
-            Given::Old => Way::None(Trouble::Old {
-                how: String::new(),
-                details: "protected mode".into(),
-            }),
+            Given::Old { by_hand } => Way::None(Trouble::Protected { by_hand }),
             Given::Copy => Way::None(Trouble::Copy),
             Given::Nothing => {
                 Way::Program(std::env::var_os("PANPAK_BIN").map_or("panpak".into(), PathBuf::from))

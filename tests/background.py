@@ -9,7 +9,9 @@
    is a round; a flipped byte in a file is found, noted in `update-state`, shown by `list` and `doctor`, and `panpak repair` makes it right and clears the note.
 4. The stub at a start: a due job is started detached (the state file shows it ran), a damaged file is made right before the app starts when a repair is possible
    (here: not, there is no HTTPS) and the start does not fail; `PANPAK_NO_BACKGROUND` keeps the job away.
-5. `background` with the setting off does no check and no reading.
+5. In protected mode every start looks for the version that ends it, at most every ten minutes, with its own time in the state: with one, with none, with no answer from the network, with the
+   automatic updates off, and after two starts close together.
+6. `background` with the setting off does no check and no reading.
 """
 import json
 import os
@@ -87,6 +89,7 @@ def main():
         v2 = resign(pack(tmp, env, '2'), '1.1', port)
         # A version that needs a runtime this panpak does not have (PANPAK-E0002, like a higher format level).
         v3 = resign(pack(tmp, env, '3', '[runtime]\nmin_runtime = 99\n'), '1.2', port)
+        v4 = resign(pack(tmp, env, '4'), '1.3', port)
         serve = tmp / 'serve'
         serve.mkdir()
         (serve / 'remote.panpak').write_bytes(v1)
@@ -258,6 +261,54 @@ def main():
             st = state(appdir)
             assert st['needs_version'] == '' and st['failures'] == '0', st
             print('an update that needs a newer panpak: not a failure, a week or a new panpak before the next check, told once, said by doctor PASS')
+
+            # 4b'. protected mode: a start looks for the version that ends it, and the daily job keeps its own times
+            mark, tomorrow = appdir / 'protected', int(time.time()) + 80000
+
+            def search(tried, *flags, env=env):
+                mark.write_text('9\n')  # every time: a command that looks at the app takes away a mark that no floor explains
+                (appdir / 'update-state').write_text(f'next_check={tomorrow}\nfailures=3\nprotected_try={tried}\n')
+                t0 = time.time()
+                run([panpak, 'background', '--after-start', *flags, ID], env)
+                assert time.time() - t0 < 15, 'a search does not wait the 20 s of the daily job'
+                st = state(appdir)
+                assert (st['next_check'], st['failures']) == (str(tomorrow), '3'), st
+                return int(st['protected_try']) >= int(t0), (appdir / 'pending').is_symlink()
+
+            assert search(0, '--allow-insecure-http') == (True, False), 'none to be had'
+            (serve / 'remote.panpak').write_bytes(v4)
+            assert search(0) == (True, False), 'a search that fails (plain http) counts for the ten minutes'
+            assert search(int(time.time()) - 500, '--allow-insecure-http') == (False, False), 'not twice in ten minutes'
+            run([panpak, 'config', 'set', 'background.updates', 'off'], envn)
+            assert search(0, '--allow-insecure-http') == (False, False), 'nothing is looked for with the automatic updates off'
+            run([panpak, 'config', 'set', 'background.updates', 'on'], envn)
+            cur = (appdir / 'current').readlink()
+            assert search(int(time.time()) - 601, '--allow-insecure-http') == (True, True) and (appdir / 'current').readlink() == cur, 'staged, not applied'
+            assert run([stub, 'run', appdir / 'current'], envn).stdout.strip() == 'version 4'
+
+            # The starts themselves: one search for those that are close together, and none for an app that is not in protected mode.
+            def starts(marked):
+                # A real floor of the author: a start believes the mark only with it.
+                trust = appdir / 'trust'
+                lines = [l for l in trust.read_text().splitlines() if not l.startswith('floor=')]
+                trust.write_text('\n'.join([*lines, f'floor={99 if marked else 0}', '']))
+                mark.write_text('99\n') if marked else mark.unlink(missing_ok=True)
+                (appdir / 'update-state').write_text(f'next_check={tomorrow}\n')
+                both = [subprocess.Popen([stub, 'run', appdir / 'current'], env=env, stdout=subprocess.PIPE, text=True) for _ in range(2)]
+                assert [p.communicate(timeout=30)[0].strip() for p in both] == ['version 4'] * 2
+                return lambda: int(state(appdir).get('protected_try', '0'))
+
+            tried = starts(True)
+            wait_for(tried)
+            first = tried()
+            time.sleep(1.2)
+            run([stub, 'run', appdir / 'current'], env)
+            time.sleep(1.2)
+            assert tried() == first, 'a third start looked again'
+            tried = starts(False)
+            time.sleep(1.2)
+            assert tried() == 0
+            print('protected mode: every start looks for the version that ends it, once in ten minutes also when it fails, never with the automatic updates off PASS')
 
             # 4c. a newer panpak brings itself into the store at its first command that changes something (the job runs that copy); an older one touches nothing
             # (a command that only reads, such as `config`, leaves the copy alone: panpak/tests/desktop.rs); this one writes the value it already has

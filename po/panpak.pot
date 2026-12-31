@@ -562,6 +562,12 @@ msgstr ""
 msgid "Music"
 msgstr ""
 
+msgid "Needs to be updated."
+msgstr ""
+
+msgid "Needs to be updated. Close it and open it again."
+msgstr ""
+
 msgid "Network"
 msgstr ""
 
@@ -1000,6 +1006,9 @@ msgstr ""
 msgid "The new version can do more: it needs your yes"
 msgstr ""
 
+msgid "The new version is ready"
+msgstr ""
+
 msgid "The new version of {name} can do more: it needs your yes"
 msgstr ""
 
@@ -1328,6 +1337,9 @@ msgid "Version {now} stays."
 msgstr ""
 
 msgid "Version {version}"
+msgstr ""
+
+msgid "Version {version} is ready"
 msgstr ""
 
 msgid "Version {version} of {name} can do more: it needs your yes"
@@ -1916,12 +1928,6 @@ msgid "{name} keeps working. To get the new version, update Panpak: {how}."
 msgstr ""
 
 msgid "{name} needs a permission to protect its web pages"
-msgstr ""
-
-msgid "{name} needs to be updated."
-msgstr ""
-
-msgid "{name} needs to be updated. Close it and open it again."
 msgstr ""
 
 msgid "{name} now has another version"
