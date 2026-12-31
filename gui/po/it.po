@@ -179,3 +179,33 @@ msgstr "Se succede ancora: panpak.org/update"
 
 msgid "Automatic updates are off. To update Panpak: panpak update org.panpak.Panpak"
 msgstr "Gli aggiornamenti automatici sono spenti. Per aggiornare Panpak: panpak update org.panpak.Panpak"
+
+msgid "Check for updates"
+msgstr "Cerca aggiornamenti"
+
+msgid "Stop checking"
+msgstr "Interrompi la ricerca"
+
+msgid "Checking"
+msgstr "Ricerca in corso"
+
+msgid "Downloading {version}, {n}%"
+msgstr "Scaricamento della {version}, {n}%"
+
+msgid "Downloading"
+msgstr "Scaricamento in corso"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "All apps are up to date."
+msgstr "Tutte le app sono aggiornate."
+
+msgid "The apps that update themselves are up to date."
+msgstr "Le app che si aggiornano da sole sono a posto."
+
+msgid "No app updates itself."
+msgstr "Nessuna app si aggiorna da sola."
+
+msgid "No internet connection."
+msgstr "Nessuna connessione a internet."

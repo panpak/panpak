@@ -3,7 +3,7 @@
 use crate::channel::{Channel, Given, No};
 use serde::Deserialize;
 use std::{
-    io::{ErrorKind, Read},
+    io::{BufRead, BufReader, ErrorKind, Read},
     os::unix::process::ExitStatusExt,
     path::PathBuf,
     process::{Command, Stdio},
@@ -44,6 +44,9 @@ pub struct Waiting {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Updates {
     pub state: String,
+    /// Where the new versions come from; none for an app that the person updates by hand.
+    #[serde(default)]
+    pub host: Option<String>,
     pub text: String,
     /// The version that waits for the next start of the app; empty when it says no version.
     pub ready: Option<String>,
@@ -218,6 +221,18 @@ pub enum End {
     Failed(Failure),
     /// The way to `panpak` is gone, or there was none.
     Trouble(Trouble),
+}
+
+/// How much of a new version came.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Progress {
+    #[serde(default)]
+    pub done: u64,
+    #[serde(default)]
+    pub total: u64,
+    /// None for a version that says no number.
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// Why an operation did not do its work, in the words for the person.
@@ -521,8 +536,33 @@ impl Panpak {
         self.ask("inspect", &[id], "", self.end())
     }
 
+    /// Stops the `check` that is being done; what it says at its end tells whether it did.
+    pub fn cancel(&self) {
+        if let Way::Channel(c) = &self.way {
+            let c = c.clone();
+            std::thread::spawn(move || c.send(CONTRACT, &["cancel"]).map(|l| l.iter().count()));
+        }
+    }
+
+    /// `check`: as `operation`, with what comes of the download meanwhile.
+    pub fn follow(&self, words: &[&str], mut f: impl FnMut(Progress)) -> End {
+        self.lines(words, |line| {
+            if let Ok(Envelope {
+                data: Some(d @ Progress { total: 1.., .. }),
+                ..
+            }) = serde_json::from_slice(line)
+            {
+                f(d);
+            }
+        })
+    }
+
     /// `start` or `update`: until its last line. `started` says that the app was started, not that it opened: a question of the app may still be on the screen. It goes on when the window is closed.
     pub fn operation(&self, words: &[&str]) -> End {
+        self.lines(words, |_| {})
+    }
+
+    fn lines(&self, words: &[&str], mut each: impl FnMut(&[u8])) -> End {
         let mut last = Vec::new();
         match &self.way {
             Way::None(why) => return End::Trouble(why.clone()),
@@ -535,7 +575,10 @@ impl Panpak {
                 let Ok(lines) = c.send(CONTRACT, words) else {
                     return gone();
                 };
-                lines.iter().for_each(|l| last = l);
+                lines.iter().for_each(|l| {
+                    each(&l);
+                    last = l;
+                });
                 if last.is_empty() && c.ended() {
                     return gone();
                 }
@@ -545,12 +588,17 @@ impl Panpak {
                 let out = Command::new(p)
                     .args(args)
                     .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
                     .stderr(Stdio::null())
-                    .output();
+                    .spawn();
                 match out {
-                    Ok(o) => {
-                        let line = o.stdout.trim_ascii_end().rsplit(|b| *b == b'\n').next();
-                        last = line.unwrap_or_default().to_vec();
+                    Ok(mut child) => {
+                        let out = child.stdout.take().into_iter().map(BufReader::new);
+                        for l in out.flat_map(|o| o.split(b'\n')).map_while(Result::ok) {
+                            each(&l);
+                            last = l;
+                        }
+                        let _ = child.wait();
                     }
                     Err(e) => {
                         return End::Trouble(Trouble::Missing {

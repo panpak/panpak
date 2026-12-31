@@ -45,6 +45,13 @@ The new versions of these apps can do more: they need your yes. Check them one a
 - `--stage` downloads and checks every new version but applies none: each one starts the next time its app starts.
 - The exit status is 1 when the update of an app failed, and 0 otherwise. An app that waits for your OK is not a failure.
 
+## Looking for updates by hand
+
+"Check for updates" in the menu of the Panpak app asks for every app that updates itself, one after the other, and downloads what is new. Nothing is put in place: the apps with a new version get "Update". It is for apps that you have not opened for a long time, and for
+who turned the automatic updates off: then a version that was found this way does not start by itself the next time you open the app, only when you press "Update".
+
+A server has 10 seconds for each thing that it is asked before the download. One that gives no answer is not asked again for its other apps, and the search goes on with the others.
+
 ## Turning it off
 
 - `panpak config set background.updates false` turns the check off for every app, also in protected mode. Updates then come only when somebody asks: `panpak update <id>`, or the Panpak app.

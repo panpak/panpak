@@ -4,6 +4,7 @@
 mod beside;
 mod channel;
 mod contract;
+mod search;
 mod texts;
 
 use adw::prelude::*;
@@ -205,6 +206,10 @@ enum Work {
     Updating,
     Updated,
     Failed(Failure),
+    /// "Check for updates": it is asked for, it comes, or it was not possible to know.
+    Checking,
+    Downloading(contract::Progress),
+    NotChecked(Failure),
 }
 
 /// The parts of the row of an app, or of its page, that change with the work.
@@ -217,6 +222,8 @@ struct Parts {
     update: gtk::Button,
     /// None for the page.
     row: Option<gtk::ListBoxRow>,
+    /// Around the icon of the row, while a new version comes; and how much of it came.
+    ring: Option<(gtk::DrawingArea, Rc<Cell<f64>>)>,
 }
 
 #[derive(Clone)]
@@ -259,6 +266,10 @@ struct Ui {
     updating: Rc<Cell<bool>>,
     /// "Update all", when there are two or more.
     all: Rc<RefCell<Option<gtk::Button>>>,
+    /// The search for new versions that is being done, and the menu that begins and stops it.
+    checking: Rc<RefCell<Option<search::Search>>>,
+    check: gio::SimpleAction,
+    menu: gio::Menu,
 }
 
 /// A button of a row, or of a notice. `about`: its whole sentence, for a screen reader: a list has many that say "Open".
@@ -328,6 +339,7 @@ impl Ui {
         self.rows.borrow_mut().clear();
         self.all.replace(None);
         self.protection.set_enabled(false);
+        self.check.set_enabled(false);
         self.summary.set_visible(false);
         self.search.set_visible(false);
     }
@@ -401,7 +413,15 @@ impl Ui {
                     old.version_text == new.version_text && !news
                 })
             }),
-            Work::Waiting | Work::Updating | Work::Updated => false,
+            Work::NotChecked(_) => of(list, id).is_some_and(|new| {
+                let old = before.as_ref().and_then(|l| of(l, id));
+                old.is_some_and(|old| old.updates == new.updates)
+            }),
+            Work::Waiting
+            | Work::Updating
+            | Work::Updated
+            | Work::Checking
+            | Work::Downloading(_) => false,
         });
         let version = |l: Option<&List>, id: &str| Some(of(l?, id)?.version_text);
         self.pictures
@@ -492,6 +512,9 @@ impl Ui {
     fn lost(&self, t: &Trouble) {
         self.queue.borrow_mut().clear();
         self.updating.set(false);
+        if self.checking.take().is_some() {
+            self.name_check();
+        }
         self.works.borrow_mut().clear();
         self.opening.borrow_mut().clear();
         self.shown.replace(None);
@@ -508,7 +531,7 @@ impl Ui {
         // The line changes where the focus is not: a screen reader is told.
         let told = match self.works.borrow().get(id) {
             Some(Work::Updated) => tr("Updated").to_string(),
-            Some(Work::Failed(f)) => f.said().to_string(),
+            Some(Work::Failed(f) | Work::NotChecked(f)) => f.said().to_string(),
             Some(Work::NotOpened { text, .. }) => text.clone(),
             _ => return,
         };
@@ -534,18 +557,34 @@ impl Ui {
     fn paint_parts(&self, p: &Parts, work: Option<&Work>) {
         let had = p.update.has_focus() || p.open.as_ref().is_some_and(|o| o.has_focus());
         let failed = match work {
-            Some(Work::Failed(f)) => Some(f),
+            Some(Work::Failed(f) | Work::NotChecked(f)) => Some(f),
             _ => None,
         };
-        let shown =
-            p.app.updates.now && work != Some(&Work::Updated) && failed.is_none_or(|f| f.retry);
+        let coming = match work {
+            Some(Work::Downloading(d)) => Some(d.done as f64 / d.total.max(1) as f64),
+            _ => None,
+        };
+        if let Some((area, part)) = &p.ring {
+            part.set(coming.unwrap_or(0.0));
+            area.set_visible(coming.is_some());
+            area.queue_draw();
+        }
+        // The same button stops the download, or looks again.
+        let shown = match work {
+            Some(Work::Downloading(_)) => true,
+            Some(Work::NotChecked(f)) => p.app.updates.now || f.retry,
+            Some(Work::Updated | Work::Checking) => false,
+            _ => p.app.updates.now && failed.is_none_or(|f| f.retry),
+        };
         p.update.set_visible(shown);
         let (text, about) = match failed {
-            Some(_) => (
+            // A version that is here enters all the same.
+            Some(_) if !(matches!(work, Some(Work::NotChecked(_))) && p.app.updates.now) => (
                 tr("Try again"),
                 format!("{}: {}", tr("Try again"), p.app.name),
             ),
-            None => (
+            _ if coming.is_some() => (tr("Cancel"), format!("{}: {}", tr("Cancel"), p.app.name)),
+            _ => (
                 tr("Update"),
                 tr("Update {name}").replace("{name}", &p.app.name),
             ),
@@ -660,6 +699,7 @@ impl Ui {
     fn next_update(&self) {
         let next = self.queue.borrow_mut().pop_front();
         self.updating.set(next.is_some());
+        self.check.set_enabled(next.is_none());
         if let Some(all) = self.all.borrow().as_ref() {
             all.set_sensitive(next.is_none());
         }
@@ -803,6 +843,8 @@ impl Ui {
         let less = Some(&l.protection).filter(|p| p.key != "full");
         self.computer.replace(Some(l.protection.clone()));
         self.protection.set_enabled(true);
+        self.check
+            .set_enabled(!self.updating.get() || self.checking.borrow().is_some());
         if let Some(p) = less {
             let classes: &[&str] = if p.key == "none" { &["bad"] } else { &["warn"] };
             let line = boxed(gtk::Orientation::Horizontal, 0);
@@ -913,7 +955,14 @@ impl Ui {
     fn app_row(&self, app: &App) -> gtk::ListBoxRow {
         let line = boxed(gtk::Orientation::Horizontal, 16);
         line.add_css_class("app-row");
-        line.append(&self.app_icon(app, 46));
+        let part = Rc::new(Cell::new(0.0));
+        let ring = search::ring(part.clone());
+        let icon = gtk::Overlay::builder()
+            .child(&self.app_icon(app, 46))
+            .valign(gtk::Align::Center)
+            .build();
+        icon.add_overlay(&ring);
+        line.append(&icon);
         let names = boxed(gtk::Orientation::Vertical, 2);
         names.set_hexpand(true);
         names.set_valign(gtk::Align::Center);
@@ -958,6 +1007,7 @@ impl Ui {
             open,
             update,
             row: Some(row.clone()),
+            ring: Some((ring, part)),
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
         self.rows.borrow_mut().insert(app.id.clone(), parts);
@@ -975,7 +1025,14 @@ impl Ui {
         });
         let update = button(tr("Update"), &about(tr("Update {name}")), &["small"]);
         let (ui, of) = (self.clone(), app.clone());
-        update.connect_clicked(move |_| ui.update(std::slice::from_ref(&of)));
+        update.connect_clicked(move |_| {
+            let work = ui.works.borrow().get(&of.id).cloned();
+            match work {
+                Some(Work::Downloading(_)) => ui.panpak.cancel(),
+                Some(Work::NotChecked(_)) if !of.updates.now => ui.check(vec![of.clone()], true),
+                _ => ui.update(std::slice::from_ref(&of)),
+            }
+        });
         (open, update)
     }
 
@@ -1015,7 +1072,11 @@ impl Ui {
                 below(tr("Updated"), false);
                 return;
             }
-            Some(Work::Failed(f)) => {
+            Some(w @ (Work::Checking | Work::Downloading(_))) => {
+                below(&search::said(w), false);
+                return;
+            }
+            Some(Work::Failed(f) | Work::NotChecked(f)) => {
                 below(f.said(), true);
             }
             Some(Work::NotOpened { text, details }) => {
@@ -1343,6 +1404,7 @@ impl Ui {
             open: open_it,
             update,
             row: None,
+            ring: None,
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
         self.page.replace(Some(parts));
@@ -1426,7 +1488,9 @@ impl Ui {
             line
         };
         match work {
-            Some(Work::Failed(f)) => bad(f.said(), &f.text, &f.detail).append(&p.update),
+            Some(Work::Failed(f) | Work::NotChecked(f)) => {
+                bad(f.said(), &f.text, &f.detail).append(&p.update)
+            }
             Some(Work::NotOpened { text, details }) => {
                 bad(text, "", details);
             }
@@ -1462,10 +1526,11 @@ impl Ui {
             Some(Work::Updating) => Some(updating(app)),
             Some(Work::Waiting) => Some(tr("Waiting").to_string()),
             Some(Work::Updated) => Some(tr("Updated").to_string()),
+            Some(w @ (Work::Checking | Work::Downloading(_))) => Some(search::said(w)),
             _ => None,
         };
         // The button of an update that did not work is beside the reason.
-        let failed = matches!(work, Some(Work::Failed(_)));
+        let failed = matches!(work, Some(Work::Failed(_) | Work::NotChecked(_)));
         let must = must_update(app).filter(|_| going.is_none());
         let text = match (&going, must, app.updates.state.as_str()) {
             (Some(text), ..) => text.as_str(),
@@ -1688,6 +1753,7 @@ fn follow_scheme(window: &adw::ApplicationWindow) {
 
 fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     let menu = gio::Menu::new();
+    menu.append(Some(tr("Check for updates")), Some("app.check"));
     menu.append(
         Some(tr("Protection of this computer")),
         Some("app.protection"),
@@ -1759,6 +1825,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     let protection = gio::SimpleAction::new("protection", None);
     protection.set_enabled(false);
     app.add_action(&protection);
+    let check = gio::SimpleAction::new("check", None);
     follow_scheme(&window);
     // Where they do not fit side by side, the search goes below the title.
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -1802,7 +1869,13 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         queue: Rc::default(),
         updating: Rc::default(),
         all: Rc::default(),
+        checking: Rc::default(),
+        check: check.clone(),
+        menu,
     };
+    let of = ui.clone();
+    check.connect_activate(move |_, _| of.check_or_stop());
+    app.add_action(&check);
     let of = ui.clone();
     ui.window.connect_is_active_notify(move |w| {
         if w.is_active() && of.read.get().is_some_and(|t| t.elapsed() > FRESH) {

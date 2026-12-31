@@ -592,7 +592,7 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // `<command>-<id>` is its answer, and `after-<command>-<id>` the list from then on.
     let d = fake.dir.display();
     let program = fake.program(&format!(
-        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\n*) cat '{d}/'$1 ;; esac"
+        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
     ));
     let row = |ui: &Ui, id: &str| {
         let rows = ui.rows.borrow();
@@ -790,6 +790,176 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait("the list without it", || {
         !ui.rows.borrow().contains_key("org.example.b")
     });
+
+    // "Check for updates". Each app says where its versions come from; one is updated by hand.
+    let of_host = |id: &str, host: &str| {
+        app(
+            id,
+            json!({ "updates": { "state": "current", "text": "", "host": host, "now": false } }),
+        )
+    };
+    let hosted = |hosts: &[(&str, &str)]| {
+        let mut l: Vec<Value> = hosts.iter().map(|(id, h)| of_host(id, h)).collect();
+        l.push(app(
+            "hand",
+            json!({ "updates": { "state": "none", "text": "Manual", "host": null, "now": false } }),
+        ));
+        l
+    };
+    let searched = |ui: &Ui| ui.checking.borrow().is_none() && !ui.updating.get();
+    let of_checks = || {
+        let all = asked();
+        let ids = all
+            .lines()
+            .filter_map(|l| l.strip_prefix("check --json=1 org.example."));
+        ids.collect::<Vec<_>>().join(" ")
+    };
+    let search = |hosts: &[(&str, &str)]| {
+        file("asked", "");
+        file("list", &list(hosted(hosts)));
+        ui.load();
+        ui.wait("the list to look in", || {
+            ui.rows.borrow().contains_key("org.example.hand")
+        });
+        ui.check_or_stop();
+    };
+    let item = |ui: &Ui| {
+        let v = ui.menu.item_attribute_value(0, "label", None).unwrap();
+        v.str().unwrap().to_string()
+    };
+    let none = error("PANPAK-E4000", "network", true);
+    file("check-org.example.a", &end("current"));
+    file("check-org.example.b", &end("current"));
+    search(&[("a", "one"), ("b", "two")]);
+    assert_eq!(item(ui), tr("Stop checking"));
+    let fine = tr("The apps that update themselves are up to date.");
+    ui.wait("nothing new", || notice(ui, fine) && searched(ui));
+    assert_eq!(
+        (of_checks().as_str(), item(ui).as_str()),
+        ("a b", tr("Check for updates"))
+    );
+    // One server that gives no answer is not the connection: its two apps have the trouble, and it is asked once. "Try again" is for one app.
+    file("check-org.example.a", &none);
+    file("check-org.example.c", &none);
+    search(&[("a", "one"), ("c", "one"), ("b", "two")]);
+    ui.wait("a silent server", || {
+        searched(ui) && row(ui, "c").2.starts_with("It ")
+    });
+    assert_eq!(of_checks(), "a b");
+    for id in ["a", "c"] {
+        let (_, again, words) = row(ui, id);
+        assert_eq!(
+            (words.as_str(), again.label().as_deref()),
+            ("It <b>failed</b>|Version 1.0", Some(tr("Try again")))
+        );
+        assert!(again.is_visible());
+    }
+    assert!(!notice(ui, tr("No internet connection.")));
+    fits(ui);
+    // Too soon: what was said of it stays, and so does the button.
+    file("check-org.example.a", &error("PANPAK-E2008", "busy", true));
+    row(ui, "a").1.emit_clicked();
+    ui.wait("a second try too soon", || {
+        searched(ui) && notice(ui, "The disk is full.")
+    });
+    assert!(row(ui, "a").2.starts_with("It ") && row(ui, "a").1.is_visible());
+    file(
+        "asked",
+        "check --json=1 org.example.a\ncheck --json=1 org.example.b\n",
+    );
+    file("check-org.example.a", &end("current"));
+    row(ui, "a").1.emit_clicked();
+    ui.wait("the second try", || {
+        searched(ui) && row(ui, "a").2 == "Version 1.0"
+    });
+    assert_eq!(of_checks(), "a b a");
+    // The other one still has its trouble: nobody says that all is well.
+    assert!(!notice(ui, tr("All apps are up to date.")) && row(ui, "c").2.starts_with("It "));
+    // Looked for a moment ago: that is no trouble of the app, and it is said once.
+    file("check-org.example.a", &error("PANPAK-E2008", "busy", true));
+    file("check-org.example.b", &error("PANPAK-E2008", "busy", true));
+    search(&[("a", "one"), ("b", "two")]);
+    ui.wait("a second search too soon", || {
+        searched(ui) && notice(ui, "The disk is full.")
+    });
+    assert!(row(ui, "a").2 == "Version 1.0" && row(ui, "b").2 == "Version 1.0");
+    // A server that answered for one app and not for another: the trouble is of that app. A version that is here can enter all the same.
+    file("check-org.example.a", &end("current"));
+    file("check-org.example.b", &none);
+    file("check-org.example.c", &end("current"));
+    file("asked", "");
+    let mut ready_b = ready("b", true);
+    ready_b["updates"]["host"] = json!("one");
+    file(
+        "list",
+        &list(vec![
+            of_host("a", "one"),
+            app("b", ready_b),
+            of_host("c", "one"),
+        ]),
+    );
+    ui.load();
+    ui.wait("a ready one", || {
+        ui.rows.borrow().contains_key("org.example.c")
+    });
+    ui.check_or_stop();
+    ui.wait("its trouble", || {
+        searched(ui) && row(ui, "b").2.starts_with("It ")
+    });
+    assert_eq!(of_checks(), "a b c");
+    let b = row(ui, "b").1;
+    assert!(b.is_visible() && b.label().as_deref() == Some(tr("Update")));
+    // No server answers: it is the connection, said once and on no app. The system may say so at the first.
+    file("check-org.example.c", &none);
+    file("check-org.example.a", &none);
+    file("check-org.example.b", &none);
+    search(&[("a", "one"), ("b", "two"), ("c", "three"), ("d", "four")]);
+    ui.wait("no connection", || {
+        notice(ui, tr("No internet connection.")) && searched(ui)
+    });
+    assert_eq!(of_checks(), "a b c");
+    assert!(row(ui, "a").2 == "Version 1.0" && row(ui, "c").2 == "Version 1.0");
+    file(
+        "check-org.example.a",
+        &error("PANPAK-E4000", "offline", true),
+    );
+    search(&[("a", "one"), ("b", "two")]);
+    ui.wait("no way out", || searched(ui));
+    assert_eq!(of_checks(), "a");
+    // The new version comes: how much of it, and the button that stops it. The person stops the search: the app that is being done ends, and no other begins.
+    let part = json!({ "panpak_json": 1, "data": { "event": "progress", "phase": "download", "done": 62, "total": 100, "version": "2.0" } });
+    file("check-org.example.a", &format!("{part}\n"));
+    file("then-org.example.a", &end("ready"));
+    file("hold", "");
+    search(&[("a", "one"), ("b", "two")]);
+    let coming = tr("Downloading {version}, {n}%")
+        .replace("{version}", "2.0")
+        .replace("{n}", "62");
+    ui.wait("the download", || row(ui, "a").2 == coming);
+    assert_eq!(row(ui, "a").1.label().as_deref(), Some(tr("Cancel")));
+    assert!(ui.rows.borrow()["org.example.a"]
+        .ring
+        .as_ref()
+        .unwrap()
+        .0
+        .is_visible());
+    fits(ui);
+    ui.check_or_stop();
+    file(
+        "list",
+        &list(vec![app("a", ready("a", true)), of_host("b", "two")]),
+    );
+    fs::remove_file(fake.dir.join("hold")).unwrap();
+    ui.wait("the version that came", || {
+        searched(ui)
+            && row(ui, "a").1.label().as_deref() == Some(tr("Update"))
+            && row(ui, "a").1.is_visible()
+    });
+    assert_eq!(of_checks(), "a");
+    // Nothing to look for.
+    search(&[]);
+    ui.wait("no app", || notice(ui, tr("No app updates itself.")));
+    assert!(asked().is_empty() && searched(ui));
 
     // The search and what is typed in it stay when the list is read again.
     ui.search.set_text("must");
