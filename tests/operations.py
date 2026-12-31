@@ -442,7 +442,9 @@ def main():
             _, last = update(a['updates']['offer'])
             assert last['data']['result'] == 'staged', last
             assert not app()['updates']['now'] and must() == ['Needs to be updated. Close it and open it again.'], app()
-        assert start() == '4.0' and must() == []
+        ran = start()
+        # (A note on the menu entry can come before what the app says.)
+        assert ran.splitlines()[-1] == '4.0' and must() == [], (ran, app())
         trust.write_text(trust.read_text().replace('floor=4', floor))
         run('install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', r3)
         # On again before that click: it is one like any other.
