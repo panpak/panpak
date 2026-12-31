@@ -285,7 +285,7 @@ impl Actor {
         };
         let held = lock.as_ref().map(|l| l.as_raw_fd());
         let checks = r.ask == "check";
-        let reads = !["update", "start", "check"].contains(&r.ask);
+        let reads = !["update", "start", "check", "remove"].contains(&r.ask);
         let mut cmd = Command::new(self.store.join("bin/panpak"));
         cmd.args(args)
             .stdin(if checks {

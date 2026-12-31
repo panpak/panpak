@@ -106,6 +106,9 @@ msgstr ""
 msgid "Allow it always, on this system? [y/N]"
 msgstr ""
 
+msgid "Also delete its data and settings ({size})"
+msgstr ""
+
 msgid "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again."
 msgstr ""
 
@@ -676,6 +679,9 @@ msgstr ""
 msgid "Open the links that start with {subject}:"
 msgstr ""
 
+msgid "Opening the confirmation…"
+msgstr ""
+
 msgid "Other computers can connect to the app on the ports {subject}."
 msgstr ""
 
@@ -683,6 +689,9 @@ msgid "Other computers can connect to this app on these TCP ports."
 msgstr ""
 
 msgid "Other network traffic, such as UDP, is not limited."
+msgstr ""
+
+msgid "Otherwise they stay here, and you can use them again."
 msgstr ""
 
 msgid "Panpak blocked the files"
@@ -832,6 +841,9 @@ msgstr ""
 msgid "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files"
 msgstr ""
 
+msgid "Remove"
+msgstr ""
+
 msgid "Remove {name}"
 msgstr ""
 
@@ -961,6 +973,9 @@ msgstr ""
 msgid "The checks are off"
 msgstr ""
 
+msgid "The confirmation window did not open. Nothing was changed."
+msgstr ""
+
 msgid "The connection was interrupted. The version that you have stays."
 msgstr ""
 
@@ -968,6 +983,9 @@ msgid "The connection was interrupted. Version {now} stays."
 msgstr ""
 
 msgid "The data of {id} was not deleted: the app was used again meanwhile. To delete it: panpak data clear --space {space} {id}"
+msgstr ""
+
+msgid "The data stays: Panpak does not know whose it is."
 msgstr ""
 
 msgid "The data that is here now is not touched. It stays in: {paths}"
@@ -1471,6 +1489,9 @@ msgstr ""
 msgid "You gave it full access."
 msgstr ""
 
+msgid "You have another app with this name: {id}."
+msgstr ""
+
 msgid "You just checked. Try again in a minute."
 msgstr ""
 
@@ -1861,6 +1882,9 @@ msgstr ""
 msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
 msgstr ""
 
+msgid "{name} changed in the meantime. Nothing was removed."
+msgstr ""
+
 msgid "{name} closed right after starting. It may not work with Panpak."
 msgstr ""
 
@@ -2006,6 +2030,9 @@ msgid "{name} was not removed completely"
 msgstr ""
 
 msgid "{name} was not updated: {why}"
+msgstr ""
+
+msgid "{name} was removed, data included."
 msgstr ""
 
 msgid "{name} was removed, or its removal is still going on."

@@ -42,12 +42,13 @@ read that as "too old".
 | `update <id> [<offer>]` | an operation: the new version is looked for, downloaded and installed. With an `offer` (`updates.offer` of the list) that version enters and no other, and nothing is asked of the network | |
 | `rollback <id>` | an operation: back to the version of `previous`. **It does not ask**: a front end MUST ask the person first | |
 | `remove <id>` | an operation: the app goes, its settings and data stay. **It does not ask**: a front end MUST ask the person first | |
+| `ask-remove <id>` | an operation: asks the person in a window of the installed Panpak app, always, and removes the app after a yes; whether the data go too is said there. `asked` is the phase after the window appeared, `unanswered` the end of a no | |
 | `verify <id>` | `ok`, `files`, `bytes`, `modified`, `extra`; the exit status is 1 when `ok` is false | [verify](../conformance/json/verify.json) |
 | `protected [<id>]` | `protected` for one app (`null`: not in protected mode; an app that is not here is an error), or `apps` and `unreadable`: the ids whose record cannot be read, so the answer is not known | [protected](../conformance/json/protected.json), [an app in the mode](../conformance/json/protected-app.json) |
 
 ### An operation
 
-`start`, `check`, `update`, `rollback` and `remove` write one envelope for each line. `data.event` is `progress` or `end`; the last line is an `end` or an `error`, and there is none after it.
+`start`, `check`, `update`, `rollback`, `remove` and `ask-remove` write one envelope for each line. `data.event` is `progress` or `end`; the last line is an `end` or an `error`, and there is none after it.
 
 ```json
 { …, "data": { "event": "progress", "phase": "download", "text": "Downloading it", "done": 1200, "total": 5000, "cancellable": true } }
@@ -60,7 +61,7 @@ read that as "too old".
 - **To cancel**, write the line `cancel` on standard input. It is honoured while `cancellable` is true, and ignored from the point where the new version is put in place; the last line says which. The end of standard input is not a cancel.
 - An operation that began goes on when the front end is closed, or does not read. A stream that ends with neither an `end` nor an `error` (the program was killed) says nothing about the result: read the list again.
 - An operation asks the person nothing on the terminal. `start` may open a dialog of its own, as from the menu.
-- Every `error` of `check`, `update`, `rollback` and `remove` has a `title` and a `text` for the person, in their language, except a mistake of the front end itself (the classes `usage` and `contract`). `text` says what happened when Panpak has a sentence for it (the network, a full disk, an open app, and for an update a damaged record of the author's key), and else only which version stays; the message of the command line is in `technical`. A package that was refused (the codes of `updates.refused`; a trouble of this computer can have the same code) has a `detail` too, the explanation behind "Show details". The `title` names the new version only when its
+- Every `error` of `check`, `update`, `rollback`, `remove` and `ask-remove` has a `title` and a `text` for the person, in their language, except a mistake of the front end itself (the classes `usage` and `contract`). `text` says what happened when Panpak has a sentence for it (the network, a full disk, an open app, and for an update a damaged record of the author's key), and else only which version stays; the message of the command line is in `technical`. A package that was refused (the codes of `updates.refused`; a trouble of this computer can have the same code) has a `detail` too, the explanation behind "Show details". The `title` names the new version only when its
   signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false. It is false too when the error came after another version was already in place, or after the installed one was taken away: the `title` then says so.
 
 ### An app

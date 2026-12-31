@@ -23,12 +23,20 @@ const COMMANDS: &[&str] = &[
     "update",
     "rollback",
     "remove",
+    "ask-remove",
     "verify",
     "protected",
 ];
 
 /// Those that do something: one line for each event, and the last line is `end` or an error.
-const OPERATIONS: &[&str] = &["start", "check", "update", "rollback", "remove"];
+const OPERATIONS: &[&str] = &[
+    "start",
+    "check",
+    "update",
+    "rollback",
+    "remove",
+    "ask-remove",
+];
 
 /// The options that go with `--json`. Any other is refused, also one that is added later: an option may answer in the place of the person (`--yes`,
 /// `--trust-first-key`), and with a front end the answers come from the person only.

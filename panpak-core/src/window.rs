@@ -54,6 +54,8 @@ const ASKS: &[(&str, Takes)] = &[
     // Stops the `check` that this window asked for.
     ("cancel", Takes::Nothing),
     ("update", Takes::AppAndOffer),
+    // Asks the person, in a window of its own, whether an app goes. What the person says never comes here.
+    ("remove", Takes::App),
     ("link", Takes::Link),
 ];
 
@@ -99,7 +101,8 @@ impl Request {
             _ => return None,
         };
         // The window does not open itself: a second one would have limits of its own to try.
-        if ask == "start" && what == Some(crate::panpakapp::ID) {
+        // And it does not take itself away.
+        if matches!(ask, "start" | "remove") && what == Some(crate::panpakapp::ID) {
             return None;
         }
         Some(Request {
@@ -119,9 +122,15 @@ impl Request {
             "version" => "--json".to_string(),
             _ => format!("--json={}", self.contract),
         };
+        // Never `panpak remove`, which does not ask.
+        let command = if self.ask == "remove" {
+            "ask-remove"
+        } else {
+            self.ask
+        };
         let words = [self.what.clone(), self.offer.clone()];
         Some(
-            [self.ask.to_string(), json]
+            [command.to_string(), json]
                 .into_iter()
                 .chain(words.into_iter().flatten())
                 .collect(),
@@ -158,6 +167,10 @@ mod tests {
             ),
             ("1 7 icon org.example.app", "icon --json=1 org.example.app"),
             ("1 7 protected", "protected --json=1"),
+            (
+                "1 7 remove org.example.app",
+                "ask-remove --json=1 org.example.app",
+            ),
             (
                 "1 7 protected org.example.app",
                 "protected --json=1 org.example.app",
@@ -209,8 +222,13 @@ mod tests {
             "1 7 check",
             "1 7 check org.example.app 0a:1b",
             "1 7 cancel org.example.app",
+            // A removal is only asked for: with no other word, and never of the window itself.
+            "1 7 remove",
+            "1 7 remove org.panpak.Panpak",
+            "1 7 remove org.example.app --purge-data",
+            "1 7 remove org.example.app 0a:1b",
+            "1 7 ask-remove org.example.app",
             // Commands of panpak that are not for the window, or not yet.
-            "1 7 remove org.example.app",
             "1 7 rollback org.example.app",
             "1 7 verify org.example.app",
             "1 7 doctor",

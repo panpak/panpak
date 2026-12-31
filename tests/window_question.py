@@ -19,9 +19,45 @@ import panpak_app
 from panpak_app import BIN, ID, Home
 
 PROGRAM = r'''#!/usr/bin/python3
-import json, os, sys
+import json, os, socket, sys, time
 from pathlib import Path
 env = os.environ
+mark = env.get('PANPAK_WINDOW', '')
+if sys.argv[1:2] == ['ask']:
+    # The main window: each argument is a request.
+    s = socket.socket(fileno=int(mark))
+    f = s.makefile('r')
+    for n, line in enumerate(sys.argv[2:], 1):
+        s.sendall(f'1 {n} {line}\n'.encode())
+        while (l := f.readline().rstrip('\n').split(' ', 1))[1:] != ['']:
+            print(l[1], flush=True)
+        print('-', flush=True)
+    sys.exit()
+if mark.startswith('question:') and not sys.argv[1:]:
+    s = socket.socket(fileno=int(mark.split(':')[1]))
+    s.settimeout(3)
+    f = s.makefile('r')
+    try:
+        q = json.loads(f.readline())
+    except TimeoutError:
+        q = None  # The other test: nobody asks anything.
+    if q:
+        # What this window does is the last word of the id of the app that the question is about.
+        how = q['question']['app_id'].rsplit('.', 1)[1]
+        s.settimeout(40)
+        if how == 'late':
+            time.sleep(16)
+        s.sendall(b'ready\n')
+        if f.readline() != 'show\n':
+            sys.exit()
+        s.sendall(b'shown\n')
+        if how == 'meanwhile':
+            time.sleep(3)
+        words = {'yes': 'remove', 'data': 'remove-data', 'uncertain': 'remove-data', 'meanwhile': 'remove', 'no': 'cancel', 'wrong': 'remove'}
+        if how in words:
+            s.sendall(f"answer {'0' * 32 if how == 'wrong' else q['id']} {words[how]}\n".encode())
+        time.sleep(0.2)
+        sys.exit()
 home = Path(env['HOME'])
 places = {'home': home, 'config': Path(env['XDG_CONFIG_HOME']), 'data': Path(env['XDG_DATA_HOME']), 'state': Path(env['XDG_STATE_HOME']), 'cache': Path(env['XDG_CACHE_HOME']),
           'tmp': Path('/tmp'), 'shm': Path('/dev/shm'), 'tmpdir': Path(env.get('TMPDIR', '/var/tmp')), 'runtime': Path(env['XDG_RUNTIME_DIR'])}
@@ -119,6 +155,102 @@ def main():
             hostile.stdin.close()
             hostile.wait(30)
         print('the window of a question finds nothing that the main window wrote PASS')
+
+        asks(h, key, tmp)
+
+
+def asks(h, key, tmp):
+    """The whole way: the main window asks for a removal, the person answers in the other window (a fake one: the last word of the id of the app says what it does)."""
+    app = '#!/bin/sh\nmkdir -p "$HOME/.config"; echo x > "$HOME/.config/set"; echo x > "$HOME/letter.odt"\nsleep ${1:-0}\n'
+    apps = h.dir / 'data/panpak/apps'
+    homes = h.dir / 'data/panpak/userdata'
+    turns = Path(h.env['XDG_RUNTIME_DIR']) / 'panpak-window/questions'
+
+    def install(how, opened=True):
+        name = f'org.example.{how}'
+        h.install(h.pack(key, name, program=app))
+        if opened:
+            panpak_app.run([h.dir / '.local/bin' / name], h.env)
+        return name
+
+    def ask(*names, fresh=True):
+        """The last line of each answer."""
+        if fresh:
+            turns.unlink(missing_ok=True)
+        p = panpak_app.run([h.dir / '.local/bin' / ID, 'ask', *(f'remove {n}' for n in names)], h.env)
+        ends = [json.loads(part.strip().splitlines()[-1]) for part in p.stdout.split('-\n') if part.strip()]
+        assert len(ends) == len(names), p.stdout
+        return [e.get('data') or e['error'] for e in ends]
+
+    there = lambda name: (apps / name / 'current').exists()  # noqa: E731
+
+    name = install('yes')
+    end, = ask(name)
+    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. Its settings and data stay on this computer.', end
+    assert not there(name) and (homes / name / '.config/set').exists()
+
+    name = install('data')
+    end, = ask(name)
+    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. 1 file that looks like yours is still here.', end
+    assert not there(name) and not (homes / name / '.config').exists() and (homes / name / 'letter.odt').exists()
+    print('a yes removes the app; the data only when the person said so there, and never what looks like a document PASS')
+
+    for how in ('no', 'wrong', 'dead'):
+        name = install(how)
+        end, = ask(name)
+        assert end['result'] == 'unanswered' and there(name) and (homes / name / '.config/set').exists(), (how, end)
+    print('a no, an answer to another question and a window that ends: nothing is removed PASS')
+
+    # Two noes in a row, and nothing is asked for a while; a window that does not appear is not a no.
+    ends = ask('org.example.no', 'org.example.no', 'org.example.no', 'org.example.yes')
+    assert [e.get('result') for e in ends[:2]] == ['unanswered'] * 2 and ends[2]['text'] == 'Wait a few seconds and try again.', ends
+    name = install('late')
+    began = time.monotonic()
+    end, = ask(name)
+    took = time.monotonic() - began
+    assert end['text'] == 'The confirmation window did not open. Nothing was changed.' and there(name) and 14 < took < 25, (end, took)
+    assert not turns.read_text(), 'a window that did not appear was counted'
+    print('the second no in a row makes a pause; a window that is late never appears, and is not a no PASS')
+
+    # The app is another one, or is open, when the yes comes.
+    name = install('meanwhile')
+    for what, said in (('version', 'Panpak changed in the meantime. Nothing was removed.'), ('open', 'Panpak is open. Close it and try again.')):
+        turns.unlink(missing_ok=True)
+        p = subprocess.Popen([h.dir / '.local/bin' / ID, 'ask', f'remove {name}'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        while '"phase":"asked"' not in (line := p.stdout.readline()):
+            assert line, what
+        copy = None
+        if what == 'version':
+            install('meanwhile', opened=False)
+        else:
+            copy = subprocess.Popen([h.dir / '.local/bin' / name, '6'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        out = p.communicate(timeout=60)[0].split('-\n')[0].strip().splitlines()[-1]
+        assert json.loads(out)['error']['text'] == said and there(name), out
+        if copy:
+            # Open already when it is asked: no question at all.
+            end, = ask(name)
+            assert end['text'] == said, end
+            copy.wait(30)
+    print('an app that changed or was opened meanwhile stays PASS')
+
+    # Not certain whose the data are: they stay, whatever the window answers.
+    # (The note is sealed, so it has to be a real one: of an app with this id and another key, which was here before.)
+    other = tmp / 'other.key'
+    other.write_text((bytes([42]) * 32).hex() + '\n')
+    other.chmod(0o600)
+    name = 'org.example.uncertain'
+    note = homes / '.owners' / name
+    h.install(h.pack(other, name, program=app))
+    panpak_app.run([h.dir / '.local/bin' / name], h.env)
+    of_another = note.read_bytes()
+    panpak_app.run([BIN / 'panpak', 'remove', '--yes', name], h.env)
+    panpak_app.run([BIN / 'panpak', 'data', 'clear', '--yes', name], h.env)
+    install('uncertain')
+    note.write_bytes(of_another)
+    end, = ask(name)
+    # `remove-data` was no word of that question.
+    assert end['result'] == 'unanswered' and there(name) and (homes / name / '.config/set').exists(), end
+    print('data of nobody knows whom stay PASS')
 
 
 if __name__ == '__main__':

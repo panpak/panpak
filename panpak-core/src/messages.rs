@@ -516,6 +516,16 @@ pub const OPERATION_UPDATED: &str = "{name} was updated to version {version}.";
 pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} was updated.";
 pub const OPERATION_REMOVED: &str =
     "{name} was removed. Its settings and data stay on this computer.";
+// The question of the removal, in a window of its own (REMOVE_ASK, REMOVE_CANCEL_LABEL and DOCUMENTS_STAY are of it too), and how it ended.
+pub const STEP_ASK: &str = "Opening the confirmation…";
+pub const ASK_NOT_SHOWN: &str = "The confirmation window did not open. Nothing was changed.";
+pub const ASK_REMOVE_DATA: &str = "Also delete its data and settings ({size})";
+pub const ASK_REMOVE_DATA_ELSE: &str = "Otherwise they stay here, and you can use them again.";
+pub const ASK_REMOVE_OK: &str = "Remove";
+pub const DATA_STAYS_WHOSE: &str = "The data stays: Panpak does not know whose it is.";
+pub const OPERATION_REMOVED_DATA: &str = "{name} was removed, data included.";
+pub const REMOVE_CHANGED: &str = "{name} changed in the meantime. Nothing was removed.";
+pub const SAME_NAME: &str = "You have another app with this name: {id}.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const WINDOW_CHECKED: &str = "You just checked. Try again in a minute.";
@@ -1299,6 +1309,15 @@ pub const ALL: &[&str] = &[
     OPERATION_UPDATED,
     OPERATION_UPDATED_UNKNOWN,
     OPERATION_REMOVED,
+    STEP_ASK,
+    ASK_NOT_SHOWN,
+    ASK_REMOVE_DATA,
+    ASK_REMOVE_DATA_ELSE,
+    ASK_REMOVE_OK,
+    DATA_STAYS_WHOSE,
+    OPERATION_REMOVED_DATA,
+    REMOVE_CHANGED,
+    SAME_NAME,
     OPERATION_OFFER_CHANGED,
     WINDOW_WAIT,
     WINDOW_CHECKED,

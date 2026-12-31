@@ -29,6 +29,7 @@ mod kept;
 mod outfile;
 mod phrase;
 mod protected;
+mod question;
 mod ranges;
 mod remove;
 mod source;
@@ -13839,6 +13840,7 @@ fn generic_code(sub: Option<&str>) -> ErrorCode {
             | "data"
             | "list"
             | "remove"
+            | "ask-remove"
             | "inspect"
             | "permissions"
             | "hide"
@@ -13950,6 +13952,7 @@ fn may_update_store(args: &[String]) -> bool {
             | "rollback"
             | "repair"
             | "remove"
+            | "ask-remove"
             | "hide"
             | "show"
             | "open"
@@ -14496,6 +14499,7 @@ fn real_main() -> Result<()> {
             _ => bail_code!(ErrorCode::E5001, "start --json <app-id>"),
         },
         Some("check") => frontend::check(&args[2..]),
+        Some("ask-remove") => frontend::ask_remove(&args[2..]),
         Some("list") => {
             let mut json = false;
             for a in &args[2..] {

@@ -1306,6 +1306,130 @@ pub fn remove(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The question of the removal. The texts are ready: the window writes none of its own.
+#[derive(Serialize)]
+struct AskRemove {
+    kind: &'static str,
+    app_id: String,
+    title: String,
+    /// Another app has the same name: the id of this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    same_name: Option<String>,
+    /// A PNG that was checked, in base64; none for an app without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<AskData>,
+    /// Instead of the choice: it is not certain whose the data are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_stays: Option<String>,
+    yes: String,
+    no: String,
+}
+
+/// The choice to delete the data. It is always off at the beginning.
+#[derive(Serialize)]
+struct AskData {
+    label: String,
+    text: String,
+    /// Said only while the choice is on: the files that stay all the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stays: Option<String>,
+}
+
+fn same_name(id: &str, name: &str) -> bool {
+    let plain = |n: &str| n.to_lowercase().split_whitespace().collect::<String>();
+    let Ok(apps) = store_dir().and_then(|s| Ok(fs::read_dir(s.join("apps"))?)) else {
+        return false;
+    };
+    apps.flatten().any(|a| {
+        a.file_name() != id
+            && manifest_of(&a.path()).is_some_and(|m| plain(&m.app.name) == plain(name))
+    })
+}
+
+/// `panpak ask-remove --json <id>`: asks the person in a window of its own, always, and removes the app after a yes. Whether the data go too is said there, never by who asks.
+pub fn ask_remove(args: &[String]) -> Result<()> {
+    let id = one_id(args, "ask-remove --json <app-id>")?;
+    ensure_code!(
+        id != panpak_core::panpakapp::ID,
+        ErrorCode::E5001,
+        "the Panpak app is not removed from itself"
+    );
+    let _ = DOING.set((Doing::Remove, id.to_string()));
+    let a = about(id)?;
+    let mut turn = question::Turn::take()?;
+    let look = remove::look(id)?;
+    let vals = [("name", a.name.clone())];
+    if look.open {
+        return Err(panpak_core::told(
+            ErrorCode::E2002,
+            fill(&tr(m::IS_OPEN), &vals),
+        ));
+    }
+    json::phase("ask", m::STEP_ASK);
+    let mut png = Vec::new();
+    let icon = File::open(dsk::icon_link(&store_dir()?, id)).and_then(|f| {
+        use std::io::Read;
+        f.take(panpak_icon::MAX_FILE as u64 + 1)
+            .read_to_end(&mut png)
+    });
+    let doc = AskRemove {
+        kind: "remove",
+        app_id: id.to_string(),
+        title: fill(&tr(m::REMOVE_ASK), &vals),
+        same_name: same_name(id, &a.name)
+            .then(|| fill(&tr(m::SAME_NAME), &[("id", id.to_string())])),
+        icon: (icon.is_ok() && panpak_icon::check(&png).is_ok()).then(|| base64(&png)),
+        data: look.bytes.filter(|_| look.certain).map(|b| AskData {
+            label: fill(&tr(m::ASK_REMOVE_DATA), &[("size", size(b).text)]),
+            text: tr(m::ASK_REMOVE_DATA_ELSE).into_owned(),
+            stays: match look.documents {
+                Some(0) => None,
+                Some(1) => Some(tr(m::DOCUMENTS_STAY_ONE).into_owned()),
+                Some(n) => Some(fill(&tr(m::DOCUMENTS_STAY), &[("n", n.to_string())])),
+                None => Some(tr(m::DOCUMENTS_STAY_MANY).into_owned()),
+            },
+        }),
+        data_stays: (look.bytes.is_some() && !look.certain)
+            .then(|| tr(m::DATA_STAYS_WHOSE).into_owned()),
+        yes: tr(m::ASK_REMOVE_OK).into_owned(),
+        no: tr(m::REMOVE_CANCEL_LABEL).into_owned(),
+    };
+    let answers: &[&str] = match doc.data {
+        Some(_) => &["remove", "remove-data"],
+        None => &["remove"],
+    };
+    let purge = match question::ask(&mut turn, doc, answers)? {
+        question::Answer::Said(w) => w == "remove-data",
+        question::Answer::No => {
+            json::end("unanswered", String::new());
+            return Ok(());
+        }
+        question::Answer::NotShown => {
+            return Err(panpak_core::told(ErrorCode::E5004, tr(m::ASK_NOT_SHOWN)))
+        }
+    };
+    let _one = only_one()?;
+    json::last_chance_to_stop()?;
+    let before = a.before.as_deref().unwrap_or(Path::new(""));
+    let done = remove::remove_as_said(id, purge, true, Some(before))?;
+    let removed = |then: String| format!("{} {then}", fill(&tr(m::REMOVED), &vals));
+    let text = match (done.deleted, done.documents) {
+        (true, 0) => fill(&tr(m::OPERATION_REMOVED_DATA), &vals),
+        (true, 1) => removed(tr(m::DOCUMENTS_STAYED_ONE).into_owned()),
+        (true, n) => removed(fill(&tr(m::DOCUMENTS_STAYED), &[("n", n.to_string())])),
+        // The person wanted them gone, and meanwhile it is no longer certain whose they are.
+        (false, _) if purge || (look.bytes.is_some() && !look.certain) => {
+            removed(tr(m::DATA_STAYS_WHOSE).into_owned())
+        }
+        (false, _) if look.bytes.is_some() => fill(&tr(m::OPERATION_REMOVED), &vals),
+        _ => fill(&tr(m::REMOVED), &vals),
+    };
+    json::end("done", text);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

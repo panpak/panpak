@@ -3870,7 +3870,7 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
 - It is a socket pair with no name, made at the start. The window inherits one end; no other program of the start has it. `PANPAK_WINDOW` holds its number. An app with the id of the window that gets none has `old` there in
   protected mode (`old-by-hand` when `background.updates` is off) and `copy` in every other case (another key, or none in this build; opened from its file); any other app has no such variable.
 - A request is a line of at most 4096 bytes: `<contract> <number> <operation> [<app id>] [<offer>]`, one space between the words. The operations are a closed list: `version`, `list`, `inspect`, `sizes`, `icon`, `protected`, `start` (not of the
-  window itself), `check` (it looks for a new version and downloads it, and never puts it in place), `cancel` (of the `check` of this window), `update` with the offer that the list gave, and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
+  window itself), `check` (it looks for a new version and downloads it, and never puts it in place), `cancel` (of the `check` of this window), `update` with the offer that the list gave, `remove` (not of the window itself; it only makes `panpak` ask the person, see below), and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
 - Each line of an answer starts with the number and a space; a line with nothing after them ends the answer. The rest of the line is a document of `docs/JSON.md`.
 - The lines are read by a process with no rights, as for the addresses (§9.3), which passes on only what is a request and ends at the third line that is not, or at once at a line that is too long. The outer stub reads them again and runs the `panpak` of the store, with the arguments apart
   and in a session of its own: an update that began goes on when the window is closed.
@@ -3880,6 +3880,9 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
   In this implementation that start has a home, a cache and a runtime folder of its own, new and empty, in the runtime folder of the person; `/tmp`, `/dev/shm` and `/var/tmp` of its view alone; another name for the portals; and from
   its caller only the variables of a closed list. Of the appearance of the person it sees the fonts, neither the style of GTK nor the themes. When a folder cannot be made new, or the start is not the app of this section, no
   window opens. The folders go when the window ends; what a killed one left goes at the next question, or with the session. On X11 the main window can still press the keys of the other one.
+  `panpak` speaks with it on a socket pair that the main window does not have. It sends the question with a random number, the window says `ready`, is told `show`, says `shown` and answers `answer <number> <word>`, with a word
+  that the question gave. The first answer holds, and anything else is a no. After fifteen seconds without `shown` the window is ended, and it is no answer of the person. Before it does what the person said, `panpak` checks under
+  the lock of the app that the installed version is the one of the question and that no copy is open. One question at a time for each person; after two noes in a row none for thirty seconds.
 - `permissions.host` has no effect for this id. `pack` refuses it, and the internet too; a package made by hand that asks for the internet starts with `copy`.
 
 ## Appendix A — test vectors [NORMATIVE]
