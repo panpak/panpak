@@ -49,7 +49,7 @@ The new versions of these apps can do more: they need your yes. Check them one a
 ## Looking for updates by hand
 
 "Check for updates" in the menu of the Panpak app asks for every app that updates itself, one after the other, and downloads what is new. The search itself puts nothing in place: the apps with a new version get "Update", and the version also starts the next time that you open the app, as any other. It is for apps that you have not opened for a long time, and for
-people who turned the automatic updates off: for them a version that was found this way starts only after they press "Update".
+people who turned the automatic updates off: for them a version that was found this way starts only after they press "Update". When the app is open "Update" does not touch it: the version starts the next time.
 
 A server has 10 seconds for each thing that it is asked before the download. One that gives no answer is not asked again for its other apps, and the search goes on with the others.
 

@@ -205,6 +205,7 @@ enum Work {
     Waiting,
     Updating,
     Updated,
+    Staged(String),
     Failed(Failure),
     /// "Check for updates": it is asked for, it comes, or it was not possible to know.
     Checking,
@@ -439,6 +440,7 @@ impl Ui {
             Work::Waiting
             | Work::Updating
             | Work::Updated
+            | Work::Staged(_)
             | Work::Checking
             | Work::Downloading(_) => false,
         });
@@ -601,7 +603,7 @@ impl Ui {
         let shown = match work {
             Some(Work::Downloading(_)) => true,
             Some(Work::NotChecked(f)) => p.app.updates.now || f.retry,
-            Some(Work::Updated | Work::Checking) => false,
+            Some(Work::Updated | Work::Staged(_) | Work::Checking) => false,
             _ => p.app.updates.now && failed.is_none_or(|f| f.retry),
         };
         p.update.set_visible(shown);
@@ -699,7 +701,7 @@ impl Ui {
                         ui.work(&id, Some(Work::NotOpened { text, details }));
                     }
                     // Now a copy is open.
-                    End::Result(_) => ui.refresh(),
+                    End::Result(_) | End::Staged(_) => ui.refresh(),
                 }
             },
         );
@@ -756,6 +758,8 @@ impl Ui {
                     End::Failed(f) if f.code == "PANPAK-E2004" => None,
                     End::Failed(f) => Some(Work::Failed(f)),
                     End::Result(r) if r == "done" => Some(Work::Updated),
+                    // The list says the same, when the others are done too.
+                    End::Staged(text) => Some(Work::Staged(text)),
                     // The app was opened meanwhile, the offer changed, or nobody knows: the list says it.
                     End::Result(_) => None,
                 };
@@ -923,6 +927,8 @@ impl Ui {
             (tr("Updates"), updates),
             (tr("Other apps"), others),
         ];
+        // The line on the protection of the computer is above all of them.
+        let above = less.map(|p| p.key.clone()).into_iter();
         let ids = |(t, apps): &(&str, Vec<&App>)| {
             let title = apps.first().map(|_| t.to_string());
             title
@@ -930,7 +936,7 @@ impl Ui {
                 .chain(apps.iter().map(|a| a.id.clone()))
                 .collect::<Vec<_>>()
         };
-        let places: Vec<String> = groups.iter().flat_map(ids).collect();
+        let places: Vec<String> = above.chain(groups.iter().flat_map(ids)).collect();
         let was = self.places.borrow().0.clone();
         if was != places {
             let since = (!was.is_empty()).then(Instant::now);
@@ -1137,6 +1143,10 @@ impl Ui {
             }
             Some(Work::Updated) => {
                 below(tr("Updated"), false);
+                return;
+            }
+            Some(Work::Staged(text)) => {
+                below(text, false);
                 return;
             }
             Some(w @ (Work::Checking | Work::Downloading(_))) => {
@@ -1603,6 +1613,7 @@ impl Ui {
             Some(Work::Updating) => Some(updating(app)),
             Some(Work::Waiting) => Some(tr("Waiting").to_string()),
             Some(Work::Updated) => Some(tr("Updated").to_string()),
+            Some(Work::Staged(text)) => Some(text.clone()),
             Some(w @ (Work::Checking | Work::Downloading(_))) => Some(search::said(w)),
             _ => None,
         };

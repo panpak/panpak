@@ -594,7 +594,7 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // `<command>-<id>` is its answer, and `after-<command>-<id>` the list from then on.
     let d = fake.dir.display();
     let program = fake.program(&format!(
-        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
+        "case $1 in start|update)\n echo \"$@\" >> '{d}/asked'\n [ ! -e '{d}/after-'$1-$3 ] || cp '{d}/after-'$1-$3 '{d}/list'\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n cat '{d}/'$1-$3 ;;\ncheck)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/check-'$3\n while [ -e '{d}/hold' ] || [ -e '{d}/hold-'${{3##*.}} ]; do sleep 0.05; done\n [ ! -e '{d}/then-'$3 ] || cat '{d}/then-'$3 ;;\n*) cat '{d}/'$1 ;; esac"
     ));
     let row = |ui: &Ui, id: &str| {
         let rows = ui.rows.borrow();
@@ -1065,18 +1065,26 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.settle.set(Duration::ZERO);
     let ready_ones = [("a", true), ("b", true)].map(|(id, now)| app(id, ready(id, now)));
     file("list", &list(ready_ones.to_vec()));
-    file("update-org.example.a", &end("staged"));
+    let next = "Version 2.0 starts the next time";
+    let staged =
+        json!({ "panpak_json": 1, "data": { "event": "end", "result": "staged", "text": next } });
+    file("update-org.example.a", &staged.to_string());
     file("update-org.example.b", &end("done"));
     file(
         "after-update-org.example.b",
         &list(vec![app("a", ready("a", false)), done("b")]),
     );
     file("asked", "");
+    file("hold-b", "");
     ui.load();
     ui.wait("two ready apps", || {
         ui.rows.borrow().len() == 2 && all_button(ui).is_some()
     });
     all_button(ui).unwrap().emit_clicked();
+    // The one that is open is done, and says it while the other one goes on.
+    ui.wait("the open one", || row(ui, "a").2 == next);
+    assert!(!row(ui, "a").1.is_visible() && ui.updating.get());
+    fs::remove_file(fake.dir.join("hold-b")).unwrap();
     ui.wait("both", || {
         !ui.updating.get()
             && ui.rows.borrow().contains_key("org.example.b")

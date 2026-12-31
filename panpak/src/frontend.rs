@@ -79,7 +79,7 @@ pub struct Updates {
     pub ready: Option<String>,
     /// What `update` takes so that only that version enters.
     pub offer: Option<String>,
-    /// `update` would put it in place now: no copy of the app is open.
+    /// There is something to press: no copy of the app is open, or the version would not start by itself the next time.
     pub now: bool,
     /// Why this version has to be updated (protected mode), when nothing but the update is needed; else empty.
     pub why: String,

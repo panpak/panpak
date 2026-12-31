@@ -52,7 +52,7 @@ pub struct Updates {
     pub ready: Option<String>,
     /// What `update` takes so that only that version enters.
     pub offer: Option<String>,
-    /// The update would enter at once.
+    /// There is something to press: the update enters at once, or, for an app that is open and whose version does not start by itself, the next time.
     pub now: bool,
     /// Why an app in protected mode has to be updated.
     pub why: String,
@@ -211,6 +211,8 @@ struct Event {
     event: String,
     #[serde(default)]
     result: String,
+    #[serde(default)]
+    text: String,
 }
 
 /// How an operation ended.
@@ -221,6 +223,8 @@ pub enum End {
     Failed(Failure),
     /// The way to `panpak` is gone, or there was none.
     Trouble(Trouble),
+    /// A copy of the app is open: the version starts the next time, in the words for the person.
+    Staged(String),
 }
 
 /// How much of a new version came.
@@ -650,6 +654,7 @@ fn ended(line: &[u8]) -> End {
             text: e.text,
             retry: e.retry,
         }),
+        (Some(d), None) if d.event == "end" && d.result == "staged" => End::Staged(d.text),
         (Some(d), None) if d.event == "end" => End::Result(d.result),
         _ => unknown,
     }
