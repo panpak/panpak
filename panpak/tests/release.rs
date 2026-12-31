@@ -460,9 +460,9 @@ fn a_package_that_does_not_continue_the_installed_version_is_refused_by_its_hist
     assert!(l.install(&v1, &[]).status.success() && l.install(&v2, &[]).status.success());
     assert!(!l.install(&bare, &[]).status.success());
     let o = cli(&l.home, &["list"]);
-    assert!(
-        text(&o).contains('2') && !text(&o).contains("3"),
-        "{}",
-        text(&o)
-    );
+    // ID, NAME, VERSION: a size may have any digit.
+    let said = text(&o);
+    let row = said.lines().find(|l| l.starts_with("org.example.rel"));
+    let version = row.and_then(|l| l.split_whitespace().nth(2));
+    assert_eq!(version, Some("2"), "{said}");
 }
