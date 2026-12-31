@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With the automatic updates off, "Update" is there also for an app that is open: the app is not touched, and the version that was found by hand starts the next time it is opened. Before, the list said that the version was ready and not what to do.
+- **A button of the Panpak app that becomes another one in the same place does nothing for a second** ("Cancel" that is "Update", rows that change places), by the mouse and by the keyboard: a click that comes late no longer does something else.
 - **`panpak update` says when Panpak is already downloading the update of the app**, and waits for as long as the download goes on; before, it was silent and gave up after a minute. Ctrl+C stops the wait and not the download. It gives up when nothing new came for six minutes, more than the longest pause that a server can ask for.
 - **`panpak`, `panpak-stub` and the package of the Panpak app carry the licenses of what the compilers put into them**: the Rust standard library with the crates inside it, musl, the libunwind of LLVM and Zig (`TOOLCHAIN-LICENSES`, made by `scripts/toolchain-licenses.py`; a check fails when
   the pinned tools change and the file does not). `panpak release --official` stops without the package of the Panpak app that goes with it, and checks it (RELEASE.md).
