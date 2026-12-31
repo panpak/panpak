@@ -608,7 +608,7 @@ fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
         }
         fs::create_dir_all(&outside).unwrap();
         // Links as the ones of an app, whose records are not here.
-        if n == 4 {
+        if n == 2 {
             for link in ["previous", "last_good"] {
                 let gone = format!("../../packages/{ID}@0@{}.rec", "ab".repeat(32));
                 std::os::unix::fs::symlink(gone, outside.join(link)).unwrap();

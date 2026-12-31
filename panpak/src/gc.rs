@@ -347,7 +347,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     for id in ids.iter().filter(|id| !is_folder(&apps_dir.join(id))) {
         busy.insert(id.clone());
         rep.kept_whole
-            .push((id.clone(), "its folder is a link".into()));
+            .push((id.clone(), "its folder is not a folder of the store".into()));
     }
     // A first install that did not end: no app, and nothing of it is kept.
     ids.retain(|id| {
