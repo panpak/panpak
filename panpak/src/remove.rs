@@ -1102,11 +1102,21 @@ fn owner_of(store: &Path, space: &Space) -> Option<String> {
 }
 
 /// One interrupted removal. False: something uses the app or its data now, so it is for a later command.
-fn finish_one(ctx: &Ctx, entry: &Dir, j: &Journal, done: &mut Vec<String>) -> Result<bool> {
+fn finish_one(
+    ctx: &Ctx,
+    entry: &Dir,
+    app: Option<&Path>,
+    j: &Journal,
+    done: &mut Vec<String>,
+) -> Result<bool> {
     let (store, id) = (store_dir()?, j.app_id.as_str());
     let Ok(_app) = panpak_core::applock::lock_for(&store, id, std::time::Duration::ZERO) else {
         return Ok(false);
     };
+    if let Some(app) = app {
+        // The key and the floor of the app go with its folder and its record: beside its data first. A panpak from before those files may have been stopped here.
+        let _ = panpak_core::owners::before_removal(&store, id, app);
+    }
     let back = panpak_core::owners::installed(&store, id);
     let mut todo = j.clone();
     if back {
@@ -1122,8 +1132,16 @@ fn finish_one(ctx: &Ctx, entry: &Dir, j: &Journal, done: &mut Vec<String>) -> Re
     todo.roots.clear();
     write_journal(entry, &todo)?;
     let _ = entry.remove_all(OsStr::new("app"));
-    let used = !matches!(entry.lstat(OsStr::new(DATA_USED)), Ok(None));
-    if back || used {
+    let used = || !matches!(entry.lstat(OsStr::new(DATA_USED)), Ok(None));
+    let _copies = match back || used() {
+        true => None,
+        false => match lock_no_copies_of(space, "the deletion of its data") {
+            Ok(l) => Some(l),
+            Err(_) => return Ok(false),
+        },
+    };
+    // Looked at again with the lock: a start can have marked the data, used them and ended just before. From here on none can.
+    if back || used() {
         let vals = [("id", id.to_string()), ("space", space.name().to_string())];
         eprintln!(
             "panpak: {}",
@@ -1131,14 +1149,20 @@ fn finish_one(ctx: &Ctx, entry: &Dir, j: &Journal, done: &mut Vec<String>) -> Re
         );
         return Ok(true);
     }
-    let Ok(_copies) = lock_no_copies_of(space, "the deletion of its data") else {
-        return Ok(false);
-    };
     let there = |base: &Option<Dir>| {
         let st = base.as_ref().map(|b| b.lstat(OsStr::new(space.name())));
         !matches!(st, None | Some(Ok(None)))
     };
+    let tmp = || {
+        // Its big temporary files, which are on the disk too.
+        if let Some(Ok(Some(tmp))) =
+            (ctx.cache.as_ref()).map(|c| c.open_dir_opt(OsStr::new(".tmp")))
+        {
+            let _ = tmp.remove_all(OsStr::new(space.name()));
+        }
+    };
     if !there(&ctx.userdata) && !there(&ctx.cache) {
+        tmp();
         // It was stopped when they were gone.
         return Ok(true);
     }
@@ -1156,10 +1180,7 @@ fn finish_one(ctx: &Ctx, entry: &Dir, j: &Journal, done: &mut Vec<String>) -> Re
     for p in left.problems {
         eprintln!("panpak: {p}");
     }
-    // Its big temporary files, which are on the disk too.
-    if let Some(Ok(Some(tmp))) = (ctx.cache.as_ref()).map(|c| c.open_dir_opt(OsStr::new(".tmp"))) {
-        let _ = tmp.remove_all(OsStr::new(space.name()));
-    }
+    tmp();
     Ok(true)
 }
 
@@ -1203,13 +1224,10 @@ fn recover_removals(ctx: &Ctx) {
         });
         let mut done = Vec::new();
         let journal = journal.as_deref().map(Journal::parse);
-        // The key and the floor of the app go with its folder and its record: beside its data first. A panpak from before those files may have been stopped here.
-        if let (Some(Ok(j)), true, Ok(s)) = (&journal, has_app, crate::store_dir()) {
-            let app = s.join("removing").join(&entry).join("app");
-            let _ = panpak_core::owners::before_removal(&s, &j.app_id, &app);
-        }
+        let app = (crate::store_dir().ok().filter(|_| has_app))
+            .map(|s| s.join("removing").join(&entry).join("app"));
         let result = match journal {
-            Some(Ok(j)) => match finish_one(ctx, &dir, &j, &mut done) {
+            Some(Ok(j)) => match finish_one(ctx, &dir, app.as_deref(), &j, &mut done) {
                 Ok(true) => Ok(Some(j.app_id)),
                 Ok(false) => continue,
                 Err(e) => Err(e),

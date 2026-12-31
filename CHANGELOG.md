@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Deleting an app with its data leaves the files that look like yours** (`panpak remove --purge-data`). An app saves in a home of its own that has the path of yours, so a note in `~/Notes` can be there. Panpak says how many they are and where; `panpak data clear` deletes them too, and says it first. A removal with the data that was interrupted is finished with the data: before, they stayed without a word.
+- **Deleting an app with its data leaves the files that look like yours** (`panpak remove --purge-data`). An app saves in a home of its own that has the path of yours, so a note in `~/Notes` can be there. Panpak says how many they are and where; `panpak data clear` deletes them too, and says it first. A removal with the data that was interrupted is finished with the data, unless the app was installed or opened again meanwhile: before, they stayed without a word.
 - **`panpak`, `panpak-stub` and the package of the Panpak app carry the licenses of what the compilers put into them**: the Rust standard library with the crates inside it, musl, the libunwind of LLVM and Zig (`TOOLCHAIN-LICENSES`, made by `scripts/toolchain-licenses.py`; a check fails when
   the pinned tools change and the file does not). `panpak release --official` stops without the package of the Panpak app that goes with it, and checks it (RELEASE.md).
 - **`panpak check --json <id>`** looks for the new version of an app now, downloads it and never puts it in place: that is `update` (docs/JSON.md). The window of the Panpak app can ask for it, once in a minute for each app (PANPAK-FORMAT.md §9.11); "Check for updates" in its menu asks for every app that updates itself, shows how much of each new version came, and leaves the click on "Update" to the person.

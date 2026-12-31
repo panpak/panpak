@@ -1792,9 +1792,6 @@ msgstr ""
 msgid "{first} and {last}"
 msgstr ""
 
-msgid "{id} was removed (or is being removed): nothing to start"
-msgstr ""
-
 msgid "{link} is a link that leads to {target}."
 msgstr ""
 
@@ -2009,6 +2006,9 @@ msgid "{name} was not removed completely"
 msgstr ""
 
 msgid "{name} was not updated: {why}"
+msgstr ""
+
+msgid "{name} was removed, or its removal is still going on."
 msgstr ""
 
 msgid "{name} was removed."

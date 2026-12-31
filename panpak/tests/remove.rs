@@ -542,6 +542,8 @@ fn fake_documents(e: &Env) -> PathBuf {
     fs::create_dir_all(e.home.join("Pictures")).unwrap();
     fs::write(e.home.join("Pictures/mine.png"), "x").unwrap();
     std::os::unix::fs::symlink(e.home.join("Pictures"), home.join("Pictures")).unwrap();
+    fs::create_dir_all(e.view_tmp(A)).unwrap();
+    fs::write(e.view_tmp(A).join("big"), "x").unwrap();
     home
 }
 
@@ -585,6 +587,7 @@ fn a_file_that_a_person_may_have_saved_stays_with_the_note_on_whose_it_is() {
         "a folder with nothing left in it goes"
     );
     assert!(!e.cache(A).exists() && e.home.join("Pictures/mine.png").exists());
+    assert!(!e.view_tmp(A).exists());
     assert!(e.store().join("userdata/.owners").join(A).is_file());
     // They are found again without the app, and the way to delete everything says them.
     let t = text(&cli(&e.home, &["data", A]));
@@ -618,7 +621,7 @@ fn a_removal_with_the_data_that_stops_anywhere_is_finished_with_the_data() {
             text(&o)
         );
         assert_eq!(files(&home), DOCUMENTS, "{at}");
-        assert!(!e.cache(A).exists(), "{at}");
+        assert!(!e.cache(A).exists() && !e.view_tmp(A).exists(), "{at}");
         assert!(names(&e.store().join("removing")).is_empty(), "{at}");
         assert!(names(&e.store().join("packages")).is_empty(), "{at}");
         assert!(e.store().join("userdata/.owners").join(A).is_file(), "{at}");
@@ -645,6 +648,25 @@ fn a_removal_with_the_data_that_stops_anywhere_is_finished_with_the_data() {
         .output();
     cli(&e.home, &["list"]);
     assert!(files(&home) == before && e.cache(A).join("file").exists());
+}
+
+#[test]
+fn more_documents_than_can_be_counted_are_said_without_a_number_and_stay() {
+    let e = env("many-documents");
+    e.install(A, "1", "a");
+    e.fake_data(A);
+    let many = e.userdata(A).join("Photos");
+    fs::create_dir_all(&many).unwrap();
+    for n in 0..5001 {
+        fs::write(many.join(n.to_string()), "x").unwrap();
+    }
+    let t = text(&e.remove(&["--purge-data", "--yes", A]));
+    assert!(
+        t.contains("The files that look like yours will stay here."),
+        "{t}"
+    );
+    assert_eq!(names(&many).len(), 5001);
+    assert_eq!(names(&e.userdata(A)), ["Photos"]);
 }
 
 /// The app with documents, and its removal with the data stopped when the app was gone and the data were not.
@@ -751,6 +773,20 @@ fn an_interrupted_removal_waits_for_who_uses_the_app_and_says_once_what_it_canno
     cli(&e.home, &["list"]);
     assert!(files(&home) == before && names(&e.store().join("removing")).len() == 1);
     drop(lock);
+    // A copy of the app, started from its file, uses them.
+    let space = panpak_core::space::Space::first(A).unwrap();
+    let copies = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), &space);
+    fs::create_dir_all(&copies).unwrap();
+    let copy = fs::File::create(copies.join("lock")).unwrap();
+    // SAFETY: flock on a descriptor that `copy` owns.
+    assert_eq!(unsafe { libc::flock(copy.as_raw_fd(), libc::LOCK_SH) }, 0);
+    cli(&e.home, &["list"]);
+    assert!(files(&home) == before && names(&e.store().join("removing")).len() == 1);
+    drop(copy);
+    // Who only looks at what a collection would take finishes nothing.
+    let o = cli(&e.home, &["gc", "--dry-run"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(files(&home) == before && names(&e.store().join("removing")).len() == 1);
     // A folder that the app closed even to its owner.
     let shut = home.join(".config/shut/in");
     fs::create_dir_all(&shut).unwrap();
@@ -1071,7 +1107,9 @@ fn a_removal_killed_before_the_move_leaves_the_app_installed() {
     let e = env("kill-early");
     let root = e.install(A, "1", "a");
     e.fake_tree(&root);
-    let o = cmd(&e.home, &["remove", A])
+    let home = fake_documents(&e);
+    let before = files(&home);
+    let o = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
         .env("PANPAK_TEST_KILL_AT", "journal")
         .output()
         .unwrap();
@@ -1082,6 +1120,8 @@ fn a_removal_killed_before_the_move_leaves_the_app_installed() {
     assert!(e.store().join("apps").join(A).join("current").exists());
     assert!(e.store().join("packages").join(rec_of(&e, A, "1")).exists());
     assert!(e.store().join("trees").join(&root).exists());
+    // Nor its data: who wants them away asks again.
+    assert!(files(&home) == before && e.cache(A).join("file").exists());
     // And the app can be removed afterwards.
     assert!(e.remove(&[A]).status.success());
     assert!(names(&e.store().join("packages")).is_empty());
