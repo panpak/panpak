@@ -6059,7 +6059,11 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
         let path = dir.join(format!("wayland-{}", std::process::id()));
         let _ = fs::remove_file(&path);
         let listener = Listener::create(&path)?;
-        let app_id = ctx.space.desktop_id();
+        // The window of a question is of Panpak for the compositor, which finds its name and its picture by this id. Everybody else knows it by its own.
+        let app_id = match panpak_core::question::is_one() {
+            true => Space::first(ctx.space.id())?.desktop_id(),
+            false => ctx.space.desktop_id(),
+        };
         let out = register(
             &host,
             listener.socket.as_fd(),

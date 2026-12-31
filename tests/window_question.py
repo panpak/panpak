@@ -305,6 +305,21 @@ def asks(h, key, tmp):
     assert end['text'] == stays and not there(name) and (homes / name / '.config/set').exists(), end
     print('data of nobody knows whom stay, also when it is known only after the yes PASS')
 
+    # Its folders cannot be made: no window, and nothing is removed.
+    name = install('full.yes')
+    turns.unlink(missing_ok=True)
+    folders = Path(h.env['XDG_RUNTIME_DIR']) / 'panpak'
+    folders.chmod(0o500)
+    try:
+        p = panpak_app.run([BIN / 'panpak', 'ask-remove', '--json', name], h.env, False)
+    finally:
+        folders.chmod(0o700)
+    end = json.loads(p.stdout.splitlines()[-1])
+    assert end['error']['text'] == 'The confirmation window did not open. Nothing was changed.' and there(name), end
+    end, = ask(name)
+    assert end['result'] == 'done' and not there(name), end
+    print('without folders of its own no window opens PASS')
+
     # An app that is not whole goes too.
     name = install('broken.yes')
     (apps / name / 'current').unlink()
