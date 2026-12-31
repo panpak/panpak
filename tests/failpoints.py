@@ -14,6 +14,7 @@ command after an app was installed by a panpak from before the file of the owner
 Needs a build with the feature: `cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/failpoints
 --features panpak/failpoints,panpak-stub/failpoints -p panpak -p panpak-stub` (`PANPAK_FAILPOINT_BIN` names the folder of the two binaries).
 """
+import json
 import os
 from pathlib import Path
 import random
@@ -125,6 +126,85 @@ def whole(store, env, allowed, allow_missing_files=False):
     return out.stdout.strip()
 
 
+def nothing_left(store, env, collected):
+    """A first install that did not end: no app for `list`, and nothing in the store. After a stop the files go with the next collection (`collected`); after a refusal they are gone."""
+    listed = json.loads(run([BIN / 'panpak', 'list', '--json'], env).stdout)['data']['apps']
+    assert listed == [], listed
+    if collected:
+        p = run([BIN / 'panpak', 'gc'], env, ok=False)
+        assert p.returncode == 0 or 'there is no store yet' in p.stderr, p.stderr
+        assert not (store / 'apps' / ID).exists(), (p.stdout, p.stderr, sorted((store / 'apps' / ID).iterdir()))
+    left = [p for d in ('apps', 'packages', 'trees', 'blobs', 'userdata') for p in (store / d).rglob('*') if not p.is_dir()]
+    assert not (store / 'apps' / ID).exists(), 'the folder of the app is there'
+    assert left == [], left
+
+
+def while_it_installs(lab, tmp):
+    """A first install in the middle of its work: `list` shows no app and deletes nothing of it, nor does a collection, and a second install of the same app waits for the first.
+    Then the first goes on, or is stopped, or is refused: the second one installs the app in each case."""
+    install = [str(BIN / 'panpak'), 'install', '--yes', '--trust-first-key', '--runtime', str(BIN / 'panpak-stub'), str(tmp / 'v1.panpak')]
+    points = ('prepare.blobs_named', 'install.prepared', 'install.pin_written', 'install.record_written')
+    for n, (point, ends) in enumerate((p, ends) for p in points for ends in (True, False)):
+        e, store = lab.fresh()
+        pause = tmp / f'while{n}'
+        pause.mkdir()
+        more = dict(PANPAK_FAILPOINT_PAUSE=point, PANPAK_FAILPOINT_DIR=str(pause))
+        if not ends:
+            more['PANPAK_FAILPOINT'] = point  # after the pause
+        pipes = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def files():
+            return sorted((str(p.relative_to(store)), p.lstat().st_ino, p.lstat().st_mtime_ns) for p in store.rglob('*') if 'locks' not in p.relative_to(store).parts)
+
+        first = subprocess.Popen(install, env=dict(e, **more), **pipes)
+        second = None
+        try:
+            for _ in range(200):
+                if (pause / 'reached').exists():
+                    break
+                time.sleep(0.1)
+            assert (pause / 'reached').exists(), f'the install reached {point}'
+            before = files()
+            assert (store / 'apps' / ID / 'unfinished').exists() and any(f[0].startswith('blobs/') for f in before), before
+            for _ in range(2):
+                assert json.loads(run([BIN / 'panpak', 'list', '--json'], e).stdout)['data']['apps'] == []
+                assert ID not in run([BIN / 'panpak', 'list'], e).stdout
+                assert 'left for the next time' in run([BIN / 'panpak', 'gc'], e).stdout
+                assert files() == before, f'{point}: something changed the files of an install at work'
+            # (Without `--runtime`, which would put the same runtime in its place again before the wait.)
+            second = subprocess.Popen([a for a in install if a not in ('--runtime', str(BIN / 'panpak-stub'))], env=e, **pipes)
+            time.sleep(1)
+            assert second.poll() is None, (point, second.communicate())
+            now = files()
+            assert now == before, (point, 'the second install changed', sorted(set(now) ^ set(before)))
+            (pause / 'go').write_text('')
+            so, se = first.communicate(timeout=60)
+            assert (first.returncode == 0) is ends, (point, so, se)
+            so, se = second.communicate(timeout=60)
+            assert second.returncode == 0, (point, so, se)
+        finally:
+            for p in (first, second):
+                if p and p.poll() is None:
+                    p.kill()
+                    p.wait()
+        assert whole(store, e, {'version 1'}) == 'version 1' and not (store / 'apps' / ID / 'unfinished').exists()
+        listed = json.loads(run([BIN / 'panpak', 'list', '--json'], e).stdout)['data']['apps']
+        assert [(a['id'], a['status']) for a in listed] == [(ID, 'ok')], (point, listed)
+    print('list and a collection take nothing from a first install at work, and a second install of the app waits, then installs it PASS')
+    # A person says No.
+    e, store = lab.fresh()
+    ours, theirs = os.openpty()
+    try:
+        os.write(ours, b'n\n')
+        p = subprocess.run([a for a in install if a not in ('--yes', '--trust-first-key')], env=e, stdin=theirs, capture_output=True, text=True, timeout=120)
+    finally:
+        os.close(ours)
+        os.close(theirs)
+    assert p.returncode and 'PANPAK-E1003' in p.stderr, p.stdout + p.stderr
+    nothing_left(store, e, False)
+    print('a No to the question of a first install leaves nothing PASS')
+
+
 def doctor_ok(env):
     d = run([BIN / 'panpak', 'doctor', ID], env, ok=False)
     assert 'verified package: org.example.incremental' in d.stdout and 'PANPAK-E2007' not in d.stdout, d.stdout
@@ -190,6 +270,15 @@ def main():
                     e, store = lab.fresh()
                     fp = dict(PANPAK_FAILPOINT=name)
                     if cmd == 'install':
+                        for refused in (False, True):
+                            e2, store2 = lab.fresh()
+                            p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], dict(e2, **fp), ok=False)
+                            if f'failpoint {name}' not in p.stderr or (store2 / 'apps' / ID / 'current').is_symlink():
+                                break
+                            # A point of `prepare` stops the child: for the install that is a refusal, which cleans by itself.
+                            if refused and name.split('.')[0] != 'prepare':
+                                break
+                            nothing_left(store2, e2, not refused)
                         p = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], dict(e, **fp), ok=False)
                         fired = f'failpoint {name}' in p.stderr
                         if fired:
@@ -432,6 +521,7 @@ def main():
             assert not orphan.exists() and 'removed' in out, out
             assert run([stub, 'run', store / 'apps' / ID / 'current'], e).stdout.strip() == 'version 1'
             print('a collection run in the middle of a slow install touches nothing and says so; after the install it collects what is garbage and the app starts PASS')
+            while_it_installs(lab, tmp)
         finally:
             server.terminate()
             server.wait(timeout=5)
@@ -439,6 +529,37 @@ def main():
         assert not never, f'points that no command reached: {never}'
         total = sum(len(c) for c in hit.values())
         print(f'{len(names)} points, {total} stops, in {sorted({c for v in hit.values() for c in v})}: the store is whole after each, and the command run again finishes PASS')
+        # The author gave a floor, and the first install stopped after the key was pinned: the floor outlives what is taken away.
+        pack(tmp, base, '5', '[release]\nrevision = 5\nfloor = 5\n')
+        for clean in ('gc', 'refusal'):
+            e, store = lab.fresh()
+            put = lambda f, ok, **more: run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', f], dict(e, **more), ok=ok)
+            put(tmp / 'packed5.panpak', False, PANPAK_FAILPOINT='install.pin_written')
+            assert (store / 'apps' / ID / 'trust').exists()
+            if clean == 'gc':
+                run([BIN / 'panpak', 'gc'], e)
+                assert not (store / 'apps' / ID).exists()
+            for _ in range(2):
+                p = put(tmp / 'v1.panpak', False)
+                assert p.returncode and 'PANPAK-E4003' in p.stderr, (clean, p.stdout, p.stderr)
+            put(tmp / 'packed5.panpak', True)
+        # A mark that a stop left beside the installed version goes, so an app that is damaged later is still an app.
+        e, store = lab.fresh()
+        put(tmp / 'v1.panpak', False, PANPAK_FAILPOINT='install.version_named')
+        app = store / 'apps' / ID
+        assert (app / 'unfinished').exists() and (app / 'current').is_symlink()
+        run([BIN / 'panpak', 'gc'], e)
+        assert not (app / 'unfinished').exists()
+        (app / 'current').unlink()
+        run([BIN / 'panpak', 'gc'], e)
+        listed = json.loads(run([BIN / 'panpak', 'list', '--json'], e).stdout)['data']['apps']
+        assert (app / 'trust').exists() and [a['status'] for a in listed] == ['incomplete'], listed
+        # `update --all` does not count one that did not end.
+        e, store = lab.fresh()
+        put(tmp / 'v1.panpak', False, PANPAK_FAILPOINT='install.pin_written')
+        run([BIN / 'panpak', 'update', '--all'], e)
+        print('the floor of the author outlives an install that did not end, and an old mark does not hide an app PASS')
+        print('a first install that stops anywhere, or is refused, is no app and leaves no file PASS')
         for n in names:
             print(f'  {n}: {", ".join(hit[n])}')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)

@@ -1097,6 +1097,7 @@ pub(crate) fn installed_ids() -> Vec<String> {
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| panpak_core::validate_app_id(n).is_ok())
+        .filter(|n| !crate::unfinished::is(&store.join("apps").join(n)))
         .collect();
     ids.sort();
     ids

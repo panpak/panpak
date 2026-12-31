@@ -10,6 +10,7 @@
 //! is kept too, and when its name does not say the root nothing is collected at all. The same for a link of an app that this panpak does not know: a newer one may keep a version by it.
 //! Time is used only for what costs space and nothing else: the ABI cache (30 days) and the folders of abandoned downloads (7 days).
 use super::*;
+use crate::unfinished::is_folder;
 use panpak_core::record::{self, Look};
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
@@ -303,7 +304,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         let why = "the folder apps is missing, and there are records of apps";
         return Ok(nothing_collected(rep, why.into()));
     }
-    let ids: Vec<String> = app_names
+    let mut ids: Vec<String> = app_names
         .iter()
         .filter_map(|n| n.to_str())
         .filter(|n| panpak_core::validate_app_id(n).is_ok())
@@ -342,6 +343,31 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             }
         }
     }
+    // Behind a link in the place of the folder of an app nothing is of the store: it is read, so that the records it names stay, and never changed.
+    for id in ids.iter().filter(|id| !is_folder(&apps_dir.join(id))) {
+        busy.insert(id.clone());
+        rep.kept_whole
+            .push((id.clone(), "its folder is not a folder of the store".into()));
+    }
+    // A first install that did not end: no app, and nothing of it is kept.
+    ids.retain(|id| {
+        let appdir = apps_dir.join(id);
+        if opts.dry_run || busy.contains(id) {
+            return true;
+        }
+        if !crate::unfinished::is(&appdir) {
+            let _ = crate::unfinished::forget_old_mark(&appdir);
+            return true;
+        }
+        match crate::unfinished::take_away(store, &appdir) {
+            Ok(()) => false,
+            Err(e) => {
+                busy.insert(id.clone());
+                rep.kept_whole.push((id.clone(), panpak_core::err_text(&e)));
+                true
+            }
+        }
+    });
     // The records.
     let mut recs: Vec<Rec> = Vec::new();
     let mut tmps: Vec<(PathBuf, u64)> = Vec::new();
@@ -442,7 +468,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                     // A previous version below the floor of its author is not kept (PANPAK-FORMAT.md section 6.10); the file `withdrawn` says why it is gone, so that
                     // `panpak rollback` can tell the person that and not that a file is missing.
                     let withdrawn = below_floor(&path);
-                    if !opts.dry_run {
+                    if !opts.dry_run && is_folder(&appdir) {
                         let mark = appdir.join(panpak_core::starts::WITHDRAWN);
                         if withdrawn {
                             let _ = panpak_core::durable::write_file(

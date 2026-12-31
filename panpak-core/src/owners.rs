@@ -881,6 +881,27 @@ fn said_by(man: &crate::Manifest) -> trust::State {
     s
 }
 
+fn owner_of_pin(space: &str, id: &str, pin: trust::Pin, st: &trust::State) -> Owner {
+    let mut o = Owner {
+        space: space.into(),
+        id: id.into(),
+        key: pin.root,
+        recovery: pin.recovery,
+        ..Owner::default()
+    };
+    o.take_floor(st);
+    o
+}
+
+/// Before the folder of a first install that did not end goes away: the floor of the author, when the key was pinned.
+pub fn before_unfinished(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
+    let st = trust::read_known(appdir)?;
+    if let Some((st, pin)) = st.and_then(|s| s.pin().map(|p| (s, p))) {
+        keep_floor(store, &owner_of_pin(app_id, app_id, pin, &st))?;
+    }
+    Ok(())
+}
+
 /// Before the folder of an installed app goes away (`appdir`, where it is now): what only the store knows is kept beside the data. Trouble is returned after
 /// everything that could be done was done, and never stops a removal.
 pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
@@ -929,17 +950,7 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
     // The record of an app whose removal was stopped may be gone: its trust record is enough for the key and the floor.
     let mine = match (mine, st.pin()) {
         (Some(o), _) => o,
-        (None, Some(pin)) => {
-            let mut o = Owner {
-                space: name.into(),
-                id: app_id.into(),
-                key: pin.root,
-                recovery: pin.recovery,
-                ..Owner::default()
-            };
-            o.take_floor(&st);
-            o
-        }
+        (None, Some(pin)) => owner_of_pin(name, app_id, pin, &st),
         (None, None) => bail!("the app has no pin"),
     };
     // The floor holds for the installed package also when the data are of another owner.

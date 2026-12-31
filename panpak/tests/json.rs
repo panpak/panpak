@@ -522,6 +522,144 @@ fn an_update_that_asks_over_the_version_of_now_has_no_button() {
     );
 }
 
+/// A first install that is refused leaves nothing, and the data that were there stay with their note.
+#[test]
+fn a_refused_first_install_leaves_nothing() {
+    let l = Lab::new("refused");
+    let pkg = l.package("1.0", 1);
+    let refuse = || {
+        // Nobody says whom to trust.
+        let o = l.cli("C", &["install", "--yes", pkg.to_str().unwrap()]);
+        assert!(!o.status.success());
+        assert!(!l.appdir(ID).exists());
+        l.doc("C", &["list", "--json"])["data"].clone()
+    };
+    let list = refuse();
+    assert_eq!(list["apps"], json!([]));
+    assert_eq!(list["summary"], "0 apps installed");
+    // The app was here before, and its data still are.
+    l.install(&pkg);
+    let store = l.home.join(".local/share/panpak");
+    let userdata = store.join("userdata").join(ID);
+    fs::create_dir_all(&userdata).unwrap();
+    fs::write(userdata.join("mine"), "mine").unwrap();
+    let o = l.cli("C", &["remove", "--yes", ID]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let before = l.cli("C", &["data", ID]).stdout;
+    let list = refuse();
+    assert_eq!(list["apps"][0]["status"], "data-only");
+    assert_eq!(fs::read(userdata.join("mine")).unwrap(), b"mine");
+    assert_eq!(l.cli("C", &["data", ID]).stdout, before);
+    // An installed app stays as it is when another package of it is refused.
+    l.install(&pkg);
+    let more = l.package_asking(
+        "2.0",
+        2,
+        "[permissions]\nnetwork = true\nnotifications = true\n",
+    );
+    let o = l.cli("C", &["install", "--yes", more.to_str().unwrap()]);
+    assert!(!o.status.success());
+    let app = l.app();
+    assert_eq!(
+        (&app["status"], &app["version"]),
+        (&json!("ok"), &json!("1.0"))
+    );
+}
+
+/// The folder of an app is a link to a folder that is not of the store: whatever is in it, no command writes or deletes anything there.
+#[test]
+fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
+    let l = Lab::new("linked");
+    let pkg = l.package("1.0", 1);
+    let pkg = pkg.to_str().unwrap();
+    let install = ["install", "--yes", "--trust-first-key", pkg];
+    let apps = l.home.join(".local/share/panpak/apps");
+    fs::create_dir_all(&apps).unwrap();
+    let whole = |d: &Path| {
+        let mut all = Vec::new();
+        let mut todo = vec![d.to_path_buf()];
+        while let Some(p) = todo.pop() {
+            let m = fs::symlink_metadata(&p).unwrap();
+            if m.is_dir() {
+                todo.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            }
+            let link = fs::read_link(&p).ok();
+            let text = fs::read(&p).unwrap_or_default();
+            all.push((p, link, text, m.modified().unwrap()));
+        }
+        all.sort();
+        all
+    };
+    for (n, files) in [
+        &[][..],
+        &["unfinished"],
+        &["unfinished", "mine", "photos/one"],
+        &["unfinished/mine"],
+        &["unfinished", "trust", "current"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let outside = l.home.join(format!("outside{n}"));
+        for f in *files {
+            let f = outside.join(f);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "mine").unwrap();
+        }
+        fs::create_dir_all(&outside).unwrap();
+        // Links as the ones of an app, whose records are not here.
+        if n == 2 {
+            for link in ["previous", "last_good"] {
+                let gone = format!("../../packages/{ID}@0@{}.rec", "ab".repeat(32));
+                std::os::unix::fs::symlink(gone, outside.join(link)).unwrap();
+            }
+        }
+        let before = whole(&outside);
+        for args in [
+            &["list"][..],
+            &["list", "--json"],
+            &["gc"],
+            &install,
+            &["remove", "--yes", ID],
+            &["remove", "--yes", "--purge-data", ID],
+        ] {
+            if fs::symlink_metadata(l.appdir(ID)).is_err() {
+                std::os::unix::fs::symlink(&outside, l.appdir(ID)).unwrap();
+            }
+            let o = l.cli("C", args);
+            let said = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(whole(&outside), before, "{files:?} {args:?}: {said}");
+            if args[0] == "install" {
+                assert!(
+                    !o.status.success() && said.contains("a link is not followed"),
+                    "{said}"
+                );
+            }
+        }
+        let _ = fs::remove_file(l.appdir(ID));
+    }
+    // A real app that was put behind a link by hand: the list never followed one, so it is not whole. Its folder is not changed either.
+    l.install(Path::new(pkg));
+    let moved = l.home.join("moved");
+    fs::rename(l.appdir(ID), &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, l.appdir(ID)).unwrap();
+    let before = whole(&moved);
+    for args in [&["gc"][..], &install, &["list"]] {
+        l.cli("C", args);
+        assert_eq!(whole(&moved), before, "{args:?}");
+    }
+    assert_eq!(l.app()["status"], "incomplete");
+    fs::remove_file(l.appdir(ID)).unwrap();
+    // A folder of that name, in a real folder of an app, is no mark: the collection leaves what is there.
+    let inside = l.appdir(ID).join("unfinished");
+    fs::create_dir_all(&inside).unwrap();
+    fs::write(inside.join("mine"), "mine").unwrap();
+    for args in [&["list"][..], &["gc"]] {
+        l.cli("C", args);
+        assert_eq!(fs::read(inside.join("mine")).unwrap(), b"mine", "{args:?}");
+    }
+}
+
 /// Only the data of an app that was removed: no app, no version, nothing to update.
 #[test]
 fn what_is_left_of_an_app_is_not_an_app() {
