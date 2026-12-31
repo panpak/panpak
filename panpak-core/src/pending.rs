@@ -24,12 +24,19 @@ pub struct State {
     /// The person accepted those permissions while a copy of the app was running (`accept`): the version is applied when no copy runs, and nobody asks again. Read from the
     /// file only when it holds for the version that is staged now over the version that is installed now.
     pub accepted: bool,
+    /// The person looked for it by hand while the automatic updates were off: it enters only when they say so, and not by itself at a start or when the app ends (`enters_by_itself`).
+    pub by_hand: bool,
 }
 
 impl State {
     /// It waits for an answer of the person.
     pub fn waits(&self) -> bool {
         self.needs_accept && !self.accepted
+    }
+
+    /// Whether a start, or the end of the last copy, puts it in place. `automatic`: the automatic updates are on now.
+    pub fn enters_by_itself(&self, automatic: bool) -> bool {
+        !self.waits() && (automatic || !self.by_hand)
     }
 }
 
@@ -56,6 +63,7 @@ pub fn read_state(appdir: &Path) -> Option<State> {
     Some(State {
         needs_accept: has("needs_accept=1"),
         security: has("security=1"),
+        by_hand: has("by_hand=1"),
         accepted: yes.is_some_and(|v| versions(appdir).is_some_and(|now| now == v)),
     })
 }
@@ -69,13 +77,20 @@ pub fn versions(appdir: &Path) -> Option<String> {
     Some(format!("{}:{}", hash(LINK)?, hash("current")?))
 }
 
-fn write(appdir: &Path, needs_accept: bool, security: bool, accepted: &str) -> Result<()> {
+fn write(
+    appdir: &Path,
+    needs_accept: bool,
+    security: bool,
+    by_hand: bool,
+    accepted: &str,
+) -> Result<()> {
     crate::durable::write_file(
         &state_path(appdir),
         format!(
-            "needs_accept={}\nsecurity={}\naccepted={accepted}\n",
+            "needs_accept={}\nsecurity={}\nby_hand={}\naccepted={accepted}\n",
             u8::from(needs_accept),
-            u8::from(security)
+            u8::from(security),
+            u8::from(by_hand)
         )
         .as_bytes(),
         0o644,
@@ -83,8 +98,8 @@ fn write(appdir: &Path, needs_accept: bool, security: bool, accepted: &str) -> R
 }
 
 /// What a version waits for, written before the link that stages it. It never holds a yes: that is `accept`, after the link.
-pub fn write_state(appdir: &Path, needs_accept: bool, security: bool) -> Result<()> {
-    write(appdir, needs_accept, security, "0")
+pub fn write_state(appdir: &Path, needs_accept: bool, security: bool, by_hand: bool) -> Result<()> {
+    write(appdir, needs_accept, security, by_hand, "0")
 }
 
 /// The person accepted the new permissions of the version that is staged now, over the installed one. The yes holds for these two records only: another staging, a rollback
@@ -92,7 +107,18 @@ pub fn write_state(appdir: &Path, needs_accept: bool, security: bool) -> Result<
 pub fn accept(appdir: &Path) -> Result<()> {
     let s = read_state(appdir).context("no version is staged")?;
     let both = versions(appdir).context("the staged or the installed record cannot be read")?;
-    write(appdir, s.needs_accept, s.security, &both)
+    write(appdir, s.needs_accept, s.security, false, &both)
+}
+
+/// The person asked for the staged version: from now on it enters by itself as any other. Call it under the lock of the app.
+pub fn asked_for(appdir: &Path) -> Result<()> {
+    match (read_state(appdir), versions(appdir)) {
+        (Some(s), both) if s.by_hand => {
+            let yes = both.filter(|_| s.accepted).unwrap_or_else(|| "0".into());
+            write(appdir, s.needs_accept, s.security, false, &yes)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Take the staged version away (the link and its state). Nothing else: the record and the tree stay for whoever names them.
@@ -117,18 +143,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(read_state(&d), None);
-        write_state(&d, true, false).unwrap();
-        let state = |needs_accept, security, accepted| {
+        write_state(&d, true, false, false).unwrap();
+        let state = |needs_accept, security, by_hand| {
             Some(State {
                 needs_accept,
                 security,
-                accepted,
+                accepted: false,
+                by_hand,
             })
         };
         assert_eq!(read_state(&d), state(true, false, false));
         assert!(accept(&d).is_err(), "no record is staged");
-        write_state(&d, false, true).unwrap();
-        assert_eq!(read_state(&d), state(false, true, false));
+        write_state(&d, false, true, true).unwrap();
+        assert_eq!(read_state(&d), state(false, true, true));
+        let s = read_state(&d).unwrap();
+        assert!(s.enters_by_itself(true) && !s.enters_by_itself(false));
         std::os::unix::fs::symlink("../packages/x.rec", link_path(&d)).unwrap();
         assert_eq!(
             staged_record(&d).unwrap(),
@@ -155,11 +184,17 @@ mod tests {
         };
         link("current", "v1");
         link(LINK, "v2");
-        write_state(&d, true, false).unwrap();
+        write_state(&d, true, false, false).unwrap();
         assert!(read_state(&d).unwrap().waits());
         accept(&d).unwrap();
         let yes = || read_state(&d).unwrap().accepted;
         assert!(yes() && !read_state(&d).unwrap().waits());
+        // The yes stays when it stops being one that was found by hand.
+        let v = versions(&d).unwrap();
+        write(&d, true, false, true, &v).unwrap();
+        assert!(read_state(&d).unwrap().by_hand);
+        asked_for(&d).unwrap();
+        assert!(yes() && !read_state(&d).unwrap().by_hand);
         link(LINK, "v3");
         assert!(!yes(), "another version is staged");
         link(LINK, "v2");

@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "icon",
     "sizes",
     "start",
+    "check",
     "update",
     "rollback",
     "remove",
@@ -27,7 +28,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 /// Those that do something: one line for each event, and the last line is `end` or an error.
-const OPERATIONS: &[&str] = &["start", "update", "rollback", "remove"];
+const OPERATIONS: &[&str] = &["start", "check", "update", "rollback", "remove"];
 
 /// The options that go with `--json`. Any other is refused, also one that is added later: an option may answer in the place of the person (`--yes`,
 /// `--trust-first-key`), and with a front end the answers come from the person only.
@@ -350,6 +351,9 @@ enum Event<'a> {
         done: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         total: Option<u64>,
+        /// The version that comes, once its signature was checked.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<&'a str>,
         cancellable: bool,
     },
     End {
@@ -380,6 +384,7 @@ pub fn phase(phase: &str, text: &'static str) {
             text: panpak_core::i18n::tr(text).into_owned(),
             done: None,
             total: None,
+            version: None,
             cancellable: op.cancel.load(Ordering::SeqCst) == OPEN,
         };
         tell(op, event);
@@ -402,6 +407,11 @@ pub fn downloaded(done: u64, total: u64) {
         text: panpak_core::i18n::tr(panpak_core::messages::STEP_DOWNLOAD).into_owned(),
         done: Some(done),
         total: Some(total),
+        version: op
+            .version
+            .get()
+            .map(String::as_str)
+            .filter(|v| !v.is_empty()),
         cancellable: op.cancel.load(Ordering::SeqCst) == OPEN,
     };
     // Sent while the lock is held: two threads never send their numbers in the wrong order.
@@ -453,7 +463,11 @@ fn problem(e: &anyhow::Error, generic: ErrorCode) -> Problem {
     } else if panpak_core::needs_newer(e).is_some() {
         "newer_panpak"
     } else {
-        class_of(code)
+        match class_of(code) {
+            // Of a search only: the front end has more than one app to ask about, and stops at the first.
+            "network" if crate::frontend::checking() && !panpak_core::netroute::any() => "offline",
+            c => c,
+        }
     };
     Problem {
         title: None,
@@ -462,7 +476,7 @@ fn problem(e: &anyhow::Error, generic: ErrorCode) -> Problem {
         class,
         text: own_text(&panpak_core::err_text(e)),
         technical: own_text(&panpak_core::render(e, generic)),
-        retry: matches!(class, "busy" | "network" | "space"),
+        retry: matches!(class, "busy" | "network" | "offline" | "space"),
         supported: (code == ErrorCode::E5010).then_some(SUPPORTED),
     }
 }

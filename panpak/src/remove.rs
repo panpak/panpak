@@ -630,6 +630,15 @@ pub fn cmd_list(json: bool) -> Result<()> {
                         " (update {v}waits for you: `panpak update --accept-new-permissions {}`)",
                         f.id
                     ));
+                } else if crate::protected::appdir_of(&f.id)
+                    .ok()
+                    .and_then(|d| panpak_core::pending::read_state(&d))
+                    .is_some_and(|s| {
+                        s.by_hand && !s.enters_by_itself(panpak_core::config::load().updates)
+                    })
+                {
+                    let id = &f.id;
+                    status.push_str(&format!(" (update {v}is ready: `panpak update {id}`)"));
                 } else {
                     status.push_str(&format!(" (update {v}is ready: applied at the next start)"));
                 }

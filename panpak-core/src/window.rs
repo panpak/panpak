@@ -46,6 +46,10 @@ const ASKS: &[(&str, Takes)] = &[
     ("icon", Takes::App),
     ("protected", Takes::MaybeApp),
     ("start", Takes::App),
+    // Looks for a new version of one app and downloads it; it never puts it in place.
+    ("check", Takes::App),
+    // Stops the `check` that this window asked for.
+    ("cancel", Takes::Nothing),
     ("update", Takes::AppAndOffer),
     ("link", Takes::Link),
 ];
@@ -104,10 +108,10 @@ impl Request {
         })
     }
 
-    /// The arguments of `panpak`, each apart. None for a `link`, which the runtime opens by itself.
+    /// The arguments of `panpak`, each apart. None for what the runtime does by itself: a `link`, a `cancel`.
     pub fn args(&self) -> Option<Vec<String>> {
         let json = match self.ask {
-            "link" => return None,
+            "link" | "cancel" => return None,
             // The one document whose form never changes: it says which versions there are.
             "version" => "--json".to_string(),
             _ => format!("--json={}", self.contract),
@@ -160,6 +164,10 @@ mod tests {
                 "start --json=1 org.example.app",
             ),
             (
+                "1 7 check org.example.app",
+                "check --json=1 org.example.app",
+            ),
+            (
                 "1 7 update org.example.app 0a:1b",
                 "update --json=1 org.example.app 0a:1b",
             ),
@@ -174,6 +182,8 @@ mod tests {
         let link = Request::parse(b"1 7 link update").unwrap();
         assert_eq!(link.address(), Some("https://panpak.org/update"));
         assert!(link.args().is_none());
+        let cancel = Request::parse(b"1 7 cancel").unwrap();
+        assert!(cancel.args().is_none() && cancel.address().is_none());
     }
 
     #[test]
@@ -193,12 +203,14 @@ mod tests {
             "1 7 LIST",
             "1 7 list ",
             "1 7 list org.example.app",
+            "1 7 check",
+            "1 7 check org.example.app 0a:1b",
+            "1 7 cancel org.example.app",
             // Commands of panpak that are not for the window, or not yet.
             "1 7 remove org.example.app",
             "1 7 rollback org.example.app",
             "1 7 verify org.example.app",
             "1 7 doctor",
-            "1 7 cancel",
             "1 7 install org.example.app",
             "1 7 allow org.example.app",
             // An option, a path, an address, a second line.

@@ -23,7 +23,7 @@ give a meaning to a key that it does not know. Status: version 1, before the fir
 { "panpak_json": 1, "panpak": "0.1.0", "lang": "it", "error": { "code": "PANPAK-E2004", "class": "not_installed", "text": "…", "technical": "PANPAK-E2004: …", "retry": false } }
 ```
 
-`class` says what kind of trouble it is: `file`, `trust`, `system`, `network`, `busy`, `opening` (only to the window of Panpak: the start before of the same app is not done, its questions included), `space`, `not_installed`, `version`, `newer_panpak`, `not_confirmed`, `usage`, `contract`, `not_available`, `internal`.
+`class` says what kind of trouble it is: `file`, `trust`, `system`, `network`, `offline` (only of `check`: a server did not answer, and this computer has no way to other networks), `busy`, `opening` (only to the window of Panpak: the start before of the same app is not done, its questions included), `space`, `not_installed`, `version`, `newer_panpak`, `not_confirmed`, `usage`, `contract`, `not_available`, `internal`.
 A version of the contract that is not spoken gives `"panpak_json": 0`, the code `PANPAK-E5010` and `supported: { min, max }`, in every version. A panpak from before this contract writes no document:
 read that as "too old".
 
@@ -38,6 +38,7 @@ read that as "too old".
 | `icon <id>` | the picture that the menu shows: `type` and `data`, in base64. `image/png` is the icon of the app, checked; `image/svg+xml` is only the initial that Panpak draws when the app has no icon, or none that can be used: never an SVG of a file or of a package. A front end that does not know a type shows a generic icon | [icon](../conformance/json/icon.json) |
 | `sizes <id>` | `app`, `data`, `cache`: what the files of the app (every version that is kept, a file that two of them share counted once; files that other apps have too are counted in each), its settings and data, and what it can make again take on the disk, each with `bytes` and `text`. It reads every folder of the app, so it is apart from `inspect` | |
 | `start <id>` | an operation: the app was started on its own, and goes on when the front end is closed. It says nothing about how the start ends | |
+| `check <id>` | an operation: a new version is looked for now, also with the automatic updates off, and downloaded; it is never put in place. After it the list has an `updates.offer` when there is one | |
 | `update <id> [<offer>]` | an operation: the new version is looked for, downloaded and installed. With an `offer` (`updates.offer` of the list) that version enters and no other, and nothing is asked of the network | |
 | `rollback <id>` | an operation: back to the version of `previous`. **It does not ask**: a front end MUST ask the person first | |
 | `remove <id>` | an operation: the app goes, its settings and data stay. **It does not ask**: a front end MUST ask the person first | |
@@ -46,20 +47,20 @@ read that as "too old".
 
 ### An operation
 
-`start`, `update`, `rollback` and `remove` write one envelope for each line. `data.event` is `progress` or `end`; the last line is an `end` or an `error`, and there is none after it.
+`start`, `check`, `update`, `rollback` and `remove` write one envelope for each line. `data.event` is `progress` or `end`; the last line is an `end` or an `error`, and there is none after it.
 
 ```json
 { …, "data": { "event": "progress", "phase": "download", "text": "Downloading it", "done": 1200, "total": 5000, "cancellable": true } }
 { …, "data": { "event": "end", "result": "done", "text": "Audacity was updated to version 3.7.4." } }
 ```
 
-- `phase` (open list): `check`, `download`, `prepare`, `apply`. `done` and `total` are bytes, only in a download; they never go back.
-- `result` (open list): `started`; `done`; `staged` (a copy of the app is open: the version starts the next time that the app is opened); `cancelled` (the installed version stays, and what was downloaded stays for the next time; the exit status is
+- `phase` (open list): `check`, `download`, `prepare`, `apply`. `done` and `total` are bytes, only in a download; they never go back. `version` is beside them once the signature was checked, for a version that says one.
+- `result` (open list): `started`; `done`; of `check`, `current` (nothing new) and `ready` (the version is here and waits for `update`); `staged` (a copy of the app is open: the version starts the next time that the app is opened); `cancelled` (the installed version stays, and what was downloaded stays for the next time; the exit status is
   0. What Panpak learned of the app meanwhile is kept, such as a serious problem that its author reported in the installed version: read the list again); `unanswered` (the version asks for something that the person did not accept: it waits, and nothing was changed).
 - **To cancel**, write the line `cancel` on standard input. It is honoured while `cancellable` is true, and ignored from the point where the new version is put in place; the last line says which. The end of standard input is not a cancel.
 - An operation that began goes on when the front end is closed, or does not read. A stream that ends with neither an `end` nor an `error` (the program was killed) says nothing about the result: read the list again.
 - An operation asks the person nothing on the terminal. `start` may open a dialog of its own, as from the menu.
-- Every `error` of `update`, `rollback` and `remove` has a `title` and a `text` for the person, in their language, except a mistake of the front end itself (the classes `usage` and `contract`). `text` says what happened when Panpak has a sentence for it (the network, a full disk, an open app, and for an update a damaged record of the author's key), and else only which version stays; the message of the command line is in `technical`. A package that was refused (the codes of `updates.refused`; a trouble of this computer can have the same code) has a `detail` too, the explanation behind "Show details". The `title` names the new version only when its
+- Every `error` of `check`, `update`, `rollback` and `remove` has a `title` and a `text` for the person, in their language, except a mistake of the front end itself (the classes `usage` and `contract`). `text` says what happened when Panpak has a sentence for it (the network, a full disk, an open app, and for an update a damaged record of the author's key), and else only which version stays; the message of the command line is in `technical`. A package that was refused (the codes of `updates.refused`; a trouble of this computer can have the same code) has a `detail` too, the explanation behind "Show details". The `title` names the new version only when its
   signature was checked. `retry` says whether trying again makes sense: a front end offers no "Try again" when it is false. It is false too when the error came after another version was already in place, or after the installed one was taken away: the `title` then says so.
 
 ### An app

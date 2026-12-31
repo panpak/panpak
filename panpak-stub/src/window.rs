@@ -12,7 +12,7 @@ use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     os::unix::{fs::OpenOptionsExt, net::UnixStream, process::CommandExt},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering::SeqCst},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -126,6 +126,7 @@ impl Channel {
             live: AtomicUsize::new(0),
             opener: None,
             linked: Mutex::new(None),
+            checking: Mutex::new(Vec::new()),
         });
         std::thread::Builder::new()
             .name("window".into())
@@ -141,6 +142,8 @@ struct Actor {
     live: AtomicUsize,
     /// What opens a page in the browser, for the tests; else the `xdg-open` of the system, looked for at the click.
     opener: Option<PathBuf>,
+    /// Where a `cancel` goes: every `check` of this window that did not end, the ones that `panpak` is about to refuse too.
+    checking: Mutex<Vec<(u32, ChildStdin)>>,
     /// When a page was opened last.
     linked: Mutex<Option<Instant>>,
 }
@@ -189,6 +192,10 @@ impl Actor {
                     of.open_page(address);
                     Ok(())
                 }
+                None if r.ask == "cancel" => {
+                    of.cancel();
+                    Ok(())
+                }
                 None => of.command(&r),
             };
             if let Err(e) = done {
@@ -226,6 +233,15 @@ impl Actor {
         }
     }
 
+    /// `panpak` says itself how the search ended: this only passes the word on.
+    fn cancel(&self) {
+        if let Ok(mut c) = self.checking.lock() {
+            for (_, c) in c.iter_mut() {
+                let _ = c.write_all(b"cancel\n");
+            }
+        }
+    }
+
     /// Runs the `panpak` of the store and passes on the lines that it writes.
     fn command(&self, r: &Request) -> Result<()> {
         let Some(args) = r.args() else { return Ok(()) };
@@ -243,13 +259,23 @@ impl Actor {
                     return Ok(());
                 }
             },
+            ("check", Some(id)) if !may_check(&self.store, &self.limits, id)? => {
+                let text = tr(panpak_core::messages::WINDOW_CHECKED);
+                self.say(r.number, &refusal("busy", &text));
+                return Ok(());
+            }
             _ => None,
         };
         let held = lock.as_ref().map(|l| l.as_raw_fd());
-        let reads = !["update", "start"].contains(&r.ask);
+        let checks = r.ask == "check";
+        let reads = !["update", "start", "check"].contains(&r.ask);
         let mut cmd = Command::new(self.store.join("bin/panpak"));
         cmd.args(args)
-            .stdin(Stdio::null())
+            .stdin(if checks {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if held.is_some() {
@@ -276,18 +302,38 @@ impl Actor {
         let mut child = cmd.spawn().context("run the panpak of the store")?;
         // From here only the start that was made holds it.
         drop(lock);
+        if let (true, Ok(mut c)) = (checks, self.checking.lock()) {
+            c.extend(child.stdin.take().map(|i| (r.number, i)));
+        }
         let mut out = BufReader::new(child.stdout.take().context("no output")?);
-        let mut line = String::new();
+        let (mut line, mut silent) = (String::new(), false);
         loop {
             line.clear();
             match out.by_ref().take(MAX_DOCUMENT).read_line(&mut line) {
-                Ok(1..) if line.ends_with('\n') => self.say(r.number, line.trim_end()),
+                Ok(1..) if line.ends_with('\n') => {
+                    silent = ["network", "offline", "busy"]
+                        .iter()
+                        .any(|c| line.contains(&format!(r#""class":"{c}""#)));
+                    self.say(r.number, line.trim_end())
+                }
                 _ => break,
             }
         }
         // It does not write any more: it ends by itself, or it finds nobody that reads.
         drop(out);
         let _ = child.wait();
+        if checks {
+            if let Ok(mut c) = self.checking.lock() {
+                c.retain(|(n, _)| *n != r.number);
+            }
+            // One that had no answer, or did not begin because something else was at work, may be tried again soon. Not one whose download was refused, which would begin again.
+            if let (Some(id), true) = (&r.what, silent) {
+                // (Of an app that is not installed there is no file, and none is made.)
+                if self.limits.join(format!("check-{id}")).exists() {
+                    let _ = checked(&self.limits, id, CHECK_EVERY - 10);
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -365,6 +411,52 @@ fn may_start(store: &Path, limits: &Path, id: &str) -> Result<May> {
     Ok(May::Start(app))
 }
 
+/// How often, in seconds, the window may look for a new version of the same app: it asks the server of the author, and may download it.
+const CHECK_EVERY: u64 = 60;
+
+/// Whether a search may begin now. (That only one is done at a time is seen to by `panpak`.) An app that is not installed leaves no file: `panpak` refuses it.
+fn may_check(store: &Path, limits: &Path, id: &str) -> Result<bool> {
+    if !store.join("apps").join(id).join("current").exists() {
+        return Ok(true);
+    }
+    // Two requests at once must not both find the minute over.
+    let one = limit_file(limits, "checks")?;
+    // SAFETY: flock on a descriptor that the file owns.
+    let held = unsafe { libc::flock(one.as_raw_fd(), libc::LOCK_EX) } == 0;
+    ensure!(held, "the lock of the searches");
+    let last =
+        std::fs::symlink_metadata(limits.join(format!("check-{id}"))).and_then(|m| m.modified());
+    // A time that is still to come is of a clock that was changed.
+    let since = last.ok().and_then(|t| t.elapsed().ok());
+    if since.is_some_and(|s| s.as_secs() < CHECK_EVERY) {
+        return Ok(false);
+    }
+    checked(limits, id, 0)?;
+    Ok(true)
+}
+
+/// Keeps when an app was looked for: `ago` seconds before now.
+fn checked(limits: &Path, id: &str, ago: u64) -> Result<()> {
+    let f = limit_file(limits, &format!("check-{id}"))?;
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(ago))?;
+    Ok(())
+}
+
+fn limit_file(limits: &Path, name: &str) -> Result<File> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(limits)?;
+    Ok(File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(limits.join(name))?)
+}
+
 static HELD: Mutex<Option<File>> = Mutex::new(None);
 
 /// In the stub that starts an app: the lock that came from the window through `panpak start`, if one did. No program that this start runs gets it.
@@ -430,6 +522,29 @@ mod tests {
     }
 
     #[test]
+    fn of_many_searches_at_once_one_goes_through() {
+        let dir = std::env::temp_dir().join(format!("panpak-checks-{}", std::process::id()));
+        let (store, limits) = (dir.join("store"), dir.join("limits"));
+        let id = "org.example.a";
+        std::fs::create_dir_all(store.join("apps").join(id).join("current")).unwrap();
+        for _ in 0..50 {
+            let gate = std::sync::Barrier::new(8);
+            let one = || {
+                gate.wait();
+                may_check(&store, &limits, id).unwrap()
+            };
+            let went: Vec<bool> = std::thread::scope(|s| {
+                let all: Vec<_> = (0..8).map(|_| s.spawn(one)).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert_eq!(went.iter().filter(|w| **w).count(), 1, "{went:?}");
+            // The minute is over.
+            checked(&limits, id, CHECK_EVERY + 1).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn an_app_starts_once_at_a_time_and_all_of_them_ten_times_in_a_minute() {
         // A program that another test starts in that moment has the locks too, until it runs.
         if !crate::testutil::alone() {
@@ -492,6 +607,7 @@ mod tests {
             live: AtomicUsize::new(0),
             opener: Some(opener),
             linked: Mutex::new(None),
+            checking: Mutex::new(Vec::new()),
         });
         let mut answers = BufReader::new(window);
         let mut ask = |numbers: std::ops::Range<u32>| {

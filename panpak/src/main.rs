@@ -60,7 +60,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --rotate-from-command <cmd> --rotate-from-key <old key> | --recover | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png|file.svg>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...> [--allow-downgrade]
   panpak release [--official] [--app-package <f>] --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--use-existing-data] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data <app-id>   (every set of data of this id, and whose they are)\n  panpak data path [--space <name>] <app-id>\n  panpak data clear [--yes] [--unknown-owner] [--space <name>] <app-id>\n  panpak data unlock [--space <name>] <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak allow-own-programs [--undo] [--yes] <app-id>   (an app converted from an AppImage may start the programs that it downloads or makes)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>   (with --json a package goes after --)\n  panpak version --json | icon --json <app-id> | start --json <app-id> | check --json <app-id>   (for a front end: docs/JSON.md)\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak allow-unsafe-versions [--yes] <app-id>   (remove the warning of the author about versions with a serious problem)\n  panpak allow-own-programs [--undo] [--yes] <app-id>   (an app converted from an AppImage may start the programs that it downloads or makes)\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -819,7 +819,7 @@ fn cmd_update(
         .and_then(|u| u.url.clone())
         .context("manifest without [update].url")?;
     // Footer, manifest and signature block via Range, with total coherence and caps BEFORE allocating (the footer declares untrusted lengths).
-    let remote = asked_once(Remote::open(&url, allow_insecure, timeout_secs))?;
+    let mut remote = asked_once(Remote::open(&url, allow_insecure, timeout_secs))?;
     let ft = remote.ft.clone();
     let (man_b, sig_b) = (remote.man_b.clone(), remote.sig_b.clone());
     let man = before_the_signature(remote.manifest(&pin.root))?;
@@ -900,6 +900,10 @@ fn cmd_update(
         });
     }
     let (index_comp, index_raw) = asked_once(remote.index())?;
+    if frontend::checking() {
+        // A server that says nothing holds up the other apps only while it is asked whether there is something new.
+        remote.agent = agent_for(&url, allow_insecure, frontend::DOWNLOAD_SECONDS)?;
+    }
     let (chunks, entries) = panpak_core::parse_index(&index_raw)?;
     panpak_core::check_glibc_family(&man, &entries)?;
     let root_hex = panpak_core::hex(&ft.root);
@@ -1144,6 +1148,7 @@ fn cmd_update(
             &appdir,
             !added.is_empty() || sockets,
             is_security_update(&dest, &old_man),
+            frontend::checking() && !panpak_core::config::load().updates,
         )?;
         panpak_core::failpoint!("stage.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
@@ -1155,6 +1160,14 @@ fn cmd_update(
         let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     }
     panpak_core::bgstate::forget_refusal(&appdir);
+    if already_staged && !frontend::checking() {
+        let _app_lock = match first_lock.take() {
+            Some(l) => l,
+            None => panpak_core::applock::lock_for(&store, app_id, patience())?,
+        };
+        panpak_core::pending::asked_for(&appdir)?;
+        drop(_app_lock);
+    }
     if stage_only {
         // The person may have said yes to this version already: then the next start applies it.
         let ready = added.is_empty() && !sockets
@@ -1261,6 +1274,11 @@ fn cmd_apply(
     if panpak_core::pending::staged_record(&appdir).is_none() {
         return skip("no update is staged");
     }
+    let by_hand = panpak_core::pending::read_state(&appdir)
+        .is_some_and(|s| s.by_hand && !s.enters_by_itself(panpak_core::config::load().updates));
+    if at_start && by_hand {
+        return skip("the person looked for it by hand, and puts it in place by hand");
+    }
     // At a start nobody is asked to wait: another command on the app means "later".
     // A start does not wait: a collection that is running means "later".
     let _store_lock = match panpak_core::applock::store_shared(
@@ -1287,6 +1305,10 @@ fn cmd_apply(
         }
         Err(e) => return Err(e),
     };
+    if !at_start {
+        // With a copy open it enters later, by itself.
+        panpak_core::pending::asked_for(&appdir)?;
+    }
     apply_staged(&store, app_id, yes, accept_new, at_start, allow, None)
 }
 
@@ -12052,6 +12074,7 @@ fn install(
             &appdir,
             accepted,
             is_security_update(&dest, &old.manifest),
+            false,
         )?;
         panpak_core::failpoint!("install.state_written");
         panpak_core::durable::replace_symlink(&dest, &panpak_core::pending::link_path(&appdir))?;
@@ -13800,7 +13823,7 @@ fn generic_code(sub: Option<&str>) -> ErrorCode {
             | "hide"
             | "show",
         ) => ErrorCode::E2000,
-        Some("update") => ErrorCode::E4000,
+        Some("update" | "check") => ErrorCode::E4000,
         _ => ErrorCode::E5000,
     }
 }
@@ -14451,6 +14474,7 @@ fn real_main() -> Result<()> {
             [a, id] | [id, a] if a == "--json" => frontend::start(id),
             _ => bail_code!(ErrorCode::E5001, "start --json <app-id>"),
         },
+        Some("check") => frontend::check(&args[2..]),
         Some("list") => {
             let mut json = false;
             for a in &args[2..] {

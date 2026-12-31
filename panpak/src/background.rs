@@ -278,7 +278,9 @@ fn tell_security(app_id: &str, appdir: &Path, st: &mut BgState) {
         panpak_core::pending::staged_record(appdir),
         panpak_core::pending::read_state(appdir),
     ) {
-        if state.security {
+        // One that the person found by hand, with the automatic updates off, does not enter at the next start: they know that it is there.
+        let by_hand = state.by_hand && !state.waits() && !panpak_core::config::load().updates;
+        if state.security && !by_hand {
             if let Ok(o) = panpak_core::record::open_verified(&staged) {
                 let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
                 let name = &o.manifest.app.name;
@@ -473,13 +475,19 @@ pub(crate) fn wait_job(store: &Path, app_id: &str) -> Result<Option<File>> {
         return Ok(None);
     }
     let start = std::time::Instant::now();
+    // A search of the window has the other apps after this one, and can be stopped: it waits as a command does.
+    let patience = if crate::frontend::checking() {
+        panpak_core::applock::WAIT
+    } else {
+        crate::patience()
+    };
     loop {
         crate::json::stop_if_asked()?;
         if let Some(l) = job_lock(store, app_id)? {
             return Ok(Some(l));
         }
         ensure_code!(
-            start.elapsed() < crate::patience(),
+            start.elapsed() < patience,
             ErrorCode::E2008,
             "another panpak command is working on {app_id}"
         );

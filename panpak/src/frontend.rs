@@ -444,8 +444,8 @@ fn ready_now(version: &str) -> String {
 
 /// In protected mode, with the version that ends it ready and nothing to answer: the update is all that it takes, by a click (`now`) or by the next start. The sentence, and why.
 /// A copy that was open before the mode keeps its internet, so nothing is said of it then.
-fn must_update(name: &str, now: bool, no_internet: bool) -> (String, String) {
-    let text = if now {
+fn must_update(name: &str, now: bool, by_hand: bool, no_internet: bool) -> (String, String) {
+    let text = if now || by_hand {
         m::MUST_UPDATE
     } else {
         m::MUST_UPDATE_OPEN
@@ -568,13 +568,17 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         },
         &f.updates_source,
     );
+    let mut by_hand = false;
     if !gone {
         (up.refused, up.changes) = history(&appdir, &name, &version, host.as_deref(), &bg);
         // One that asks for more than this version waits for an answer, also when `pending-state` was written over another version.
         let enters = staged.as_ref().filter(|(_, asks)| !asks);
         up.offer = enters.and_then(|(v, _)| offer(&appdir, v));
         up.now = up.offer.is_some() && !copy_open(&f.id);
-        if let (true, Some(v)) = (up.now, &up.ready) {
+        // Looked for by hand with the automatic updates off: it does not start by itself the next time.
+        by_hand = panpak_core::pending::read_state(&appdir)
+            .is_some_and(|s| !s.waits() && !s.enters_by_itself(checks_on));
+        if let (true, Some(v)) = (up.now || by_hand, &up.ready) {
             up.text = ready_now(v);
         }
     }
@@ -596,7 +600,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
     if let Some(back_on) = f.protected {
         let no_internet = without_internet(protected::reach_of(&appdir), back_on);
         if up.offer.is_some() {
-            let (text, why) = must_update(&name, up.now, no_internet);
+            let (text, why) = must_update(&name, up.now, by_hand, no_internet);
             lines.push(keyed("must_update", text));
             up.why = why;
         } else if no_internet {
@@ -1048,7 +1052,7 @@ fn sentences(
         _ if title == m::REMOVE_PARTLY_TITLE => m::REMOVE_PARTLY_TEXT,
         "space" => m::for_version(m::FAILED_SPACE, &now),
         _ if doing == Doing::Remove => m::REMOVE_FAILED_TEXT,
-        "network" => m::for_version(m::FAILED_NETWORK, &now),
+        "network" | "offline" => m::for_version(m::FAILED_NETWORK, &now),
         _ => m::for_version(m::FAILED_TEXT, &now),
     };
     let vals = [
@@ -1086,6 +1090,81 @@ fn one_id<'a>(args: &'a [String], usage: &str) -> Result<&'a str> {
     }
 }
 
+/// What the store keeps of a check for an update. Only notes: what happened is said all the same.
+fn note(appdir: &Path, done: &Result<UpdateOutcome>) {
+    let now = panpak_core::bgstate::now();
+    let mut st = panpak_core::bgstate::read(appdir);
+    match done {
+        Ok(_) => {
+            (st.last_check, st.failures) = (now, 0);
+            st.clear_needs();
+            st.note(None, now);
+        }
+        Err(e) => {
+            if let Some(n) = panpak_core::needs_newer(e) {
+                st.set_needs(n);
+            }
+            st.note(Some(e), now)
+        }
+    }
+    let _ = panpak_core::bgstate::write(appdir, &st);
+}
+
+/// How long a server may take to say whether there is a new version, for each thing that it is asked; and to send a part of it.
+const SEARCH_SECONDS: u64 = 10;
+pub const DOWNLOAD_SECONDS: u64 = 30;
+
+static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This is `panpak check`.
+pub fn checking() -> bool {
+    CHECKING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `panpak check --json <id>`: looks for a new version now, also with the automatic updates off, and downloads it. It never puts it in place: the person sees it first, and `update` takes the
+/// offer that the list gives.
+pub fn check(args: &[String]) -> Result<()> {
+    CHECKING.store(true, std::sync::atomic::Ordering::Relaxed);
+    let insecure = args.iter().any(|a| a == "--allow-insecure-http");
+    let rest: Vec<String> = (args
+        .iter()
+        .filter(|a| *a != "--allow-insecure-http")
+        .cloned())
+    .collect();
+    let id = one_id(&rest, "check --json <app-id>")?;
+    let _ = DOING.set((Doing::Update, id.to_string()));
+    let a = about(id)?;
+    let _one = only_one()?;
+    json::phase("check", m::STEP_CHECK);
+    let _job = background::wait_job(&store_dir()?, id)?;
+    let done = cmd_update(
+        id,
+        false,
+        false,
+        panpak_core::release::Allow::default(),
+        insecure,
+        SEARCH_SECONDS,
+        true,
+        true,
+    );
+    note(&a.appdir, &done);
+    let said = |text: &'static str, version: &str| {
+        let version = third_party(version);
+        let vals = [("name", a.name.clone()), ("version", version.clone())];
+        fill(&tr(m::for_version(text, &version)), &vals)
+    };
+    match done? {
+        UpdateOutcome::UpToDate { .. } => json::end("current", said(m::OPERATION_CURRENT, "")),
+        UpdateOutcome::Ready { new, .. } | UpdateOutcome::Updated { new, .. } => {
+            json::end("ready", said(m::FRONT_UPDATE_NOW, &new))
+        }
+        UpdateOutcome::NeedsOk { new, .. } => {
+            json::end("unanswered", said(m::FRONT_NEW_PERMISSIONS, &new))
+        }
+    }
+    Ok(())
+}
+
 /// `panpak update --json <id> [<offer>]`. With the `offer` that the list gave, that version enters and no other, and nothing is asked of the network; without it the newest one.
 pub fn update(args: &[String]) -> Result<()> {
     let insecure = args.iter().any(|a| a == "--allow-insecure-http");
@@ -1119,23 +1198,7 @@ pub fn update(args: &[String]) -> Result<()> {
         ),
     };
     if offer.is_none() {
-        let now = panpak_core::bgstate::now();
-        let mut st = panpak_core::bgstate::read(&a.appdir);
-        match &done {
-            Ok(_) => {
-                (st.last_check, st.failures) = (now, 0);
-                st.clear_needs();
-                st.note(None, now);
-            }
-            Err(e) => {
-                if let Some(n) = panpak_core::needs_newer(e) {
-                    st.set_needs(n);
-                }
-                st.note(Some(e), now)
-            }
-        }
-        // Only notes: what happened is said all the same.
-        let _ = panpak_core::bgstate::write(&a.appdir, &st);
+        note(&a.appdir, &done);
     }
     let said = |text: &'static str, version: &str| {
         let version = third_party(version);
@@ -1183,6 +1246,8 @@ fn enter(store: &Path, id: &str, appdir: &Path, offer: &str) -> Result<UpdateOut
     }
     json::last_chance_to_stop()?;
     json::phase("apply", m::STEP_APPLY);
+    // With a copy open it enters later, by itself.
+    panpak_core::pending::asked_for(appdir)?;
     let allow = panpak_core::release::Allow::default();
     let applied = match apply_staged(store, id, false, false, false, allow, None) {
         // It asks for more than the version that is installed now (the person went back meanwhile, for example).
@@ -1316,12 +1381,12 @@ mod tests {
             (Reach::NotIsolated, false, false),
             (Reach::DoesNotStart, false, false),
         ] {
-            let (text, why) = must_update("App", true, without_internet(reach, back_on));
+            let (text, why) = must_update("App", true, false, without_internet(reach, back_on));
             assert_eq!(text, "Needs to be updated.");
             assert!(why.starts_with("The author reported a problem"), "{why}");
             assert_eq!(why.contains("internet"), named, "{reach:?} {back_on}");
         }
-        let (open, why) = must_update("App", false, true);
+        let (open, why) = must_update("App", false, false, true);
         assert!(!why.contains("internet"), "{why}");
         assert_eq!(open, "Needs to be updated. Close it and open it again.");
     }

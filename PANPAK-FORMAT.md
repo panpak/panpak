@@ -1542,7 +1542,7 @@ checks that the store is whole and that the command run again finishes. A releas
 `panpak update --stage <app id>` does everything of an update except the last step: it checks the remote version as `update` does (the signature against the
 pin or a succession that the pin signed, the id, the runtime, the glibc, a version that is not older), downloads the chunks the installed version does not have into
 `staging/<id>/<root>/`, writes the record, makes the tree and the resolution (`panpak-stub prepare`), and then names the record with the link
-`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have or can do more than it, §3.3). `current` is
+`apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have or can do more than it, §3.3; `by_hand=1` says that the person looked for it with `background.updates` off, and while that setting is off neither a start nor the end of the last copy applies it, no notice says that it will, and `panpak list` says how to put it in place: only the person does. When they ask for it while a copy is open it becomes one like any other). `current` is
 not changed, so a running copy and a start see the installed version until the staged one is applied. A version that is already staged is not downloaded again.
 
 `panpak update --all [--stage]` runs the update (or with `--stage`, the staging) of every installed app in turn, and an error on one app MUST NOT stop the
@@ -1561,7 +1561,7 @@ needs a newer Panpak (a signed package that says so, `PANPAK-E0002`) or waits fo
 
 At the start of an installed app the stub looks for `apps/<id>/pending` (one `lstat`) and, when it is there and does not wait for the user, runs `panpak apply --at-start <id>`: it takes the locks without
 waiting, applies and says so on standard error, or leaves the update for later (a copy runs, another command is working on the app, new permissions) and the start goes on with the installed version.
-`panpak list` shows a staged update: `update <v> is ready: applied at the next start`, or `update <v> waits for you: ...`.
+`panpak list` shows a staged update: `update <v> is ready: applied at the next start`, `update <v> is ready: panpak update <id>` for one with `by_hand` while `background.updates` is off, or `update <v> waits for you: ...`.
 
 ### 6.7 The background job and its state [NORMATIVE for what it must not do; the rest is INFORMATIVE]
 
@@ -3867,11 +3867,11 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
 - It is a socket pair with no name, made at the start. The window inherits one end; no other program of the start has it. `PANPAK_WINDOW` holds its number. An app with the id of the window that gets none has `old` there in
   protected mode (`old-by-hand` when `background.updates` is off) and `copy` in every other case (another key, or none in this build; opened from its file); any other app has no such variable.
 - A request is a line of at most 4096 bytes: `<contract> <number> <operation> [<app id>] [<offer>]`, one space between the words. The operations are a closed list: `version`, `list`, `inspect`, `sizes`, `icon`, `protected`, `start` (not of the
-  window itself), `update` with the offer that the list gave, and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
+  window itself), `check` (it looks for a new version and downloads it, and never puts it in place), `cancel` (of the `check` of this window), `update` with the offer that the list gave, and `link` with the name of a page of Panpak. Never an option, a path, an address or a text.
 - Each line of an answer starts with the number and a space; a line with nothing after them ends the answer. The rest of the line is a document of `docs/JSON.md`.
 - The lines are read by a process with no rights, as for the addresses (§9.3), which passes on only what is a request and ends at the third line that is not, or at once at a line that is too long. The outer stub reads them again and runs the `panpak` of the store, with the arguments apart
   and in a session of its own: an update that began goes on when the window is closed.
-- Limits for each person, whatever the number of windows: one operation that changes something at a time, one start at a time for each app (a second one is refused with the class `opening`, so that the window can say it), ten starts in a minute. For each window: eight requests at a time, and a document of at most 4 MiB.
+- Limits for each person, whatever the number of windows: one operation that changes something at a time, one start at a time for each app (a second one is refused with the class `opening`, so that the window can say it), ten starts in a minute, and one `check` in a minute for each app (ten seconds after one that had no answer or did not begin because something else was at work). For each window: eight requests at a time, and a document of at most 4 MiB.
 - The window has no other way to open an address: neither `xdg-open` nor the portal does it for this app.
 - `permissions.host` has no effect for this id. `pack` refuses it, and the internet too; a package made by hand that asks for the internet starts with `copy`.
 

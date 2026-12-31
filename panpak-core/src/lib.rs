@@ -37,6 +37,7 @@ pub mod libpath;
 pub mod listfs;
 pub mod messages;
 pub mod modules;
+pub mod netroute;
 mod openchan;
 mod openurl;
 pub mod outside;

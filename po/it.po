@@ -2096,5 +2096,8 @@ msgstr "Raggiungere anche alcuni servizi della tua sessione."
 msgid "Wait a few seconds and try again."
 msgstr "Aspetta qualche secondo e riprova."
 
+msgid "You just checked. Try again in a minute."
+msgstr "Hai appena cercato. Riprova tra un minuto."
+
 msgid "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor"
 msgstr "Panpak non si avvia: questo computer non gli permette di proteggere le app. Per sapere perché: panpak doctor"

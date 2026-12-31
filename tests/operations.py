@@ -369,6 +369,68 @@ def main():
         assert last['error']['class'] == 'not_installed', last
         assert last['error']['text'] == 'The app is not installed on this computer.' and last['error']['title'], last
         print('back and away PASS')
+
+        # 10. A search by hand: it downloads the new version and does not put it in place.
+        def check(ok=True):
+            return events(run('check', '--json', '--allow-insecure-http', ID, ok=ok))
+
+        def start():
+            p = subprocess.run([str(tmp / 'data/panpak/bin/panpak-stub'), 'run', str(appdir / 'current')], env=dict(env, PANPAK_NO_BACKGROUND='1'), capture_output=True, text=True, timeout=30)
+            return p.stdout.strip()
+
+        run('install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', r1)
+        serve(r1)
+        assert check()[1]['data']['result'] == 'current'
+        serve(r2)
+        said, last = check()
+        assert last['data'] == {'event': 'end', 'result': 'ready', 'text': 'Version 2.0 is ready'}, last
+        assert any(e['phase'] == 'download' and e.get('version') == '2.0' and e['done'] <= e['total'] for e in said if 'total' in e), said
+        a = app()
+        assert (a['version'], a['updates']['now'], a['updates']['text']) == ('1.0', True, 'Version 2.0 is ready'), a
+        # The automatic updates are on: the next start brings it, as any other.
+        assert start() == '2.0'
+        # A server that says nothing: a short wait, and trying again makes sense.
+        serve(r3, 'hold')
+        Server.held.clear(), Server.go.clear()
+        began = time.time()
+        _, last = check(ok=False)
+        Server.go.set()
+        assert last['error']['class'] in ('network', 'offline') and last['error']['retry'] and time.time() - began < 15, (last, time.time() - began)
+        # With the automatic updates off what was looked for by hand enters only by hand: not at a start, not when the app ends, whatever the list says meanwhile.
+        run('config', 'set', 'background.updates', 'off')
+        serve(r3)
+        assert check()[1]['data']['result'] == 'ready'
+        assert start() == '2.0' and start() == '2.0'
+        run('background', '--exit', ID)
+        a = app()
+        assert (a['version'], a['updates']['now'], a['updates']['text']) == ('2.0', True, 'Version 3.0 is ready'), a
+        with open_copy():
+            a = app()
+            assert (a['updates']['now'], a['updates']['text']) == (False, 'Version 3.0 is ready'), a
+        _, last = update(app()['updates']['offer'])
+        assert last['data']['result'] == 'done' and app()['version'] == '3.0' and start() == '3.0', last
+        # A click with a copy open: the person asked for it, so it enters when the copy is closed. Also in the terminal.
+        for version, by in ((r4, 'window'), (moved, 'terminal')):
+            serve(version)
+            check()
+            with open_copy():
+                if by == 'window':
+                    _, last = update(f"{blake3(Path(os.path.realpath(appdir / 'pending')).read_bytes()).hex()}:{blake3(Path(os.path.realpath(appdir / 'current')).read_bytes()).hex()}")
+                    assert last['data']['result'] == 'staged', last
+                else:
+                    run('update', '--allow-insecure-http', ID)
+            assert start() == version.name.split('-')[0], by
+        # An address that is not there any more is said as for an update.
+        serve(r1, 'missing')
+        _, last = check(ok=False)
+        assert last['error']['title'] and last['error']['text'] == 'Version 5.0 stays.' and last['error']['class'] == 'internal', last
+        run('install', '--yes', '--allow-downgrade', '--runtime', BIN / 'panpak-stub', r3)
+        # On again before that click: it is one like any other.
+        serve(r4)
+        check()
+        run('config', 'set', 'background.updates', 'on')
+        assert start() == '4.0'
+        print('a search by hand PASS')
         server.shutdown()
 
 

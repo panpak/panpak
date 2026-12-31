@@ -105,6 +105,34 @@ elif what == 'update':
     print('wrong offer', answer(2)[-1], flush=True)
     ask(3, 'update org.example.app ' + app['updates']['offer'])
     print('update', answer(3)[-1], flush=True)
+elif what == 'check':
+    # A search that waits until it is cancelled; the same app again at once; and one that fails, which may be tried again sooner.
+    ask(1, 'cancel')
+    print('nothing', answer(1), flush=True)
+    ask(2, 'check org.example.app')
+    time.sleep(1)
+    # One of another app meanwhile, which ends first: the word still reaches the one that goes on.
+    ask(6, 'check org.example.two')
+    answer(6)
+    ask(3, 'cancel')
+    answer(3)
+    print('cancelled', (others.get(2) or answer(2))[-1], flush=True)
+    others.pop(2, None)
+    ask(4, 'check org.example.app')
+    print('again', answer(4)[-1], flush=True)
+    ask(5, 'check org.example.none')
+    print('none', answer(5)[-1], flush=True)
+elif what == 'force':
+    # A search, and then the staged version is asked for with an offer that the list did not give: the test made it.
+    ask(1, 'check org.example.app')
+    print('check', answer(1)[-1], flush=True)
+    print('go', flush=True)
+    offer = sys.stdin.readline().strip()
+    ask(2, 'list')
+    app = next(a for a in json.loads(answer(2)[0])['data']['apps'] if a['id'] == 'org.example.app')
+    print('offer', app['updates'].get('offer'), flush=True)
+    ask(3, 'update org.example.app ' + offer)
+    print('update', answer(3)[-1], flush=True)
 elif what == 'hostile':
     line = sys.argv[2].encode().decode('unicode_escape').encode('latin-1')
     s.sendall(line + b'\n')
@@ -264,7 +292,7 @@ def main():
         ran = starts.read_text().count('started')
         print('three hundred apps that are not there leave nothing PASS')
 
-        for bad in ('1 1 remove org.example.app', '1 1 rollback org.example.app', '1 1 doctor', '1 1 cancel', '1 1 list --yes', '1 1 inspect /etc/passwd', '1 1 inspect -- /etc/passwd',
+        for bad in ('1 1 remove org.example.app', '1 1 rollback org.example.app', '1 1 doctor', '1 1 cancel org.example.app', '1 1 check', '1 1 check org.example.app --yes', '1 1 list --yes', '1 1 inspect /etc/passwd', '1 1 inspect -- /etc/passwd',
                     '1 1 update org.example.app', '1 1 update org.example.app --yes', f'1 1 start {ID}', '1 1 link https://example.org/', '1 1', '\\x00\\xff', ''):
             out, p = window(h, 'hostile', bad)
             assert out['first'] == '1 False []' and out['third'] == 'EOF', (bad, p)
@@ -273,6 +301,24 @@ def main():
         run([BIN / 'panpak', 'inspect', '--json', 'org.example.app'], h.env)
         assert ran == starts.read_text().count('started')
         print('what is not on the list does nothing, and the third time the channel ends PASS')
+
+        # A search by hand, with a `panpak` that waits for the word: it gets `check` and nothing else, and a `cancel` of the window reaches it.
+        store_panpak = h.dir / 'data/panpak/bin/panpak'
+        real = store_panpak.with_name('panpak.real')
+        store_panpak.rename(real)
+        store_panpak.write_text(f'#!/bin/sh\necho "$*" >> {h.dir}/asked\ncase "$1$3" in checkorg.example.app) ;; *) exec {real} "$@";; esac\n'
+                                'read -r word\necho "{\\"said\\": \\"$word\\"}"\n')
+        store_panpak.chmod(0o755)
+        try:
+            out, p = window(h, 'check')
+        finally:
+            store_panpak.unlink()
+            real.rename(store_panpak)
+        assert out['nothing'] == '[]' and 'cancel' in out['cancelled'] and '"busy"' in out['again'] and 'E2004' in out['none'], p
+        assert (h.dir / 'asked').read_text().count('check --json=1 org.example.app\n') == 1 and not (limits / 'check-org.example.none').exists()
+        made = (limits / 'check-org.example.app').stat().st_mtime
+        assert time.time() - made < 30, made
+        print('a search goes through once in a minute for each app, and the window can stop it PASS')
 
         # A version that the daily job made ready: the window enters it, and one that goes away meanwhile does not stop it.
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), operations.Server)
@@ -309,6 +355,63 @@ def main():
                 time.sleep(0.1)
             assert app()['version'] == before['updates']['ready'], (how, app())
         print('the version that was offered enters, and no other; also when the window goes away; one operation at a time, for the window and any other front end PASS')
+
+        # A hostile window with the automatic updates off: `check` downloads, and an offer that it made up itself does not bring in what may not enter.
+        run([BIN / 'panpak', 'config', 'set', 'background.updates', 'off'], h.env)
+        appdir = h.dir / 'data/panpak/apps/org.example.app'
+        trust = appdir / 'trust'
+        store_panpak.rename(real)
+        store_panpak.write_text(f'#!/bin/sh\n[ "$1" = check ] && exec {real} check "$2" --allow-insecure-http "$3"\nexec {real} "$@"\n')  # the server of this test has no TLS
+        store_panpak.chmod(0o755)
+
+        def force(new, change=None):
+            """What `check` and `update` said, and whether another version is in place."""
+            operations.Server.body = new.read_bytes()
+            (limits / 'check-org.example.app').unlink(missing_ok=True)
+            was, kept = os.path.realpath(appdir / 'current'), trust.read_text()
+            p = subprocess.Popen([h.dir / '.local/bin' / ID, 'force'], env=h.env, stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True)
+            said = {}
+            try:
+                for line in p.stdout:
+                    k, _, rest = line.strip().partition(' ')
+                    said[k] = rest
+                    if k == 'go':
+                        if change:
+                            assert change(kept) != kept
+                            trust.write_text(change(kept))
+                        said['staged'] = str((appdir / 'pending').is_symlink())
+                        records = [Path(os.path.realpath(appdir / n)) for n in ('pending', 'current')]
+                        offer = ':'.join(operations.blake3(r.read_bytes()).hex() if r.is_file() else '00' * 32 for r in records)
+                        p.stdin.write(offer + '\n')
+                        p.stdin.flush()
+                assert p.wait(60) == 0
+            finally:
+                trust.write_text(kept)
+            return said, os.path.realpath(appdir / 'current') != was
+
+        def line(name, value):
+            return lambda t: ''.join(f'{name}={value}\n' if l.startswith(name + '=') else l for l in t.splitlines(True))
+
+        try:
+            # Of another key: nothing is staged. (Nothing was before it either.)
+            said, entered = force(pack('ours', 'org.example.app', APP, more=more))
+            assert '"class":"trust"' in said['check'] and said['staged'] == 'False' and '"error"' in said['update'] and not entered, said
+            said, entered = force(pack('other', 'org.example.app', APP, more=more + '[permissions]\nnetwork = true\n'))
+            assert '"unanswered"' in said['check'] and said['staged'] == 'True' and said['offer'] == 'None' and '"unanswered"' in said['update'] and not entered, said
+            good = pack('other', 'org.example.app', APP, more=more)
+            said, entered = force(good, line('floor', 99))
+            assert '"ready"' in said['check'] and '"class":"version"' in said['update'] and not entered, said
+            other = next(l for l in (h.dir / f'data/panpak/apps/{ID}/trust').read_text().splitlines() if l.startswith('root='))[5:]
+            said, entered = force(good, line('root', other))
+            assert '"ready"' in said['check'] and '"class":"trust"' in said['update'] and not entered, said
+            # The same version with nothing changed enters: the refusals above are of what was changed. Nobody clicked (THREAT-MODEL.md, KL-50).
+            said, entered = force(good)
+            assert '"done"' in said['update'] and entered, said
+        finally:
+            store_panpak.unlink()
+            real.rename(store_panpak)
+            run([BIN / 'panpak', 'config', 'set', 'background.updates', 'on'], h.env)
+        print('a window that makes up its offers: not a version that asks for more, not one below the floor, not one of another key PASS')
 
         # The process that reads the window ends: the window sees it at once. Nobody can make the channel again.
         p = subprocess.Popen([h.dir / '.local/bin' / ID, 'wait'], env=h.env, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)

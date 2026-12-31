@@ -3092,7 +3092,10 @@ fn apply_staged_update(pkg: &Path) {
     if fs::symlink_metadata(panpak_core::pending::link_path(&appdir)).is_err() {
         return;
     }
-    if panpak_core::pending::read_state(&appdir).is_some_and(|s| s.waits()) {
+    let state = panpak_core::pending::read_state(&appdir);
+    if state.is_some_and(|s| {
+        s.waits() || s.by_hand && !s.enters_by_itself(panpak_core::config::load().updates)
+    }) {
         return;
     }
     let Some(store) = apps.parent() else { return };

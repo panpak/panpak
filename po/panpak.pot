@@ -1450,6 +1450,9 @@ msgstr ""
 msgid "You gave it full access."
 msgstr ""
 
+msgid "You just checked. Try again in a minute."
+msgstr ""
+
 msgid "You started it without its own sandbox. The question comes back at the next start."
 msgstr ""
 

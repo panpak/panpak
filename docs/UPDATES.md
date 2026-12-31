@@ -47,7 +47,7 @@ The new versions of these apps can do more: they need your yes. Check them one a
 
 ## Turning it off
 
-- `panpak config set background.updates false` turns the check off for every app, also in protected mode. Updates then come only from `panpak update <id>`.
+- `panpak config set background.updates false` turns the check off for every app, also in protected mode. Updates then come only when somebody asks: `panpak update <id>`, or the Panpak app.
 - `panpak config set background.verify_mb 0` turns the daily reading of files off.
 - The environment variable `PANPAK_NO_BACKGROUND=1` keeps the stub from starting the job at all (for measures and tests).
 
