@@ -31,7 +31,7 @@ done
 # Once in English, and once in Italian in the narrowest window. (GTK says that it does not know the locale where Italian is not installed: the texts are ours.)
 for how in "LC_ALL=C.UTF-8" "LC_ALL=it_IT.UTF-8 PANPAK_TEST_NARROW=1"; do
   # shellcheck disable=SC2086 # the variables are words
-  "${clean[@]}" $how WAYLAND_DISPLAY="$display" GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory \
+  "${clean[@]}" $how WAYLAND_DISPLAY="$display" ${PANPAK_TEST_PICTURES:+PANPAK_TEST_PICTURES="$PANPAK_TEST_PICTURES"} GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory \
     timeout 120 "$bin" --ignored --exact window_tests::every_page --nocapture
   echo "window ($how) PASS"
 done

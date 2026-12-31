@@ -374,11 +374,12 @@ pub struct Panpak {
 
 impl Panpak {
     /// The channel that the runtime gave. With no runtime, `PANPAK_BIN` or the `panpak` of the `PATH`. Called first of all, see `channel::given`.
-    pub fn of_this_computer() -> Panpak {
-        let way = match crate::channel::given() {
+    pub fn of_this_computer(given: Given) -> Panpak {
+        let way = match given {
             Given::Channel(c) => Way::Channel(c),
             Given::Old { by_hand } => Way::None(Trouble::Protected { by_hand }),
-            Given::Copy => Way::None(Trouble::Copy),
+            // (the window of a question never comes here)
+            Given::Copy | Given::Question(_) => Way::None(Trouble::Copy),
             Given::Nothing => {
                 Way::Program(std::env::var_os("PANPAK_BIN").map_or("panpak".into(), PathBuf::from))
             }
