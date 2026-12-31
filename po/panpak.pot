@@ -715,6 +715,9 @@ msgstr ""
 msgid "Panpak does not start: this computer does not let it protect apps. To see why: panpak doctor"
 msgstr ""
 
+msgid "Panpak is already downloading the update of {name}: waiting for it to finish."
+msgstr ""
+
 msgid "Panpak is already working on {name}. Wait a moment and try again."
 msgstr ""
 
@@ -962,6 +965,9 @@ msgid "The data that is here now is not touched. It stays in: {paths}"
 msgstr ""
 
 msgid "The disk is read-only. Make it writable, then try again."
+msgstr ""
+
+msgid "The download of {name} is not moving. Try again later."
 msgstr ""
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."

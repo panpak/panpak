@@ -474,25 +474,69 @@ pub(crate) fn wait_job(store: &Path, app_id: &str) -> Result<Option<File>> {
     if fs::symlink_metadata(job_path(store, app_id)).is_err() {
         return Ok(None);
     }
-    let start = std::time::Instant::now();
     // A search of the window has the other apps after this one, and can be stopped: it waits as a command does.
-    let patience = if crate::frontend::checking() {
-        panpak_core::applock::WAIT
-    } else {
-        crate::patience()
-    };
-    loop {
+    if crate::frontend::checking() || crate::json::operation() {
+        let still = if crate::frontend::checking() {
+            panpak_core::applock::WAIT
+        } else {
+            crate::patience()
+        };
+        return wait_moving(store, app_id, still, None);
+    }
+    let name = installed_name_version(&store.join("apps").join(app_id));
+    let name = name.map_or_else(|| app_id.to_string(), |(n, _)| n);
+    wait_moving(store, app_id, STILL, Some(&name))
+}
+
+/// How long a job may do nothing that is seen before a person is told that it does not go on. The files of a big app on a slow disk take more than a minute after the download.
+const STILL: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Waits for the job for as long as its download goes on, and for `still` after it was seen to move. With the `name` of the app, a person at the terminal reads what is waited for. Whoever waits can be stopped: the job is on its own.
+fn wait_moving(
+    store: &Path,
+    app_id: &str,
+    still: std::time::Duration,
+    name: Option<&str>,
+) -> Result<Option<File>> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let words = |text| fill(&tr(text), &[("name", name.unwrap_or(app_id).to_string())]);
+    let (mut moved, mut seen, mut said) = (std::time::Instant::now(), None, false);
+    for turn in 0u64.. {
         crate::json::stop_if_asked()?;
         if let Some(l) = job_lock(store, app_id)? {
             return Ok(Some(l));
         }
-        ensure_code!(
-            start.elapsed() < patience,
-            ErrorCode::E2008,
-            "another panpak command is working on {app_id}"
-        );
+        if name.is_some() && turn % 5 == 0 {
+            let now = chunks_here(&store.join("staging").join(app_id));
+            if seen.replace(now).is_some_and(|before| before != now) {
+                moved = std::time::Instant::now();
+                if !std::mem::replace(&mut said, true) {
+                    eprintln!("{}", words(m::ALREADY_DOWNLOADING));
+                }
+            }
+        }
+        if moved.elapsed() >= still {
+            if said {
+                return Err(panpak_core::told(
+                    ErrorCode::E2008,
+                    words(m::DOWNLOAD_STUCK),
+                ));
+            }
+            bail_code!(
+                ErrorCode::E2008,
+                "another panpak command is working on {app_id}"
+            );
+        }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    unreachable!("it ends inside")
+}
+
+/// How many pieces of a version are in the folder of its download.
+fn chunks_here(staging: &Path) -> usize {
+    let entries = |p: &Path| fs::read_dir(p).into_iter().flatten().flatten();
+    entries(staging).map(|v| entries(&v.path()).count()).sum()
 }
 
 fn job_path(store: &Path, app_id: &str) -> std::path::PathBuf {
@@ -639,6 +683,34 @@ pub fn cmd_repair_if_damaged(app_id: &str, allow_insecure: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_goes_on_while_the_download_moves_and_says_when_it_stopped() {
+        let store = std::env::temp_dir().join(format!("panpak-wait-{}", std::process::id()));
+        let id = "org.example.app";
+        let pieces = store.join("staging").join(id).join("a");
+        std::fs::create_dir_all(&pieces).unwrap();
+        let _job = job_lock(&store, id).unwrap().unwrap();
+        let still = std::time::Duration::from_secs(2);
+        let began = std::time::Instant::now();
+        let ended = std::thread::scope(|s| {
+            s.spawn(|| {
+                for n in 0..6 {
+                    std::thread::sleep(std::time::Duration::from_millis(600));
+                    std::fs::write(pieces.join(n.to_string()), "x").unwrap();
+                }
+            });
+            wait_moving(&store, id, still, Some("An app"))
+        });
+        let e = ended.unwrap_err();
+        assert!(began.elapsed() > still * 2, "it gave up while pieces came");
+        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E2008);
+        assert!(format!("{e:#}").contains("The download of An app is not moving"));
+        // Nothing comes: it is not known to be a download.
+        let e = wait_moving(&store, id, still / 4, Some("An app")).unwrap_err();
+        assert!(format!("{e:#}").contains("another panpak command"));
+        let _ = std::fs::remove_dir_all(&store);
+    }
 
     #[test]
     fn the_notice_has_the_shape_the_portal_wants() {

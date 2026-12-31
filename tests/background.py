@@ -23,6 +23,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -383,7 +384,22 @@ def main():
                 time.sleep(1)
                 assert asked.poll() is None, asked.communicate()
             said = asked.communicate(timeout=30)[0]
-            assert asked.returncode == 0, said
+            assert asked.returncode == 0 and 'already downloading' not in said, said
+            # While its download goes on the person reads it, once. Who stops waiting stops nothing: the job has its lock and its files.
+            pieces = store / 'staging' / ID / ('0' * 64)
+            pieces.mkdir(parents=True)
+            with open(store / 'locks' / f'{ID}.bg', 'a') as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                two = [subprocess.Popen([panpak, 'update', '--stage', '--allow-insecure-http', ID], env=envn, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+                for n in range(6):
+                    time.sleep(0.4)
+                    (pieces / str(n)).write_bytes(b'x')
+                two[0].send_signal(signal.SIGINT)
+                assert two[0].wait(10) == -signal.SIGINT and two[1].poll() is None and len(list(pieces.iterdir())) == 6
+            for p in two:
+                said = p.communicate(timeout=30)[1]
+                assert said.count('is already downloading the update of') == 1, said
+            assert two[1].returncode == 0, said
 
             # The starts themselves: one search for those that are close together, and none for an app that is not in protected mode.
             def starts(marked):
