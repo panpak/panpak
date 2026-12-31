@@ -55,6 +55,7 @@ impl Ui {
             return self.say_now(tr("No app updates itself."));
         }
         self.updating.set(true);
+        self.others_wait(true);
         let by_hand = !others.is_empty();
         self.checking.replace(Some(Search {
             left: left.into(),
@@ -64,6 +65,16 @@ impl Ui {
         }));
         self.name_check();
         self.next_check();
+    }
+
+    /// "Update all" and "Try again" do nothing while something is being done, and show it.
+    pub fn others_wait(&self, wait: bool) {
+        if let Some(all) = self.all.borrow().as_ref() {
+            all.set_sensitive(!wait);
+        }
+        let red = |(id, w): (&String, &Work)| matches!(w, Work::NotChecked(_)).then(|| id.clone());
+        let ids: Vec<_> = self.works.borrow().iter().filter_map(red).collect();
+        ids.iter().for_each(|id| self.paint(id));
     }
 
     /// The menu says what a click does now.
@@ -115,10 +126,7 @@ impl Ui {
         let id = app.id.clone();
         if let Some(s) = self.checking.borrow_mut().as_mut() {
             let works = self.works.borrow();
-            s.before = works
-                .get(&id)
-                .filter(|w| matches!(w, Work::NotChecked(_)))
-                .cloned();
+            s.before = works.get(&id).filter(|w| w.is_trouble()).cloned();
         }
         self.work(&id, Some(Work::Checking));
         let told = Arc::new(Mutex::new(None::<Progress>));
@@ -149,7 +157,7 @@ impl Ui {
         let came = matches!(self.works.borrow().get(&app.id), Some(Work::Downloading(_)));
         self.work(&app.id, None);
         let mut shown = Vec::new();
-        let mut again = None;
+        let (mut again, mut newer) = (None, false);
         let (mut over, mut gone) = (None, None);
         {
             let mut s = self.checking.borrow_mut();
@@ -159,7 +167,12 @@ impl Ui {
                     gone = Some(t);
                 }
                 End::Failed(f) if f.class == "offline" => {
-                    over = Some(tr("No internet connection."))
+                    over = Some(tr("No internet connection.").to_string());
+                    again = s.before.take();
+                }
+                // Another command works on it, so nobody asked for it.
+                End::Failed(f) if f.class == "busy" && !f.title.is_empty() => {
+                    shown.push((app.id.clone(), f))
                 }
                 End::Failed(f) if f.class == "busy" => {
                     // Nothing is known that was not: what was said of it stays.
@@ -172,7 +185,7 @@ impl Ui {
                     if s.answered {
                         shown.append(&mut s.held);
                     } else if s.silent.len() >= SILENT {
-                        over = Some(tr("No internet connection."));
+                        over = Some(tr("No internet connection.").to_string());
                     }
                 }
                 other => {
@@ -182,13 +195,20 @@ impl Ui {
                     match other {
                         // No room for this one: there is none for the others.
                         End::Failed(f) if f.class == "space" => {
-                            s.stopped = true;
+                            over = Some(f.text.clone());
                             shown.push((app.id.clone(), f));
                         }
                         // It went away meanwhile: the list says it.
                         End::Failed(f) if f.code == "PANPAK-E2004" => {}
                         End::Failed(f) => shown.push((app.id.clone(), f)),
-                        End::Result(r) => s.news |= r != "current",
+                        End::Result(r) if r == "current" => {
+                            let of_start = |w: &Work| matches!(w, Work::NotOpened { .. });
+                            again = s.before.take().filter(of_start);
+                        }
+                        End::Result(_) => {
+                            s.news = true;
+                            newer = app.updates.now;
+                        }
                         End::Trouble(_) => unreachable!("seen above"),
                     }
                 }
@@ -201,6 +221,10 @@ impl Ui {
         if again.is_some() {
             self.work(&app.id, again);
         }
+        if newer {
+            // "Update" was for the version of before: the list, at the end, has the one that is here now.
+            self.work(&app.id, Some(Work::Checking));
+        }
         for (id, f) in shown {
             self.work(&id, Some(Work::NotChecked(f)));
         }
@@ -212,7 +236,7 @@ impl Ui {
     }
 
     /// `over`: what is said in the place of the result.
-    fn end_check(&self, over: Option<&str>) {
+    fn end_check(&self, over: Option<String>) {
         let Some(mut s) = self.checking.take() else {
             return;
         };
@@ -220,7 +244,7 @@ impl Ui {
         if said.is_none() {
             // More than one server, and no answer from any: it is the connection. From one alone nobody can tell.
             if !s.answered && s.silent.len() > 1 {
-                said = Some(tr("No internet connection."));
+                said = Some(tr("No internet connection.").to_string());
             } else {
                 // The apps of a server that gave no answer have its trouble.
                 let why = |a: App| {
@@ -242,20 +266,30 @@ impl Ui {
         self.name_check();
         let soon = s.soon.take();
         if said.is_none() && !s.news && !s.stopped && (!s.one || soon.is_some()) {
-            said = Some(if let Some(soon) = &soon {
-                soon
-            } else if s.by_hand {
-                tr("The apps that update themselves are up to date.")
-            } else {
-                tr("All apps are up to date.")
-            });
+            said = Some(soon.unwrap_or_else(|| {
+                let fine = if s.by_hand {
+                    tr("The apps that update themselves are up to date.")
+                } else {
+                    tr("All apps are up to date.")
+                };
+                fine.to_string()
+            }));
         }
         if let Some(text) = said {
-            self.say_now(text);
+            self.say_now(&text);
         }
         // The updates that were asked for meanwhile, and then the list again.
         self.next_update();
     }
+}
+
+/// The label with these words inside a widget.
+pub fn label_in(w: &gtk::Widget, text: &str) -> Option<gtk::Label> {
+    if let Some(l) = w.downcast_ref::<gtk::Label>().filter(|l| l.text() == text) {
+        return Some(l.clone());
+    }
+    let next = |c: &gtk::Widget| c.next_sibling();
+    std::iter::successors(w.first_child(), next).find_map(|c| label_in(&c, text))
 }
 
 /// What the line of an app says meanwhile.

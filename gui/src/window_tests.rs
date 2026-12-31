@@ -791,6 +791,10 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         !ui.rows.borrow().contains_key("org.example.b")
     });
 
+    // The refusal of the channel has no title.
+    let soon = |text: &str| {
+        json!({ "panpak_json": 1, "error": { "code": "PANPAK-E2008", "class": "busy", "title": "", "text": text, "technical": "", "retry": true } }).to_string()
+    };
     // "Check for updates". Each app says where its versions come from; one is updated by hand.
     let of_host = |id: &str, host: &str| {
         app(
@@ -857,10 +861,10 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     assert!(!notice(ui, tr("No internet connection.")));
     fits(ui);
     // Too soon: what was said of it stays, and so does the button.
-    file("check-org.example.a", &error("PANPAK-E2008", "busy", true));
+    file("check-org.example.a", &soon("Too soon for a."));
     row(ui, "a").1.emit_clicked();
     ui.wait("a second try too soon", || {
-        searched(ui) && notice(ui, "The disk is full.")
+        searched(ui) && notice(ui, "Too soon for a.")
     });
     assert!(row(ui, "a").2.starts_with("It ") && row(ui, "a").1.is_visible());
     file(
@@ -876,13 +880,28 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     // The other one still has its trouble: nobody says that all is well.
     assert!(!notice(ui, tr("All apps are up to date.")) && row(ui, "c").2.starts_with("It "));
     // Looked for a moment ago: that is no trouble of the app, and it is said once.
-    file("check-org.example.a", &error("PANPAK-E2008", "busy", true));
-    file("check-org.example.b", &error("PANPAK-E2008", "busy", true));
+    file("check-org.example.a", &soon("Too soon for all."));
+    file("check-org.example.b", &soon("Too soon for all."));
     search(&[("a", "one"), ("b", "two")]);
     ui.wait("a second search too soon", || {
-        searched(ui) && notice(ui, "The disk is full.")
+        searched(ui) && notice(ui, "Too soon for all.")
     });
     assert!(row(ui, "a").2 == "Version 1.0" && row(ui, "b").2 == "Version 1.0");
+    // Another command works on an app: that one was not looked at, and says it, also when there is news of another.
+    file("check-org.example.a", &error("PANPAK-E2008", "busy", true));
+    file("check-org.example.b", &end("unanswered"));
+    search(&[("a", "one"), ("b", "two")]);
+    ui.wait("an app that is held", || {
+        searched(ui) && row(ui, "a").2.starts_with("It ")
+    });
+    assert_eq!(of_checks(), "a b");
+    // No room: the search ends there, and says it.
+    file("check-org.example.a", &error("PANPAK-E4000", "space", true));
+    search(&[("a", "one"), ("b", "two")]);
+    ui.wait("no room", || {
+        searched(ui) && notice(ui, "The disk is full.") && row(ui, "a").2.starts_with("It ")
+    });
+    assert_eq!(of_checks(), "a");
     // A server that answered for one app and not for another: the trouble is of that app. A version that is here can enter all the same.
     file("check-org.example.a", &end("current"));
     file("check-org.example.b", &none);
@@ -944,6 +963,27 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         .0
         .is_visible());
     fits(ui);
+    // Its page has the same button. When more of it came only the words change: the button is not made again, so that a click and the keyboard stay on it.
+    file("inspect", &doc(&of_host("a", "one")));
+    ui.open_app("org.example.a");
+    ui.wait("the page of it", || {
+        ui.page.borrow().is_some() && on_page(ui).label().as_deref() == Some(tr("Cancel"))
+    });
+    let (cancel, line) = (on_page(ui), on_page(ui).parent());
+    cancel.grab_focus();
+    let next: contract::Progress =
+        serde_json::from_value(json!({ "done": 70, "total": 100, "version": "2.0" })).unwrap();
+    ui.work("org.example.a", Some(Work::Downloading(next)));
+    let seventy = coming.replace("62", "70");
+    assert!(ui.texts().contains(&seventy) && row(ui, "a").2 == seventy);
+    assert!(line.is_some() && on_page(ui).parent() == line);
+    let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
+    assert_eq!(focus.as_ref(), Some(cancel.upcast_ref::<gtk::Widget>()));
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
+    // An app that is being looked for is not put in the queue too.
+    ui.update(&[serde_json::from_value(app("a", ready("a", true))).unwrap()]);
+    assert!(ui.queue.borrow().is_empty() && row(ui, "a").2 == seventy);
     ui.check_or_stop();
     file(
         "list",

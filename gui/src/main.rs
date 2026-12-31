@@ -212,6 +212,14 @@ enum Work {
     NotChecked(Failure),
 }
 
+impl Work {
+    /// It is over, and it did not go well.
+    fn is_trouble(&self) -> bool {
+        use Work::*;
+        matches!(self, NotOpened { .. } | Failed(_) | NotChecked(_))
+    }
+}
+
 /// The parts of the row of an app, or of its page, that change with the work.
 struct Parts {
     app: App,
@@ -224,6 +232,8 @@ struct Parts {
     row: Option<gtk::ListBoxRow>,
     /// Around the icon of the row, while a new version comes; and how much of it came.
     ring: Option<(gtk::DrawingArea, Rc<Cell<f64>>)>,
+    /// The words of a download, while it goes on.
+    coming: glib::WeakRef<gtk::Label>,
 }
 
 #[derive(Clone)]
@@ -569,6 +579,12 @@ impl Ui {
             area.set_visible(coming.is_some());
             area.queue_draw();
         }
+        // Only the number changed: a button that was made again would lose the click and the keyboard.
+        if let (Some(w @ Work::Downloading(_)), Some(l)) = (work, p.coming.upgrade()) {
+            if l.is_ancestor(&p.says) {
+                return l.set_text(&search::said(w));
+            }
+        }
         // The same button stops the download, or looks again.
         let shown = match work {
             Some(Work::Downloading(_)) => true,
@@ -593,8 +609,11 @@ impl Ui {
         p.update
             .update_property(&[gtk::accessible::Property::Label(&about)]);
         // It stays while the update is done, so that the row does not move.
+        // To look again waits for what is being done.
+        let looks = matches!(work, Some(Work::NotChecked(_))) && !p.app.updates.now;
+        let works = matches!(work, Some(Work::Updating | Work::Waiting));
         p.update
-            .set_sensitive(!matches!(work, Some(Work::Updating | Work::Waiting)));
+            .set_sensitive(!works && !(looks && self.updating.get()));
         if let Some(open) = &p.open {
             open.set_sensitive(!self.opening.borrow().contains(&p.app.id));
         }
@@ -611,6 +630,10 @@ impl Ui {
             self.row_says(&p.app, work, &p.says);
         } else {
             self.page_says(p, work);
+        }
+        if let Some(w @ Work::Downloading(_)) = work {
+            let l = search::label_in(p.says.upcast_ref(), &search::said(w));
+            p.coming.set(l.as_ref());
         }
         // A button that went away leaves the keyboard where it was. In the list that is the row: a second Enter must not open the app.
         let lost = had || p.row.is_none();
@@ -686,7 +709,8 @@ impl Ui {
     fn update(&self, apps: &[App]) {
         for app in apps.iter().filter(|a| a.updates.now) {
             let work = self.works.borrow().get(&app.id).cloned();
-            if !matches!(work, Some(Work::Updating | Work::Waiting | Work::Updated)) {
+            // What is being looked for has its own end.
+            if work.is_none_or(|w| w.is_trouble()) {
                 self.queue.borrow_mut().push_back(app.clone());
                 self.work(&app.id, Some(Work::Waiting));
             }
@@ -700,9 +724,7 @@ impl Ui {
         let next = self.queue.borrow_mut().pop_front();
         self.updating.set(next.is_some());
         self.check.set_enabled(next.is_none());
-        if let Some(all) = self.all.borrow().as_ref() {
-            all.set_sensitive(next.is_none());
-        }
+        self.others_wait(next.is_some());
         let Some(app) = next else {
             return self.refresh();
         };
@@ -1008,6 +1030,7 @@ impl Ui {
             update,
             row: Some(row.clone()),
             ring: Some((ring, part)),
+            coming: glib::WeakRef::new(),
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
         self.rows.borrow_mut().insert(app.id.clone(), parts);
@@ -1076,8 +1099,17 @@ impl Ui {
                 below(&search::said(w), false);
                 return;
             }
-            Some(Work::Failed(f) | Work::NotChecked(f)) => {
+            Some(Work::Failed(f)) => {
                 below(f.said(), true);
+            }
+            Some(Work::NotChecked(f)) => {
+                let i = info(tr("About this problem"));
+                let (ui, of, f) = (self.clone(), app.clone(), f.clone());
+                below(f.said(), true).append(&i);
+                i.connect_clicked(move |_| {
+                    let words = [label(&f.text, &[]), label(&f.detail, &["secondary"])];
+                    ui.explain(&of, f.said(), &words, Some(f.detail.clone()));
+                });
             }
             Some(Work::NotOpened { text, details }) => {
                 let l = below(text, true);
@@ -1405,6 +1437,7 @@ impl Ui {
             update,
             row: None,
             ring: None,
+            coming: glib::WeakRef::new(),
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
         self.page.replace(Some(parts));
