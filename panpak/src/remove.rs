@@ -1476,13 +1476,18 @@ pub fn remove_as_said(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>)
 
 /// What the question of the removal says of an app.
 pub struct Look {
-    pub agreed: Agreed,
     /// What goes with the data, without the files that look like documents; `None` when the app has none.
     pub bytes: Option<u64>,
     /// How many those files are; `None` when they could not be counted.
     pub documents: Option<u64>,
     /// It is certain whose the data are.
     pub certain: bool,
+}
+
+/// What the question will be about. Taken before anything of it is read, the name too: a change meanwhile makes the yes fall, not the other way round.
+pub fn agreement(id: &str) -> Result<Agreed> {
+    panpak_core::validate_app_id(id)?;
+    Ok(as_it_is(&crate::store_dir()?, id))
 }
 
 /// Whether a copy of the app is open.
@@ -1496,8 +1501,6 @@ pub fn is_open(id: &str) -> Result<bool> {
 
 pub fn look(id: &str) -> Result<Look> {
     let store = crate::store_dir()?;
-    // First: a change while the rest is read makes the yes fall, not the other way round.
-    let agreed = as_it_is(&store, id);
     let facts = Ctx::open()?.facts(id);
     let has = facts.data_bytes.is_some() || facts.cache_bytes.is_some();
     let known = crate::data_space(&store, id, None);
@@ -1508,7 +1511,6 @@ pub fn look(id: &str) -> Result<Look> {
     }
     let all = facts.data_bytes.unwrap_or(0) + facts.cache_bytes.unwrap_or(0);
     Ok(Look {
-        agreed,
         bytes: has.then(|| all.saturating_sub(stays)),
         documents,
         certain: known.is_ok_and(|s| panpak_core::owners::not_certain(&store, &s).is_none()),
@@ -2182,6 +2184,20 @@ pub fn cmd_remove_ask(id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_yes_is_to_one_signed_version_and_one_set_of_data() {
+        let of = |signed, space: &str| Agreed {
+            signed,
+            space: Space::parse(space),
+        };
+        let then = of(Some([1; 32]), "org.example.app");
+        assert_eq!(then, of(Some([1; 32]), "org.example.app"));
+        assert_ne!(then, of(Some([2; 32]), "org.example.app"));
+        assert_ne!(then, of(Some([1; 32]), "org.example.app@00000000000000aa"));
+        assert_ne!(then, of(None, "org.example.app"));
+        assert_ne!(then, of(Some([1; 32]), ""));
+    }
 
     #[test]
     fn json_strings_are_escaped() {

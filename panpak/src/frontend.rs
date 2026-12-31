@@ -1357,6 +1357,7 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
         "the Panpak app is not removed from itself"
     );
     let _ = DOING.set((Doing::Remove, id.to_string()));
+    let agreed = remove::agreement(id)?;
     let a = about(id)?;
     let mut turn = question::Turn::take()?;
     let vals = [("name", a.name.clone())];
@@ -1414,7 +1415,7 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
     };
     let _one = only_one()?;
     json::last_chance_to_stop()?;
-    let done = remove::remove_as_said(id, purge, true, Some(&look.agreed))?;
+    let done = remove::remove_as_said(id, purge, true, Some(&agreed))?;
     let removed = |then: String| format!("{} {then}", fill(&tr(m::REMOVED), &vals));
     let text = match (done.deleted, done.documents) {
         (true, 0) => fill(&tr(m::OPERATION_REMOVED_DATA), &vals),

@@ -3881,8 +3881,8 @@ updated. In this implementation the key is in `panpak-core/panpak-app-key.txt`, 
   its caller only the variables of a closed list. Of the appearance of the person it sees the fonts, neither the style of GTK nor the themes. When a folder cannot be made new, or the start is not the app of this section, no
   window opens. The folders go when the window ends; what a killed one left goes at the next question, or with the session. On X11 the main window can still press the keys of the other one.
   `panpak` speaks with it on a socket pair that the main window does not have. It sends the question with a random number, the window says `ready`, is told `show`, says `shown` and answers `answer <number> <word>`, with a word
-  that the question gave. The first answer holds, and anything else is a no. After fifteen seconds without `shown` the window is ended, and it is no answer of the person. Before it does what the person said, `panpak` checks under
-  the lock of the app that the installed version is the one of the question and that no copy is open. One question at a time for each person; after two noes in a row none for thirty seconds.
+  that the question gave. The first answer holds, and anything else is a no. After fifteen seconds without `shown` the window is ended, and it is no answer of the person. A yes can be pressed only while that window is the active one, and from a second after it became so. Before it does what the person said, `panpak` checks under
+  the lock of the app that the installed version, by the hash that its author signed, and the data are the ones of the question, that it is certain whose the data are, and that no copy is open. One question at a time for each person; after two noes in a row none for thirty seconds.
 - `permissions.host` has no effect for this id. `pack` refuses it, and the internet too; a package made by hand that asks for the internet starts with `copy`.
 
 ## Appendix A — test vectors [NORMATIVE]
