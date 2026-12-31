@@ -124,6 +124,17 @@ pub struct Removed {
     /// The first things that could not be removed (at most 8), with the reason.
     pub failures: Vec<String>,
     pub failed: u64,
+    /// The files that look like documents, left where they are ([`Dir::remove_all_but_documents`]).
+    pub documents: u64,
+}
+
+/// A file that a person may have saved: with something in it, and neither hidden nor in a hidden folder (the caller does not enter those). No kind of file is known by its name.
+fn is_document(name: &OsStr, st: &Stat) -> bool {
+    st.kind == Kind::File && st.size > 0 && !is_hidden(name)
+}
+
+fn is_hidden(name: &OsStr) -> bool {
+    name.as_bytes().starts_with(b".")
 }
 
 impl Removed {
@@ -469,6 +480,48 @@ impl Dir {
     /// A folder on another file system, or deeper than `MAX_DEPTH`, is left in place and reported.
     /// Returns what was removed and what was not; an error only when `name` could not even be looked at.
     pub fn remove_all(&self, name: &OsStr) -> io::Result<Removed> {
+        self.remove(name, false)
+    }
+
+    /// The same, but for the files that look like documents and the folders that lead to them: they stay where they are. (`name` itself may be hidden.)
+    pub fn remove_all_but_documents(&self, name: &OsStr) -> io::Result<Removed> {
+        self.remove(name, true)
+    }
+
+    /// How many files [`Dir::remove_all_but_documents`] would leave in this folder. `None` when they are more than `most`, or the time is over: what stays does not depend on it.
+    pub fn documents(&self, most: u64, until: std::time::Instant) -> Option<u64> {
+        let mut n = 0;
+        self.count_documents(most, until, 1, &mut n).then_some(n)
+    }
+
+    fn count_documents(
+        &self,
+        most: u64,
+        until: std::time::Instant,
+        depth: usize,
+        n: &mut u64,
+    ) -> bool {
+        for name in self.list().unwrap_or_default() {
+            if *n > most || std::time::Instant::now() >= until {
+                return false;
+            }
+            match self.lstat(&name) {
+                Ok(Some(st)) if is_document(&name, &st) => *n += 1,
+                Ok(Some(st)) if st.kind == Kind::Dir && !is_hidden(&name) && depth < MAX_DEPTH => {
+                    let Ok(d) = self.open_dir(&name) else {
+                        continue;
+                    };
+                    if !d.count_documents(most, until, depth + 1, n) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        *n <= most
+    }
+
+    fn remove(&self, name: &OsStr, documents_stay: bool) -> io::Result<Removed> {
         let mut out = Removed::default();
         let Some(st) = self.lstat(name)? else {
             return Ok(out);
@@ -486,8 +539,11 @@ impl Dir {
                 // The folder opened is the one that was looked at.
                 match child.fstat() {
                     Ok(now) if now.dev == st.dev && now.ino == st.ino => {
-                        child.empty(st.dev, 1, &mut out);
+                        child.empty(st.dev, 1, documents_stay, &mut out);
                         drop(child);
+                        if out.documents > 0 {
+                            return Ok(out);
+                        }
                         match self.rmdir(name) {
                             Ok(()) => out.entries += 1,
                             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -503,7 +559,7 @@ impl Dir {
     }
 
     /// Remove everything in this folder.
-    fn empty(&self, root_dev: u64, depth: usize, out: &mut Removed) {
+    fn empty(&self, root_dev: u64, depth: usize, documents_stay: bool, out: &mut Removed) {
         // Folders of a read-only tree have no write bit: the owner may add it to its own folder.
         if let Ok(me) = self.fstat() {
             if me.mode & 0o700 != 0o700 {
@@ -527,6 +583,10 @@ impl Dir {
                     continue;
                 }
             };
+            if documents_stay && is_document(&name, &st) {
+                out.documents += 1;
+                continue;
+            }
             if st.kind != Kind::Dir {
                 match self.unlink(&name) {
                     Ok(()) => out.entries += 1,
@@ -559,8 +619,17 @@ impl Dir {
                     continue;
                 }
             }
-            child.empty(root_dev, depth + 1, out);
+            let before = out.documents;
+            child.empty(
+                root_dev,
+                depth + 1,
+                documents_stay && !is_hidden(&name),
+                out,
+            );
             drop(child);
+            if out.documents > before {
+                continue;
+            }
             match self.rmdir(&name) {
                 Ok(()) => out.entries += 1,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}

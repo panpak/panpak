@@ -524,6 +524,138 @@ fn purge_asks_and_without_an_answer_deletes_nothing() {
     assert!(!e.launcher(A).exists());
 }
 
+/// A private home with a note and a table that a person saved, a link to their real home, an empty file, and what is of the app only.
+fn fake_documents(e: &Env) -> PathBuf {
+    e.fake_data(A);
+    let home = e.userdata(A);
+    fs::create_dir_all(home.join("Notes/old/.git")).unwrap();
+    fs::create_dir_all(home.join("Empty/folder")).unwrap();
+    for f in [
+        "Notes/one.md",
+        "Notes/old/two.ods",
+        "Notes/old/.git/index",
+        ".state",
+    ] {
+        fs::write(home.join(f), "x").unwrap();
+    }
+    fs::write(home.join("Empty/nothing"), "").unwrap();
+    fs::create_dir_all(e.home.join("Pictures")).unwrap();
+    fs::write(e.home.join("Pictures/mine.png"), "x").unwrap();
+    std::os::unix::fs::symlink(e.home.join("Pictures"), home.join("Pictures")).unwrap();
+    home
+}
+
+/// Every file and link below `dir`, by its path from there.
+fn files(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in names(dir) {
+        let p = dir.join(&n);
+        if fs::symlink_metadata(&p).unwrap().is_dir() {
+            out.extend(files(&p).into_iter().map(|f| format!("{n}/{f}")));
+        } else {
+            out.push(n);
+        }
+    }
+    out
+}
+
+const DOCUMENTS: [&str; 2] = ["Notes/old/two.ods", "Notes/one.md"];
+
+#[test]
+fn a_file_that_a_person_may_have_saved_stays_with_the_note_on_whose_it_is() {
+    let e = env("documents");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    let o = e.remove(&["--purge-data", "--yes", A]);
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    assert!(
+        t.contains("2 files that look like yours will stay here."),
+        "{t}"
+    );
+    assert!(
+        t.contains("2 files that look like yours are still here."),
+        "{t}"
+    );
+    assert!(t.contains(home.to_str().unwrap()), "{t}");
+    assert_eq!(files(&home), DOCUMENTS);
+    assert_eq!(
+        names(&home),
+        ["Notes"],
+        "a folder with nothing left in it goes"
+    );
+    assert!(!e.cache(A).exists() && e.home.join("Pictures/mine.png").exists());
+    assert!(e.store().join("userdata/.owners").join(A).is_file());
+    // They are found again without the app, and the way to delete everything says them.
+    let t = text(&cli(&e.home, &["data", A]));
+    assert!(t.contains(home.to_str().unwrap()), "{t}");
+    let o = cli(&e.home, &["data", "clear", "--yes", A]);
+    let t = text(&o);
+    assert!(
+        o.status.success() && t.contains("2 files that look like yours will be deleted too."),
+        "{t}"
+    );
+    assert!(!home.exists() && !e.store().join("userdata/.owners").join(A).exists());
+}
+
+#[test]
+fn a_removal_with_the_data_that_stops_anywhere_is_finished_with_the_data() {
+    for at in ["moved", "app", "data", "cache", "finished"] {
+        let e = env(&format!("purge-kill-{at}"));
+        e.install(A, "1", "a");
+        let home = fake_documents(&e);
+        let o = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
+            .env("PANPAK_TEST_KILL_AT", at)
+            .output()
+            .unwrap();
+        assert!(!o.status.success(), "{at}: the process was killed");
+        assert_eq!(names(&e.store().join("removing")).len(), 1, "{at}");
+        let o = cli(&e.home, &["list"]);
+        assert!(o.status.success(), "{at}: {}", text(&o));
+        assert!(
+            text(&o).contains("finished an interrupted removal"),
+            "{at}: {}",
+            text(&o)
+        );
+        assert_eq!(files(&home), DOCUMENTS, "{at}");
+        assert!(!e.cache(A).exists(), "{at}");
+        assert!(names(&e.store().join("removing")).is_empty(), "{at}");
+        assert!(names(&e.store().join("packages")).is_empty(), "{at}");
+        assert!(e.store().join("userdata/.owners").join(A).is_file(), "{at}");
+    }
+    // Without the choice, nothing of the data goes when the removal is finished.
+    let e = env("keep-kill");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    let before = files(&home);
+    let _ = cmd(&e.home, &["remove", A])
+        .env("PANPAK_TEST_KILL_AT", "app")
+        .output();
+    cli(&e.home, &["list"]);
+    assert!(files(&home) == before && e.cache(A).join("file").exists());
+}
+
+#[test]
+fn an_interrupted_removal_does_not_delete_the_data_of_an_app_that_came_back() {
+    let e = env("purge-back");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    let _ = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
+        .env("PANPAK_TEST_KILL_AT", "app")
+        .output();
+    // An install finishes what was interrupted before anything else. Here it did not see it, as when something held the app in that moment.
+    let (removing, aside) = (e.store().join("removing"), e.home.join("aside"));
+    fs::rename(&removing, &aside).unwrap();
+    e.install(A, "1", "a");
+    let before = files(&home);
+    let _ = fs::remove_dir(&removing);
+    fs::rename(&aside, &removing).unwrap();
+    let o = cli(&e.home, &["list"]);
+    assert!(text(&o).contains("was installed again"), "{}", text(&o));
+    assert_eq!(files(&home), before);
+    assert!(e.cache(A).join("file").exists() && names(&removing).is_empty());
+}
+
 #[test]
 fn a_shared_tree_stays_while_another_package_uses_it() {
     let e = env("shared");

@@ -10961,6 +10961,19 @@ fn cmd_data(action: &str, app_id: &str, opt: &DataOptions) -> Result<()> {
     for root in dirs.roots() {
         println!("  {} ({})", root.display(), remove::human(tree_bytes(root)));
     }
+    // Here they go too: it is the way for who wants everything away.
+    match remove::documents_in(&dirs.root) {
+        Some(0) => {}
+        Some(1) => println!("{}", panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_ONE)),
+        Some(n) => println!(
+            "{}",
+            panpak_core::i18n::fill(
+                &panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO),
+                &[("n", n.to_string())]
+            )
+        ),
+        None => println!("{}", panpak_core::i18n::tr(panpak_core::messages::DOCUMENTS_GO_MANY)),
+    }
     if let Some(why) = &unsure {
         println!("It is not certain whose it is: {why}.");
     }

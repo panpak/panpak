@@ -22,7 +22,7 @@ use std::{
     collections::HashSet,
     ffi::{OsStr, OsString},
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 fn os(s: &str) -> OsString {
@@ -1014,6 +1014,94 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// Deletes the data and the cache of `space`, as the person chose; the caller has the locks. The files that look like documents stay where they are, and so does the note on whose they are:
+/// how many. Every way to delete the data of an app that is removed comes here, a removal that was interrupted too.
+fn delete_data(ctx: &Ctx, store: &Path, space: &Space, out: &mut Vec<String>) -> Result<u64> {
+    let dirs = panpak_core::app_dirs(space)?;
+    let name = OsStr::new(space.name());
+    let (mut documents, mut problems) = (0, Vec::new());
+    for (label, base, path) in [
+        ("data", &ctx.userdata, &dirs.root),
+        ("cache", &ctx.cache, &dirs.cache),
+    ] {
+        let Some(base) = base else { continue };
+        let done = match base.lstat(name) {
+            Ok(None) => continue,
+            Ok(Some(st)) if st.kind != Kind::Dir => {
+                problems.push(format!(
+                    "{} is a link or a file: not followed and not removed (remove it yourself)",
+                    path.display()
+                ));
+                continue;
+            }
+            Ok(Some(_)) if label == "data" => base.remove_all_but_documents(name),
+            Ok(Some(_)) => base.remove_all(name),
+            Err(e) => Err(e),
+        };
+        match done {
+            Ok(r) if r.failed == 0 => {
+                documents += r.documents;
+                out.push(format!("{label} {}", path.display()));
+            }
+            Ok(r) => problems.push(format!("{}: {}", path.display(), r.failures.join("; "))),
+            Err(e) => problems.push(format!("{}: {e}", path.display())),
+        }
+        test_kill(label);
+    }
+    ensure_code!(
+        problems.is_empty(),
+        ErrorCode::E2003,
+        "{}",
+        problems.join("; ")
+    );
+    if documents == 0 {
+        panpak_core::owners::after_data_deleted(store, space)?;
+    }
+    Ok(documents)
+}
+
+/// How many files that look like documents are in the private home of an app; `None` when they are too many to count while a person waits.
+pub fn documents_in(home: &Path) -> Option<u64> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    Dir::open_path(home).map_or(Some(0), |d| d.documents(5000, until))
+}
+
+fn documents_said(n: u64) -> String {
+    if n == 1 {
+        return tr(m::DOCUMENTS_STAYED_ONE).into_owned();
+    }
+    i18n::fill(&tr(m::DOCUMENTS_STAYED), &[("n", n.to_string())])
+}
+
+/// The data that an interrupted removal was to delete, by the same rules: not of an app that was installed meanwhile, not while something uses them, not when it is not certain any more whose they are.
+fn finish_data(ctx: &Ctx, space: &Space) -> Result<()> {
+    let (store, id) = (store_dir()?, space.id());
+    let _app = panpak_core::applock::lock_for(&store, id, std::time::Duration::ZERO)?;
+    let _copies = lock_no_copies_of(space, "the deletion of its data")?;
+    if panpak_core::owners::installed(&store, id) {
+        eprintln!(
+            "panpak: {}",
+            i18n::fill(
+                &tr(m::DATA_STAYS_INSTALLED_AGAIN),
+                &[("id", id.to_string())]
+            )
+        );
+        return Ok(());
+    }
+    if let Some(why) = panpak_core::owners::not_certain(&store, space) {
+        eprintln!("panpak: the data of {id} stays: it is not certain whose it is ({why}). To see it: panpak data {id}");
+        return Ok(());
+    }
+    let documents = delete_data(ctx, &store, space, &mut Vec::new())?;
+    if documents > 0 {
+        eprintln!(
+            "panpak: {id}: {} (panpak data {id})",
+            documents_said(documents)
+        );
+    }
+    Ok(())
+}
+
 /// Finish the removals that were interrupted: every entry of `removing/` is worked through from its journal.
 /// Problems are reported on stderr and never stop the command that called this.
 fn recover_removals(ctx: &Ctx) {
@@ -1050,7 +1138,9 @@ fn recover_removals(ctx: &Ctx) {
             let _ = panpak_core::owners::before_removal(&s, &j.app_id, &app);
         }
         let result = match journal {
-            Some(Ok(j)) => finish_journal(ctx, &j, &mut done).map(|()| Some(j.app_id)),
+            Some(Ok(j)) => finish_journal(ctx, &j, &mut done)
+                .and_then(|()| j.data.as_ref().map_or(Ok(()), |s| finish_data(ctx, s)))
+                .map(|()| Some(j.app_id)),
             Some(Err(e)) => Err(e),
             None => Ok(None),
         };
@@ -1446,6 +1536,15 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         if facts.data_bytes.is_none() && facts.cache_bytes.is_none() {
             println!("  (there are none)");
         }
+        match documents_in(&dirs.root) {
+            Some(0) => {}
+            Some(1) => println!("{}", tr(m::DOCUMENTS_STAY_ONE)),
+            Some(n) => println!(
+                "{}",
+                i18n::fill(&tr(m::DOCUMENTS_STAY), &[("n", n.to_string())])
+            ),
+            None => println!("{}", tr(m::DOCUMENTS_STAY_MANY)),
+        }
         confirm(
             "Delete them together with the app?",
             false,
@@ -1516,7 +1615,9 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     remove_integration(id, &mut removed, &mut kept)?;
 
     // 2. The folder of the app in the store, moved aside by one rename; the journal says what is left to do.
-    if let (Some(store), true) = (&ctx.store, facts.in_apps || !facts.packages.is_empty()) {
+    let mut pending = None;
+    let app_part = facts.in_apps || !facts.packages.is_empty();
+    if let (Some(store), true) = (&ctx.store, app_part || purge) {
         let removing = store.root.create_dir(OsStr::new("removing")).map_err(|e| {
             // A full disk is known by its own error.
             if e.kind() == std::io::ErrorKind::StorageFull {
@@ -1531,6 +1632,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
             app_id: id.to_string(),
             packages: facts.packages.clone(),
             roots: facts.roots.clone(),
+            data: purge.then(|| space.clone()),
         };
         {
             let mut f = entry.create_file(OsStr::new("journal.new"))?;
@@ -1555,17 +1657,15 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         test_kill("moved");
         let mut done = Vec::new();
         match finish_journal(&ctx, &journal, &mut done) {
+            // The journal stays until the data are gone too.
             Ok(()) => {
                 removed.extend(done);
-                match removing.remove_all(&name) {
-                    Ok(r) if r.failed == 0 => {}
-                    Ok(r) => problems.extend(r.failures),
-                    Err(e) => problems.push(e.to_string()),
-                }
+                pending = Some((removing, entry, name));
             }
             Err(e) => problems.push(format!("{e:#}")),
         }
     }
+    test_kill("app");
 
     // 3. Settings, data and cache: kept, or deleted on request.
     let stale_roots = panpak_core::stalelocks::roots_of(&dirs);
@@ -1583,25 +1683,24 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         } else {
             dirs.cache.clone()
         };
-        if purge {
-            match base.lstat(OsStr::new(space.name())) {
-                Ok(Some(st)) if st.kind != Kind::Dir => problems.push(format!(
-                    "{} is a link or a file: not followed and not removed (remove it yourself)",
-                    path.display()
-                )),
-                Ok(Some(_)) => match base.remove_all(OsStr::new(space.name())) {
-                    Ok(r) if r.failed == 0 => {
-                        removed.push(format!("{label} {} ({})", path.display(), human(bytes)))
-                    }
-                    Ok(r) => {
-                        problems.push(format!("{}: {}", path.display(), r.failures.join("; ")))
-                    }
-                    Err(e) => problems.push(format!("{}: {e}", path.display())),
-                },
-                _ => {}
-            }
-        } else {
+        if !purge {
             data_kept.push(format!("{label}: {} ({})", path.display(), human(bytes)));
+        }
+    }
+    let mut documents = 0;
+    if purge {
+        match delete_data(&ctx, &store_path, &space, &mut removed) {
+            Ok(n) => documents = n,
+            Err(e) => problems.push(format!("{e:#}")),
+        }
+    }
+    if let Some((removing, entry, name)) = pending {
+        test_kill("finished");
+        drop(entry);
+        match removing.remove_all(&name) {
+            Ok(r) if r.failed == 0 => {}
+            Ok(r) => problems.extend(r.failures),
+            Err(e) => problems.push(e.to_string()),
         }
     }
     if let Some(m) = marker_name {
@@ -1626,9 +1725,6 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
 
     if purge && problems.is_empty() {
-        if let Err(e) = panpak_core::owners::after_data_deleted(&store_path, &space) {
-            problems.push(format!("{e:#}"));
-        }
         if panpak_core::owners::any_kept_holds(&store_path, id) {
             kept.push(tr(m::REMOVE_WARNING_KEPT).into_owned());
         }
@@ -1687,6 +1783,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
     for k in &kept {
         println!("kept: {k}");
+    }
+    if documents > 0 {
+        println!("kept: {}", documents_said(documents));
+        println!("  {}", dirs.root.display());
     }
     if several {
         println!("kept: all the data of {id} (`panpak data {id}` lists it)");

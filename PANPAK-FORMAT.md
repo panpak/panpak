@@ -3479,8 +3479,8 @@ gives for one app.
    marker of §3.1.5 for this app, and the icon files `panpak.<id>.png` of the app (regular files only), and leave anything else (a file of the user, a link) alone and say so; then refresh the
    desktop database;
 3. move `apps/<id>` into `removing/<id>.<n>/app` with one rename, after writing a journal (`panpak-removal 1`, the
-   app id, the package file names of the app and the tree roots it used) beside it. From the rename on, an interrupted
-   removal is finished by the next `panpak` command that uses the store, from the journal alone. A journal is checked
+   app id, the package file names of the app, the tree roots it used and, when its data go too, a line `data <space>`) beside it. From the rename on, an interrupted
+   removal is finished by the next `panpak` command that uses the store, from the journal alone, the data included: by the rules of step 6, and not when the app was installed again meanwhile, when something uses them, or when it is not certain any more whose they are (§6.11). A journal is checked
    name by name before anything is deleted: package names are plain file names ending in `.panpak`, roots are 64
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
@@ -3489,6 +3489,9 @@ gives for one app.
 6. write the key and the floor of the app beside its data before step 3 (§6.11), and keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.
+   **The files that look like documents MUST stay where they are**, with the folders that lead to them and the note on whose the data are (§6.11): the private home is seen by the app at the path of the real one, so a person can have saved there what they believe to be in their home.
+   Such a file is a regular file that is not empty, in the private home, with no part of its path below it that begins with a dot. It is never known by its name or by the app. Links are removed and not followed. How many they are is said before and after; the count MAY give up (then no number is said),
+   and what stays does not depend on it. `panpak data clear` deletes them too, and says so first;
 
 *Menu action.* The desktop entry of an app has the action `Uninstall` (`Actions=Uninstall;` and a group
 `[Desktop Action Uninstall]`, with at least the names in English and Italian) whose `Exec` is `<store>/bin/panpak remove --ask <id>` (the stable copy of §6, never the path of the `panpak` that

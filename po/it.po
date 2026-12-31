@@ -1337,6 +1337,33 @@ msgstr "il file è rovinato"
 msgid "several attempts failed"
 msgstr "più tentativi non sono riusciti"
 
+msgid "{n} files that look like yours will stay here."
+msgstr "{n} file che sembrano tuoi resteranno qui."
+
+msgid "1 file that looks like yours will stay here."
+msgstr "1 file che sembra tuo resterà qui."
+
+msgid "The files that look like yours will stay here."
+msgstr "I file che sembrano tuoi resteranno qui."
+
+msgid "{n} files that look like yours will be deleted too."
+msgstr "Verranno eliminati anche {n} file che sembrano tuoi."
+
+msgid "1 file that looks like yours will be deleted too."
+msgstr "Verrà eliminato anche 1 file che sembra tuo."
+
+msgid "The files that look like yours will be deleted too."
+msgstr "Verranno eliminati anche i file che sembrano tuoi."
+
+msgid "{n} files that look like yours are still here."
+msgstr "{n} file che sembrano tuoi sono rimasti."
+
+msgid "1 file that looks like yours is still here."
+msgstr "1 file che sembra tuo è rimasto."
+
+msgid "The data of {id} was not deleted: the app was installed again. To delete it: panpak data clear {id}"
+msgstr "I dati di {id} non sono stati eliminati: l'app è stata installata di nuovo. Per eliminarli: panpak data clear {id}"
+
 msgid "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake"
 msgstr "un avviso: l'autore ha segnalato un problema grave in alcune versioni, e Panpak non le reinstallerà per errore"
 
