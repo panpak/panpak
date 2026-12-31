@@ -552,6 +552,7 @@ impl Ui {
         // The line changes where the focus is not: a screen reader is told.
         let told = match self.works.borrow().get(id) {
             Some(Work::Updated) => tr("Updated").to_string(),
+            Some(Work::Staged(text)) => text.clone(),
             Some(Work::Failed(f) | Work::NotChecked(f)) => f.said().to_string(),
             Some(Work::NotOpened { text, .. }) => text.clone(),
             _ => return,
