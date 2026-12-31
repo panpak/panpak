@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The package of the Panpak app carries the licenses of the Rust crates that are compiled into it (`THIRD-PARTY-LICENSES`), and a check fails when one is missing (docs/SOURCE-BUILD.md §3.8).
 - **The Panpak app opens the apps and puts in the updates that are ready** (gui/): "Open" on every app, "Update" where a new version is ready and the app is closed, and "Update all" with two or more. An update that asks for something more is never
   part of it: it waits for an answer. What does not succeed is said in the line of the app, with the reason on its page, and the others go on. `list --json` says it with `updates.now` and `updates.why` (docs/JSON.md).
 - **An app that its author asks to update says so in one sentence**: "{name} needs to be updated.", or to close it and open it again. An app with missing files says "Some files of {name} are missing. Install it again: your data stays."

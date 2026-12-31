@@ -15,6 +15,8 @@ import tarfile
 import tomllib
 
 GUI = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(GUI / 'package'))
+import licenses  # noqa: E402
 
 
 def git(*args):
@@ -31,6 +33,7 @@ def main():
     commit, when = git('log', '-1', '--format=%H %ct').decode().split()
     files = {n: git('show', f'HEAD:./{n}') for n in git('ls-files', '-z', '--', '.').decode().split('\0') if n and not n.startswith('package/')}
     files['LICENSE-MIT'], files['LICENSE-APACHE'] = git('show', 'HEAD:LICENSE-MIT'), git('show', 'HEAD:LICENSE-APACHE')
+    files[licenses.NAME] = licenses.text().encode()
     vendor = out / 'vendor'
     config = subprocess.run(['cargo', 'vendor', '--locked', '--manifest-path', GUI / 'Cargo.toml', vendor], check=True, stdout=subprocess.PIPE).stdout.decode()
     files['.cargo/config.toml'] = config.replace(str(vendor), 'vendor').encode()
