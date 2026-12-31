@@ -980,6 +980,14 @@ fn cmd_update(
         }
         let staging = store.join("staging").join(app_id).join(&root_hex);
         drop(first_lock.take());
+        if stage_only {
+            // With nobody to see it, a download that cannot come in would fill the disk and stay there: the new files, unpacked and as they are downloaded.
+            let files = panpak_core::writable::new_bytes(&store, &chunks, entries_kept.iter());
+            let new = chunks.iter().filter(|c| !have.contains(&(c.hash, c.raw)));
+            let packed: u64 = new.map(|c| u64::from(c.comp)).sum();
+            let end = panpak_core::messages::WRITE_NOT_INSTALLED;
+            panpak_core::writable::room(&store, files.saturating_add(packed), end)?;
+        }
         json::phase("download", panpak_core::messages::STEP_DOWNLOAD);
         // Files that changed and have a patch from the installed file: the patch is downloaded instead of the chunks that only that file needs.
         let (patched_files, patch_bytes) = fetch_patches(
@@ -1684,7 +1692,10 @@ fn run_prepare(stub: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
         })
         .with_context(|| format!("run {}", stub.display()))?;
     json::stop_if_asked()?;
-    if !st.success() && json::said().contains("out of space: free disk space") {
+    // (A runtime from before that status says it only in words.)
+    let full = st.code() == Some(panpak_core::EXIT_NO_SPACE)
+        || json::said().contains("out of space: free disk space");
+    if !st.success() && full {
         return Err(
             anyhow::Error::new(std::io::Error::from_raw_os_error(libc::ENOSPC))
                 .context("making the app ready failed; nothing was installed"),
@@ -9168,6 +9179,12 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
         ("domain", confirmed.clone().unwrap_or_default()),
     ];
     let say = |t| fill(&tr(t), &vals);
+    let tell_not_asked = || {
+        remove::notify_lines(
+            &say(m::FULL_ACCESS_NOT_ASKED),
+            &[&say(m::FULL_ACCESS_HAS_NOT), &say(m::FULL_ACCESS_TO_GIVE)],
+        );
+    };
     let by = match (&man.origin, &confirmed) {
         (Some(_), _) => m::FULL_ACCESS_CONVERTED,
         (None, Some(_)) => m::FULL_ACCESS_BY_DOMAIN,
@@ -9209,10 +9226,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
         Choice::First => false,
         Choice::Nothing => return Ok(()),
         Choice::NotShown => {
-            remove::notify(
-                &say(m::FULL_ACCESS_NOT_ASKED),
-                &say(m::FULL_ACCESS_NOT_ASKED_HOW),
-            );
+            tell_not_asked();
             return Ok(());
         }
     };
@@ -9223,10 +9237,7 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
         Ok(l) => l,
         Err(e) => {
             if !terminal {
-                remove::notify(
-                    &say(m::FULL_ACCESS_NOT_ASKED),
-                    &say(m::FULL_ACCESS_NOT_ASKED_HOW),
-                );
+                tell_not_asked();
             }
             return Err(e);
         }
@@ -9237,11 +9248,11 @@ fn cmd_full_access_ask(app_id: &str) -> Result<()> {
     // A no is for every package of that id. A yes is only for what the person was asked about.
     if yes && (about() != asked || protected::status_of(app_id)?.is_some()) {
         drop(held);
-        let how = say(m::FULL_ACCESS_NOT_ASKED_HOW);
         if terminal {
+            let how = say(m::FULL_ACCESS_NOT_ASKED_HOW);
             eprintln!("{}. {how}", say(m::FULL_ACCESS_NOT_ASKED));
         } else {
-            remove::notify(&say(m::FULL_ACCESS_NOT_ASKED), &how);
+            tell_not_asked();
         }
         return Ok(());
     }

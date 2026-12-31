@@ -200,6 +200,9 @@ pub fn is_storage_full(e: &anyhow::Error) -> bool {
     })
 }
 
+/// The exit status of `panpak-stub prepare` when the disk is full: `panpak` says it in its own words.
+pub const EXIT_NO_SPACE: i32 = 28;
+
 /// The same, from a write that failed: the error of a look before it (`writable::room`) says what to do by itself.
 pub fn ran_out_of_space(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {

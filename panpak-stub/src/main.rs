@@ -2965,12 +2965,16 @@ fn main() {
         if let Ok(store) = panpak_core::desktop::store_dir() {
             e = panpak_core::writable::explain(&store, e);
         }
-        if panpak_core::ran_out_of_space(&e) {
+        let full = panpak_core::ran_out_of_space(&e);
+        if full {
             eprintln!("out of space: free disk space and retry");
         }
         let text = panpak_core::render(&e, ErrorCode::E2000);
         eprintln!("{text}");
         tell_blocked_start(&text, names_no_file(&e));
+        if full && std::env::args_os().nth(1).is_some_and(|a| a == "prepare") {
+            std::process::exit(panpak_core::EXIT_NO_SPACE);
+        }
         std::process::exit(1);
     }
 }

@@ -491,6 +491,7 @@ jobs:
           python3 tests/with_timeout.py 120 tests/full_access_ask.py
           python3 tests/with_timeout.py 120 tests/data_owner.py
           PANPAK_TEST_SUDO=1 python3 tests/with_timeout.py 120 tests/install_writable.py
+          PANPAK_TEST_SUDO=1 python3 tests/with_timeout.py 120 tests/background.py --disk
           python3 tests/with_timeout.py 180 tests/two_owners.py
           python3 tests/with_timeout.py 180 tests/second_owner.py
       - name: The folder that --write-rename opens (PP-07)

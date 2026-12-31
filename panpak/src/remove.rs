@@ -1714,11 +1714,22 @@ pub(crate) fn markup_safe(s: &str) -> String {
 
 /// A string in the text form of GVariant (what `gdbus call` reads): single quotes, with `\` and `'` escaped.
 fn gvariant_str(s: &str) -> String {
-    format!("'{}'", clean(s).replace('\\', "\\\\").replace('\'', "\\'"))
+    gvariant_lines(&[s])
+}
+
+fn gvariant_lines(lines: &[&str]) -> String {
+    let line = |s: &&str| clean(s).replace('\\', "\\\\").replace('\'', "\\'");
+    let lines: Vec<String> = lines.iter().map(line).collect();
+    format!("'{}'", lines.join("\\n"))
 }
 
 /// Show a desktop notification with `notify-send` or `gdbus`, if there is one. Returns whether one was sent.
 pub(crate) fn notify(summary: &str, body: &str) -> bool {
+    notify_lines(summary, &[body])
+}
+
+/// The same with a body of more lines: only these are line breaks, never one that is in a name.
+pub(crate) fn notify_lines(summary: &str, body: &[&str]) -> bool {
     use std::process::{Command, Stdio};
     let quiet = |c: &mut Command| {
         c.stdin(Stdio::null())
@@ -1732,7 +1743,7 @@ pub(crate) fn notify(summary: &str, body: &str) -> bool {
             "--app-name=Panpak",
             "--",
             &clean(summary),
-            &clean(body),
+            &body.iter().map(|l| clean(l)).collect::<Vec<_>>().join("\n"),
         ]));
     }
     if let Some(t) = find_tool("gdbus") {
@@ -1749,7 +1760,7 @@ pub(crate) fn notify(summary: &str, body: &str) -> bool {
             "uint32 0",
             "",
             &gvariant_str(summary),
-            &gvariant_str(body),
+            &gvariant_lines(body),
             "[]",
             "{}",
             "int32 10000",
@@ -1887,6 +1898,7 @@ mod tests {
             "A &lt;b&gt;&amp;x&lt;/b&gt;?"
         );
         assert_eq!(gvariant_str("it's \\ ok"), "'it\\'s \\\\ ok'");
+        assert_eq!(gvariant_lines(&["a\nb", "c"]), "'a?b\\nc'");
     }
 
     #[test]

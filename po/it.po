@@ -1169,6 +1169,12 @@ msgstr "{name} si è aperta protetta"
 msgid "For full access: panpak allow {id}"
 msgstr "Per il pieno accesso: panpak allow {id}"
 
+msgid "It does not have full access."
+msgstr "Non ha il pieno accesso."
+
+msgid "To give it, in a terminal: panpak allow {id}"
+msgstr "Per darlo, nel terminale: panpak allow {id}"
+
 msgid "full access"
 msgstr "pieno accesso"
 

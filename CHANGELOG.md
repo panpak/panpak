@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **An app in protected mode looks for its fix at every start**, at most every 10 minutes (one hour after a fix that was downloaded and could not enter), and not once a day: Panpak looks for it, outside the app, and the start does not wait. With the automatic updates off nothing is looked for (PANPAK-FORMAT.md §6.7).
+- **An app in protected mode looks for its fix at every start**, at most every 10 minutes (one hour after a fix that was downloaded and could not enter), and not once a day: Panpak looks for it, outside the app, and the start does not wait. With the automatic updates off nothing is looked for (PANPAK-FORMAT.md §6.7). When the disk is full a notification says so, and nothing is downloaded.
   When it is Panpak itself that has to be updated, its app says to close it and open it again in a few minutes, or the command where the automatic updates are off. `panpak update` waits for a search that is at work on the same app; before, one of the two could fail.
+- The notification of an app that opened protected because nobody could be asked about full access says one short sentence first, and the command below it.
 - **The Panpak app opens the apps and puts in the updates that are ready** (gui/): "Open" on every app, "Update" where a new version is ready and the app is closed, and "Update all" with two or more. An update that asks for something more is never
   part of it: it waits for an answer. What does not succeed is said in the line of the app, with the reason on its page, and the others go on. `list --json` says it with `updates.now` and `updates.why` (docs/JSON.md).
 - **An app that its author asks to update says so in one sentence**: "Needs to be updated.", or to close it and open it again. A new version of a closed app says "Version {version} is ready". An app with missing files says "Some files of {name} are missing. Install it again: your data stays."

@@ -751,6 +751,9 @@ pub const FULL_ACCESS_PROMPT: &str = "Give full access, always? [y/N]";
 /// Nobody could answer: the title and the text of the notification.
 pub const FULL_ACCESS_NOT_ASKED: &str = "{name} opened protected";
 pub const FULL_ACCESS_NOT_ASKED_HOW: &str = "For full access: panpak allow {id}";
+/// The two lines of the notification: a desktop may show only the first one, so that one is whole without the command.
+pub const FULL_ACCESS_HAS_NOT: &str = "It does not have full access.";
+pub const FULL_ACCESS_TO_GIVE: &str = "To give it, in a terminal: panpak allow {id}";
 /// The notice of a security update that asks for a new permission: it is not applied until the person answers.
 pub const SECURITY_WAITS: &str = "A security fix for {name} is waiting for your answer.";
 pub const SECURITY_WAITS_HOW: &str = "To update it, open a terminal and type: panpak update {id}";
@@ -1116,6 +1119,8 @@ pub const ALL: &[&str] = &[
     FULL_ACCESS_PROMPT,
     FULL_ACCESS_NOT_ASKED,
     FULL_ACCESS_NOT_ASKED_HOW,
+    FULL_ACCESS_HAS_NOT,
+    FULL_ACCESS_TO_GIVE,
     FULL_ACCESS_LIST,
     SECURITY_WAITS,
     SECURITY_WAITS_HOW,

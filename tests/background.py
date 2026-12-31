@@ -12,6 +12,9 @@
 5. In protected mode every start looks for the version that ends it, at most every ten minutes, with its own time in the state: with one, with none, with no answer from the network, with the
    automatic updates off, and after two starts close together.
 6. `background` with the setting off does no check and no reading.
+
+With `--disk` only this, on a small disk made with `sudo` (PANPAK_TEST_SUDO=1 allows it): in protected mode a fix that finds no room is not downloaded, the person is told once, and
+the next search is an hour later; with no room for anything it is said too.
 """
 import fcntl
 import json
@@ -71,6 +74,68 @@ def state(appdir):
     return d
 
 
+def full_disk(tmp, env, v1, v2, serve, runtime):
+    """A disk of 48 MB with the store on it: too little room for the new version, then none at all."""
+    disk = tmp / 'disk'
+    disk.mkdir()
+    sudo = lambda *a: subprocess.run(['sudo', '-n', *map(str, a)], check=True, capture_output=True, timeout=60)
+    sudo('mount', '-t', 'tmpfs', '-o', f'size=48m,uid={os.getuid()},mode=0700', 'tmpfs', disk)
+    address, notices = f'unix:path={runtime}/full', tmp / 'full.txt'
+    env = dict(env, XDG_DATA_HOME=str(disk), DBUS_SESSION_BUS_ADDRESS=address)
+    desktop = [subprocess.Popen(['dbus-daemon', f'--config-file={ROOT}/tests/bus-no-activation.conf', '--nofork', f'--address={address}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+    try:
+        wait_for(lambda: Path(f'{runtime}/full').exists())
+        desktop.append(subprocess.Popen([sys.executable, '-c', SERVICE, 'both', 'ok'], env=env, stdout=open(notices, 'w'), stderr=subprocess.DEVNULL))
+        wait_for(notices.read_text)
+        run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], dict(env, PANPAK_NO_BACKGROUND='1'))
+        appdir = disk / 'panpak/apps' / ID
+        (serve / 'remote.panpak').write_bytes(v2)
+        told = lambda: [l for l in notices.read_text().splitlines() if 'not enough free space' in l]
+
+        def search(mark=True):
+            if mark:
+                (appdir / 'protected').write_text('9\n')
+            return subprocess.run([str(BIN / 'panpak'), 'background', '--after-start', '--allow-insecure-http', ID], env=env, capture_output=True, text=True, timeout=60)
+
+        def fill(leave):
+            with open(disk / 'big', 'wb', buffering=0) as f:
+                try:
+                    while leave < os.statvfs(disk).f_bavail * os.statvfs(disk).f_frsize:
+                        f.write(bytes(4096))
+                except OSError:
+                    pass
+
+        (appdir / 'update-state').write_text(f'next_check={int(time.time()) + 80000}\n')
+        fill(6 << 20)
+        before = os.statvfs(disk).f_bavail
+        p = search()
+        st = state(appdir)
+        assert (st['protected_full'], len(told())) == ('1', 1) and int(st['protected_next']) >= time.time() + 3500, (st, p.stderr, notices.read_text())
+        assert not (appdir / 'pending').exists() and before - os.statvfs(disk).f_bavail < 16, 'something was left on the disk'
+        # An hour later, still full: not said again.
+        (appdir / 'update-state').write_text((appdir / 'update-state').read_text().replace(f"protected_next={st['protected_next']}", 'protected_next=0'))
+        search()
+        assert (state(appdir)['protected_full'], len(told())) == ('1', 1), notices.read_text()
+        # No room for anything: the state cannot be written, and it is said all the same.
+        (appdir / 'update-state').write_text((appdir / 'update-state').read_text().replace(f"protected_next={state(appdir)['protected_next']}", 'protected_next=0'))
+        (disk / 'big').unlink()
+        (appdir / 'protected').write_text('9\n')
+        fill(0)
+        p = search(mark=False)
+        assert len(told()) == 2, (p.stderr, notices.read_text())
+        # Room again: the fix comes.
+        (disk / 'big').unlink()
+        (appdir / 'update-state').write_text(f'next_check={int(time.time()) + 80000}\n')
+        p = search()
+        assert (appdir / 'pending').is_symlink() and state(appdir)['protected_full'] == '0', p.stderr
+        print('a full disk: the fix is not downloaded, the person is told once, and with no room for anything too PASS')
+    finally:
+        for proc in reversed(desktop):
+            proc.terminate()
+            proc.wait(timeout=5)
+        sudo('umount', disk)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='panpak-bg-') as tmp:
         tmp = Path(tmp)
@@ -95,6 +160,16 @@ def main():
         serve.mkdir()
         (serve / 'remote.panpak').write_bytes(v1)
         (tmp / 'v1.panpak').write_bytes(v1)
+        if sys.argv[1:] == ['--disk']:
+            if os.environ.get('PANPAK_TEST_SUDO') != '1':
+                isolation.skip('it uses sudo: PANPAK_TEST_SUDO=1 allows it')
+            srv = subprocess.Popen([sys.executable, str(ROOT / 'tests/range_server.py'), str(serve), str(port), 'normal'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(0.6)
+                return full_disk(tmp, env, v1, v2, serve, runtime)
+            finally:
+                srv.terminate()
+                srv.wait(timeout=5)
         store = tmp / 'data/panpak'
         appdir = store / 'apps' / ID
         stub = store / 'bin/panpak-stub'

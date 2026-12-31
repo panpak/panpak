@@ -475,6 +475,9 @@ msgstr ""
 msgid "It does not follow on from the version that you have. Version {now} stays."
 msgstr ""
 
+msgid "It does not have full access."
+msgstr ""
+
 msgid "It has no settings or data."
 msgstr ""
 
@@ -1199,6 +1202,9 @@ msgid "To do this, the app needs to create separate spaces for users, processes 
 msgstr ""
 
 msgid "To fix this, close and reopen {name}."
+msgstr ""
+
+msgid "To give it, in a terminal: panpak allow {id}"
 msgstr ""
 
 msgid "To give it: panpak allow {id}"

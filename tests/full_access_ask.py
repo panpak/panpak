@@ -121,7 +121,7 @@ def nobody_there(lab):
     display = lab.env.pop('DISPLAY')
     r, window, told = lab.ask('2')
     need(not r['outside'] and not window and not lab.file.exists(), (r, window))
-    need('Full opened protected|' in told and f'For full access: panpak allow {ID}' in told, told)
+    need('Full opened protected|' in told and f'It does not have full access.\nTo give it, in a terminal: panpak allow {ID}' in told, told)
     lab.env['DISPLAY'] = display
     print('ok: nobody to ask, and a notification says how')
 
