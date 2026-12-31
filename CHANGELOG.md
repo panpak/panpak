@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **A first install that is refused leaves nothing.** Before, a missing library, or a No to the question, left an app without files in `panpak list` and in the Panpak app, and the files that were unpacked. An install that is stopped half way is no app either; its files
-  go with the next collection of the store. Data that were there before are not touched, and the warning of an author about versions with a serious problem is kept (PANPAK-FORMAT.md §6.8). `install` stops when the folder of the app in the store is a link; before, it wrote into the folder that the link leads to.
+  go with the next collection of the store. Data that were there before are not touched, and the warning of an author about versions with a serious problem is kept (PANPAK-FORMAT.md §6.8). `install` stops when the folder of the app in the store is a link; before, it wrote into the folder that the link leads to, and the collection could delete links there.
 - **The Panpak app opens the apps and puts in the updates that are ready** (gui/): "Open" on every app, "Update" where a new version is ready and the app is closed, and "Update all" with two or more. An update that asks for something more is never
   part of it: it waits for an answer. What does not succeed is said in the line of the app, with the reason on its page, and the others go on. `list --json` says it with `updates.now` and `updates.why` (docs/JSON.md).
 - **An app that its author asks to update says so in one sentence**: "{name} needs to be updated.", or to close it and open it again. An app with missing files says "Some files of {name} are missing. Install it again: your data stays."

@@ -578,16 +578,14 @@ fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
     let whole = |d: &Path| {
         let mut all = Vec::new();
         let mut todo = vec![d.to_path_buf()];
-        while let Some(d) = todo.pop() {
-            for e in fs::read_dir(&d).unwrap() {
-                let e = e.unwrap();
-                let m = e.metadata().unwrap();
-                if m.is_dir() {
-                    todo.push(e.path());
-                }
-                let text = fs::read(e.path()).unwrap_or_default();
-                all.push((e.path(), text, m.modified().unwrap()));
+        while let Some(p) = todo.pop() {
+            let m = fs::symlink_metadata(&p).unwrap();
+            if m.is_dir() {
+                todo.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
             }
+            let link = fs::read_link(&p).ok();
+            let text = fs::read(&p).unwrap_or_default();
+            all.push((p, link, text, m.modified().unwrap()));
         }
         all.sort();
         all
@@ -609,6 +607,13 @@ fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
             fs::write(f, "mine").unwrap();
         }
         fs::create_dir_all(&outside).unwrap();
+        // Links as the ones of an app, whose records are not here.
+        if n == 4 {
+            for link in ["previous", "last_good"] {
+                let gone = format!("../../packages/{ID}@0@{}.rec", "ab".repeat(32));
+                std::os::unix::fs::symlink(gone, outside.join(link)).unwrap();
+            }
+        }
         let before = whole(&outside);
         for args in [
             &["list"][..],
@@ -633,6 +638,18 @@ fn a_link_in_the_place_of_the_folder_of_an_app_is_not_followed() {
         }
         let _ = fs::remove_file(l.appdir(ID));
     }
+    // A real app that was put behind a link by hand: the list never followed one, so it is not whole. Its folder is not changed either.
+    l.install(Path::new(pkg));
+    let moved = l.home.join("moved");
+    fs::rename(l.appdir(ID), &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, l.appdir(ID)).unwrap();
+    let before = whole(&moved);
+    for args in [&["gc"][..], &install, &["list"]] {
+        l.cli("C", args);
+        assert_eq!(whole(&moved), before, "{args:?}");
+    }
+    assert_eq!(l.app()["status"], "incomplete");
+    fs::remove_file(l.appdir(ID)).unwrap();
     // A folder of that name, in a real folder of an app, is no mark: the collection leaves what is there.
     let inside = l.appdir(ID).join("unfinished");
     fs::create_dir_all(&inside).unwrap();

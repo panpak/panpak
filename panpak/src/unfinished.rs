@@ -17,7 +17,7 @@ fn there(p: &Path) -> bool {
 }
 
 /// Whether `p` itself is a folder, and not a link to one: nothing is written or deleted through a link, because what it leads to is not of the store.
-fn is_folder(p: &Path) -> bool {
+pub fn is_folder(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
@@ -26,7 +26,7 @@ pub fn refuse_link(appdir: &Path) -> Result<()> {
     ensure_code!(
         !there(appdir) || is_folder(appdir),
         ErrorCode::E2000,
-        "{} is not a folder (a link is not followed): nothing was installed. Move it away and install again",
+        "{} is not a folder (a link is not followed): nothing was installed. Put the folder itself there and install again",
         appdir.display()
     );
     Ok(())
