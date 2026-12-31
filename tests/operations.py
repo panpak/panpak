@@ -395,7 +395,7 @@ def main():
         began = time.time()
         _, last = check(ok=False)
         Server.go.set()
-        assert last['error']['class'] in ('network', 'offline') and last['error']['retry'] and time.time() - began < 15, (last, time.time() - began)
+        assert last['error']['title'] == 'The check failed' and last['error']['class'] in ('network', 'offline') and last['error']['retry'] and time.time() - began < 15, (last, time.time() - began)
         # With the automatic updates off what was looked for by hand enters only by hand: not at a start, not when the app ends, whatever the list says meanwhile.
         run('config', 'set', 'background.updates', 'off')
         serve(r3)

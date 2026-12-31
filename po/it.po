@@ -1913,6 +1913,9 @@ msgstr "{name} è stata rimossa. Le sue impostazioni e i suoi dati restano su qu
 msgid "There is another new version now. Nothing was changed."
 msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."
 
+msgid "The check failed"
+msgstr "Ricerca non riuscita"
+
 msgid "The update to {version} failed"
 msgstr "L'aggiornamento alla {version} non è riuscito"
 

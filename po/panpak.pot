@@ -946,6 +946,9 @@ msgstr ""
 msgid "The author reported a problem in this version."
 msgstr ""
 
+msgid "The check failed"
+msgstr ""
+
 msgid "The checks are off"
 msgstr ""
 

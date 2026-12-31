@@ -122,6 +122,9 @@ elif what == 'check':
     print('again', answer(4)[-1], flush=True)
     ask(5, 'check org.example.none')
     print('none', answer(5)[-1], flush=True)
+elif what == 'search':
+    ask(1, 'check org.example.app')
+    print('search', answer(1)[-1], flush=True)
 elif what == 'force':
     # A search, and then the staged version is asked for with an offer that the list did not give: the test made it.
     ask(1, 'check org.example.app')
@@ -345,6 +348,14 @@ def main():
                         assert last['error']['class'] == 'busy' and 'another operation of a front end' in last['error']['technical'], last
                     out, p = window(h, 'update')
                     assert '"busy"' in out['update'] and 'another operation of a front end' in out['update'], p
+                    # A search that could not begin does not use up the minute: ten seconds later it may be tried again.
+                    mark = limits / 'check-org.example.app'
+                    mark.unlink(missing_ok=True)
+                    out, p = window(h, 'search')
+                    age = time.time() - mark.stat().st_mtime
+                    assert '"busy"' in out['search'] and 'another operation of a front end' in out['search'] and 49 < age < 60, (age, p)
+                    out, p = window(h, 'search')
+                    assert 'You just checked' in out['search'], p
                 assert app() == before
             out, p = window(h, how, before['updates']['offer'])
             if how == 'update':

@@ -517,6 +517,7 @@ pub const OPERATION_REMOVED: &str =
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const WINDOW_CHECKED: &str = "You just checked. Try again in a minute.";
+pub const CHECK_FAILED_TITLE: &str = "The check failed";
 pub const FAILED_TITLE: &str = "The update to {version} failed";
 pub const FAILED_TITLE_UNKNOWN: &str = "The update failed";
 pub const FAILED_NETWORK: &str = "The connection was interrupted. Version {now} stays.";
@@ -1276,6 +1277,7 @@ pub const ALL: &[&str] = &[
     OPERATION_OFFER_CHANGED,
     WINDOW_WAIT,
     WINDOW_CHECKED,
+    CHECK_FAILED_TITLE,
     FAILED_TITLE,
     FAILED_TITLE_UNKNOWN,
     FAILED_NETWORK,

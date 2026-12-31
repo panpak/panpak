@@ -1038,6 +1038,7 @@ fn sentences(
         }
         Doing::Update if lost => m::KEY_LOST_TITLE,
         Doing::Update if needs.is_some() => m::for_version(m::NEEDS_NEWER_TITLE, new),
+        Doing::Update if checking() => m::CHECK_FAILED_TITLE,
         Doing::Update => m::for_version(m::FAILED_TITLE, new),
         Doing::GoBack => m::GO_BACK_FAILED_TITLE,
         Doing::Remove if after == After::Gone => m::REMOVE_PARTLY_TITLE,
