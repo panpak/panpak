@@ -100,6 +100,8 @@ def release_checks_the_app(h, keys):
                           (h.pack(keys['ours']), 'did not pass tests/window_package.py')):
         p = release(package)
         assert p.returncode and says in p.stderr and not out.exists(), p.stdout + p.stderr
+    # The reason is of the package, not of a tool that is not here.
+    assert 'permissions.x11 is missing' in p.stderr, p.stdout + p.stderr
 
 
 def main():

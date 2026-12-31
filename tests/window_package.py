@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """What the package of the Panpak app may do (PANPAK-FORMAT.md §9.11): `window_package.py <package>`. It prints the permissions of the package and fails when there is
-one that was not decided, or another part or key that gives an app something: folders, names on the bus, sound, X11 where there is Wayland, the internet, full access, a file type or an address that it opens. It checks no signature. With no package it reads
+one that was not decided, or another part or key that gives an app something: folders, names on the bus, sound, X11 where there is Wayland, the internet, full access, a file type or an address that it opens. It checks no signature. `--release` before the package: it was also made from the last commit here. With no package it reads
 the recipe (gui/package/panpak.toml), which is what the CI does. In both it looks for the licenses of every crate that is compiled into the app."""
 from pathlib import Path
 import struct
@@ -67,6 +67,25 @@ def main():
         assert len(problems({**good, 'permissions': {**good['permissions'], **more}})) == 1, more
     assert problems({**good, 'permissions': {}}) and problems({**good, 'launch': {}}) and problems({**good, 'desktop': {'schemes': ['x']}})
     assert problems({**good, 'update': {'url': 'https://example.org/'}}) and problems({**good, 'env': {'LD_PRELOAD': 'x'}})
+    # `--release`: the package goes with the release that is made from this commit.
+    release = sys.argv[1:2] == ['--release']
+    given = sys.argv[1 + release:]
+    if not given:
+        recipe = (ROOT / 'gui/package/panpak.toml').read_text().replace('@EPOCH@', '0')
+        what, man = 'the recipe', {k: v for k, v in tomllib.loads(recipe).items() if k not in ('source', 'build', 'collect')}
+    else:
+        data = Path(given[0]).read_bytes()
+        at, size = struct.unpack_from('<QQ', data, len(data) - 48)
+        what, man = 'the package', tomllib.loads(data[at:at + size].decode())
+    print(f'{what} of the Panpak app: permissions {man.get("permissions", {})}, env {sorted(man.get("env", {}))}')
+    bad = problems(man)
+    if bad:
+        sys.exit(f'{what} has what was not decided: ' + '; '.join(bad))
+    print(f'{what} asks for what was decided and no more PASS')
+    if release:
+        commit = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%H'], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
+        if f'/tree/{commit}/gui ' not in man.get('provenance', {}).get('source', ''):
+            sys.exit(f'{what} was not made from the commit of this release, {commit}')
     crates = licenses.crates()
     whole = licenses.text(crates)
     assert len(crates) > 40 and without_license(whole, crates) == [] and 'Permission is hereby granted' in whole
@@ -77,26 +96,16 @@ def main():
             raise AssertionError('a crate without the text of its license')
         except SystemExit as e:
             assert 'new 1.0.0' in str(e), e
-    if len(sys.argv) == 1:
-        recipe = (ROOT / 'gui/package/panpak.toml').read_text().replace('@EPOCH@', '0')
-        what, man = 'the recipe', {k: v for k, v in tomllib.loads(recipe).items() if k not in ('source', 'build', 'collect')}
-        carried = whole if licenses.NAME in man['license']['files'] else ''
-    else:
-        data = Path(sys.argv[1]).read_bytes()
-        at, size = struct.unpack_from('<QQ', data, len(data) - 48)
-        what, man = 'the package', tomllib.loads(data[at:at + size].decode())
+    if given:
         carried = (file_of(data, f'share/licenses/org.panpak.Panpak/{licenses.NAME}') or b'').decode()
-    print(f'{what} of the Panpak app: permissions {man.get("permissions", {})}, env {sorted(man.get("env", {}))}')
-    bad = problems(man)
-    if bad:
-        sys.exit(f'{what} has what was not decided: ' + '; '.join(bad))
-    print(f'{what} asks for what was decided and no more PASS')
+    else:
+        carried = whole if licenses.NAME in man['license']['files'] else ''
     missing = without_license(carried, crates)
     if missing:
         sys.exit(f'{what} does not carry the license of:\n' + '\n'.join(missing))
     if carried != whole:
         sys.exit(f'{what} names every crate, but the texts are not the ones of this commit')
-    if len(sys.argv) > 1:
+    if given:
         rust = (file_of(data, 'share/licenses/org.panpak.Panpak/RUST-STANDARD-LIBRARY') or b'').decode()
         if 'Upstream-Name: rust' not in rust and 'The Rust Project Developers' not in rust:
             sys.exit(f'{what} does not carry the licenses of the Rust standard library')

@@ -3075,6 +3075,7 @@ fn check_app_package(pkg: &Path) -> Result<()> {
     let ok = std::process::Command::new("python3")
         .arg("-I")
         .arg(test)
+        .arg("--release")
         .arg(pkg)
         .status()
         .with_context(|| format!("run python3 {}", test.display()))?

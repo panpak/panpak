@@ -49,7 +49,7 @@ With `--official` nothing is made unless `panpak` and `panpak-stub` have the off
 PANPAK-FORMAT.md §9.11) and `PANPAK_APP_KEY` is not set. The keys that are compared are those inside the programs, so build them all from the commit of the release. The key does not exist yet, so for now it always stops. Leave the option out for a release of your own.
 
 An official release also needs `--app-package`, the package of the Panpak app that goes with it (docs/SOURCE-BUILD.md §3.8), because the CI does not make it: nothing is made unless it is signed with the key that is in
-`panpak` and passes `tests/window_package.py` (its permissions, and the licenses of everything that is compiled into it). Run the command from the top of the source, at the commit of the release.
+`panpak` and passes `tests/window_package.py --release` (its permissions, the licenses of the crates and of the standard library of Rust, and that it was made from the commit of the release). Run the command from the top of the source, at the commit of the release.
 
 `panpak install-runtime <tarball> --release-key <ed25519:...>`
 verifies, in order: the SHA-256 (`.sha256`), the form of the signature (`.sig`), the signature

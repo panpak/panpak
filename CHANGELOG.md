@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`panpak`, `panpak-stub` and the package of the Panpak app carry the licenses of what the compilers put into them**: the Rust standard library with the crates inside it, musl and Zig (`TOOLCHAIN-LICENSES`, made by `scripts/toolchain-licenses.py`; a check fails when
+- **`panpak`, `panpak-stub` and the package of the Panpak app carry the licenses of what the compilers put into them**: the Rust standard library with the crates inside it, musl, the libunwind of LLVM and Zig (`TOOLCHAIN-LICENSES`, made by `scripts/toolchain-licenses.py`; a check fails when
   the pinned tools change and the file does not). `panpak release --official` stops without the package of the Panpak app that goes with it, and checks it (RELEASE.md).
 - **An app in protected mode looks for its fix at every start**, at most every 10 minutes (one hour after a fix that was downloaded and could not enter), and not once a day: Panpak looks for it, outside the app, and the start does not wait. With the automatic updates off nothing is looked for (PANPAK-FORMAT.md §6.7). When the disk is full a notification says so, and nothing is downloaded.
   When it is Panpak itself that has to be updated, its app says to close it and open it again in a few minutes, or the command where the automatic updates are off. `panpak update` waits for a search that is at work on the same app; before, one of the two could fail.
