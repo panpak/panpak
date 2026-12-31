@@ -25,6 +25,9 @@ pub const OLD_BY_HAND: &str = "old-by-hand";
 /// No channel: this start is not of the installed window of this Panpak.
 pub const COPY: &str = "copy";
 
+/// Before the number of the descriptor, in the window that asks a question: the other end is `panpak`, not the channel of the main window.
+pub const QUESTION: &str = "question:";
+
 /// The pages that the window can open in the browser. It names one: an address of its own could carry out the list of the apps.
 const LINKS: &[(&str, &str)] = &[("update", "https://panpak.org/update")];
 

@@ -305,6 +305,26 @@ def main():
         assert ran == starts.read_text().count('started')
         print('what is not on the list does nothing, and the third time the channel ends PASS')
 
+        # `panpak remove` asks nobody, with `--json` neither: no line of the window reaches it. The `panpak` of the store writes down each command that it gets.
+        store_panpak = h.dir / 'data/panpak/bin/panpak'
+        real = store_panpak.with_name('panpak.real')
+        store_panpak.rename(real)
+        store_panpak.write_text(f'#!/bin/sh\nprintf "%s|" "$@" >> {h.dir}/commands\necho >> {h.dir}/commands\nexec {real} "$@"\n')
+        store_panpak.chmod(0o755)
+        try:
+            for bad in ('1 1 remove --json org.example.app', '1 1 remove --json=1 org.example.app', '1 1 remove org.example.app --purge-data', '1 1 --json remove org.example.app', '1 1  remove org.example.app',
+                        '1 1 list remove org.example.app', '1 1 list;remove org.example.app', '1 1 protected org.example.app remove', '1 1 inspect remove', '1 1 REMOVE org.example.app',
+                        '1 1 list\\r1 2 remove org.example.app', '1 1 protected\\x00remove org.example.app', 'remove --json org.example.app'):
+                out, p = window(h, 'hostile', bad)
+                assert out['first'] == '1 False []' and out['third'] == 'EOF', (bad, p)
+        finally:
+            store_panpak.unlink()
+            real.rename(store_panpak)
+        commands = (h.dir / 'commands').read_text().splitlines()
+        assert commands and set(commands) == {'protected|--json=1|'}, commands
+        assert os.path.realpath(h.dir / 'data/panpak/apps/org.example.app/current') and (h.dir / 'data/panpak/apps/org.example.app/current').exists()
+        print('no line of the window reaches `panpak remove` PASS')
+
         # A search by hand, with a `panpak` that waits for the word: it gets `check` and nothing else, and a `cancel` of the window reaches it.
         store_panpak = h.dir / 'data/panpak/bin/panpak'
         real = store_panpak.with_name('panpak.real')

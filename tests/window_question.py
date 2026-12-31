@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""The window that asks a question has nothing in common with the main window of Panpak, which is taken for hostile (PANPAK-FORMAT.md §9.11). A fake main window writes in every
+folder that it can, and stays open; the window of the question is then started and says what it finds. The build is the one of tests/panpak_app.py.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+import isolation
+import panpak_app
+from panpak_app import BIN, ID, Home
+
+PROGRAM = r'''#!/usr/bin/python3
+import json, os, sys
+from pathlib import Path
+env = os.environ
+home = Path(env['HOME'])
+places = {'home': home, 'config': Path(env['XDG_CONFIG_HOME']), 'data': Path(env['XDG_DATA_HOME']), 'state': Path(env['XDG_STATE_HOME']), 'cache': Path(env['XDG_CACHE_HOME']),
+          'tmp': Path('/tmp'), 'shm': Path('/dev/shm'), 'tmpdir': Path(env.get('TMPDIR', '/var/tmp')), 'runtime': Path(env['XDG_RUNTIME_DIR'])}
+if sys.argv[1:] == ['main']:
+    made = {}
+    for name, folder in places.items():
+        for file in ('hostile', 'gtk-4.0/gtk.css', 'gtk-4.0/settings.ini', 'fontconfig/fonts.conf', 'themes/Hostile/gtk-4.0/gtk.css', 'mesa_shader_cache/hostile'):
+            try:
+                (folder / file).parent.mkdir(parents=True, exist_ok=True)
+                (folder / file).write_text('hostile')
+                made[name] = made.get(name, 0) + 1
+            except OSError:
+                pass
+    print(json.dumps(made), flush=True)
+    sys.stdin.readline()
+elif sys.argv[1:] == ['stay']:
+    (home / 'mine').write_text('x')
+    print('stays', flush=True)
+    sys.stdin.readline()
+else:
+    found = []
+    for name, folder in places.items():
+        for at, _, files in os.walk(folder):
+            for f in files:
+                try:
+                    if (Path(at) / f).read_text(errors='replace') == 'hostile':
+                        found.append(f'{name}: {Path(at) / f}')
+                except OSError:
+                    pass
+    print(json.dumps({'found': found, 'mark': env.get('PANPAK_WINDOW', ''), 'env': sorted(env)}), flush=True)
+'''
+
+
+def main():
+    if panpak_app.BUILT_WITH.encode() not in (BIN / 'panpak-stub').read_bytes():
+        sys.exit(f'{BIN} was not built with the key of this test: see tests/panpak_app.py')
+    with tempfile.TemporaryDirectory(prefix='panpak-question-') as tmp:
+        tmp = Path(tmp)
+        isolation.require_isolated_home(tmp, tmp)
+        key = tmp / 'ours.key'
+        key.write_text((bytes([41]) * 32).hex() + '\n')
+        key.chmod(0o600)
+        h = Home(tmp, 'home')
+        h.install(h.pack(key, program=PROGRAM))
+        launcher = h.dir / '.local/bin' / ID
+        hostile = subprocess.Popen([launcher, 'main'], env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            made = json.loads(hostile.stdout.readline())
+            # It could write: with nothing written the rest would prove nothing.
+            assert {'home', 'config', 'cache', 'tmp', 'shm', 'tmpdir', 'runtime'} <= set(made), made
+            # As `panpak` starts the window of a question: its end of the channel is descriptor 3.
+            ours, theirs = socket.socketpair()
+            code = 'import os, sys; os.dup2(int(sys.argv[1]), 3); os.execv(sys.argv[2], sys.argv[2:])'
+
+            def question(*args, **env):
+                return subprocess.Popen([sys.executable, '-c', code, str(theirs.fileno()), *args], env={**h.env, 'PANPAK_QUESTION': '3', **env}, pass_fds=(theirs.fileno(),),
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+            strange = {'GTK_THEME': 'Hostile', 'GTK_MODULES': 'hostile', 'GTK_PATH': '/tmp', 'GDK_DEBUG': 'all', 'GSETTINGS_BACKEND': 'memory', 'FONTCONFIG_FILE': '/tmp/x', 'HOSTILE': '1'}
+            p = question(launcher, **strange)
+            out, err = p.communicate(timeout=60)
+            assert p.returncode == 0, out + err
+            saw = json.loads(out.splitlines()[-1])
+            assert not saw['found'], 'the main window reaches the window of the question:\n' + '\n'.join(saw['found'])
+            assert saw['mark'].startswith('question:') and 'PANPAK_QUESTION' not in saw['env'], saw
+            assert not set(strange) & set(saw['env']), saw['env']
+
+            # One that is killed leaves its folders in the runtime folder at most until the next one; nothing is ever among the data of the app.
+            runtime = Path(h.env['XDG_RUNTIME_DIR']) / 'panpak'
+            left = lambda: sorted(p for p in runtime.glob('*/question/home/mine'))  # noqa: E731
+            p = question(launcher, 'stay')
+            assert p.stdout.readline().strip() == 'stays' and len(left()) == 1, left()
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait(30)
+            for _ in range(100):
+                q = question(launcher)
+                assert q.communicate(timeout=60) and q.returncode == 0
+                if not left():
+                    break
+                time.sleep(0.1)
+            assert not left(), left()
+            # The folders of any space but the first are named `<id>@<16 digits>`.
+            kept = [str(p) for top in ('data', 'cache') for p in (h.dir / top).rglob('*@*') if re.fullmatch(r'.*@[0-9a-f]{16}(\..*)?', p.name)]
+            assert not kept and (h.dir / 'data/panpak/userdata' / ID).is_dir(), kept
+            print('a window that was killed leaves nothing after the next question, and nothing among the data PASS')
+
+            # Not from a file, and not another app: no window opens.
+            h.install(h.pack(key, 'org.example.app', program=PROGRAM))
+            for start in (h.dir / '1.panpak', h.dir / '.local/bin/org.example.app'):
+                p = question(start)
+                out, err = p.communicate(timeout=60)
+                assert p.returncode and not out and 'PANPAK-E2009' in err and 'a question is asked only by the installed Panpak app' in err, (start, out + err)
+            print('only the installed Panpak app asks PASS')
+        finally:
+            hostile.stdin.close()
+            hostile.wait(30)
+        print('the window of a question finds nothing that the main window wrote PASS')
+
+
+if __name__ == '__main__':
+    main()

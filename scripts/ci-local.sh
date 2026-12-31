@@ -292,7 +292,7 @@ if [ "$level" = round ]; then
 		printf '%s\n' "$changed" | grep -qx "$script" || continue
 		ran="$ran$script"$'\n'
 		case "$script" in
-		tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/window_channel.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/window_channel.py | tests/window_question.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac
@@ -323,7 +323,7 @@ if [ "$level" = full ]; then
 		secs=${t%%:*}
 		script=${t##*:}
 		case "$script" in
-		tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/window_channel.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
+		tests/failpoints.py | tests/domain_confirm.py | tests/panpak_app.py | tests/window_channel.py | tests/window_question.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;
 		tests/privbus.py | tests/dbus_filter.py | tests/wayland_sway.py | tests/gtk_filechooser.py) skip "$script" "needs a bus, portals or a Sway of its own: the jobs private-bus and sway" ;;
 		*) step "$script" lowrun python3 tests/with_timeout.py "$secs" "$script" ;;
 		esac

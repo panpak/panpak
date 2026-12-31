@@ -1450,6 +1450,9 @@ fn access_for(
     }
     if layered {
         access.env = panpak_core::env_layers();
+        if panpak_core::question::is_one() {
+            access.env = panpak_core::question::layers(std::mem::take(&mut access.env));
+        }
     } else {
         access.ro.extend(panpak_core::readonly_user_paths());
     }
@@ -3812,11 +3815,11 @@ fn real_main() -> Result<()> {
     };
     // Before anything of the app is read from the store: the shared lock of the copies. `panpak remove` holds the
     // exclusive one while it takes the app away, so a start in that moment waits and then finds the app gone.
-    if installed_mode {
+    // The window of a question is a start of the version that is there: it asks nothing itself, brings in no update and begins no other work.
+    let question = panpak_core::question::take();
+    if installed_mode && !question {
         protected_pre(&pkg, &app_args);
         apply_staged_update(&pkg);
-    }
-    if installed_mode {
         background_work(&pkg);
     }
     let mut early = if installed_mode {
@@ -3889,7 +3892,8 @@ fn real_main() -> Result<()> {
     let fp = panpak_core::fingerprint(&panpak_core::parse_pubkey(key)?);
     let app_dir = store.join("apps").join(&man.app.id);
     // A start that does not name the installed app by its path was not asked anything above.
-    if !(installed_mode && installed_app_id(&pkg).is_some())
+    if !question
+        && !(installed_mode && installed_app_id(&pkg).is_some())
         && panpak_core::trust::is_pinned_key(&app_dir, &man)
     {
         ask_protected(&man.app.id, &store.join("apps"), &app_args);
@@ -3917,6 +3921,29 @@ fn real_main() -> Result<()> {
     let space = match &trust_state {
         Some(st) => panpak_core::owners::space_named(st, &man.app.id)?,
         None => space_of_a_file(&store, &pkg, &man, &package)?,
+    };
+    // The window of a question (PANPAK-FORMAT.md §9.11): folders and names of its own, so nothing that the main window wrote is in them. The lock of the app stays held too.
+    let _of_the_app = if question { early.take() } else { None };
+    let space = if question {
+        ensure_code!(
+            installed_mode && is_record && panpak_core::panpakapp::is_ours(&man),
+            ErrorCode::E2009,
+            "a question is asked only by the installed Panpak app"
+        );
+        let rt = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .context("XDG_RUNTIME_DIR is not set")?;
+        // What a window that was killed left.
+        if let Err(e) = panpak_core::question::sweep(&rt) {
+            eprintln!("panpak: {}", panpak_core::err_text(&e));
+        }
+        let space = panpak_core::owners::random_name(&man.app.id)?;
+        early = Some(sharedtmp::early_lock(&rt, &space).map_err(lock_busy)?);
+        panpak_core::question::make(&rt, &space)?;
+        space
+    } else {
+        space
     };
     // Such a start takes the lock of the copies here, before it makes or reads a folder of the app: `panpak remove` and `panpak data clear` hold it while they delete
     // them.
@@ -4085,6 +4112,11 @@ fn real_main() -> Result<()> {
         });
         // Its links are names that the channel knows: an address could carry out the list of the apps.
         opener::forbid_addresses(true, None);
+        ensure_code!(
+            ours || !question,
+            ErrorCode::E2009,
+            "a question is asked only by the installed Panpak app, in the isolated view and not in protected mode"
+        );
         window = Some(match (ours, the_one) {
             (true, _) => None,
             (_, true) if panpak_core::config::load().updates => Some(panpak_core::window::OLD),
@@ -5616,6 +5648,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     // with no lock, unseen by `remove` and by the other copies.
     let shared = match ctx.runtime_dir.zip(app_dirs.as_ref()) {
         None => None,
+        // There is no other copy of the window of a question: the ones that bubblewrap makes end with it.
+        _ if panpak_core::question::is_one() => None,
         Some((rt, dirs)) => match sharedtmp::prepare(
             &panpak_core::stalelocks::app_runtime_dir(rt, ctx.space),
             &dirs.view_tmp,
@@ -5791,6 +5825,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let mut channel = None;
     if let Some(why) = ctx.window {
         let value = match (why, ctx.runtime_dir) {
+            (None, Some(_)) if panpak_core::question::is_one() => {
+                let c = channel.insert(window::Channel::of_a_question()?);
+                format!("{}{}", panpak_core::window::QUESTION, c.fd())
+            }
             (None, Some(_)) => channel.insert(window::Channel::new()?).fd().to_string(),
             _ => why.unwrap_or(panpak_core::window::COPY).to_string(),
         };

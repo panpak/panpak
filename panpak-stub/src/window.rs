@@ -77,7 +77,8 @@ fn read_requests(window: impl Read, mut actor: impl Write) -> Result<()> {
 /// The channel: the end of the window, to be inherited by the view, and ours.
 pub struct Channel {
     theirs: OwnedFd,
-    mine: UnixStream,
+    /// `None` for the window of a question: `panpak` has the other end.
+    mine: Option<UnixStream>,
 }
 
 impl Channel {
@@ -85,8 +86,21 @@ impl Channel {
         let (theirs, mine) = UnixStream::pair()?;
         Ok(Channel {
             theirs: theirs.into(),
-            mine,
+            mine: Some(mine),
         })
+    }
+
+    /// The end that `panpak` left at descriptor 3 for the window of a question.
+    pub fn of_a_question() -> Result<Channel> {
+        // SAFETY: `panpak` put it there for this process, and nothing else here owns it. A number that is not open is an error of fcntl.
+        let theirs = unsafe {
+            ensure!(
+                libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC) == 0,
+                "the channel of the question is not there"
+            );
+            OwnedFd::from_raw_fd(3)
+        };
+        Ok(Channel { theirs, mine: None })
     }
 
     pub fn fd(&self) -> i32 {
@@ -108,8 +122,11 @@ impl Channel {
     /// Starts the reader and answers from now on. Called in the scope of the app, by the main thread: the reader ends with the thread that started it. `store` is the one of this
     /// app, `runtime` the runtime folder of the person, where the limits are kept.
     pub fn serve(&self, store: &Path, runtime: &Path) -> Result<()> {
+        let Some(mine) = &self.mine else {
+            return Ok(());
+        };
         let (from_reader, of_reader) = UnixStream::pair()?;
-        let (w, a) = (self.mine.as_raw_fd(), of_reader.as_raw_fd());
+        let (w, a) = (mine.as_raw_fd(), of_reader.as_raw_fd());
         let mut cmd = Command::new(std::env::current_exe().context("path of the stub")?);
         cmd.arg(FLAG)
             .env_clear()
@@ -118,9 +135,9 @@ impl Channel {
         // SAFETY: the closure calls only fcntl, dup2 and close_range (async-signal-safe).
         unsafe { cmd.pre_exec(move || opener::place_fds(w, a)) };
         let reader = cmd.spawn().context("start the reader of the window")?;
-        self.mine.set_write_timeout(Some(WRITE_TIMEOUT))?;
+        mine.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let actor = Arc::new(Actor {
-            out: Mutex::new(self.mine.try_clone()?),
+            out: Mutex::new(mine.try_clone()?),
             store: store.to_path_buf(),
             limits: runtime.join("panpak-window"),
             live: AtomicUsize::new(0),
