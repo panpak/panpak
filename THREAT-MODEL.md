@@ -1893,5 +1893,7 @@ Status of the project: pre-beta.
   nor change how it looks: the question is another start of the app with folders and names of its own (`tests/window_question.py`; on GNOME and KDE the picture is the same with and without a hostile `gtk.css`). What is left:
   - on X11 it can press the buttons of the question, as any X11 app can those of another, and shares the System V IPC of the computer with it;
   - it can draw a question of its own that looks the same. A yes there goes nowhere;
-  - it can cover the question with a transparent window that lets the click through. Such a click only brings the question to the front: "Remove" can be pressed from a second later, while the question is in front.
+  - it can cover the question with a transparent window that lets the click through. With the usual settings of the desktop such a click only brings the question to the front, and "Remove" can be pressed from a second later
+    (tried on GNOME and KDE). Where a window can be active without being raised (focus that follows the mouse, no raise on click), a later click can press "Remove" under the cover; the data need a second one, on their own choice;
+  - where the compositor gives virtual input to any client and Panpak has no security context there (KL-29), it can press the buttons as on X11.
   An app that filled its home with a very large number of files makes its own question slow to appear, and no other is asked meanwhile.

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **`panpak ask-remove --json <id>`** asks the person in a window of its own whether an app goes, and whether its data go too, and does only that (docs/JSON.md). The window is another start of the Panpak app that has nothing in common
-  with the main one, which can only have the question asked (PANPAK-FORMAT.md §9.11, THREAT-MODEL.md KL-51). The Panpak app has no button for it yet.
+  with the main one that this one can write; the main one can only have the question asked (PANPAK-FORMAT.md §9.11, THREAT-MODEL.md KL-51). The Panpak app has no button for it yet.
 - **Deleting an app with its data leaves the files that look like yours** (`panpak remove --purge-data`). An app saves in a home of its own that has the path of yours, so a note in `~/Notes` can be there. Panpak says how many they are and where; `panpak data clear` deletes them too, and says it first. A removal with the data that was interrupted is finished with the data, unless the app was installed or opened again meanwhile: before, they stayed without a word.
 - **`panpak`, `panpak-stub` and the package of the Panpak app carry the licenses of what the compilers put into them**: the Rust standard library with the crates inside it, musl, the libunwind of LLVM and Zig (`TOOLCHAIN-LICENSES`, made by `scripts/toolchain-licenses.py`; a check fails when
   the pinned tools change and the file does not). `panpak release --official` stops without the package of the Panpak app that goes with it, and checks it (RELEASE.md).
