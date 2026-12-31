@@ -51,9 +51,10 @@ if mark.startswith('question:') and not sys.argv[1:]:
         if f.readline() != 'show\n':
             sys.exit()
         s.sendall(b'shown\n')
-        if how == 'meanwhile':
-            time.sleep(3)
-        words = {'yes': 'remove', 'data': 'remove-data', 'uncertain': 'remove-data', 'meanwhile': 'remove', 'no': 'cancel', 'wrong': 'remove'}
+        if how in ('meanwhile', 'later'):
+            # The test does something else now. (Nothing that it writes is seen in here, so it is a time.)
+            time.sleep(5)
+        words = {'yes': 'remove', 'data': 'remove-data', 'uncertain': 'remove-data', 'later': 'remove-data', 'meanwhile': 'remove', 'no': 'cancel', 'wrong': 'remove'}
         if how in words:
             s.sendall(f"answer {'0' * 32 if how == 'wrong' else q['id']} {words[how]}\n".encode())
         time.sleep(0.2)
@@ -151,6 +152,24 @@ def main():
                 out, err = p.communicate(timeout=60)
                 assert p.returncode and not out and 'PANPAK-E2009' in err and 'a question is asked only by the installed Panpak app' in err, (start, out + err)
             print('only the installed Panpak app asks PASS')
+
+            # It is no start of the app: the `panpak` of the store is not run, neither at the beginning nor at the end.
+            store_panpak = h.dir / 'data/panpak/bin/panpak'
+            real = store_panpak.with_name('panpak.real')
+            store_panpak.rename(real)
+            store_panpak.write_text(f'#!/bin/sh\necho "$*" >> {h.dir}/commands\nexec {real} "$@"\n')
+            store_panpak.chmod(0o755)
+            h.env.pop('PANPAK_NO_BACKGROUND')
+            try:
+                p = question(launcher)
+                assert p.communicate(timeout=60) and p.returncode == 0
+                time.sleep(1)
+                assert not (h.dir / 'commands').exists(), (h.dir / 'commands').read_text()
+            finally:
+                h.env['PANPAK_NO_BACKGROUND'] = '1'
+                store_panpak.unlink()
+                real.rename(store_panpak)
+            print('the window of a question begins no other work PASS')
         finally:
             hostile.stdin.close()
             hostile.wait(30)
@@ -212,45 +231,86 @@ def asks(h, key, tmp):
     assert not turns.read_text(), 'a window that did not appear was counted'
     print('the second no in a row makes a pause; a window that is late never appears, and is not a no PASS')
 
-    # The app is another one, or is open, when the yes comes.
-    name = install('meanwhile')
-    for what, said in (('version', 'Panpak changed in the meantime. Nothing was removed.'), ('open', 'Panpak is open. Close it and try again.')):
+    # Something else is there when the yes comes.
+    other = tmp / 'other.key'
+    other.write_text((bytes([42]) * 32).hex() + '\n')
+    other.chmod(0o600)
+
+    def meanwhile(name, act):
+        """The last line of the answer, and `act` done while the person reads."""
         turns.unlink(missing_ok=True)
         p = subprocess.Popen([h.dir / '.local/bin' / ID, 'ask', f'remove {name}'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         while '"phase":"asked"' not in (line := p.stdout.readline()):
-            assert line, what
-        copy = None
-        if what == 'version':
-            install('meanwhile', opened=False)
-        else:
-            copy = subprocess.Popen([h.dir / '.local/bin' / name, '6'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        out = p.communicate(timeout=60)[0].split('-\n')[0].strip().splitlines()[-1]
-        assert json.loads(out)['error']['text'] == said and there(name), out
-        if copy:
-            # Open already when it is asked: no question at all.
-            end, = ask(name)
-            assert end['text'] == said, end
-            copy.wait(30)
+            assert line, name
+        began = time.monotonic()
+        act()
+        assert time.monotonic() - began < 4, 'this computer is too slow for the test: the answer may have come first'
+        last = json.loads(p.communicate(timeout=60)[0].split('-\n')[0].strip().splitlines()[-1])
+        return last.get('data') or last['error']
+
+    changed = 'Panpak changed in the meantime. Nothing was removed.'
+    name = install('meanwhile')
+    assert meanwhile(name, lambda: install('meanwhile', opened=False))['text'] == changed and there(name)
+    copies = []
+    said = 'Panpak is open. Close it and try again.'
+    start = lambda: copies.append(subprocess.Popen([h.dir / '.local/bin' / name, '7'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))  # noqa: E731
+    assert meanwhile(name, start)['text'] == said and there(name)
+    # Open already when it is asked: no question at all.
+    end, = ask(name)
+    assert end['text'] == said, end
+    copies[0].wait(30)
+
+    # The same files and version of another author, installed while the person reads: the store has the same name for it, and other data.
+    name = install('later')
+    link = os.readlink(apps / name / 'current')
+    twin = tmp / 'twin.panpak'
+    panpak_app.run([BIN / 'panpak', 'pack', h.dir / f'tree{h.n}', '--stub', BIN / 'panpak-stub', '--secret-file', other, '--recovery', panpak_app.RECOVERY, '-o', twin], h.env)
+
+    def replace():
+        panpak_app.run([BIN / 'panpak', 'remove', '--yes', name], h.env)
+        h.install(twin)
+
+    before = sorted(p.name for p in homes.glob(name + '*'))
+    end = meanwhile(name, replace)
+    assert os.readlink(apps / name / 'current') == link, 'the test has to be made again: the two are told apart by their names'
+    assert end['text'] == changed and there(name) and (homes / name / '.config/set').exists(), (end, before)
     print('an app that changed or was opened meanwhile stays PASS')
 
     # Not certain whose the data are: they stay, whatever the window answers.
     # (The note is sealed, so it has to be a real one: of an app with this id and another key, which was here before.)
-    other = tmp / 'other.key'
-    other.write_text((bytes([42]) * 32).hex() + '\n')
-    other.chmod(0o600)
-    name = 'org.example.uncertain'
-    note = homes / '.owners' / name
-    h.install(h.pack(other, name, program=app))
-    panpak_app.run([h.dir / '.local/bin' / name], h.env)
-    of_another = note.read_bytes()
-    panpak_app.run([BIN / 'panpak', 'remove', '--yes', name], h.env)
-    panpak_app.run([BIN / 'panpak', 'data', 'clear', '--yes', name], h.env)
-    install('uncertain')
-    note.write_bytes(of_another)
+    def uncertain(how):
+        name = f'org.example.{how}'
+        note = homes / '.owners' / name
+        h.install(h.pack(other, name, program=app))
+        panpak_app.run([h.dir / '.local/bin' / name], h.env)
+        of_another = note.read_bytes()
+        panpak_app.run([BIN / 'panpak', 'remove', '--yes', name], h.env)
+        panpak_app.run([BIN / 'panpak', 'data', 'clear', '--yes', name], h.env)
+        install(how)
+        return name, lambda: note.write_bytes(of_another)
+
+    name, change = uncertain('uncertain')
+    change()
     end, = ask(name)
     # `remove-data` was no word of that question.
     assert end['result'] == 'unanswered' and there(name) and (homes / name / '.config/set').exists(), end
-    print('data of nobody knows whom stay PASS')
+    stays = 'Panpak was removed. The data stays: Panpak does not know whose it is.'
+    name, change = uncertain('two.yes')
+    change()
+    end, = ask(name)
+    assert end['text'] == stays and not there(name) and (homes / name / '.config/set').exists(), end
+    # It was certain when the question was made, and the person said that they go too.
+    name, change = uncertain('two.later')
+    end = meanwhile(name, change)
+    assert end['text'] == stays and not there(name) and (homes / name / '.config/set').exists(), end
+    print('data of nobody knows whom stay, also when it is known only after the yes PASS')
+
+    # An app that is not whole goes too.
+    name = install('broken.yes')
+    (apps / name / 'current').unlink()
+    end, = ask(name)
+    assert end['result'] == 'done' and not (apps / name).exists(), end
+    print('an app without its version is removed PASS')
 
 
 if __name__ == '__main__':

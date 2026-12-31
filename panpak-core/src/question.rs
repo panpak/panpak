@@ -104,6 +104,7 @@ pub fn sweep(runtime: &Path) -> Result<()> {
     let Ok(all) = Dir::open_path(&runtime.join("panpak")) else {
         return Ok(());
     };
+    let mut left = Vec::new();
     for name in all.list()? {
         let Ok(Some(of)) = all.open_dir_opt(&name) else {
             continue;
@@ -113,10 +114,17 @@ pub fn sweep(runtime: &Path) -> Result<()> {
         }
         // Held to the end of this turn: no start takes the folder meanwhile.
         if let Ok(Some(_lock)) = of.lock_file(OsStr::new("lock")) {
-            all.remove_all(&name)
-                .with_context(|| format!("remove {}", name.to_string_lossy()))?;
+            match all.remove_all(&name) {
+                Ok(r) => left.extend(r.failures),
+                Err(e) => left.push(format!("{}: {e}", name.to_string_lossy())),
+            }
         }
     }
+    anyhow::ensure!(
+        left.is_empty(),
+        "what a window of a question left could not be deleted: {}",
+        left.join("; ")
+    );
     Ok(())
 }
 
@@ -126,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_question_that_ended_leaves_nothing_and_an_open_one_stays() {
-        let rt = std::env::temp_dir().join("question-sweep");
+        let rt = std::env::temp_dir().join(format!("question-sweep-{}", std::process::id()));
         let space = |tag: &str| Space::parse(&format!("org.panpak.Panpak@{tag}")).unwrap();
         let (gone, open, app) = (
             space("00000000000000aa"),

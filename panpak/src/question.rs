@@ -69,7 +69,8 @@ impl Turn {
     pub fn take() -> Result<Turn> {
         let wait = || panpak_core::told(ErrorCode::E2008, tr(m::WINDOW_WAIT));
         let folder = runtime()?.join("panpak-window");
-        fs::create_dir_all(&folder)?;
+        std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+            .create(&folder)?;
         let mut file = File::options()
             .read(true)
             .write(true)

@@ -5,7 +5,7 @@
 # examples of conformance/json.
 set -euo pipefail
 cd "$(dirname "$0")/../gui"
-for t in sway cargo; do command -v "$t" >/dev/null || { echo "window.sh: $t is missing" >&2; exit 1; }; done
+for t in sway cargo dbus-run-session; do command -v "$t" >/dev/null || { echo "window.sh: $t is missing" >&2; exit 1; }; done
 # Built with the environment of who runs it; only the test itself runs in the one below.
 bin=$(cargo test --locked --no-run --message-format=json | python3 -Ic 'import json, sys
 for l in sys.stdin:
@@ -18,6 +18,12 @@ chmod 700 "$dir"
 sway_pid=
 trap '[ -z "$sway_pid" ] || kill "$sway_pid" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$dir"' EXIT
 printf 'output HEADLESS-1 resolution 1000x800\ndefault_border none\nfor_window [app_id=".*"] floating enable\n' >"$dir/config"
+# A bus that starts no service: nothing of the desktop (portals, their folders) comes to life for the test.
+cat >"$dir/bus.conf" <<BUS
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:dir=$dir</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+BUS
 clean=(env -i PATH="$PATH" HOME="$dir" XDG_RUNTIME_DIR="$dir" LC_ALL=C.UTF-8 TMPDIR="$dir")
 "${clean[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 sway -c "$dir/config" >"$dir/sway.log" 2>&1 &
 sway_pid=$!
@@ -32,6 +38,6 @@ done
 for how in "LC_ALL=C.UTF-8" "LC_ALL=it_IT.UTF-8 PANPAK_TEST_NARROW=1"; do
   # shellcheck disable=SC2086 # the variables are words
   "${clean[@]}" $how WAYLAND_DISPLAY="$display" ${PANPAK_TEST_PICTURES:+PANPAK_TEST_PICTURES="$PANPAK_TEST_PICTURES"} GDK_BACKEND=wayland GSK_RENDERER=cairo GSETTINGS_BACKEND=memory \
-    timeout 120 "$bin" --ignored --exact window_tests::every_page --nocapture
+    timeout 120 dbus-run-session --config-file="$dir/bus.conf" -- "$bin" --ignored --exact window_tests::every_page --nocapture
   echo "window ($how) PASS"
 done

@@ -1359,15 +1359,17 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
     let _ = DOING.set((Doing::Remove, id.to_string()));
     let a = about(id)?;
     let mut turn = question::Turn::take()?;
-    let look = remove::look(id)?;
     let vals = [("name", a.name.clone())];
-    if look.open {
+    // Said now, not after the person said yes.
+    drop(only_one()?);
+    if remove::is_open(id)? {
         return Err(panpak_core::told(
             ErrorCode::E2002,
             fill(&tr(m::IS_OPEN), &vals),
         ));
     }
     json::phase("ask", m::STEP_ASK);
+    let look = remove::look(id)?;
     let mut png = Vec::new();
     let icon = File::open(dsk::icon_link(&store_dir()?, id)).and_then(|f| {
         use std::io::Read;
@@ -1412,8 +1414,7 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
     };
     let _one = only_one()?;
     json::last_chance_to_stop()?;
-    let before = a.before.as_deref().unwrap_or(Path::new(""));
-    let done = remove::remove_as_said(id, purge, true, Some(before))?;
+    let done = remove::remove_as_said(id, purge, true, Some(&look.agreed))?;
     let removed = |then: String| format!("{} {then}", fill(&tr(m::REMOVED), &vals));
     let text = match (done.deleted, done.documents) {
         (true, 0) => fill(&tr(m::OPERATION_REMOVED_DATA), &vals),

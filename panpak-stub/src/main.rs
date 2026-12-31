@@ -4064,7 +4064,7 @@ fn real_main() -> Result<()> {
         );
     }
     stage("package checked");
-    if installed_mode {
+    if installed_mode && !question {
         refresh_menu_entry(&store, &store.join("trees").join(hex(&ft.root)), &man);
         identity_check(&store, &man.app.id);
         stage("menu entry checked");
@@ -4514,8 +4514,9 @@ fn real_main() -> Result<()> {
             open: open_file.as_ref(),
             runtime_dir: runtime_dir.as_deref(),
             early_lock: early.as_ref(),
-            exit_job: exit_job(&pkg),
-            watch: installed_panpak(&pkg),
+            // The window of a question is no start of the app that a person made: nothing is counted, and nothing begins when it ends.
+            exit_job: exit_job(&pkg).filter(|_| !question),
+            watch: installed_panpak(&pkg).filter(|_| !question),
             store_paths,
             namespace_check,
             person_args: app_args.len(),

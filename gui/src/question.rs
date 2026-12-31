@@ -110,12 +110,12 @@ fn picture(base64: &str) -> Option<gdk::MemoryTexture> {
     ))
 }
 
-/// The window, not shown yet. `answer` gets one word, once.
+/// The window, not shown yet, and what is called when it comes to the front or leaves it. `answer` gets one word, once.
 pub fn build(
     app: &adw::Application,
     asked: &Asked,
     answer: impl Fn(&str) + 'static,
-) -> adw::ApplicationWindow {
+) -> (adw::ApplicationWindow, Rc<impl Fn(bool)>) {
     let q = &asked.question;
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 20);
     head.add_css_class("head");
@@ -263,14 +263,27 @@ pub fn build(
     yes.set_sensitive(false);
     choice.set_sensitive(false);
     gtk::prelude::GtkWindowExt::set_focus(&window, Some(&no));
-    window.connect_map(move |_| {
-        let (yes, choice) = (yes.clone(), choice.clone());
-        glib::timeout_add_local_once(ARM, move || {
+    // Counted from when the person has it in front, and again each time: a window that was behind another one is not read yet. (The way a click falls through to it is of the desktop.)
+    let waits: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
+    let in_front = Rc::new(move |front: bool| {
+        if let Some(t) = waits.take() {
+            t.remove();
+        }
+        if !front {
+            yes.set_sensitive(false);
+            choice.set_sensitive(false);
+            return;
+        }
+        let (yes, choice, done) = (yes.clone(), choice.clone(), waits.clone());
+        waits.set(Some(glib::timeout_add_local_once(ARM, move || {
+            done.set(None);
             yes.set_sensitive(true);
             choice.set_sensitive(true);
-        });
+        })));
     });
-    window
+    let of = in_front.clone();
+    window.connect_is_active_notify(move |w| of(w.is_active()));
+    (window, in_front)
 }
 
 /// The whole program of such a start.
@@ -302,7 +315,7 @@ pub fn run(panpak: UnixStream) -> glib::ExitCode {
         };
         let say = Rc::new(say);
         let (of, id) = (say.clone(), asked.id.clone());
-        let window = build(app, &asked, move |word| {
+        let (window, _) = build(app, &asked, move |word| {
             of(&format!("answer {id} {word}"));
         });
         let Some(mut from) = from.take() else { return };

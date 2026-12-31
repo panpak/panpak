@@ -1427,8 +1427,26 @@ pub struct Done {
     pub documents: u64,
 }
 
-/// `agreed`: what `current` was when the person said yes. Another version, or none, is not what the question was about, and nothing is removed.
-pub fn remove_as_said(id: &str, purge: bool, yes: bool, agreed: Option<&Path>) -> Result<Done> {
+/// What the question was about: the installed version, by the hash that its author signed, and the data. The same files of another author, or installed again on other data, are something else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Agreed {
+    signed: Option<[u8; 32]>,
+    space: Option<Space>,
+}
+
+/// As they are now. An app with no whole version has none, which is something to agree on too.
+fn as_it_is(store: &Path, id: &str) -> Agreed {
+    let current = store.join("apps").join(id).join("current");
+    Agreed {
+        signed: panpak_core::durable::resolve_link(&current)
+            .ok()
+            .and_then(|c| panpak_core::record::signed_hash_of(&c).ok()),
+        space: crate::data_space(store, id, None).ok(),
+    }
+}
+
+/// `agreed`: what the person said yes to. When it is no longer so, nothing is removed.
+pub fn remove_as_said(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>) -> Result<Done> {
     let done;
     {
         // The store lock, shared, while the app is taken away (the collection that follows needs it free).
@@ -1458,7 +1476,7 @@ pub fn remove_as_said(id: &str, purge: bool, yes: bool, agreed: Option<&Path>) -
 
 /// What the question of the removal says of an app.
 pub struct Look {
-    pub open: bool,
+    pub agreed: Agreed,
     /// What goes with the data, without the files that look like documents; `None` when the app has none.
     pub bytes: Option<u64>,
     /// How many those files are; `None` when they could not be counted.
@@ -1467,30 +1485,37 @@ pub struct Look {
     pub certain: bool,
 }
 
+/// Whether a copy of the app is open.
+pub fn is_open(id: &str) -> Result<bool> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    match (runtime, crate::data_space(&crate::store_dir()?, id, None)) {
+        (Some(rt), Ok(space)) => panpak_core::stalelocks::copies_alive(&rt, &space),
+        _ => Ok(false),
+    }
+}
+
 pub fn look(id: &str) -> Result<Look> {
     let store = crate::store_dir()?;
+    // First: a change while the rest is read makes the yes fall, not the other way round.
+    let agreed = as_it_is(&store, id);
     let facts = Ctx::open()?.facts(id);
     let has = facts.data_bytes.is_some() || facts.cache_bytes.is_some();
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let known = crate::data_space(&store, id, None);
-    let (mut open, mut documents, mut stays) = (false, Some(0), 0);
+    let (mut documents, mut stays) = (Some(0), 0);
     if let Ok(space) = &known {
-        if let Some(rt) = &runtime {
-            open = panpak_core::stalelocks::copies_alive(rt, space)?;
-        }
         let of = documents_in(&panpak_core::app_dirs(space)?.root);
         (documents, stays) = (of.map(|d| d.0), of.map_or(0, |d| d.1));
     }
     let all = facts.data_bytes.unwrap_or(0) + facts.cache_bytes.unwrap_or(0);
     Ok(Look {
-        open,
+        agreed,
         bytes: has.then(|| all.saturating_sub(stays)),
         documents,
         certain: known.is_ok_and(|s| panpak_core::owners::not_certain(&store, &s).is_none()),
     })
 }
 
-fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Path>) -> Result<Done> {
+fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>) -> Result<Done> {
     panpak_core::validate_app_id(id)?;
     leave_app_scope(id);
     let ctx = Ctx::open()?;
@@ -1592,8 +1617,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Path>) -> 
         "{id} was changed by another command: nothing was removed. Run the command again"
     );
     if let Some(then) = agreed {
-        let now = std::fs::read_link(store_path.join("apps").join(id).join("current"));
-        if !now.is_ok_and(|n| n == then) {
+        if as_it_is(&store_path, id) != *then {
             return Err(panpak_core::told(
                 ErrorCode::E2002,
                 i18n::fill(&tr(m::REMOVE_CHANGED), &[("name", app_name(&ctx, id))]),
