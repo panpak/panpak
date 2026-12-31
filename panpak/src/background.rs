@@ -475,68 +475,66 @@ pub(crate) fn wait_job(store: &Path, app_id: &str) -> Result<Option<File>> {
         return Ok(None);
     }
     // A search of the window has the other apps after this one, and can be stopped: it waits as a command does.
-    if crate::frontend::checking() || crate::json::operation() {
-        let still = if crate::frontend::checking() {
-            panpak_core::applock::WAIT
-        } else {
-            crate::patience()
-        };
-        return wait_moving(store, app_id, still, None);
-    }
-    let name = installed_name_version(&store.join("apps").join(app_id));
-    let name = name.map_or_else(|| app_id.to_string(), |(n, _)| n);
-    wait_moving(store, app_id, STILL, Some(&name))
+    let wait = if crate::frontend::checking() {
+        panpak_core::applock::WAIT
+    } else {
+        crate::patience()
+    };
+    let person = !crate::frontend::checking() && !crate::json::operation();
+    wait_moving(store, app_id, wait, STILL, person)
 }
 
-/// How long a job may do nothing that is seen before a person is told that it does not go on. The files of a big app on a slow disk take more than a minute after the download.
-const STILL: std::time::Duration = std::time::Duration::from_secs(180);
+/// How long a download that was seen to go on may show nothing new: more than the longest pause that a server can ask for, and than the making of the files of a big app on a slow disk.
+const STILL: std::time::Duration = std::time::Duration::from_secs(360);
 
-/// Waits for the job for as long as its download goes on, and for `still` after it was seen to move. With the `name` of the app, a person at the terminal reads what is waited for. Whoever waits can be stopped: the job is on its own.
+/// Waits for the job for `wait`. A person at the terminal (`person`) reads once that its download goes on, and from then on the wait lasts for as long as it does, and `still` more. Whoever waits
+/// can be stopped: the job is on its own.
 fn wait_moving(
     store: &Path,
     app_id: &str,
+    wait: std::time::Duration,
     still: std::time::Duration,
-    name: Option<&str>,
+    person: bool,
 ) -> Result<Option<File>> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
-    let words = |text| fill(&tr(text), &[("name", name.unwrap_or(app_id).to_string())]);
-    let (mut moved, mut seen, mut said) = (std::time::Instant::now(), None, false);
+    let words = |text| {
+        let app = installed_name_version(&store.join("apps").join(app_id));
+        let name = app.map_or_else(|| app_id.to_string(), |(n, _)| n);
+        fill(&tr(text), &[("name", name)])
+    };
+    let (mut moved, mut left, mut seen) = (std::time::Instant::now(), wait, None);
     for turn in 0u64.. {
         crate::json::stop_if_asked()?;
         if let Some(l) = job_lock(store, app_id)? {
             return Ok(Some(l));
         }
-        if name.is_some() && turn % 5 == 0 {
-            let now = chunks_here(&store.join("staging").join(app_id));
-            if seen.replace(now).is_some_and(|before| before != now) {
+        if person && turn % 5 == 0 {
+            let now = pieces_here(&store.join("staging").join(app_id));
+            // Fewer pieces are of a download that ended.
+            if seen.replace(now).is_some_and(|before| before < now) {
                 moved = std::time::Instant::now();
-                if !std::mem::replace(&mut said, true) {
+                if left != still {
+                    left = still;
                     eprintln!("{}", words(m::ALREADY_DOWNLOADING));
                 }
             }
         }
-        if moved.elapsed() >= still {
-            if said {
-                return Err(panpak_core::told(
-                    ErrorCode::E2008,
-                    words(m::DOWNLOAD_STUCK),
-                ));
-            }
-            bail_code!(
-                ErrorCode::E2008,
-                "another panpak command is working on {app_id}"
-            );
+        if moved.elapsed() >= left {
+            // It is not known what the job does: this is true of all of it.
+            return Err(panpak_core::told(ErrorCode::E2008, words(m::FAILED_BUSY)));
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     unreachable!("it ends inside")
 }
 
-/// How many pieces of a version are in the folder of its download.
-fn chunks_here(staging: &Path) -> usize {
+/// How many pieces of a version are in the folder of its download, the patches among them (a folder in that of the version).
+fn pieces_here(staging: &Path) -> usize {
     let entries = |p: &Path| fs::read_dir(p).into_iter().flatten().flatten();
-    entries(staging).map(|v| entries(&v.path()).count()).sum()
+    let of =
+        |v: fs::DirEntry| entries(&v.path()).count() + entries(&v.path().join("patches")).count();
+    entries(staging).map(of).sum()
 }
 
 fn job_path(store: &Path, app_id: &str) -> std::path::PathBuf {
@@ -685,30 +683,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_wait_goes_on_while_the_download_moves_and_says_when_it_stopped() {
+    fn a_wait_goes_on_while_the_download_moves() {
+        use panpak_core::{i18n, messages as m};
         let store = std::env::temp_dir().join(format!("panpak-wait-{}", std::process::id()));
         let id = "org.example.app";
         let pieces = store.join("staging").join(id).join("a");
-        std::fs::create_dir_all(&pieces).unwrap();
+        std::fs::create_dir_all(pieces.join("patches")).unwrap();
         let _job = job_lock(&store, id).unwrap().unwrap();
-        let still = std::time::Duration::from_secs(2);
+        let secs = std::time::Duration::from_secs;
+        let busy = i18n::fill(&i18n::tr(m::FAILED_BUSY), &[("name", id.to_string())]);
+        // Two seconds are over long before the last piece comes. The first ones are patches.
         let began = std::time::Instant::now();
         let ended = std::thread::scope(|s| {
             s.spawn(|| {
-                for n in 0..6 {
+                for n in 0..8 {
                     std::thread::sleep(std::time::Duration::from_millis(600));
-                    std::fs::write(pieces.join(n.to_string()), "x").unwrap();
+                    let to = if n < 4 {
+                        pieces.join("patches")
+                    } else {
+                        pieces.clone()
+                    };
+                    std::fs::write(to.join(n.to_string()), "x").unwrap();
                 }
             });
-            wait_moving(&store, id, still, Some("An app"))
+            wait_moving(&store, id, secs(2), secs(3), true)
         });
         let e = ended.unwrap_err();
-        assert!(began.elapsed() > still * 2, "it gave up while pieces came");
+        assert!(began.elapsed() > secs(6), "it gave up while pieces came");
         assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E2008);
-        assert!(format!("{e:#}").contains("The download of An app is not moving"));
-        // Nothing comes: it is not known to be a download.
-        let e = wait_moving(&store, id, still / 4, Some("An app")).unwrap_err();
-        assert!(format!("{e:#}").contains("another panpak command"));
+        assert!(format!("{e:#}").contains(&busy), "{e:#}");
+        // Nothing comes, or it is a front end that waits: the time is the short one, whatever is in the folder.
+        for person in [true, false] {
+            let began = std::time::Instant::now();
+            assert!(wait_moving(&store, id, secs(1), secs(60), person).is_err());
+            assert!(began.elapsed() < secs(20));
+        }
         let _ = std::fs::remove_dir_all(&store);
     }
 

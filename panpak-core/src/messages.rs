@@ -518,7 +518,6 @@ pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Not
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const ALREADY_DOWNLOADING: &str =
     "Panpak is already downloading the update of {name}: waiting for it to finish.";
-pub const DOWNLOAD_STUCK: &str = "The download of {name} is not moving. Try again later.";
 pub const WINDOW_CHECKED: &str = "You just checked. Try again in a minute.";
 pub const CHECK_FAILED_TITLE: &str = "The check failed";
 pub const FAILED_TITLE: &str = "The update to {version} failed";
@@ -1280,7 +1279,6 @@ pub const ALL: &[&str] = &[
     OPERATION_OFFER_CHANGED,
     WINDOW_WAIT,
     ALREADY_DOWNLOADING,
-    DOWNLOAD_STUCK,
     WINDOW_CHECKED,
     CHECK_FAILED_TITLE,
     FAILED_TITLE,

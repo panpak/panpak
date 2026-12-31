@@ -36,6 +36,7 @@ The new versions of these apps can do more: they need your yes. Check them one a
   Mail 2.9 → 3.0: panpak update org.example.Mail
 ```
 
+- When Panpak is already downloading the update of the app, `panpak update` says so and waits for it. Ctrl+C stops the wait, not the download.
 - An app that is running is not changed: its new version is downloaded and starts the next time you open it.
 - A version that asks for **new permissions**, or that can do more than the one you have, is downloaded and waits. `--all` never accepts permissions: you check them one app at a time with
   `panpak update <id>`, which shows what the new version asks for. `--all --accept-new-permissions` is refused, and so are `--allow-downgrade`,
