@@ -207,6 +207,11 @@ impl Pace {
     }
 }
 
+/// Whether a chunk came in an earlier download that did not end.
+pub fn is_there(staging: &Path, c: &panpak_core::Chunk) -> bool {
+    fs::metadata(staging.join(panpak_core::hex(&c.hash))).is_ok_and(|m| m.len() == c.comp as u64)
+}
+
 /// Download the chunks `needed` into `staging`, one file per chunk named by its hash (the compressed bytes as they are in the package; the stub
 /// checks each against its hash when it uses it, so nothing here is trusted). A file that is already there with the right size is kept: a download
 /// that was interrupted goes on from where it stopped. `fetch(start, end)` returns the bytes `start..end` of the package. Returns how many chunks
@@ -230,9 +235,7 @@ pub fn fetch_chunks(
         if !seen.insert(c.hash) {
             continue;
         }
-        if fs::metadata(staging.join(panpak_core::hex(&c.hash)))
-            .is_ok_and(|m| m.len() == c.comp as u64)
-        {
+        if is_there(staging, c) {
             continue;
         }
         todo.push(c);

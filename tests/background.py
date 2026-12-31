@@ -49,7 +49,7 @@ def run(args, env, ok=True, timeout=60):
     return p
 
 
-def pack(tmp, env, version, extra=''):
+def pack(tmp, env, version, extra='', language=0):
     tree = tmp / f'tree{version}'
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "version {version}"\n')
@@ -61,6 +61,10 @@ def pack(tmp, env, version, extra=''):
         if version == '2' and i in (2, 8):
             d[100:110] = b'version two'
         (tree / f'payload{i}').write_bytes(bytes(d))
+    if language:
+        catalog = tree / 'share/locale/ja/LC_MESSAGES/hello.mo'
+        catalog.parent.mkdir(parents=True)
+        catalog.write_bytes(rng.randbytes(language))
     out = tmp / f'packed{version}.panpak'
     run([BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out], env)
     return out.read_bytes()
@@ -74,7 +78,7 @@ def state(appdir):
     return d
 
 
-def full_disk(tmp, env, v1, v2, serve, runtime):
+def full_disk(tmp, env, v1, v2, large, serve, runtime):
     """A disk of 48 MB with the store on it: too little room for the new version, then none at all."""
     disk = tmp / 'disk'
     disk.mkdir()
@@ -117,14 +121,16 @@ def full_disk(tmp, env, v1, v2, serve, runtime):
         search()
         assert (state(appdir)['protected_full'], len(told())) == ('1', 1), notices.read_text()
         # No room for anything: the state cannot be written, and it is said all the same.
-        (appdir / 'update-state').write_text((appdir / 'update-state').read_text().replace(f"protected_next={state(appdir)['protected_next']}", 'protected_next=0'))
+        (appdir / 'update-state').write_text(f'next_check={int(time.time()) + 80000}\n')
         (disk / 'big').unlink()
         (appdir / 'protected').write_text('9\n')
         fill(0)
         p = search(mark=False)
         assert len(told()) == 2, (p.stderr, notices.read_text())
-        # Room again: the fix comes.
+        # Room for what is downloaded, and not for the whole package (20 MB of it are a language that is left out): the fix comes.
         (disk / 'big').unlink()
+        (serve / 'remote.panpak').write_bytes(large)
+        fill(26 << 20)
         (appdir / 'update-state').write_text(f'next_check={int(time.time()) + 80000}\n')
         p = search()
         assert (appdir / 'pending').is_symlink() and state(appdir)['protected_full'] == '0', p.stderr
@@ -166,7 +172,7 @@ def main():
             srv = subprocess.Popen([sys.executable, str(ROOT / 'tests/range_server.py'), str(serve), str(port), 'normal'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 time.sleep(0.6)
-                return full_disk(tmp, env, v1, v2, serve, runtime)
+                return full_disk(tmp, env, v1, v2, resign(pack(tmp, env, '5', language=20 << 20), '1.4', port), serve, runtime)
             finally:
                 srv.terminate()
                 srv.wait(timeout=5)

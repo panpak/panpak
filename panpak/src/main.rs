@@ -983,8 +983,17 @@ fn cmd_update(
         if stage_only {
             // With nobody to see it, a download that cannot come in would fill the disk and stay there: the new files, unpacked and as they are downloaded.
             let files = panpak_core::writable::new_bytes(&store, &chunks, entries_kept.iter());
-            let new = chunks.iter().filter(|c| !have.contains(&(c.hash, c.raw)));
-            let packed: u64 = new.map(|c| u64::from(c.comp)).sum();
+            let no_patch = Default::default();
+            let (new, ..) = chunks_to_fetch(
+                &store.join("blobs"),
+                &chunks,
+                &entries_kept,
+                &have,
+                &no_patch,
+            );
+            let packed: u64 = (new.iter().filter(|c| !ranges::is_there(&staging, c)))
+                .map(|c| u64::from(c.comp))
+                .sum();
             let end = panpak_core::messages::WRITE_NOT_INSTALLED;
             panpak_core::writable::room(&store, files.saturating_add(packed), end)?;
         }

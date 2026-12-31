@@ -344,8 +344,8 @@ fn search_protected(app_id: &str, store: &Path, appdir: &Path, allow_insecure: b
     // Before the network: a search that fails, or is stopped, counts too.
     st.protected_next = now + bgstate::PROTECTED_EVERY;
     if let Err(e) = bgstate::write(appdir, &st) {
-        // So full that not even this can be kept: said at every start, since nothing can remember that it was.
-        if panpak_core::is_storage_full(&e) {
+        // So full that not even this can be kept: said at every start, unless the file already says that it was.
+        if panpak_core::is_storage_full(&e) && !st.protected_full {
             tell_full(app_id, appdir);
         }
         return Err(e);
@@ -355,10 +355,12 @@ fn search_protected(app_id: &str, store: &Path, appdir: &Path, allow_insecure: b
     if matches!(ended, Checked::Failed { again: false, .. }) {
         st.protected_next = bgstate::now() + bgstate::PROTECTED_AGAIN;
     }
-    if full {
-        // What came of it is given back: else the disk stays full.
+    // What came of it is given back: else the disk stays full. Not while another command works on the app: a repair downloads there too.
+    let alone = panpak_core::applock::lock_for(store, app_id, std::time::Duration::ZERO);
+    if full && alone.is_ok() {
         let _ = fs::remove_dir_all(store.join("staging").join(app_id));
     }
+    drop(alone);
     // Said once, until a search ends in another way: only the person can make room.
     st.protected_full = full && (st.protected_full || tell_full(app_id, appdir));
     tell_security(app_id, appdir, &mut st);
