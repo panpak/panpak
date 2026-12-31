@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +38,7 @@ def unzstd(data):
 
 
 def file_of(data, path):
-    """The bytes of a file of the package (PANPAK-FORMAT.md §3 and §5), or None."""
+    """The bytes of a file of the package (PANPAK-FORMAT.md §2 and §4), or None."""
     off, size = struct.unpack_from('<QQ', data, len(data) - 64)
     raw = unzstd(data[off:off + size])
     name = path.encode()
@@ -70,6 +71,12 @@ def main():
     whole = licenses.text(crates)
     assert len(crates) > 40 and without_license(whole, crates) == [] and 'Permission is hereby granted' in whole
     assert without_license(whole, [*crates, {'name': 'new', 'version': '1.0.0', 'license': 'MIT'}]) == ['  - new 1.0.0  [MIT]']
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            licenses.text([{'name': 'new', 'version': '1.0.0', 'license': 'MIT', 'manifest_path': f'{empty}/Cargo.toml'}])
+            raise AssertionError('a crate without the text of its license')
+        except SystemExit as e:
+            assert 'new 1.0.0' in str(e), e
     if len(sys.argv) == 1:
         recipe = (ROOT / 'gui/package/panpak.toml').read_text().replace('@EPOCH@', '0')
         what, man = 'the recipe', {k: v for k, v in tomllib.loads(recipe).items() if k not in ('source', 'build', 'collect')}
@@ -87,6 +94,8 @@ def main():
     missing = without_license(carried, crates)
     if missing:
         sys.exit(f'{what} does not carry the license of:\n' + '\n'.join(missing))
+    if carried != whole:
+        sys.exit(f'{what} names every crate, but the texts are not the ones of this commit')
     print(f'{what} carries the licenses of the {len(crates)} crates of the app PASS')
 
 

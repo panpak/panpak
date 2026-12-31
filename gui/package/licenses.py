@@ -10,7 +10,7 @@ import sys
 GUI = Path(__file__).resolve().parents[1]
 NAME = 'THIRD-PARTY-LICENSES'
 TEXTS = ('LICENSE', 'LICENCE', 'COPYING', 'COPYRIGHT', 'NOTICE', 'UNLICENSE')
-# The two architectures of a release: a crate of either is named.
+# x86_64 is what is built today (PANPAK-FORMAT.md); aarch64 can only add names.
 TARGETS = ('x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu')
 
 
