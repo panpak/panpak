@@ -136,7 +136,7 @@ def scenario(lab, session):
         allow(first)
         give(first, f'only-{n}')
         p = lab.cli('remove', '--yes', '--purge-data', ID)
-        assert 'could not be taken back' not in p.stdout and 'what your desktop remembered that it may do' in p.stdout and (documents(first), allowed(first)) == (0, 0), (n, p.stdout + p.stderr)
+        assert 'could be taken back' not in p.stdout and 'what your desktop remembered that it may do' in p.stdout and (documents(first), allowed(first)) == (0, 0), (n, p.stdout + p.stderr)
     # A table that names only an app with a longer name is nothing of this one.
     lab.install(a1)
     p = lab.cli('remove', '--yes', ID)
@@ -233,7 +233,7 @@ def forgets_nothing(lab, session):
     (db / 'made-tomorrow').write_bytes(first.encode() + b'\0')
     # The app goes all the same, and the person reads that the desktop did not forget.
     p = lab.cli('remove', '--yes', ID)
-    assert 'it could not be taken back (`made-tomorrow`' in p.stdout and 'is still there after it was taken away' in p.stdout and not (lab.app / 'current').exists(), p.stdout + p.stderr
+    assert 'not all of it could be taken back (`made-tomorrow`' in p.stdout and 'is still there after it was taken away' in p.stdout and not (lab.app / 'current').exists(), p.stdout + p.stderr
     lab.scratch()
     (lab.data / '.config').mkdir(parents=True)
     (lab.data / '.config/labels').write_text('X\n')
