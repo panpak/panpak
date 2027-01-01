@@ -120,6 +120,14 @@ fn data_dirs_for_open(
     Some(dirs.join(":"))
 }
 
+/// The same for a program that runs `xdg-open`, or is it.
+pub fn give_data_dirs(cmd: &mut Command) {
+    let var = |n: &str| std::env::var(n).ok();
+    if let Some(v) = data_dirs_for_open(var("XDG_DATA_DIRS"), var("HOME"), user_manager_data_dirs) {
+        cmd.env("XDG_DATA_DIRS", v);
+    }
+}
+
 /// `XDG_DATA_DIRS` from `systemctl --user show-environment`, if the manager is there and sets it.
 fn user_manager_data_dirs() -> Option<String> {
     // The tests of the opener must not ask the user manager of the real session (`data_dirs_for_open` is tested with a closure of its own).
@@ -226,13 +234,7 @@ impl SystemXdgOpen {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        if let Some(v) = data_dirs_for_open(
-            std::env::var("XDG_DATA_DIRS").ok(),
-            std::env::var("HOME").ok(),
-            user_manager_data_dirs,
-        ) {
-            cmd.env("XDG_DATA_DIRS", v);
-        }
+        give_data_dirs(&mut cmd);
         // SAFETY: the closure calls only setsid and close_range/close (async-signal-safe).
         unsafe {
             cmd.pre_exec(|| {

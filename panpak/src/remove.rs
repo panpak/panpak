@@ -1499,7 +1499,8 @@ pub fn is_open(id: &str) -> Result<bool> {
     }
 }
 
-/// The folder with the documents that a removal of `id` left. An error for an app that is installed, when nothing is there, and when there is more than one place: nobody knows then which one is meant.
+/// The folder with the documents of an app that is not installed: a removal left them, or the app was only opened from its file. An error for one that is installed or open, when nothing is there, and
+/// when there is more than one place: nobody knows then which one is meant. No error names a folder.
 pub fn left(id: &str) -> Result<PathBuf> {
     let store = crate::store_dir()?;
     ensure_code!(
@@ -1507,7 +1508,14 @@ pub fn left(id: &str) -> Result<PathBuf> {
         ErrorCode::E5001,
         "{id} is installed"
     );
-    let root = panpak_core::app_dirs(&crate::data_space(&store, id, None)?)?.root;
+    ensure_code!(!is_open(id)?, ErrorCode::E2002, "{id} is open");
+    let space = crate::data_space(&store, id, None).map_err(|_| {
+        coded(
+            ErrorCode::E5002,
+            format!("there is data of {id} in more than one place"),
+        )
+    })?;
+    let root = panpak_core::app_dirs(&space)?.root;
     // (`Dir` follows no link in its place.)
     ensure_code!(
         documents_in(&root).is_none_or(|d| d.0 > 0) && Dir::open_path(&root).is_ok(),

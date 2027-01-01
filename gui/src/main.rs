@@ -1397,10 +1397,6 @@ impl Ui {
     }
 
     fn show_app(&self, app: &App, permissions: &Permissions) {
-        // What did not work before was said then.
-        if !self.removing() {
-            self.removals.borrow_mut().remove(&app.id);
-        }
         let page = self.app_page(app, permissions);
         self.nav.push(&page);
     }
@@ -2000,11 +1996,9 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
             of.refresh();
         }
     });
-    let of = ui.page.clone();
-    ui.nav.connect_popped(move |_, _| {
-        // Nobody shows its work any more.
-        of.replace(None);
-    });
+    let of = ui.clone();
+    // Nobody shows its work any more.
+    ui.nav.connect_popped(move |_, _| of.page_left());
     let of = ui.clone();
     ui.search
         .connect_search_changed(move |s| of.find(&s.text()));

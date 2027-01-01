@@ -1338,6 +1338,8 @@ fn the_folder_of_the_files_that_stayed_opens_only_after_the_removal_and_is_never
     fs::create_dir_all(other.join("Notes")).unwrap();
     fs::write(other.join("Notes/x"), "x").unwrap();
     assert_eq!(show(false), None, "two places");
+    let o = cli(&e.home, &["show-documents", "--json", A]);
+    assert!(!text(&o).contains("00000000000000aa"), "{}", text(&o));
     fs::remove_dir_all(&other).unwrap();
     // Nothing that looks like a document.
     fs::remove_dir_all(home.join("Notes")).unwrap();

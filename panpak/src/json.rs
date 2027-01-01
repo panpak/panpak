@@ -493,7 +493,9 @@ fn problem(e: &anyhow::Error, generic: ErrorCode) -> Problem {
         class,
         text: own_text(&panpak_core::err_text(e)),
         technical: own_text(&panpak_core::render(e, generic)),
-        retry: matches!(class, "busy" | "network" | "offline" | "space"),
+        // (E5004: the window of a question did not open.)
+        retry: matches!(class, "busy" | "network" | "offline" | "space")
+            || code == ErrorCode::E5004,
         supported: (code == ErrorCode::E5010).then_some(SUPPORTED),
     }
 }

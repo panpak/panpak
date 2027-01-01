@@ -309,6 +309,9 @@ impl Actor {
         if held.is_some() {
             cmd.env(START_LOCK, "3");
         }
+        if r.ask == "show-documents" {
+            opener::give_data_dirs(&mut cmd);
+        }
         // A session of its own: an update that began ends its work when the window is closed. An alarm stays through the exec.
         // SAFETY: only async-signal-safe calls.
         unsafe {
@@ -654,6 +657,14 @@ mod tests {
         // Later it opens again.
         ask(9..10);
         assert_eq!(std::fs::read_to_string(&opened).unwrap(), once.repeat(2));
+        // The folder of the files that stayed has the same limit, and a refusal is said.
+        actor
+            .clone()
+            .act(Request::parse(b"1 10 show-documents org.example.app").unwrap());
+        let mut refused = String::new();
+        answers.read_line(&mut refused).unwrap();
+        answers.read_line(&mut String::new()).unwrap();
+        assert!(refused.contains(r#""class":"busy""#), "{refused}");
         // The window cannot give an address, nor the name of a page that is not on the list.
         for bad in [
             "https://example.org/",

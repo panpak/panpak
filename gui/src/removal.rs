@@ -23,6 +23,15 @@ pub struct Line {
     button: gtk::Button,
 }
 
+/// A failure in one line.
+fn said(f: &Failure) -> String {
+    if f.title.is_empty() {
+        f.text.clone()
+    } else {
+        format!("{}. {}", f.title, f.text)
+    }
+}
+
 impl Ui {
     /// Whether a removal goes on. The list is not read meanwhile: the end of the removal says what became of the app.
     pub fn removing(&self) -> bool {
@@ -79,8 +88,8 @@ impl Ui {
         if !detail.is_empty() {
             expander(&l.says, tr("Show details"), detail).add_css_class("secondary");
         }
-        let failed = matches!(removal, Some(Removal::Failed(_)));
-        l.button.set_label(if failed {
+        let again = matches!(&removal, Some(Removal::Failed(f)) if f.retry);
+        l.button.set_label(if again {
             tr("Try again")
         } else {
             tr("Remove…")
@@ -91,8 +100,7 @@ impl Ui {
     fn removal(&self, id: &str, r: Option<Removal>) {
         let told = match &r {
             Some(Removal::Opens(text)) => Some(text.clone()),
-            Some(Removal::Failed(f)) if f.title.is_empty() => Some(f.text.clone()),
-            Some(Removal::Failed(f)) => Some(format!("{}. {}", f.title, f.text)),
+            Some(Removal::Failed(f)) => Some(said(f)),
             _ => None,
         };
         match r {
@@ -149,19 +157,39 @@ impl Ui {
         match end {
             End::Trouble(t) => return self.lost(&t),
             End::Failed(f) if f.code == "PANPAK-E2004" => return self.no_longer(app),
-            // The app may be gone all the same (some files were left): the list says it when the person goes back.
-            End::Failed(f) => return self.removal(&app.id, Some(Removal::Failed(f))),
+            // The page says it. The app may be gone all the same (some files were left): the list is read again when the person goes back.
+            End::Failed(f) if self.shows(&app.id) => {
+                return self.removal(&app.id, Some(Removal::Failed(f)));
+            }
+            End::Failed(f) => self.toast(&said(&f)),
             End::Result(r) if r == "done" => {
-                if (self.page.borrow().as_ref()).is_some_and(|p| p.app.id == app.id) {
+                if self.shows(&app.id) {
                     self.nav.pop_to_tag(LIST);
                 }
                 self.work(&app.id, None);
                 self.say_removed(&app.id, &removed);
             }
-            // A no, or nobody knows: the list says it.
-            End::Result(_) | End::Staged(_) => {}
+            End::Result(r) if r == "unanswered" => {}
+            // Nobody knows how it ended: the list says what is there.
+            End::Result(_) | End::Staged(_) => self.toast(tr("Panpak is not responding")),
         }
         self.refresh();
+    }
+
+    fn shows(&self, id: &str) -> bool {
+        (self.page.borrow().as_ref()).is_some_and(|p| p.app.id == id)
+    }
+
+    /// The person left the page of an app: a removal that did not work was said there, and may have changed the list.
+    pub fn page_left(&self) {
+        let left = self.page.take().map(|p| p.app.id);
+        let failed = |r: &Removal| matches!(r, Removal::Failed(_));
+        if left.is_some_and(|id| {
+            let mut all = self.removals.borrow_mut();
+            all.get(&id).is_some_and(failed) && all.remove(&id).is_some()
+        }) {
+            self.refresh();
+        }
     }
 
     /// What is left is said until the person closes it: there is no other place that shows those files.
@@ -176,15 +204,21 @@ impl Ui {
             .priority(adw::ToastPriority::High)
             .timeout(0)
             .build();
-        let (ui, id) = (self.clone(), id.to_string());
+        let (ui, id, removed) = (self.clone(), id.to_string(), removed.clone());
         toast.connect_button_clicked(move |_| {
-            let (ui, panpak, id) = (ui.clone(), ui.panpak.clone(), id.clone());
+            let (ui, panpak) = (ui.clone(), ui.panpak.clone());
+            let (id, of, removed) = (id.clone(), id.clone(), removed.clone());
             away(
-                move || panpak.show_documents(&id),
+                move || panpak.show_documents(&of),
                 move |r| {
-                    if let Some(text) = r.err().filter(|t| !t.is_empty()) {
-                        ui.toast(&text);
-                    }
+                    let Err(text) = r else { return };
+                    // The click took the sentence away: it comes back after the reason.
+                    ui.say_removed(&id, &removed);
+                    ui.toast(if text.is_empty() {
+                        tr("Panpak is not responding")
+                    } else {
+                        &text
+                    });
                 },
             );
         });

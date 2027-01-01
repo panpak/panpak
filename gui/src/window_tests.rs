@@ -535,13 +535,14 @@ fn every_page() {
         ui.wait_for("<b>Two</b>");
     }
     open_and_update(&mut ui, &fake, &fits);
-    removals(&mut ui, &fake, &fits);
     ui.window.close();
+    removals(&app, narrow, &fake, &fits);
     let _ = fs::remove_dir_all(&fake.dir);
 }
 
 /// "Remove…": with a `panpak` that asks when the test lets it, and ends as the test says.
-fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
+fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui)) {
+    let gtk_app = app;
     let file = |name: &str, text: &str| fs::write(fake.dir.join(name), text).unwrap();
     let gone = |name: &str| fs::remove_file(fake.dir.join(name)).unwrap();
     let line = |data: Value| json!({ "panpak_json": 1, "data": data }).to_string() + "\n";
@@ -578,14 +579,30 @@ fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     let program = fake.program(&format!(
         "case $1 in ask-remove)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/ask'\n while [ -e '{d}/late' ]; do sleep 0.05; done\n cat '{d}/ask-2'\n while [ -e '{d}/reads' ]; do sleep 0.05; done\n cat '{d}/end' ;;\nshow-documents) echo \"$@\" >> '{d}/asked'\n cat '{d}/shown' ;;\n*) cat '{d}/'$1 ;; esac"
     ));
-    ui.panpak.way = contract::Way::Program(program);
-    ui.works.borrow_mut().clear();
-    ui.load();
+    // A window of its own: what it does by itself when a page is left asks this program too.
+    let patience = Duration::from_secs(5);
+    let way = contract::Way::Program(program);
+    let ui = &build(gtk_app, Panpak { way, patience });
+    ui.settle.set(Duration::ZERO);
+    if narrow {
+        ui.window.set_default_size(360, 694);
+    }
     ui.wait_for("<b>org.example.b</b>");
     let question = tr("No longer need {name}?").replace("{name}", "<b>org.example.a</b>");
     let asked = || fs::read_to_string(fake.dir.join("asked")).unwrap();
     let has = |ui: &Ui, t: &str| ui.texts().iter().any(|x| x == t);
     let remove = |ui: &Ui| ui.button(tr("Remove…")).expect("no button");
+
+    let toast = |ui: &Ui| {
+        let mut w = Vec::new();
+        all(ui.toasts.upcast_ref(), &mut w);
+        w
+    };
+    let says = |ui: &Ui, t: &str| {
+        let w = toast(ui);
+        let mut l = w.iter().filter_map(|w| w.downcast_ref::<gtk::Label>());
+        l.any(|l| l.text() == t)
+    };
 
     // This app does not take itself away.
     file("inspect", &page(&own));
@@ -644,6 +661,34 @@ fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     assert!(has(ui, "<b>A</b> was not removed"));
     fits(ui);
 
+    // Going back reads the list again: the app may be gone although not all went well.
+    let missing = |ui: &Ui| {
+        let shown = ui.shown.borrow();
+        !shown
+            .iter()
+            .any(|l| l.apps.iter().any(|x| x.id == "org.example.a"))
+    };
+    file("list", &list(&[b.clone(), own.clone()]));
+    ui.nav.pop();
+    ui.wait("the list after the failure", || missing(ui));
+    // The person went back before it failed: it is said over the list.
+    file("list", &list(&[a.clone(), b.clone(), own.clone()]));
+    ui.refresh();
+    ui.wait("the app again", || !missing(ui));
+    file("reads", "");
+    ui.open_app("org.example.a");
+    ui.wait_for(&question);
+    assert!(!has(ui, "It did not open."));
+    remove(ui).emit_clicked();
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
+    gone("reads");
+    ui.wait("the failure over the list", || {
+        says(ui, "<b>A</b> was not removed. It did not open.")
+    });
+    ui.open_app("org.example.a");
+    ui.wait_for(&question);
+
     // A yes, with files that stay: the page closes, and the sentence has its button until it is closed.
     file(
         "end",
@@ -656,20 +701,10 @@ fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         "shown",
         &json!({ "panpak_json": 1, "data": {} }).to_string(),
     );
-    ui.button(tr("Try again")).unwrap().emit_clicked();
+    remove(ui).emit_clicked();
     ui.wait("the list without it", || {
         ui.page.borrow().is_none() && !ui.rows.borrow().contains_key("org.example.a")
     });
-    let toast = |ui: &Ui| {
-        let mut w = Vec::new();
-        all(ui.toasts.upcast_ref(), &mut w);
-        w
-    };
-    let says = |ui: &Ui, t: &str| {
-        let w = toast(ui);
-        let mut l = w.iter().filter_map(|w| w.downcast_ref::<gtk::Label>());
-        l.any(|l| l.text() == t)
-    };
     ui.wait("what stays", || {
         says(ui, "<b>A</b> was removed. 2 files stay.")
     });
@@ -694,6 +729,23 @@ fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait("the other sentence again", || {
         shows(ui).is_some() && !says(ui, "B is gone")
     });
+    // The folder does not open, with a reason and with none: the way to the files comes back each time.
+    for (answer, said) in [
+        (
+            json!({ "panpak_json": 1, "error": { "code": "", "class": "busy", "text": "Wait a moment.", "technical": "", "retry": true } }).to_string(),
+            "Wait a moment.",
+        ),
+        (String::new(), tr("Panpak is not responding")),
+    ] {
+        file("shown", &answer);
+        shows(ui).unwrap().emit_clicked();
+        ui.wait(said, || says(ui, said));
+        ui.wait("the button again", || shows(ui).is_some() && !says(ui, said));
+    }
+    file(
+        "shown",
+        &json!({ "panpak_json": 1, "data": {} }).to_string(),
+    );
     shows(ui).unwrap().emit_clicked();
     ui.wait("the folder", || {
         asked().ends_with("show-documents --json=1 org.example.a\n")
@@ -701,6 +753,7 @@ fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait("no sentence left", || {
         !says(ui, "<b>A</b> was removed. 2 files stay.")
     });
+    ui.window.close();
 }
 
 /// The buttons, with a `panpak` that notes what it is asked and whose list changes with it.
