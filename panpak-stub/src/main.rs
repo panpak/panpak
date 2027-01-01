@@ -3980,17 +3980,30 @@ fn real_main() -> Result<()> {
         let said = match protected {
             Some(Protected::NoInternet) => Some((
                 fill(&tr(m::PROTECTED_TITLE), &[("name", name.clone())]),
-                fill(&tr(m::LINKS_BLOCKED), &[("name", name)]),
+                fill(&tr(m::LINKS_BLOCKED), &[("name", name.clone())]),
             )),
             Some(Protected::InternetBackOn) | None => None,
         };
         let no_addresses = said.is_some();
         let notice = said.map(|(title, text)| opener::Notice {
             title,
+            line: text.clone(),
             text,
             graphical: panpak_core::release::is_graphical(&man),
         });
         opener::forbid_addresses(no_addresses, notice);
+        let many = fill(&tr(m::MANY_PAGES), &[("name", name)]);
+        let wait = tr(m::MANY_PAGES_WAIT);
+        opener::few_addresses(
+            std::env::var_os("XDG_RUNTIME_DIR")
+                .map(|rt| panpak_core::stalelocks::app_runtime_dir(Path::new(&rt), &space)),
+            opener::Notice {
+                line: format!("{many} {wait}"),
+                title: many,
+                text: wait.into_owned(),
+                graphical: panpak_core::release::is_graphical(&man),
+            },
+        );
     }
     // The person gave the app full access to the computer: it starts here, and nothing below is for it. In protected mode it opens in the view.
     if let (true, None, Some(state)) = (is_record, protected, &trust_state) {

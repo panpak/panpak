@@ -231,7 +231,9 @@ installed app follows the same rule.
 - **Opening addresses (new outward channel).** The app can ask the outer runtime to run the system `xdg-open`.
   The outer runtime is the only one that runs it, with its own environment, one argument and no shell. The
   rules are in PANPAK-FORMAT.md §9.3: `http`, `https`, `mailto` only, bounded length, 5 per second
-  with a burst of 3, at most 4 processes alive.
+  with a burst of 3, at most 4 processes alive, and for each app 10 addresses at once and then one every 6 seconds.
+  - *Without a gesture.* An app can have addresses opened that nobody asked for, and a browser may download files from them on its own; Panpak cannot tell a click from no click. The limit slows
+    them: ten at once, then at most ten a minute. The count does not begin again with a new start of the app. It does not hold without the view, with the whole session bus or with full access.
   - *`file:` and paths* are refused: they would make an application outside the sandbox open a file the
     app cannot read.
   - *`mailto` and attachments.* Some mail clients take `attach=`, `attachment=` or similar fields in a
@@ -241,7 +243,7 @@ installed app follows the same rule.
     a line break may only be in `body`, so a header cannot be added to a mail by a subject. Tested with
     `attach`, `Attach`, `%61ttach`, `x-attach`, `;attach` and `?x?attach`.
   - *Remaining exposure.* The app can make the user's browser or mail client open any web or mail address,
-    including a page that tries to deceive the user, and can do it five times a second at first;
+    including a page that tries to deceive the user, ten times at once and then every six seconds;
     the user sees the window. The address is not hidden from the user by the runtime.
   - *Detached.* The system `xdg-open` runs in a session of its own with no inherited descriptor (the job
     descriptor of the view is not close-on-exec, and is closed for it), so it holds no handle of the app and
@@ -1221,8 +1223,8 @@ Status of the project: pre-beta.
   so take files that were not meant for it: this is deduced from the X11 rules (any X11 client can read a selection, §3, KL-1), not
   measured.
 - **KL-8 Opening addresses is a channel to the user's programs.** An app can make the user's
-  browser or mail client open any `http`, `https` or `mailto` address, up to 5 a second at
-  first. In practice: it can show a deceptive page; it cannot open files or attach them.
+  browser or mail client open any `http`, `https` or `mailto` address, ten at once for the whole
+  app and then one every 6 seconds (§2.3). In practice: it can show a deceptive page; it cannot open files or attach them.
   A browser the app starts by its full path runs inside the sandbox and is usually
   useless. See §2.3 and `PANPAK-FORMAT.md` §9.3.
   The button "Show details" of the notification of a failed start is a second, smaller channel of

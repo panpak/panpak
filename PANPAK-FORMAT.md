@@ -3144,7 +3144,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   the outer runtime outside the home folder, so that a full path is covered too.
 - GIO: the private `mimeapps.list` (marker `X-Panpak-Generated`) names a private desktop entry whose
   `Exec` is that `xdg-open`, for `x-scheme-handler/http`, `https`, `mailto` and `text/html`.
-- The OpenURI portal is not reachable: the session bus is not in the view.
+- The OpenURI portal is not reachable: the router answers its calls and passes the address here (§9.5).
 - The outer runtime keeps running while the app runs. For each start it creates a Unix socket
   `$XDG_RUNTIME_DIR/panpak/<h>/open.<pid>.sock` (§9.2; folder 0700, file 0600; one socket per start, so
   that copies of an app do not depend on each other), mounted in the view as
@@ -3153,6 +3153,9 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   which serves one connection at a time with 2 s of read and write time; the request is
   the line `OPEN <address>` of at most 2056 bytes and the reply is `OK` or `ERR <reason>`.
   The request rate is at most 5 per second with a burst of 3 (a refused request counts); the rest is refused.
+- Of the addresses, an app MUST NOT have more than 10 opened at once, and then one every 6 seconds (the runtime cannot know whether a person asked for one, and a browser may download what is there
+  without a question). The count is one for the app, for all its copies and for both ways of asking (the channel and the portal): it is in the file `opened` of the runtime folder of the app, which
+  the view does not have. The app gets an error for the others, and the person is told, at most once every ten minutes in each start. This does not hold for an app without the view, with the whole session bus or with full access.
 - The receiver checks the address and the outer runtime (the actor) MUST accept only an address that passes all of
   these, whatever the receiver checked:
   at most 2048 bytes of printable ASCII %x21-7E without `"`, `\`, `<`, `>`, `` ` ``; the scheme

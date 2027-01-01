@@ -70,6 +70,9 @@ pub const PROTECTED_LIST_REPORTED: &str = "protected mode until updated";
 pub const PROTECTED_WAITS: &str =
     "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
+/// An app asked to open more addresses than `FEW` in `opener.rs`: the title and the text of a notification.
+pub const MANY_PAGES: &str = "{name} is opening too many pages.";
+pub const MANY_PAGES_WAIT: &str = "Wait a few seconds and try again.";
 // The record of the environment of the start script was refused for this version (PANPAK-FORMAT.md 7.5): the app starts through its script, as before.
 pub const FAST_START_OFF: &str =
     "Fast start is not available for this app: it starts the normal way.";
@@ -909,6 +912,8 @@ pub const ALL: &[&str] = &[
     PROTECTED_DOCTOR_REPORTED,
     PROTECTED_WAITS,
     LINKS_BLOCKED,
+    MANY_PAGES,
+    MANY_PAGES_WAIT,
     START_NEEDS_VIEW,
     START_WINDOW_NEEDS_VIEW,
     NO_VIEW_ASK,

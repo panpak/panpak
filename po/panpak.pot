@@ -1972,6 +1972,9 @@ msgstr ""
 msgid "{name} is open. Close it and try again."
 msgstr ""
 
+msgid "{name} is opening too many pages."
+msgstr ""
+
 msgid "{name} is running in protected mode"
 msgstr ""
 

@@ -170,6 +170,9 @@ out['open_mailto'] = op('mailto:a@b.org?subject=hi')
 out['open_attach'] = op('mailto:a@b.org?attach=/etc/passwd')
 out['open_fullpath'] = op('https://example.org/full', exe='/usr/bin/xdg-open') if os.path.exists('/usr/bin/xdg-open') else 'nofile'
 out['open_option'] = op('--version')
+if '--many' in sys.argv:
+    out['many'] = ''.join(op(f'https://example.org/many{i}') for i in range(14))
+    out['count_seen'] = str(any('opened' in f for _, _, f in os.walk(os.environ['XDG_RUNTIME_DIR'])))
 out['open_two'] = op('https://example.org/x', 'https://example.org/y')
 try:
     from gi.repository import Gio
@@ -1133,7 +1136,10 @@ def main():
         fake_programs.program(fakebin / 'xdg-open', f'#!/bin/sh\necho "$@" >> {binlog}\n')
         lab.env['PANPAK_TEST_TOOLS_DIR'] = str(fakebin)
         lab.install('')
+        # How many addresses the app had opened (10 at once, then one every 6 seconds): the starts above used them.
+        count = isolation.app_runtime_dir(lab.runtime, app_dirs.ID) / 'opened'
         if view_here:
+            count.unlink(missing_ok=True)
             _, rep = run_report(lab, [], mask=False)
             want = dict(open_https='0', open_file='1', open_mailto='0', open_attach='1', open_option='1', open_two='1')
             check(rep, **want)
@@ -1148,6 +1154,19 @@ def main():
                 assert rep['gio_mailto'] == 'panpak-opener.desktop', rep['gio_mailto']
                 time.sleep(0.5)
                 assert 'https://example.org/gio' in binlog.read_text(), binlog.read_text()
+            # Too many: two starts, one after the other, have one count, which the app does not see.
+            count.unlink()
+            binlog.write_text('')
+            t0 = time.monotonic()
+            reps = [run_report(lab, ['--many'], mask=False)[1] for _ in range(2)]
+            most = 10 + (time.monotonic() - t0) / 6 + 1
+            time.sleep(0.5)
+            n = len(binlog.read_text().split())
+            assert 10 <= n <= most, (n, most, reps)
+            assert '1' in reps[0]['many'] and '1' in reps[1]['many'], reps
+            assert count.is_file() and all(r['count_seen'] == 'False' for r in reps), reps
+            count.unlink()
+            print(f'addresses: two starts that asked for 36 had {n} opened: ok')
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
         del lab.env['PANPAK_TEST_TOOLS_DIR']
 
@@ -1291,6 +1310,7 @@ def main():
                 '#!/bin/sh\nexec /bin/sh -c \'l=; for f in /proc/$$/fd/*; do l="$l${f##*/},"; done; echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $l $1" >> '
                 + str(pids) + '; exec sleep 300\' sh "$1"\n')
             lab.env['PANPAK_TEST_TOOLS_DIR'] = str(slow)
+            count.unlink(missing_ok=True)
             t0 = time.monotonic()
             p, rep = run_report(lab, [], mask=False)
             took = time.monotonic() - t0

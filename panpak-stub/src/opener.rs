@@ -160,15 +160,19 @@ fn user_manager_data_dirs_now() -> Option<String> {
 static ADDRESSES_FORBIDDEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static NOTICE: std::sync::OnceLock<Notice> = std::sync::OnceLock::new();
-/// When the person was told last (seconds since the epoch): an app that tries a hundred links is told about once.
-static TOLD_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-const TELL_EVERY_SECS: u64 = 20;
+/// When the person was told of protected mode, and of too many addresses (`tell`), and how often that may be.
+static PROTECTED_TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MANY_TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const PROTECTED_EVERY: u64 = 20;
+const MANY_EVERY: u64 = 600;
 
 /// What a refused address says, and to whom: a notification for a graphical app (and one line when the standard error is a terminal), the standard error for
 /// the other.
 pub struct Notice {
     pub title: String,
     pub text: String,
+    /// The same on the standard error, in one line.
+    pub line: String,
     pub graphical: bool,
 }
 
@@ -179,25 +183,79 @@ pub fn forbid_addresses(forbid: bool, notice: Option<Notice>) {
     }
 }
 
-/// Tell the person that an address was refused, at most once in `TELL_EVERY_SECS`.
-fn tell_refusal() {
-    use std::sync::atomic::Ordering::SeqCst;
-    let Some(n) = NOTICE.get() else { return };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let last = TOLD_AT.load(SeqCst);
-    if last != 0 && now.saturating_sub(last) < TELL_EVERY_SECS {
+/// How many addresses an app can have opened: `FEW` at once, then one every `EVERY_MS`. An app can open one with no gesture of the person, and the browser may download what
+/// is there. The count is one for the whole app, in a file of its runtime folder that the view does not have: both ways of opening add to it, and so does every copy, so a new
+/// start does not begin it again (a page can send the browser to an address of the app's own scheme, `desktop.schemes`, which starts the app).
+const FEW: u64 = 10;
+const EVERY_MS: u64 = 6000;
+static COUNT: std::sync::OnceLock<(PathBuf, Notice)> = std::sync::OnceLock::new();
+
+/// Set once by the outer stub. `dir`: the runtime folder of the app. `notice`: what the person is told when there were too many.
+pub fn few_addresses(dir: Option<PathBuf>, notice: Notice) {
+    if let Some(d) = dir {
+        let _ = COUNT.set((d.join("opened"), notice));
+    }
+}
+
+/// Whether one more address may be opened at `now` (milliseconds), by the count in `file`: the moment up to which the addresses opened so far are paid, which
+/// moves on by `EVERY_MS` with each, never more than `FEW` of them behind `now`.
+fn one_more(file: &Path, now: u64) -> std::io::Result<bool> {
+    use std::{
+        io::{Read, Seek, Write},
+        os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    };
+    let mut f = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(file)?;
+    // SAFETY: flock on a descriptor that is ours; whoever holds it does only what follows.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // From a minute before the computer was started, so that there are `FEW` in its first minute too.
+    let now = now + FEW * EVERY_MS;
+    let mut b = [0u8; 8];
+    // A new file, or one that was cut: no address yet.
+    let paid = f.read_exact(&mut b).map_or(0, |()| u64::from_le_bytes(b));
+    let next = paid.clamp(now - FEW * EVERY_MS, now) + EVERY_MS;
+    let may = next <= now;
+    if may || paid > now {
+        f.rewind()?;
+        f.write_all(&if may { next } else { now }.to_le_bytes())?;
+    }
+    Ok(may)
+}
+
+/// The time since the computer was started, in milliseconds, with the time it slept: the runtime folder is as old as that at most.
+fn since_boot() -> u64 {
+    // SAFETY: clock_gettime fills the struct that is passed.
+    let t = unsafe {
+        let mut t: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t);
+        t
+    };
+    t.tv_sec as u64 * 1000 + t.tv_nsec as u64 / 1_000_000
+}
+
+/// Tell the person, at most once in `every` seconds: an app that tries a hundred links is told about once. `last`: when that was, in seconds since the start of the computer, 0 for never.
+fn tell(n: &Notice, last: &std::sync::atomic::AtomicU64, every: u64) {
+    use std::{io::Write, sync::atomic::Ordering::SeqCst};
+    let now = since_boot() / 1000 + 1;
+    let was = last.load(SeqCst);
+    if was != 0 && now.saturating_sub(was) < every {
         return;
     }
-    TOLD_AT.store(now, SeqCst);
+    last.store(now, SeqCst);
     if n.graphical {
         panpak_core::chooserhost::notify(&n.title, &n.text);
-        if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
-            eprintln!("panpak: {}", n.text);
-        }
-    } else {
-        eprintln!("panpak: {}", n.text);
+    }
+    if !n.graphical || std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        // (a standard error that is gone is no reason to end)
+        let _ = writeln!(std::io::stderr(), "panpak: {}", n.line);
     }
 }
 
@@ -209,10 +267,15 @@ impl Target for SystemXdgOpen {
         let forbidden = ADDRESSES_FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst);
         if forbidden {
             // Protected mode always has a notice: without one this is the window of Panpak, which never opens an address.
-            if NOTICE.get().is_none() {
+            let Some(n) = NOTICE.get() else {
                 return Err("this app cannot open addresses".into());
+            };
+            tell(n, &PROTECTED_TOLD, PROTECTED_EVERY);
+        } else if let Some((file, notice)) = COUNT.get() {
+            if !one_more(file, since_boot()).map_err(|e| format!("count the addresses: {e}"))? {
+                tell(notice, &MANY_TOLD, MANY_EVERY);
+                return Err("too many addresses: wait a few seconds".into());
             }
-            tell_refusal();
         }
         self.open_unless(url, forbidden)
     }
@@ -825,6 +888,66 @@ mod tests {
             .unwrap()
             .iter()
             .any(|u| u.contains("after") || u.contains("passwd")));
+    }
+
+    #[test]
+    fn the_person_is_told_again_only_after_a_while() {
+        use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+        let n = Notice {
+            title: "a".into(),
+            text: "b".into(),
+            line: "the line of a test".into(),
+            graphical: false,
+        };
+        let now = since_boot() / 1000 + 1;
+        // When it was told last, how often it may be, and whether it is told now.
+        for (ago, every, again) in [(None, 600, true), (Some(2), 600, false), (Some(2), 1, true)] {
+            let was = ago.map_or(0, |s| now.saturating_sub(s).max(1));
+            let last = AtomicU64::new(was);
+            tell(&n, &last, every);
+            assert_eq!(last.load(SeqCst) != was, again, "{ago:?} {every}");
+        }
+    }
+
+    #[test]
+    fn an_app_opens_ten_addresses_and_then_one_every_six_seconds_in_all_its_copies() {
+        let dir = std::env::temp_dir().join(format!("panpak-opened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let f = dir.join("opened");
+        let passed = |from: u64, to: u64, step: u64| {
+            (from..to)
+                .step_by(step as usize)
+                .filter(|t| one_more(&f, *t).unwrap())
+                .count()
+        };
+        // Soon after the computer was started too, and a request that is refused costs nothing.
+        for start in [5_000, 30_000, 60_000, 10_000_000] {
+            let _ = std::fs::remove_file(&f);
+            assert_eq!(passed(start, start + 5_900, 100), 10);
+            assert_eq!(passed(start + 6_000, start + 66_000, 100), 10);
+            // After a pause of a minute there are ten again, and never more.
+            assert_eq!(passed(start + 9_000_000, start + 9_005_000, 100), 10);
+        }
+        // Two copies at once do not count apart.
+        let _ = std::fs::remove_file(&f);
+        let all: usize = std::thread::scope(|s| {
+            let copies: Vec<_> = (0..4)
+                .map(|_| s.spawn(|| (0..50).filter(|_| one_more(&f, 1_000_000).unwrap()).count()))
+                .collect();
+            copies.into_iter().map(|c| c.join().unwrap()).sum()
+        });
+        assert_eq!(all, 10);
+        // A count of the future, or a file that was cut, blocks nobody for long and gives no more than ten.
+        std::fs::write(&f, u64::MAX.to_le_bytes()).unwrap();
+        assert_eq!(passed(1_000_000, 1_060_000, 1000), 9);
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(passed(2_000_000, 2_001_000, 10), 10);
+        // No link is followed.
+        std::fs::remove_file(&f).unwrap();
+        std::os::unix::fs::symlink(dir.join("other"), &f).unwrap();
+        assert!(one_more(&f, 3_000_000).is_err() && !dir.join("other").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The receiver is confined: it runs, serves requests, and shows the marks of its confinement.
