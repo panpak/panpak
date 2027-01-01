@@ -3,7 +3,7 @@
 //! store once the folder of the app has been moved aside. The journal sits inside that folder, so a
 //! removal that was interrupted is finished by the next panpak command from this file alone.
 //! Layout and rules: PANPAK-FORMAT.md §9.6.
-use crate::{validate_app_id, ErrorCode};
+use crate::{space::Space, validate_app_id, ErrorCode};
 use anyhow::Result;
 
 /// First line of the journal.
@@ -23,6 +23,28 @@ pub struct Journal {
     /// Tree roots (64 lower-case hex digits) that the app used: removed from `trees/` and `farms/`
     /// unless a package that stays uses them too.
     pub roots: Vec<String>,
+    /// The space whose data the person chose to delete too (§6.11). None: the data stay.
+    pub data: Option<Space>,
+    /// The key of the owner of those data when the person chose: they are deleted later only if they are still of that one.
+    pub owner: Option<String>,
+}
+
+/// In the folder of an interrupted removal: the app was installed, or started from its file, after it, so the data are not deleted any more.
+pub const DATA_USED: &str = "used";
+
+/// An install of `id`, or a start of its package file: a removal that was interrupted before it deleted the data does not do it later. Call it with the lock of the app or of its copies, which
+/// the end of that removal wants too. There is nothing to do on nearly every computer.
+pub fn data_are_used(store: &std::path::Path, id: &str) {
+    let of = format!("{id}.");
+    let entries = std::fs::read_dir(store.join("removing"));
+    for e in entries.into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(&of) {
+            let mark = e.path().join(DATA_USED);
+            if let Err(e) = std::fs::File::create(&mark) {
+                eprintln!("panpak: cannot write {}: {e}", mark.display());
+            }
+        }
+    }
 }
 
 /// The temporary file of a record that was being written (`<record>.tmp<process number>`): what a kill leaves, and nothing else.
@@ -56,6 +78,12 @@ impl Journal {
         }
         for r in &self.roots {
             s.push_str(&format!("root {r}\n"));
+        }
+        if let Some(d) = &self.data {
+            s.push_str(&format!("data {}\n", d.name()));
+        }
+        if let Some(o) = &self.owner {
+            s.push_str(&format!("owner {o}\n"));
         }
         s
     }
@@ -107,11 +135,26 @@ impl Journal {
                         j.roots.push(val.to_string());
                     }
                 }
+                "data" => {
+                    let space = Space::parse(val).ok_or_else(|| bad("invalid name of the data"))?;
+                    if j.data.replace(space).is_some() {
+                        return Err(bad("two data lines"));
+                    }
+                }
+                // Only compared, never used as a key.
+                "owner" => {
+                    if j.owner.replace(val.to_string()).is_some() {
+                        return Err(bad("two owner lines"));
+                    }
+                }
                 _ => return Err(bad("unknown line")),
             }
         }
         if !have_app {
             return Err(bad("no app line"));
+        }
+        if j.data.as_ref().is_some_and(|d| d.id() != j.app_id) {
+            return Err(bad("the data of another app"));
         }
         Ok(j)
     }
@@ -126,6 +169,29 @@ mod tests {
             app_id: "org.example.app".into(),
             packages: vec!["org.example.app@1.0@0123456789ab.rec".into()],
             roots: vec!["a".repeat(64)],
+            data: None,
+            owner: None,
+        }
+    }
+
+    #[test]
+    fn the_choice_on_the_data_is_of_this_app() {
+        let with = |d: &str| {
+            let text = format!("{}data {d}\n", sample().render());
+            Journal::parse(text.as_bytes())
+        };
+        let mine = with("org.example.app@0123456789abcdef").unwrap();
+        assert_eq!(
+            mine.data.as_ref().unwrap().name(),
+            "org.example.app@0123456789abcdef"
+        );
+        assert_eq!(Journal::parse(mine.render().as_bytes()).unwrap(), mine);
+        for bad in [
+            "org.example.other",
+            "../x",
+            "org.example.app\ndata org.example.app",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
         }
     }
 

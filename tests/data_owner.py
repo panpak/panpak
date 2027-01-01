@@ -587,6 +587,8 @@ def broken_states(lab, a1):
 
 def first_use(lab, a1):
     lab.cli('remove', '--yes', '--purge-data', ID)
+    # What looks like documents stays at a removal: here the first start finds nothing at all.
+    shutil.rmtree(lab.data, ignore_errors=True)
     for f in lab.owner.parent.glob('*'):
         f.unlink()
     lab.run(a1)

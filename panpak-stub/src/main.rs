@@ -3562,6 +3562,8 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
     let Ok(space) = panpak_core::owners::space_of_app(store, &id) else {
         return Ok(None);
     };
+    // Held open, so that the name of the app is known also when a removal takes the record away meanwhile.
+    let record = File::open(pkg).ok();
     let lock = sharedtmp::early_lock(&rt, &space).map_err(lock_busy)?;
     // Another app may have taken the place of this one meanwhile, with other data: the lock is not the one of its copies.
     if panpak_core::owners::space_of_app(store, &id).is_ok_and(|s| s != space) {
@@ -3573,10 +3575,21 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
     // `panpak remove` may have taken the app away while this start waited for the lock.
     match fs::symlink_metadata(apps.join(&id)) {
         Ok(m) if m.is_dir() => {}
-        _ => bail_code!(
-            ErrorCode::E2004,
-            "{id} was removed (or is being removed): nothing to start"
-        ),
+        _ => {
+            use panpak_core::{i18n, messages as m};
+            use std::os::fd::AsRawFd;
+            let name = record.and_then(|f| {
+                let open = format!("/proc/self/fd/{}", f.as_raw_fd());
+                let r = panpak_core::record::open_verified(Path::new(&open)).ok()?;
+                let name = r.manifest.app.name;
+                Some(name.chars().filter(|c| !c.is_control()).collect())
+            });
+            let vals = [("name", name.unwrap_or(id))];
+            return Err(panpak_core::told(
+                ErrorCode::E2004,
+                i18n::fill(&i18n::tr(m::START_REMOVED), &vals),
+            ));
+        }
     }
     Ok(Some(lock))
 }
@@ -3921,6 +3934,9 @@ fn real_main() -> Result<()> {
                 ));
             }
         }
+    }
+    if !installed_mode {
+        panpak_core::removal::data_are_used(&store, &man.app.id);
     }
     // In protected mode: no network, no direct start of written programs, no addresses (see `protected_start`).
     let protected = protected_start(&mut man, &store, trust_state.as_ref())?;

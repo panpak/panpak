@@ -374,7 +374,7 @@ removed <id> <version>: freed <size>
   desktop entry <path>
   icon <path> (one line, or "icons: n files")
   app files <path> (<size>)
-kept: settings and data in <path> (<size>); delete them with `panpak remove --purge-data <id>`
+kept: settings and data in <path> (<size>); delete them with `panpak data clear <id>`
 the runtime and the shared blobs stay.
 ```
 
@@ -529,7 +529,7 @@ Decisions on the three open questions (taken before the implementation):
   update writes nothing; the entry then stays as it was. Any of those three commands makes the link.
 - The icon of a rewritten entry is taken from the old entry (`Icon=panpak.<id>` stays), so the stub never has to look at the icon folder.
 - `remove` of an id with only data left and no `--purge-data` is `PANPAK-E2004` with a message that names the data and the command that
-  deletes it; with `--purge-data` it deletes them as before.
+  deletes it; with `--purge-data` it deletes them, but for the files that look like documents (PANPAK-FORMAT.md §9.6).
 
 ### 8.2 Scope names: what the portal reads (the first task of the step)
 

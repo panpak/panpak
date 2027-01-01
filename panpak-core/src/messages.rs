@@ -114,6 +114,8 @@ pub const NO_VIEW_ASK_NO: &str = "With \"no\" it does not start.";
 pub const NO_VIEW_ASK_PROMPT: &str = "Allow it always, on this system? [y/N]";
 pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}";
 pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
+/// A start that waited for a removal (PANPAK-E2004). `name`: or the id, when it is not known any more.
+pub const START_REMOVED: &str = "{name} was removed, or its removal is still going on.";
 /// A start that waited `sharedtmp::LOCK_WAIT` for the lock of its app and gave up (PANPAK-E2012); the notification has the name of the app in its title
 /// and shows the first line of the error, at most 200 characters with the code: the text stays below that, in every language.
 pub const START_LOCK_BUSY: &str = "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again.";
@@ -822,6 +824,19 @@ pub const DATA_IN_USE: &str =
     "{app} uses the data in {path}. The same author has other data here: panpak data {id}";
 /// `panpak remove --purge-data` of an app with a warning of its author: what stays.
 pub const REMOVE_WARNING_KEPT: &str = "a warning: the author reported a serious problem in some versions, and Panpak will not install those again by mistake";
+/// Said before a removal with the data.
+pub const DOCUMENTS_STAY: &str = "{n} files that look like yours will stay here.";
+pub const DOCUMENTS_STAY_ONE: &str = "1 file that looks like yours will stay here.";
+pub const DOCUMENTS_STAY_MANY: &str = "The files that look like yours will stay here.";
+/// Said before `panpak data clear`.
+pub const DOCUMENTS_GO: &str = "{n} files that look like yours will be deleted too.";
+pub const DOCUMENTS_GO_ONE: &str = "1 file that looks like yours will be deleted too.";
+pub const DOCUMENTS_GO_MANY: &str = "The files that look like yours will be deleted too.";
+/// What a deletion of the data leaves: files that a person may have saved in the private home of the app.
+pub const DOCUMENTS_STAYED: &str = "{n} files that look like yours are still here.";
+pub const DOCUMENTS_STAYED_ONE: &str = "1 file that looks like yours is still here.";
+/// A removal that was interrupted, finished after the app was installed again or started from its file.
+pub const DATA_STAYS_USED_AGAIN: &str = "The data of {id} was not deleted: the app was used again meanwhile. To delete it: panpak data clear --space {space} {id}";
 // `panpak doctor`: the file that says whose the data of an app are could not be written, or is damaged.
 pub const DOCTOR_OWNER: &str = "{name}: Panpak could not write down which app this data belongs to ({why}). The app works and its data is not touched. What to do: {how}";
 pub const OWNER_WHY_DAMAGED: &str = "the file is damaged";
@@ -891,6 +906,7 @@ pub const ALL: &[&str] = &[
     NO_VIEW_ALLOWED,
     NO_VIEW_REFUSED,
     NO_VIEW_NOT_ASKED,
+    START_REMOVED,
     START_LOCK_BUSY,
     NO_VIEW_ALLOW_NOT_CONVERTED,
     NO_VIEW_ALLOW_NEEDS_VIEW,
@@ -1167,6 +1183,15 @@ pub const ALL: &[&str] = &[
     NOTES_QUESTION,
     DATA_IN_USE,
     REMOVE_WARNING_KEPT,
+    DOCUMENTS_STAY,
+    DOCUMENTS_STAY_ONE,
+    DOCUMENTS_STAY_MANY,
+    DOCUMENTS_GO,
+    DOCUMENTS_GO_ONE,
+    DOCUMENTS_GO_MANY,
+    DOCUMENTS_STAYED,
+    DOCUMENTS_STAYED_ONE,
+    DATA_STAYS_USED_AGAIN,
     DOCTOR_OWNER,
     OWNER_WHY_DAMAGED,
     OWNER_WHY_UNKNOWN,

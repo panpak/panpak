@@ -123,6 +123,7 @@ def main():
 
     def fresh(pkg):
         lab.cli('remove', '--yes', '--purge-data', app_dirs.ID)
+        lab.cli('data', 'clear', '--yes', app_dirs.ID, check=False)  # what looks like documents stays at a removal
         lab.cli('install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', lab.stub, pkg)
 
     try:

@@ -286,7 +286,9 @@ fn why_unread(l: &Look) -> String {
 /// Run the collection. `held` are the ids whose app lock the caller already holds (an apply, a removal). Locks of the other apps are taken without waiting
 /// for long; an app that is busy, or that has a copy running, keeps everything it has.
 pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
-    remove::recover();
+    if !opts.dry_run {
+        remove::recover();
+    }
     let mut rep = Report::default();
     // Exclusive, without waiting: a command at work holds it shared.
     let Some(_store_lock) = panpak_core::applock::store_exclusive_try(store)? else {

@@ -123,7 +123,7 @@ panpak list                          # id, name, version, disk space of the app 
 panpak list --json                   # for scripts and front ends (docs/JSON.md); permissions: panpak inspect --json <app-id>, sizes: panpak sizes --json <app-id>
 panpak hide org.example.hello        # take the app out of the menu; it keeps all its functions (`panpak show` puts it back)
 panpak remove org.example.hello      # launcher, entry, packages and trees go; your settings and data stay
-panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes)
+panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes); files that look like yours stay
 ```
 
 The data that stays after a removal belongs to the author who signed the app: installed again, the app finds them. A package signed with another key does not get them unless you say so, at the

@@ -11,6 +11,8 @@ removal slow). Everything runs in an isolated HOME inside the work directory (te
    app is gone it must end with PANPAK-E2004 without running the app.
 2. A copy that is running holds the lock: `remove` must refuse with PANPAK-E2002 and touch nothing; after the copy
    ended, `remove` works.
+3. `remove --purge-data` holds the lock and is killed before it deletes the data, while the package file waits for the
+   lock: the app starts with its data, and no later command deletes them.
 """
 import fcntl
 import os
@@ -49,8 +51,8 @@ def main():
     isolation.require_isolated_home(home, work)
     home.mkdir(parents=True)
     runtime = Path(isolation.owned_mkdtemp('race-rt-'))
-    env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': str(runtime)}
-    for k in ('WAYLAND_DISPLAY', 'DISPLAY', 'LANG'):
+    env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': str(runtime), 'LC_ALL': 'C'}
+    for k in ('WAYLAND_DISPLAY', 'DISPLAY'):
         if k in os.environ:
             env[k] = os.environ[k]
 
@@ -97,7 +99,7 @@ def main():
     sout, serr = slow.communicate(timeout=60)
     need(slow.returncode == 0, f'the removal failed: {sout}{serr}')
     o, e = start.communicate(timeout=60)
-    need(start.returncode != 0 and 'PANPAK-E2004' in e and 'removed' in e, f'the start ended wrongly ({start.returncode}): {o}{e}')
+    need(start.returncode != 0 and 'PANPAK-E2004' in e and 'Race was removed, or its removal is still going on.' in e, f'the start ended wrongly ({start.returncode}): {o}{e}')
     need(not ran.exists(), 'the app ran although it was removed')
     need(time.time() - t0 >= 1.5, 'the start did not wait')
     print(f'start during a removal: waited, then ended with PANPAK-E2004 ({e.strip()[:90]}); the app never started: ok')
@@ -124,6 +126,32 @@ def main():
     need(p.returncode == 0, f'remove after the copy ended: {p.stdout}{p.stderr}')
     need(not launcher.exists(), 'the launcher is still there')
     print('remove while a copy runs: refused with PANPAK-E2002, touched nothing; after the copy ended it worked: ok')
+
+    # --- 3. the package file waits for a removal with the data that is killed half way
+    p = run(REL / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', REL / 'panpak-stub', pkg)
+    need(p.returncode == 0, p.stdout + p.stderr)
+    need(run(launcher).returncode == 0 and ran.exists(), 'the app did not start')
+    ran.unlink()
+    mine = ran.with_name('mine')
+    mine.write_text('settings')
+    pkg.chmod(0o755)
+    slow = subprocess.Popen([str(DEBUG_PANPAK), 'remove', '--purge-data', '--yes', ID], env={**env, 'PANPAK_TEST_PAUSE_MS': '2000', 'PANPAK_TEST_KILL_AT': 'app'}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for _ in range(200):
+        with open(lockfile, 'a') as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                break
+        time.sleep(0.02)
+    start = subprocess.Popen([str(pkg)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.8)
+    need(start.poll() is None and slow.poll() is None, 'the start did not wait for the removal')
+    slow.communicate(timeout=60)
+    o, e = start.communicate(timeout=60)
+    need(slow.returncode == -9 and start.returncode == 0 and ran.exists(), f'the removal was not killed, or the app did not start: {o}{e}')
+    p = run(DEBUG_PANPAK, 'list')
+    need('was used again meanwhile' in p.stderr and mine.exists() and ran.exists(), f'the data that a start used were deleted: {p.stderr}')
+    print('a package file that waited for a removal that was killed: it has its data, and they stay: ok')
     isolation.remove_owned(runtime, work)
     shutil.rmtree(work, ignore_errors=True)
     print('all remove race tests passed')
