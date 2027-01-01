@@ -641,6 +641,13 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     assert!(has(ui, "org.example.twin") && !has(ui, "org.example.a"));
     fits(ui);
     shot(&ui.window, "twins");
+    // The search finds the id that is shown.
+    ui.search.set_text("nightly");
+    ui.wait("the search", || {
+        has(ui, long) && !has(ui, "org.example.twin")
+    });
+    ui.search.set_text("");
+    ui.wait_for("org.example.twin");
     file("inspect", &page(&d));
     ui.open_app(long);
     ui.wait("the page of a twin", || ui.page.borrow().is_some());

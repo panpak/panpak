@@ -5,6 +5,7 @@
 """
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ GTK3, GTK4, ADW = 'libgtk-3.so.0', 'libgtk-4.so.1', 'libadwaita-1.so.0'
 
 
 def main():
+    if not shutil.which('gcc'):
+        sys.exit('FAIL: gcc is missing: it makes the empty libraries of this test')
     with tempfile.TemporaryDirectory(prefix='panpak-dark-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)

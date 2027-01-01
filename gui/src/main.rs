@@ -1017,7 +1017,7 @@ impl Ui {
         for app in apps {
             let r = self.app_row(app);
             list.append(&r);
-            names.push((r, app.name.to_lowercase()));
+            names.push((r, called(app).to_lowercase()));
         }
         let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
         let ui = self.clone();

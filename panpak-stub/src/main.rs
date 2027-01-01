@@ -4622,9 +4622,6 @@ fn start_outside(
     }
     let tree = existing_tree(store, root)?;
     let (_, entries) = parse_index(raw_index)?;
-    if panpak_core::carries_libadwaita(&entries) {
-        *theme = None;
-    }
     let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
     let pages = panpak_core::fullaccess::pages_protected(man, &entries);
     let can = possible(man, under_t, pages);

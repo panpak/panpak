@@ -725,7 +725,8 @@ pub fn list(facts: &[remove::Facts]) -> Result<()> {
         *names.entry(plain(&a.name)).or_insert(0) += 1;
     }
     for a in apps.iter_mut().filter(|a| a.status != "data-only") {
-        a.same_name = names[&plain(&a.name)] > 1;
+        // The rule of `inspect` and of the question, asked only where it may say yes: it reads the other apps.
+        a.same_name = names[&plain(&a.name)] > 1 && same_name(&a.id, &a.name);
     }
     let n = apps.iter().filter(|a| a.status != "data-only").count() as u64;
     json::print(List {
