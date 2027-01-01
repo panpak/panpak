@@ -221,6 +221,7 @@ elif mode == "link":
     answers = {}
     c.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", None, None, Gio.DBusSignalFlags.NONE, lambda conn, snd, path, i, sig, params: answers.update({path: params.unpack()[0]}))
     ctx = GLib.MainContext.default()
+    first = time.monotonic()
     for n, uri in enumerate(("https://example.org/a", "mailto:a@b.org", "https://example.org/fail", "mailto:a@b.org?attach=/etc/passwd", "file:///etc/passwd")):
         path = "/org/freedesktop/portal/desktop/request/" + res["unique"][1:].replace(".", "_") + "/lk%d" % n
         r = call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI", "OpenURI", ("", uri, {"handle_token": GLib.Variant("s", "lk%d" % n)}), "(ssa{sv})")
@@ -241,6 +242,7 @@ elif mode == "link":
             ctx.iteration(False)
             time.sleep(0.01)
         res["many"].append(answers.get(path))
+    res["many_took"] = time.monotonic() - first
 elif mode == "dialog":
     # The file dialog as a toolkit asks for it: OpenFile or SaveFile with a handle token, the answer as a Response signal, then the file through the address given.
     # name is the method, secs unused; the host path the dialog was told to choose is in argv[4], and the text to write for a save in argv[5].
@@ -746,7 +748,7 @@ def scenario_links(lab):
     need(opened[:3] == ['https://example.org/a', 'mailto:a@b.org', 'https://example.org/fail'], f'L: the system opener got {opened}')
     # Ten addresses in a row, the three above among them, and one more every six seconds. The same count as for xdg-open (tests/view.py).
     passed = [f'https://example.org/many{n}' for n, code in enumerate(r['many']) if code == 0]
-    need(opened[3:] == passed and r['many'][:7] == [0] * 7 and len(passed) <= 9 and set(r['many']) == {0, 2}, f"L: of many addresses the app was told {r['many']}, and the system opener got {opened[3:]}")
+    need(opened[3:] == passed and r['many'][:7] == [0] * 7 and len(passed) <= 8 + r['many_took'] / 6 and set(r['many']) == {0, 2}, f"L: of many addresses the app was told {r['many']}, and the system opener got {opened[3:]}")
     need('is opening too many pages. Panpak blocked some of them.' in lab.last_out, f'L: the person was not told of too many addresses: {lab.last_out[-400:]}')
     print('L   OpenURI is answered by the router, the app is told what happened, and it opens ten addresses in a row, not more: ok')
 
