@@ -209,7 +209,7 @@ impl Ui {
         self.stays.set(self.stays.get() + 1);
         let ui = self.clone();
         toast.connect_dismissed(move |_| {
-            ui.stays.set(ui.stays.get() - 1);
+            ui.stays.set(ui.stays.get().saturating_sub(1));
             if ui.stays.get() == 0 {
                 ui.window.remove_css_class("said");
             }

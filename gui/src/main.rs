@@ -2019,9 +2019,9 @@ fn own_style() {
 }
 
 fn main() -> glib::ExitCode {
-    // First of all: no thread and no other program may see the channel.
-    let given = channel::given();
     own_style();
+    // Before any other thread or program: none may see the channel.
+    let given = channel::given();
     gio::resources_register_include!("panpak.gresource").expect("the resources of the program");
     // The desktop finds the menu entry, and the icon, by this name. GTK takes the one of the program when there is no bus.
     glib::set_prgname(Some(APP_ID));
