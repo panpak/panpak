@@ -11,6 +11,7 @@ tests/slow_archive.py | helper | a small archive of packages on https that can b
 tests/domain_server.py | helper | an HTTPS server that answers as the domain of an author, started by domain_confirm.py
 tests/dbus_lab.py | helper | the private bus, portals and fake backends of dbus_filter.py and privbus.py
 tests/dbus_fake_backend.py | helper | a fake portal backend for dbus_filter.py
+tests/virtual_pointer.py | helper | a pointer for the headless Sway of window.sh, so that a click is a real one
 tests/fake_native.py | helper | a fake native application on the session bus for dbus_filter.py
 tests/fake_portal_files.py | helper | a fake file-chooser portal for gtk_filechooser.py
 tests/fuse_server.py | helper | a small FUSE server that stands for gvfsd-fuse, started by view.py (section 6i)

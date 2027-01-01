@@ -174,7 +174,7 @@ pub fn build(
             let said = s.clone();
             choice.connect_toggled(move |c| {
                 if c.is_active() {
-                    c.announce(&said, gtk::AccessibleAnnouncementPriority::Medium);
+                    crate::say(c, &said);
                 }
                 of.set_visible_child_name(if c.is_active() { "on" } else { "off" });
             });

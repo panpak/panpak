@@ -53,6 +53,24 @@ fn away<T: Send + 'static>(
     });
 }
 
+/// Has a screen reader say `text`, about `from`. Every announcement of this app goes through here: where the session has no bus of the screen readers, GTK (seen in the one of the
+/// package, built on Ubuntu 24.04, and in 4.22) gives a widget a context that cannot announce, and the program ends when one that is in use is asked to. So only the context that
+/// was seen to do it is asked, and with any other nothing is said.
+fn say(from: &impl IsA<gtk::Widget>, text: &str) {
+    use glib::translate::{from_glib_full, ToGlibPtr};
+    // SAFETY: a plain getter on a live widget; the binding takes its answer for never null, and it is null where GTK was told to have no accessibility.
+    let context: Option<gtk::ATContext> = unsafe {
+        let from: &gtk::Accessible = from.upcast_ref::<gtk::Widget>().upcast_ref();
+        from_glib_full(gtk::ffi::gtk_accessible_get_at_context(
+            from.to_glib_none().0,
+        ))
+    };
+    if context.is_some_and(|c| c.type_().name() == "GtkAtSpiContext") {
+        let from: &gtk::Widget = from.upcast_ref();
+        from.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
+    }
+}
+
 /// A label that shows a text as it is: a text of a package is never read as markup.
 fn label(text: &str, classes: &[&str]) -> gtk::Label {
     // A long id or name goes on in the next line as it is: a hyphen there would look like a part of it.
@@ -587,10 +605,9 @@ impl Ui {
 
     /// Has a screen reader say something that changed where the focus is not.
     fn tell(&self, text: &str) {
-        // Through what is on the screen: a page that is covered says nothing. And not through the window: without the bus of the screen readers, GTK 4.22 crashes there.
+        // Through what is on the screen: a page that is covered says nothing.
         if let Some(page) = self.nav.visible_page() {
-            let page: &gtk::Widget = page.upcast_ref();
-            page.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
+            say(&page, text);
         }
     }
 
@@ -1822,7 +1839,7 @@ fn expander(words: &gtk::Box, link: &str, detail: &str) -> gtk::Label {
         long.set_visible(!long.is_visible());
         // It opens below, where the focus is not: a screen reader is told.
         if long.is_visible() {
-            text.announce(&long.label(), gtk::AccessibleAnnouncementPriority::Medium);
+            say(text, &long.label());
         }
         glib::Propagation::Stop
     });
