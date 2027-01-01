@@ -295,6 +295,12 @@ impl FileInfo {
     }
 }
 
+/// Whether the package carries libadwaita, by the SONAMEs of the signed index. It follows the colours of the desktop by itself, and with a `GTK_THEME` it leaves its own style out.
+pub fn carries_libadwaita(entries: &[Entry]) -> bool {
+    let is = |s: &String| s.starts_with("libadwaita-1.so");
+    (entries.iter()).any(|e| e.info.soname.as_ref().is_some_and(is))
+}
+
 /// Read the content-derived fields of a file entry: `u8 flags`, `u16 length` and the SONAME when bit 2 is set, `u16 length` and the extension area.
 fn parse_file_info(r: &mut Reader) -> Result<FileInfo> {
     let flags = r.u8()?;

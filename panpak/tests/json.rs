@@ -522,6 +522,52 @@ fn an_update_that_asks_over_the_version_of_now_has_no_button() {
     );
 }
 
+/// Two apps with one name, whatever the case, the spaces and what nobody sees: both are marked, in the list and alone, until one goes. The data of one that is gone count for nothing.
+#[test]
+fn two_apps_with_one_name_are_marked() {
+    let l = Lab::new("same-name");
+    let pkg = l.package("1.0", 1);
+    l.install(&pkg);
+    let marked = |id: &str| {
+        let list = l.doc("C", &["list", "--json"])["data"]["apps"].clone();
+        let of = |a: &&Value| a["id"] == id;
+        let in_list = list.as_array().unwrap().iter().find(of).unwrap()["same_name"].clone();
+        let alone = l.doc("C", &["inspect", "--json", id])["data"]["app"]["same_name"].clone();
+        assert_eq!(in_list, alone, "{id}");
+        alone == true
+    };
+    assert!(!marked(ID));
+    let tree = l.home.join("tree-1.0/panpak.toml");
+    let text = fs::read_to_string(&tree).unwrap();
+    let twin = "org.example.twin";
+    let text = text
+        .replace(ID, twin)
+        .replace("name = \"Contract\"", "name = \"con TRA\u{200b}ct\"");
+    fs::write(&tree, text).unwrap();
+    let out = l.home.join("twin.panpak");
+    let stub = Path::new(env!("CARGO_BIN_EXE_panpak")).with_file_name("panpak-stub");
+    let key = l.home.join("test.key");
+    let args = [
+        "pack",
+        tree.parent().unwrap().to_str().unwrap(),
+        "--stub",
+        stub.to_str().unwrap(),
+        "--secret-file",
+        key.to_str().unwrap(),
+        "-o",
+        out.to_str().unwrap(),
+    ];
+    let o = l.cli("C", &args);
+    assert!(o.status.success(), "{o:?}");
+    l.install(&out);
+    assert!(marked(ID) && marked(twin));
+    let data = l.home.join(".local/share/panpak/userdata").join(twin);
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("mine"), "mine").unwrap();
+    assert!(l.cli("C", &["remove", "--yes", twin]).status.success());
+    assert!(!marked(ID));
+}
+
 /// A first install that is refused leaves nothing, and the data that were there stay with their note.
 #[test]
 fn a_refused_first_install_leaves_nothing() {

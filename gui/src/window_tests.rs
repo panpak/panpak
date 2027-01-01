@@ -104,6 +104,21 @@ fn a_picture_is_of_a_known_type_and_has_its_bytes() {
     assert!(!of("image/png", &large));
 }
 
+/// A picture of the window in the folder `PANPAK_TEST_PICTURES`, when it is asked for.
+fn shot(w: &adw::ApplicationWindow, name: &str) {
+    let Some(dir) = std::env::var_os("PANPAK_TEST_PICTURES") else {
+        return;
+    };
+    let of = gtk::WidgetPaintable::new(Some(w));
+    let s = gtk::Snapshot::new();
+    of.snapshot(&s, w.width() as f64, w.height() as f64);
+    let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let node = s.to_node().unwrap();
+    let t = w.renderer().unwrap().render_texture(node, None);
+    t.save_to_png(PathBuf::from(dir).join(format!("{name}-{}-{n}.png", w.width())))
+        .unwrap();
+}
+
 /// `tr` for a text that is not written in its call.
 fn pairs_of(text: &'static str) -> &'static str {
     tr(text)
@@ -603,6 +618,37 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
         let mut l = w.iter().filter_map(|w| w.downcast_ref::<gtk::Label>());
         l.any(|l| l.text() == t)
     };
+
+    // Two apps with one name: the id is below it, whole, in the list and in the page; the others have none.
+    let long = "io.github.a_person_with_a_long_name.an_app_with_a_longer_one.nightly";
+    let (mut c, mut d) = (app("org.example.twin"), app(long));
+    for x in [&mut c, &mut d] {
+        x["name"] = json!("Twin");
+        x["same_name"] = json!(true);
+    }
+    file(
+        "list",
+        &list(&[a.clone(), c.clone(), d.clone(), own.clone()]),
+    );
+    ui.load();
+    ui.wait_for(long);
+    assert!(has(ui, "org.example.twin") && !has(ui, "org.example.a"));
+    fits(ui);
+    shot(&ui.window, "twins");
+    file("inspect", &page(&d));
+    ui.open_app(long);
+    ui.wait("the page of a twin", || ui.page.borrow().is_some());
+    assert!(has(ui, long));
+    fits(ui);
+    shot(&ui.window, "twin-page");
+    let of = |v: &Value| called(&serde_json::from_value::<App>(v.clone()).unwrap());
+    assert_eq!(of(&d), format!("Twin, {long}"));
+    assert_eq!(of(&a), "<b>org.example.a</b>");
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
+    file("list", &list(&[a.clone(), b.clone(), own.clone()]));
+    ui.load();
+    ui.wait_for("<b>org.example.b</b>");
 
     // This app does not take itself away.
     file("inspect", &page(&own));
@@ -1544,16 +1590,7 @@ fn the_question(app: &adw::Application, narrow: bool) {
         }
         w.present();
         spin(200);
-        if let Some(dir) = std::env::var_os("PANPAK_TEST_PICTURES") {
-            let of = gtk::WidgetPaintable::new(Some(&w));
-            let s = gtk::Snapshot::new();
-            of.snapshot(&s, w.width() as f64, w.height() as f64);
-            let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let node = s.to_node().unwrap();
-            let t = w.renderer().unwrap().render_texture(node, None);
-            t.save_to_png(PathBuf::from(dir).join(format!("question-{}-{n}.png", w.width())))
-                .unwrap();
-        }
+        shot(&w, "question");
         (w, front)
     };
     fn all<T: IsA<gtk::Widget>>(of: &impl IsA<gtk::Widget>, out: &mut Vec<T>) {

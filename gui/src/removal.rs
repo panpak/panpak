@@ -55,7 +55,7 @@ impl Ui {
         says.set_hexpand(true);
         says.set_valign(gtk::Align::Center);
         line.append(&says);
-        let about = tr("Remove {name}").replace("{name}", &app.name);
+        let about = tr("Remove {name}").replace("{name}", &called(app));
         let button = button(tr("Remove…"), &about, &["small", "removes"]);
         let (ui, of) = (self.clone(), app.clone());
         self.on_press(&button, "", move || ui.remove(&of));
@@ -94,9 +94,9 @@ impl Ui {
         let again = matches!(&removal, Some(Removal::Failed(f)) if f.retry);
         let (text, about) = if again {
             let text = tr("Try again");
-            (text, format!("{text}: {}", p.app.name))
+            (text, format!("{text}: {}", called(&p.app)))
         } else {
-            let about = tr("Remove {name}").replace("{name}", &p.app.name);
+            let about = tr("Remove {name}").replace("{name}", &called(&p.app));
             (tr("Remove…"), about)
         };
         l.button.set_label(text);

@@ -67,7 +67,7 @@ read that as "too old".
 
 ### An app
 
-- `name` is the id when the app has no name, or one with nothing to see in it.
+- `name` is the id when the app has no name, or one with nothing to see in it. `same_name` is true when another installed app has the same one, whatever the case and the spaces: a front end then shows the `id` too, whole.
 - `version` is empty, and `version_text` says "Unknown version", for an app converted from an AppImage that says no version. `updates.ready`, `previous.version`, the `version` of `verify` and `update.version` of `protected` are empty in the same case; the
   texts beside them then name no version.
 - There is no icon in it: `icon <id>` has one for every app that has a folder in the store, also one that is not whole. There is never a path: an isolated front end does not see the store.

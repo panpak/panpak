@@ -822,7 +822,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   uses. UDP is not filtered by Landlock (see below for what the view adds). Checked with Joplin, whose local server on port
   2658 needs both a connect and a bind rule.
 - **Dark theme**: the stub reads `gsettings` once at start (at most 200 ms,
-  before the sandbox) to set `GTK_THEME`. The app does not follow a later change.
+  before the sandbox) to set `GTK_THEME`, but for an app that carries libadwaita. The app does not follow a later change. A window of GTK 3 in an app that carries libadwaita too is light on a dark desktop.
   GTK3 apps cannot read dconf with a private config folder; the settings
   portal is planned to replace this.
 - **Shared `/tmp`**: visible and writable by all user processes,
