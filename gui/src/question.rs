@@ -171,7 +171,11 @@ pub fn build(
             stays.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("off"));
             stays.add_named(&label(s, &["secondary"]), Some("on"));
             let of = stays.clone();
+            let said = s.clone();
             choice.connect_toggled(move |c| {
+                if c.is_active() {
+                    c.announce(&said, gtk::AccessibleAnnouncementPriority::Medium);
+                }
                 of.set_visible_child_name(if c.is_active() { "on" } else { "off" });
             });
             body.append(&stays);

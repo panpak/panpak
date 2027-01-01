@@ -21,6 +21,8 @@ pub struct Line {
     pub row: gtk::ListBoxRow,
     says: gtk::Box,
     button: gtk::Button,
+    /// It had the keyboard when it was pressed.
+    had: Cell<bool>,
 }
 
 /// A failure in one line.
@@ -62,6 +64,7 @@ impl Ui {
             row: row(&line, false),
             says,
             button,
+            had: Cell::default(),
         }
     }
 
@@ -98,7 +101,16 @@ impl Ui {
         };
         l.button.set_label(text);
         named(&l.button, &about);
-        l.button.set_sensitive(!self.removing());
+        let wait = self.removing();
+        let on = gtk::prelude::GtkWindowExt::focus(&self.window);
+        if wait && on.as_ref() == Some(l.button.upcast_ref()) {
+            l.had.set(true);
+        }
+        l.button.set_sensitive(!wait);
+        // A button that cannot be pressed loses the keyboard: it gets it back.
+        if !wait && l.had.take() {
+            l.button.grab_focus();
+        }
     }
 
     fn removal(&self, id: &str, r: Option<Removal>) {

@@ -623,6 +623,13 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.wait_for(&question);
     assert!(has(ui, tr("You can keep its settings")));
     fits(ui);
+    // For a screen reader its name has the app: GTK uses it only when the word on the button is not the label too.
+    let name = gtk::AccessibleRelation::LabelledBy;
+    let buttons: Vec<gtk::Button> = ui.of_type();
+    for b in buttons.iter().filter(|b| b.label().is_some()) {
+        assert!(!gtk::test_accessible_has_relation(b, name), "{b:?}");
+    }
+    remove(ui).grab_focus();
     remove(ui).emit_clicked();
     remove(ui).emit_clicked();
     let began = Instant::now();
@@ -640,6 +647,8 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     file("list", &list(&[a.clone(), b.clone(), own.clone()]));
     gone("reads");
     ui.wait("the no", || remove(ui).is_sensitive());
+    let on = gtk::prelude::GtkWindowExt::focus(&ui.window);
+    assert_eq!(on, Some(remove(ui).upcast()), "the keyboard is elsewhere");
     assert!(has(ui, &question) && has(ui, tr("You can keep its settings")));
 
     // It is late: it is said after two seconds, and no more once it is there. Then it did not work, and may be tried again.
@@ -1568,6 +1577,12 @@ fn the_question(app: &adw::Application, narrow: bool) {
         gtk::prelude::GtkWindowExt::focus(&w),
         Some(no.clone().upcast())
     );
+    // A screen reader begins with the title of the window, and says at each answer what it is about.
+    assert!(w.title().is_some_and(|t| t.starts_with("Rimuovere ")));
+    for b in [&yes, &no] {
+        let about = gtk::AccessibleRelation::DescribedBy;
+        assert!(gtk::test_accessible_has_relation(b, about));
+    }
     assert!(!narrow || w.width() == 360, "{}", w.width());
     // (This display has no keyboard, so no window is ever in front by itself.) Behind another one it can wait as long as it likes.
     spin(1100);

@@ -85,7 +85,7 @@ fn row(child: &gtk::Box, activatable: bool) -> gtk::ListBoxRow {
         .css_classes(["flat"])
         .build();
     // Nothing is selected in these lists: else a screen reader begins each row with "not selected".
-    row.reset_state(gtk::AccessibleState::Selected);
+    row.connect_map(|r| r.reset_state(gtk::AccessibleState::Selected));
     row
 }
 
