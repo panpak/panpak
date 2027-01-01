@@ -160,6 +160,28 @@ mod tests {
     }
 
     #[test]
+    fn folders_that_are_there_already_are_an_error_and_stay_as_they_are() {
+        let rt = std::env::temp_dir().join(format!("question-make-{}", std::process::id()));
+        let space = Space::parse("org.panpak.Panpak@00000000000000cc").unwrap();
+        let base = stalelocks::app_runtime_dir(&rt, &space).join(FOLDER);
+        std::fs::create_dir_all(base.join("home")).unwrap();
+        std::fs::write(base.join("home/hostile"), "x").unwrap();
+        let e = make(&rt, &space).unwrap_err();
+        let kind = e.downcast_ref::<std::io::Error>().map(|e| e.kind());
+        assert_eq!(kind, Some(std::io::ErrorKind::AlreadyExists), "{e:#}");
+        assert!(!is_one() && dirs_of(&space).is_none());
+        assert!(base.join("home/hostile").exists() && !base.join("cache").exists());
+        // Nor through a link.
+        std::fs::remove_dir_all(&base).unwrap();
+        let other = rt.join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &base).unwrap();
+        assert!(make(&rt, &space).is_err() && !is_one());
+        assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
+        std::fs::remove_dir_all(&rt).unwrap();
+    }
+
+    #[test]
     fn the_style_and_the_themes_of_the_person_are_left_out() {
         let env = crate::EnvLayers {
             dirs: [

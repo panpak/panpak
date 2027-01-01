@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A question that the person answers in a window of its own (PANPAK-FORMAT.md §9.11): `panpak` starts the Panpak app once more, with nothing in common with the main window, and speaks with it on a
-//! socket that nobody else has. The main window can only ask that something is asked.
+//! A question that the person answers in a window of its own (PANPAK-FORMAT.md §9.11): `panpak` starts the Panpak app once more, with folders that the main window does not have, and speaks with it on a
+//! socket that nobody else has. The channel of the main window can only have something asked.
 //!
 //! `panpak` sends one line, the question. The window reads it and says `ready`; it is told `show`, says `shown`, and at the end `answer <id> <word>`. It shows itself only when it was told to, so
 //! one that is late never appears. Anything else, or its end, is no answer.

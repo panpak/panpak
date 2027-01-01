@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""The window that asks a question has nothing in common with the main window of Panpak, which is taken for hostile (PANPAK-FORMAT.md §9.11). A fake main window writes in every
+"""The window that asks a question reads nothing that the main window of Panpak wrote, which is taken for hostile (PANPAK-FORMAT.md §9.11). A fake main window writes in every
 folder that it can, and stays open; the window of the question is then started and says what it finds. The build is the one of tests/panpak_app.py.
 """
 import json
@@ -74,6 +74,8 @@ if sys.argv[1:] == ['main']:
                 pass
     print(json.dumps(made), flush=True)
     sys.stdin.readline()
+elif sys.argv[1:] == ['fail']:
+    sys.exit(1)
 elif sys.argv[1:] == ['stay']:
     (home / 'mine').write_text('x')
     print('stays', flush=True)
@@ -160,12 +162,30 @@ def main():
             store_panpak.write_text(f'#!/bin/sh\necho "$*" >> {h.dir}/commands\nexec {real} "$@"\n')
             store_panpak.chmod(0o755)
             h.env.pop('PANPAK_NO_BACKGROUND')
+            # What a start of the app does about a lost menu entry and about a program that fails at once: the question does neither.
+            entry = h.dir / 'data/applications' / f'panpak.{ID}.desktop'
+            lost = entry.with_name('lost')
+            entry.rename(lost)
+            app = h.dir / 'data/panpak/apps' / ID
+            told = lambda: (h.dir / 'commands').read_text() if (h.dir / 'commands').exists() else ''  # noqa: E731
             try:
-                p = question(launcher)
-                assert p.communicate(timeout=60) and p.returncode == 0
+                before = sorted(p.name for p in app.iterdir())
+                for args, code in ((), 0), (('fail',), 1):
+                    p = question(launcher, *args)
+                    out, err = p.communicate(timeout=60)
+                    assert p.returncode == code, out + err
                 time.sleep(1)
-                assert not (h.dir / 'commands').exists(), (h.dir / 'commands').read_text()
+                assert not told() and sorted(p.name for p in app.iterdir()) == before, told()
+                # The same as a start of the app does all of it, so the silence above is of the question.
+                panpak_app.run([launcher, 'fail'], h.env, False)
+                for _ in range(100):
+                    if 'start-failed' in told() and 'identity-lost' in told():
+                        break
+                    time.sleep(0.1)
+                assert 'start-failed' in told() and 'identity-lost' in told(), told()
             finally:
+                entry.unlink(missing_ok=True)
+                lost.rename(entry)
                 h.env['PANPAK_NO_BACKGROUND'] = '1'
                 store_panpak.unlink()
                 real.rename(store_panpak)
@@ -251,6 +271,14 @@ def asks(h, key, tmp):
     changed = 'Panpak changed in the meantime. Nothing was removed.'
     name = install('meanwhile')
     assert meanwhile(name, lambda: install('meanwhile', opened=False))['text'] == changed and there(name)
+    # Another window asks while this question is open: one at a time, whatever the app.
+    other_app = install('two.data')
+    second = []
+    end = meanwhile(name, lambda: second.extend(ask(other_app, fresh=False)))
+    assert second[0]['text'] == 'Wait a few seconds and try again.' and there(other_app), second
+    assert end['result'] == 'done' and not there(name), end
+    print('while a question is open no other one is asked PASS')
+    name = install('meanwhile')
     copies = []
     said = 'Panpak is open. Close it and try again.'
     start = lambda: copies.append(subprocess.Popen([h.dir / '.local/bin' / name, '7'], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))  # noqa: E731

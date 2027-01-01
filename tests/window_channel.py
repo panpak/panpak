@@ -317,7 +317,7 @@ def main():
         try:
             for bad in ('1 1 remove --json org.example.app', '1 1 remove --json=1 org.example.app', '1 1 remove org.example.app --purge-data', '1 1 --json remove org.example.app', '1 1  remove org.example.app',
                         '1 1 list remove org.example.app', '1 1 list;remove org.example.app', '1 1 protected org.example.app remove', '1 1 inspect remove', '1 1 REMOVE org.example.app',
-                        '1 1 list\\r1 2 remove org.example.app', '1 1 protected\\x00remove org.example.app', 'remove --json org.example.app'):
+                        '1 1 list\\r1 2 remove org.example.app', f"1 1 answer {'0' * 32} remove", f"answer {'0' * 32} remove-data", '1 1 answer remove', '1 1 shown', '1 1 protected\\x00remove org.example.app', 'remove --json org.example.app'):
                 out, p = window(h, 'hostile', bad)
                 assert out['first'] == '1 False []' and out['third'] == 'EOF', (bad, p)
             seen = (h.dir / 'commands').read_text().splitlines()
