@@ -442,11 +442,21 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         log: &log,
         patched: None,
     };
-    apt.update()?;
+    let keeps = std::env::var_os(KEPT)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    match &keeps {
+        Some(dir) => {
+            // The date is in the name: the lists of another day are never these.
+            let name = format!("lists-{}-{}", lock.image.name, lock.image.snapshot);
+            update_with_kept(&apt, &dir.join(name), lock)?;
+        }
+        None => apt.update()?,
+    }
     let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q"];
     argv.extend(pk.iter().map(String::as_str));
-    let kept = match std::env::var_os(KEPT).filter(|v| !v.is_empty()) {
-        Some(dir) => Some(KeptDebs::bring(Path::new(&dir), &root, &shim, &argv)?),
+    let kept = match &keeps {
+        Some(dir) => Some(KeptDebs::bring(dir, &root, &shim, &argv)?),
         None => None,
     };
     // Kept before they are installed: the base images take the packages away as soon as they are. Those that arrived whole are kept also when the download stopped.
@@ -510,6 +520,81 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
 /// A folder where the packages of the images are kept for the next image that is made from nothing, by their SHA-256 (the CI, docs/CI.md). apt takes a package that is in its own folder
 /// already when it has the right size, and does not look at what is in it, so every one is checked here against the lists of the archive, which apt verified by their signature.
 const KEPT: &str = "PANPAK_BUILD_DEBS";
+
+/// Writes the lists that apt has just checked as an archive in `/mnt`, without the packages. apt reads its own compression.
+const KEEP_LISTS: &str = r#"set -e
+cd /var/lib/apt/lists
+for f in *_dists_*; do
+  to=/mnt/dists/$(printf %s "${f#*_dists_}" | tr _ /)
+  mkdir -p "${to%/*}"
+  case $f in
+    *_InRelease) cp "$f" "$to" ;;
+    *) /usr/lib/apt/apt-helper cat-file "$f" > "$(printf %s "$to" | sed 's/\.[a-z0-9]*$//')" ;;
+  esac
+done"#;
+
+/// `apt-get update`, with the lists in the folder `at` when they are there: apt gets them as an archive on the disk, without the network, and checks everything as it does with one that it
+/// downloads, the signature with the keyring of the base image and the hash of each list in what is signed. Any trouble is an error: a list that was changed is never downloaded again in
+/// silence. The archive of a date does not change, so neither do they. Without the folder it downloads them, and makes it.
+fn update_with_kept(apt: &Apt, at: &Path, lock: &Lock) -> Result<()> {
+    let etc = apt.root.join("etc/apt");
+    let lists = apt.root.join("var/lib/apt/lists");
+    let sources = apt.k.archive.sources(&lock.image.snapshot, apt.k.suite);
+    if !at.is_dir() {
+        apt.update()?;
+        let part = at.with_extension("part");
+        let _ = std::fs::remove_dir_all(&part);
+        std::fs::create_dir_all(&part)?;
+        let mut run = sandbox::Run::new(apt.root, apt.shim, &["sh", "-c", KEEP_LISTS])
+            .bind(&part, "/mnt", true);
+        run.net = false;
+        run.run_logged(apt.log, "keeping the lists of the archive")?;
+        std::fs::rename(&part, at).with_context(|| format!("make {}", at.display()))?;
+        return Ok(());
+    }
+    // (`<address> <suite> <components>`)
+    let mut here = String::new();
+    for s in &sources {
+        let (_, rest) = s.split_once(' ').context("a source without a suite")?;
+        here.push_str(&format!("deb copy:/mnt/ {rest}\n"));
+    }
+    std::fs::write(etc.join("sources.list"), here)?;
+    let argv = [
+        "apt-get",
+        "update",
+        "-q",
+        "--error-on=any",
+        "-o",
+        "Acquire::By-Hash=no",
+    ];
+    let mut run = sandbox::Run::new(apt.root, apt.shim, &argv).bind(at, "/mnt", false);
+    run.net = false;
+    run.run_logged(apt.log, "apt-get update with the kept lists")
+        .context("the lists of the archive that were kept from before are not good: delete them")?;
+    // Checked: from here on they are the lists of the real archive, where the packages come from. apt finds them by the name that the address gives.
+    write_sources(&etc, lock, apt.k, false)?;
+    for s in &sources {
+        let mut w = s.split(' ');
+        let (address, suite) = (w.next().unwrap_or(""), w.next().unwrap_or(""));
+        let name = address
+            .split_once("://")
+            .map_or(address, |a| a.1)
+            .trim_end_matches('/')
+            .replace('/', "_");
+        let kept = format!("_mnt_dists_{suite}_");
+        for e in std::fs::read_dir(&lists)? {
+            let f = e?.file_name().to_string_lossy().into_owned();
+            if let Some(rest) = f.strip_prefix(&kept) {
+                std::fs::rename(
+                    lists.join(&f),
+                    lists.join(format!("{name}_dists_{suite}_{rest}")),
+                )?;
+            }
+        }
+    }
+    super::say("the lists of the archive were kept from before");
+    Ok(())
+}
 
 struct KeptDebs {
     kept: Dir,
@@ -1152,6 +1237,108 @@ mod tests {
         let sums = std::fs::read_to_string(debs.parent().unwrap().join("SHA256SUMS")).unwrap();
         eprintln!("{sums}");
         assert!(sums.contains("libgtk-4-1_"));
+    }
+
+    /// apt for real, without the network: `PANPAK_TEST_ROOTFS=<an image of ubuntu-24.04 made by panpak build> cargo test -- --ignored kept_lists`. The CI has one in the floor job.
+    #[test]
+    #[ignore]
+    fn kept_lists_are_checked_again_and_become_the_ones_of_the_archive() {
+        let of = PathBuf::from(std::env::var_os("PANPAK_TEST_ROOTFS").expect("PANPAK_TEST_ROOTFS"));
+        let dir = std::env::temp_dir().join(format!("panpak-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.join("rootfs");
+        assert!(std::process::Command::new("cp")
+            .args(["-a", "--reflink=auto"])
+            .args([&of, &root])
+            .status()
+            .unwrap()
+            .success());
+        let lock = Lock::current_for("ubuntu-24.04").unwrap();
+        let (shim, log) = (sandbox::shim_in(&dir).unwrap(), dir.join("apt.log"));
+        let apt = Apt {
+            root: &root,
+            shim: &shim,
+            k: known("ubuntu-24.04").unwrap(),
+            log: &log,
+            patched: None,
+        };
+        let lists = root.join("var/lib/apt/lists");
+        let all = || -> std::collections::BTreeMap<String, Vec<u8>> {
+            let of = std::fs::read_dir(&lists).unwrap().flatten();
+            of.filter(|e| e.file_name().to_string_lossy().contains("_dists_"))
+                .map(|e| {
+                    (
+                        e.file_name().to_string_lossy().into_owned(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect()
+        };
+        let empty = || {
+            for f in all().keys() {
+                std::fs::remove_file(lists.join(f)).unwrap();
+            }
+        };
+        let before = all();
+        assert_eq!(before.len(), 9, "{:?}", before.keys());
+        // Kept as `update_with_kept` does after a download.
+        let kept = dir.join("kept");
+        std::fs::create_dir(&kept).unwrap();
+        let mut run =
+            sandbox::Run::new(&root, &shim, &["sh", "-c", KEEP_LISTS]).bind(&kept, "/mnt", true);
+        run.net = false;
+        run.run_logged(&log, "keep").unwrap();
+        empty();
+        update_with_kept(&apt, &kept, &lock).unwrap();
+        assert!(all() == before, "they are not the lists of the download");
+        // apt names the packages with the addresses of the archive, and still without the network.
+        let mut ask = sandbox::Run::new(
+            &root,
+            &shim,
+            &[
+                "apt-get",
+                "install",
+                "--reinstall",
+                "--print-uris",
+                "-y",
+                "base-files",
+            ],
+        );
+        ask.net = false;
+        let said = String::from_utf8(ask.output().unwrap().stdout).unwrap();
+        assert!(
+            said.contains("'https://snapshot.ubuntu.com/ubuntu/"),
+            "{said}"
+        );
+        // One byte of a list, of what is signed, or a list that is not there.
+        let packages = kept.join("dists/noble/main/binary-amd64/Packages");
+        let signed = kept.join("dists/noble-updates/InRelease");
+        for (file, how) in [(&packages, "byte"), (&signed, "byte"), (&packages, "gone")] {
+            let whole = std::fs::read(file).unwrap();
+            if how == "byte" {
+                let mut bad = whole.clone();
+                let at = bad.len() / 2;
+                bad[at] ^= 1;
+                std::fs::write(file, bad).unwrap();
+            } else {
+                std::fs::remove_file(file).unwrap();
+            }
+            empty();
+            let e = update_with_kept(&apt, &kept, &lock)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("kept from before are not good"), "{e}");
+            assert!(
+                !all().keys().any(|f| f.starts_with("snapshot.")),
+                "{how}: a list that was not checked is in its place"
+            );
+            std::fs::write(file, whole).unwrap();
+        }
+        empty();
+        update_with_kept(&apt, &kept, &lock).unwrap();
+        assert!(all() == before);
+        chmod_all(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

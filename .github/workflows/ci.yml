@@ -1095,8 +1095,8 @@ jobs:
         run: |
           ./scripts/apt-install.sh bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # The archives of the build images are slow on some days: the step below stopped twice at its limit (tests/UNSTABLE.md). Only main writes the copy; panpak checks the SHA-256 of
-      # each package against the signed lists before apt gets it. The key names what makes the images; a new key starts from nothing, so that old packages do not pile up.
+      # The archives of the build images are slow or down on some days (tests/UNSTABLE.md). Only main writes the copy, of the packages and of the lists of the archive; apt checks the
+      # signature and the hashes of the lists again, and panpak the SHA-256 of each package against them. The lists are of one date, which is in their name and in image.rs. The key names what makes the images; a new key starts from nothing, so that old packages do not pile up.
       - name: Restore the packages of the build images
         id: image-debs
         timeout-minutes: 5
@@ -1149,6 +1149,11 @@ jobs:
           python3 tests/image_https.py "$work"/cache/panpak/build/images/*/rootfs
           f="$RUNNER_TEMP/floor/systems"
           "$bin/panpak" floor-check "$work/probe24.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10"
+      - name: The kept lists of the archive are checked again, and a changed one is refused (in the image just made, without the network)
+        timeout-minutes: 10
+        run: |
+          image=$(ls -d "$RUNNER_TEMP"/floor-build24/cache/panpak/build/images/*/rootfs)
+          PANPAK_TEST_ROOTFS="$image" cargo test --locked --target x86_64-unknown-linux-musl -p panpak --bin panpak -- --ignored kept_lists
       - name: What the downloads of the build images were doing, when a step above did not end well
         if: ${{ failure() }}
         timeout-minutes: 1
