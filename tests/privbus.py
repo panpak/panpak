@@ -229,6 +229,18 @@ elif mode == "link":
             ctx.iteration(False)
             time.sleep(0.01)
         res["links"][uri] = [r[:90], [answers[path]] if path in answers else []]
+    # More than an app may have opened in a row.
+    res["many"] = []
+    for n in range(14):
+        # Slower than the five a second that stop a flood: that limit has its own test.
+        time.sleep(0.4)
+        path = "/org/freedesktop/portal/desktop/request/" + res["unique"][1:].replace(".", "_") + "/many%d" % n
+        call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI", "OpenURI", ("", "https://example.org/many%d" % n, {"handle_token": GLib.Variant("s", "many%d" % n)}), "(ssa{sv})")
+        t0 = time.time()
+        while time.time() - t0 < 4 and path not in answers:
+            ctx.iteration(False)
+            time.sleep(0.01)
+        res["many"].append(answers.get(path))
 elif mode == "dialog":
     # The file dialog as a toolkit asks for it: OpenFile or SaveFile with a handle token, the answer as a Response signal, then the file through the address given.
     # name is the method, secs unused; the host path the dialog was told to choose is in argv[4], and the text to write for a save in argv[5].
@@ -731,8 +743,12 @@ def scenario_links(lab):
         need(got[0].startswith('ok ') and '/org/freedesktop/portal/desktop/request/' in got[0], f'L: {uri}: {got}')
         need(got[1] == [code], f'L: {uri}: the app was told {got[1]}, expected {code}')
     opened = lab.opened.read_text().split() if lab.opened.exists() else []
-    need(opened == ['https://example.org/a', 'mailto:a@b.org', 'https://example.org/fail'], f'L: the system opener got {opened}')
-    print('L   OpenURI is answered by the router and the app is told what happened: ok')
+    need(opened[:3] == ['https://example.org/a', 'mailto:a@b.org', 'https://example.org/fail'], f'L: the system opener got {opened}')
+    # Ten addresses in a row, the three above among them, and one more every six seconds. The same count as for xdg-open (tests/view.py).
+    passed = [f'https://example.org/many{n}' for n, code in enumerate(r['many']) if code == 0]
+    need(opened[3:] == passed and r['many'][:7] == [0] * 7 and len(passed) <= 9 and set(r['many']) == {0, 2}, f"L: of many addresses the app was told {r['many']}, and the system opener got {opened[3:]}")
+    need('is opening too many pages. Panpak blocked some of them.' in lab.last_out, f'L: the person was not told of too many addresses: {lab.last_out[-400:]}')
+    print('L   OpenURI is answered by the router, the app is told what happened, and it opens ten addresses in a row, not more: ok')
 
 
 def scenario_protected_links(lab):

@@ -71,8 +71,8 @@ pub const PROTECTED_WAITS: &str =
     "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
 /// An app asked to open more addresses than `FEW` in `opener.rs`: the title and the text of a notification.
-pub const MANY_PAGES: &str = "{name} is opening too many pages.";
-pub const MANY_PAGES_WAIT: &str = "Wait a few seconds and try again.";
+pub const MANY_PAGES: &str = "{name} is opening too many pages";
+pub const MANY_PAGES_BLOCKED: &str = "Panpak blocked some of them.";
 // The record of the environment of the start script was refused for this version (PANPAK-FORMAT.md 7.5): the app starts through its script, as before.
 pub const FAST_START_OFF: &str =
     "Fast start is not available for this app: it starts the normal way.";
@@ -252,8 +252,8 @@ pub const HOST_GLIBC_FLOOR: &str = "{app} cannot be installed on this system: th
 pub const BUILT_NEEDS_VIEW: &str = "{app} is installed, but it cannot start on this computer yet: it needs a permission from the system. You can give it whenever you want: panpak doctor tells you how.";
 pub const HOST_FORCE_HINT: &str = "To install it anyway, give --force-host (it may not start).";
 pub const HOST_LINE: &str = "needs {need}; found {have}. {todo}";
-pub const HOST_ARCH_NEED: &str = "a {arch} machine";
-pub const HOST_ARCH_HAVE: &str = "a {arch} machine";
+/// What the app needs, and what is found.
+pub const HOST_ARCH: &str = "a {arch} machine";
 pub const HOST_ARCH_TODO: &str = "Get the package for this architecture from the author.";
 pub const HOST_GLIBC_NEED: &str = "glibc {version} or newer (it uses symbols of that version)";
 pub const HOST_GLIBC_HAVE: &str = "glibc {version}";
@@ -267,8 +267,8 @@ pub const HOST_LANDLOCK_HAVE: &str = "Landlock ABI {version}";
 pub const HOST_LANDLOCK_NONE: &str = "no Landlock";
 pub const HOST_LANDLOCK_TODO: &str =
     "Use a kernel with that Landlock ABI (Linux 5.13 has ABI 1, 6.7 has 4, 6.12 has 6).";
-pub const HOST_DISPLAY_NEED: &str = "the display server {names}";
-pub const HOST_DISPLAY_HAVE: &str = "the display server {names}";
+/// What the app needs, and what is found.
+pub const HOST_DISPLAY: &str = "the display server {names}";
 pub const HOST_DISPLAY_NONE: &str = "no display server in this session";
 pub const HOST_DISPLAY_TODO: &str =
     "Start it from a graphical session, or give a display to the one that you are in.";
@@ -913,7 +913,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     MANY_PAGES,
-    MANY_PAGES_WAIT,
+    MANY_PAGES_BLOCKED,
     START_NEEDS_VIEW,
     START_WINDOW_NEEDS_VIEW,
     NO_VIEW_ASK,
@@ -1029,8 +1029,7 @@ pub const ALL: &[&str] = &[
     BUILT_NEEDS_VIEW,
     HOST_FORCE_HINT,
     HOST_LINE,
-    HOST_ARCH_NEED,
-    HOST_ARCH_HAVE,
+    HOST_ARCH,
     HOST_ARCH_TODO,
     HOST_GLIBC_NEED,
     HOST_GLIBC_HAVE,
@@ -1042,8 +1041,7 @@ pub const ALL: &[&str] = &[
     HOST_LANDLOCK_HAVE,
     HOST_LANDLOCK_NONE,
     HOST_LANDLOCK_TODO,
-    HOST_DISPLAY_NEED,
-    HOST_DISPLAY_HAVE,
+    HOST_DISPLAY,
     HOST_DISPLAY_NONE,
     HOST_DISPLAY_TODO,
     HOST_PORTALS_NEED,

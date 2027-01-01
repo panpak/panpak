@@ -3993,14 +3993,14 @@ fn real_main() -> Result<()> {
         });
         opener::forbid_addresses(no_addresses, notice);
         let many = fill(&tr(m::MANY_PAGES), &[("name", name)]);
-        let wait = tr(m::MANY_PAGES_WAIT);
+        let blocked = tr(m::MANY_PAGES_BLOCKED);
         opener::few_addresses(
             std::env::var_os("XDG_RUNTIME_DIR")
                 .map(|rt| panpak_core::stalelocks::app_runtime_dir(Path::new(&rt), &space)),
             opener::Notice {
-                line: format!("{many} {wait}"),
+                line: format!("{many}. {blocked}"),
                 title: many,
-                text: wait.into_owned(),
+                text: blocked.into_owned(),
                 graphical: panpak_core::release::is_graphical(&man),
             },
         );

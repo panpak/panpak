@@ -370,8 +370,8 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
             out.push(Unmet {
                 key: "arch",
                 code: ErrorCode::E2009,
-                need: msg(M::HOST_ARCH_NEED, &[("arch", a)]),
-                have: msg(M::HOST_ARCH_HAVE, &[("arch", &f.arch)]),
+                need: msg(M::HOST_ARCH, &[("arch", a)]),
+                have: msg(M::HOST_ARCH, &[("arch", &f.arch)]),
                 todo: msg(M::HOST_ARCH_TODO, &[]),
                 floor: false,
             });
@@ -430,12 +430,12 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
             let have = if f.displays.is_empty() {
                 msg(M::HOST_DISPLAY_NONE, &[])
             } else {
-                msg(M::HOST_DISPLAY_HAVE, &[("names", &f.displays.join(" / "))])
+                msg(M::HOST_DISPLAY, &[("names", &f.displays.join(" / "))])
             };
             out.push(Unmet {
                 key: "display",
                 code: ErrorCode::E2009,
-                need: msg(M::HOST_DISPLAY_NEED, &[("names", &d.join(" / "))]),
+                need: msg(M::HOST_DISPLAY, &[("names", &d.join(" / "))]),
                 have,
                 todo: msg(M::HOST_DISPLAY_TODO, &[]),
                 floor: false,

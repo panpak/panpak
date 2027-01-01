@@ -3221,6 +3221,44 @@ mod tests {
         );
     }
 
+    /// A sentence is written once: in the messages of the program, in each catalog and in the texts of the window. Twice, one of them would be changed alone.
+    #[test]
+    fn no_sentence_is_written_twice() {
+        let once = |of: &str, all: Vec<String>| {
+            assert!(
+                all.len() > 50,
+                "{of}: only {} sentences were found",
+                all.len()
+            );
+            let mut seen = std::collections::HashSet::new();
+            let twice: Vec<_> = all.iter().filter(|s| !seen.insert(*s)).collect();
+            assert!(twice.is_empty(), "{of}: written twice: {twice:?}");
+        };
+        // A string goes on in the next line after a backslash.
+        let source = include_str!("messages.rs");
+        let texts = source.split("pub const ").skip(1).filter_map(|c| {
+            let (_, text) = c.split_once(": &str =")?;
+            let (text, _) = text.trim_start().strip_prefix('"')?.split_once("\";")?;
+            let lines = text.split("\\\n").map(str::trim_start);
+            Some(lines.collect::<String>())
+        });
+        once("messages.rs", texts.collect());
+        for dir in [po_dir(), po_dir().join("../gui/po")] {
+            for file in std::fs::read_dir(dir).unwrap() {
+                let path = file.unwrap().path();
+                let kind = path.extension().and_then(|e| e.to_str());
+                if !matches!(kind, Some("po" | "pot")) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let ids = text.split("\nmsgid ").skip(1);
+                let ids =
+                    ids.filter_map(|m| Some(m.split_once("\nmsgstr")?.0.replace("\"\n\"", "")));
+                once(&path.display().to_string(), ids.collect());
+            }
+        }
+    }
+
     #[test]
     fn every_catalog_keeps_the_placeholders_and_italian_is_complete() {
         let ids = msgids();

@@ -634,11 +634,11 @@ msgstr "Internet è di nuovo attivo per {name}, fino all'aggiornamento."
 msgid "{name} is in protected mode: links do not open until you update."
 msgstr "{name} è in modalità protetta: i link non si aprono finché non aggiorni."
 
-msgid "{name} is opening too many pages."
-msgstr "{name} sta aprendo troppe pagine."
+msgid "{name} is opening too many pages"
+msgstr "{name} sta aprendo troppe pagine"
 
-msgid "Wait a few seconds and try again."
-msgstr "Aspetta qualche secondo e riprova."
+msgid "Panpak blocked some of them."
+msgstr "Panpak ne ha bloccate alcune."
 
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr "Avvio veloce non disponibile per questa app: parte nel modo normale."
