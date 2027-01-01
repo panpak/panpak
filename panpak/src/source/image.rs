@@ -27,7 +27,8 @@ pub struct Known {
     /// What a new lock gets today.
     pub manifest_digest: &'static str,
     pub snapshot: &'static str,
-    /// The SHA-256 of the signed list (`InRelease`) of each source of that day, in the order of `Archive::sources`. A new date needs them anew.
+    /// The SHA-256 of the signed list (`InRelease`) of each source of that day, in the order of `Archive::sources`. A new date needs them anew,
+    /// each compared with a second source: the archive of Debian is on plain http.
     pub signed: &'static [&'static str],
     /// Patches to source packages of the image, applied by rebuilding those packages once per image (see `patched_debs`).
     pub patches: &'static [Patch],
@@ -558,7 +559,7 @@ fn list_prefix(address: &str, suite: &str) -> String {
     )
 }
 
-/// Whether the signed lists that apt took, whose names begin with `prefixes`, are the ones of the day. apt checks who signed them, not of which day or suite they are.
+/// Whether the signed lists that apt took, whose names begin with `prefixes`, are the ones of the day. apt checks who signed them, and does not stop for another day or suite.
 fn of_the_day(lists: &Path, prefixes: &[String], k: &Known) -> Result<()> {
     ensure!(
         prefixes.len() == k.signed.len(),
@@ -594,7 +595,8 @@ fn update_with_kept(apt: &Apt, at: &Path, lock: &Lock) -> Result<()> {
     let real: Vec<String> = parts.iter().map(|p| list_prefix(p.0, p.1)).collect();
     if !at.is_dir() {
         apt.update()?;
-        of_the_day(&lists, &real, apt.k)?;
+        of_the_day(&lists, &real, apt.k)
+            .context("if the date in image.rs was changed, `signed` has to change too")?;
         let mut part = at.as_os_str().to_owned();
         part.push(format!(".{}.part", std::process::id()));
         let part = PathBuf::from(part);
@@ -603,7 +605,10 @@ fn update_with_kept(apt: &Apt, at: &Path, lock: &Lock) -> Result<()> {
         let mut run = sandbox::Run::new(apt.root, apt.shim, &["sh", "-c", KEEP_LISTS])
             .bind(&part, "/mnt", true);
         run.net = false;
-        run.run_logged(apt.log, "keeping the lists of the archive")?;
+        if let Err(e) = run.run_logged(apt.log, "keeping the lists of the archive") {
+            let _ = std::fs::remove_dir_all(&part);
+            return Err(e);
+        }
         if let Err(e) = std::fs::rename(&part, at) {
             let _ = std::fs::remove_dir_all(&part);
             // Another build kept them meanwhile.
@@ -1423,6 +1428,22 @@ mod tests {
         assert!(all() == before);
         chmod_all(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_source_has_the_hash_of_what_is_signed() {
+        for k in KNOWN {
+            assert_eq!(
+                k.signed.len(),
+                k.archive.sources(k.snapshot, k.suite).len(),
+                "{}",
+                k.name
+            );
+            let hash = |h: &&str| {
+                h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            };
+            assert!(k.signed.iter().all(hash), "{}", k.name);
+        }
     }
 
     #[test]
