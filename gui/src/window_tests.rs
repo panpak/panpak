@@ -708,6 +708,8 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.wait("what stays", || {
         says(ui, "<b>A</b> was removed. 2 files stay.")
     });
+    assert!(ui.window.has_css_class("said"));
+
     // Another one, of which nothing stays.
     file("inspect", &page(&b));
     file(
@@ -751,7 +753,7 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
         asked().ends_with("show-documents --json=1 org.example.a\n")
     });
     ui.wait("no sentence left", || {
-        !says(ui, "<b>A</b> was removed. 2 files stay.")
+        !says(ui, "<b>A</b> was removed. 2 files stay.") && !ui.window.has_css_class("said")
     });
     ui.window.close();
 }

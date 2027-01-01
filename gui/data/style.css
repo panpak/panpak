@@ -76,3 +76,5 @@ button.destructive-action { background-color: #b3261e; color: #ffffff; }
 /* "Remove…", in the page of an app. */
 button.small.removes:not(.suggested-action) { color: #a3180f; }
 .dark button.small.removes:not(.suggested-action) { color: #ffa79c; }
+/* While a sentence at the bottom stays until it is closed. */
+.said .column:not(.head) { padding-bottom: 92px; }

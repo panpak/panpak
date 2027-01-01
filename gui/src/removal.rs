@@ -204,6 +204,16 @@ impl Ui {
             .priority(adw::ToastPriority::High)
             .timeout(0)
             .build();
+        // It covers the end of a page, where "Remove…" of another app is: there is room to scroll it away from there.
+        self.window.add_css_class("said");
+        self.stays.set(self.stays.get() + 1);
+        let ui = self.clone();
+        toast.connect_dismissed(move |_| {
+            ui.stays.set(ui.stays.get() - 1);
+            if ui.stays.get() == 0 {
+                ui.window.remove_css_class("said");
+            }
+        });
         let (ui, id, removed) = (self.clone(), id.to_string(), removed.clone());
         toast.connect_button_clicked(move |_| {
             let (ui, panpak) = (ui.clone(), ui.panpak.clone());

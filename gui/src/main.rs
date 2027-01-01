@@ -281,6 +281,8 @@ struct Ui {
     opening: Rc<RefCell<HashSet<String>>>,
     /// The removals that were asked for, and how far they are.
     removals: Rc<RefCell<HashMap<String, removal::Removal>>>,
+    /// How many sentences wait until the person closes them.
+    stays: Rc<Cell<u32>>,
     /// The updates to do, one at a time, and whether one is being done.
     queue: Rc<RefCell<VecDeque<App>>>,
     updating: Rc<Cell<bool>>,
@@ -1977,6 +1979,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         works: Rc::default(),
         opening: Rc::default(),
         removals: Rc::default(),
+        stays: Rc::default(),
         queue: Rc::default(),
         updating: Rc::default(),
         all: Rc::default(),
