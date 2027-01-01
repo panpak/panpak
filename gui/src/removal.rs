@@ -21,8 +21,8 @@ pub struct Line {
     pub row: gtk::ListBoxRow,
     says: gtk::Box,
     button: gtk::Button,
-    /// It had the keyboard when it was pressed.
-    had: Cell<bool>,
+    /// Since when it can be pressed again.
+    again: Cell<Option<Instant>>,
 }
 
 /// A failure in one line.
@@ -64,7 +64,7 @@ impl Ui {
             row: row(&line, false),
             says,
             button,
-            had: Cell::default(),
+            again: Cell::default(),
         }
     }
 
@@ -102,14 +102,14 @@ impl Ui {
         l.button.set_label(text);
         named(&l.button, &about);
         let wait = self.removing();
-        let on = gtk::prelude::GtkWindowExt::focus(&self.window);
-        if wait && on.as_ref() == Some(l.button.upcast_ref()) {
-            l.had.set(true);
-        }
+        let could = l.button.is_sensitive();
         l.button.set_sensitive(!wait);
-        // A button that cannot be pressed loses the keyboard: it gets it back.
-        if !wait && l.had.take() {
-            l.button.grab_focus();
+        if !could && !wait {
+            l.again.set(Some(Instant::now()));
+            // A button that cannot be pressed loses the keyboard: it gets it back, unless the person moved it meanwhile.
+            if gtk::prelude::GtkWindowExt::focus(&self.window).is_none() {
+                l.button.grab_focus();
+            }
         }
     }
 
@@ -131,7 +131,16 @@ impl Ui {
     }
 
     fn remove(&self, app: &App) {
-        if self.removing() {
+        // An Enter too many, which was meant for the question, does not ask again.
+        let soon = |l: &Line| {
+            l.again
+                .get()
+                .is_some_and(|t| t.elapsed() < self.settle.get())
+        };
+        let page = self.page.borrow();
+        let soon = (page.as_ref()).is_some_and(|p| p.remove.as_ref().is_some_and(soon));
+        drop(page);
+        if self.removing() || soon {
             return;
         }
         let id = app.id.clone();

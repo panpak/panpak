@@ -649,6 +649,23 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.wait("the no", || remove(ui).is_sensitive());
     let on = gtk::prelude::GtkWindowExt::focus(&ui.window);
     assert_eq!(on, Some(remove(ui).upcast()), "the keyboard is elsewhere");
+    // A second Enter that comes late asks nothing; and who moved to another button stays there.
+    let times = || asked().lines().count();
+    let before = times();
+    ui.settle.set(Duration::from_secs(1));
+    remove(ui).emit_clicked();
+    assert!(remove(ui).is_sensitive() && times() == before);
+    std::thread::sleep(Duration::from_millis(1100));
+    file("reads", "");
+    remove(ui).emit_clicked();
+    assert!(!remove(ui).is_sensitive());
+    ui.settle.set(Duration::ZERO);
+    let open = ui.button(tr("Open")).unwrap();
+    open.grab_focus();
+    gone("reads");
+    ui.wait("the second no", || remove(ui).is_sensitive());
+    let on = gtk::prelude::GtkWindowExt::focus(&ui.window);
+    assert_eq!(on, Some(open.upcast()), "the keyboard was taken away");
     assert!(has(ui, &question) && has(ui, tr("You can keep its settings")));
 
     // It is late: it is said after two seconds, and no more once it is there. Then it did not work, and may be tried again.
