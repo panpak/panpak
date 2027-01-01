@@ -658,6 +658,7 @@ mod tests {
         ask(9..10);
         assert_eq!(std::fs::read_to_string(&opened).unwrap(), once.repeat(2));
         // The folder of the files that stayed has the same limit, and a refusal is said.
+        *actor.linked.lock().unwrap() = Some(Instant::now());
         actor
             .clone()
             .act(Request::parse(b"1 10 show-documents org.example.app").unwrap());
