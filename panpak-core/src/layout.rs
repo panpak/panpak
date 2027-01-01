@@ -41,6 +41,10 @@ pub struct AppDirs {
 /// Paths of the folders of `space`, from the XDG variables of the caller.
 /// Nothing is created.
 pub fn app_dirs(space: &crate::space::Space) -> Result<AppDirs> {
+    // The window of a question has folders of this start only.
+    if let Some(d) = crate::question::dirs_of(space) {
+        return Ok(d);
+    }
     let root = dirs::data_dir()
         .context("no data dir")?
         .join("panpak")
@@ -81,6 +85,10 @@ pub fn private_roots() -> Vec<PathBuf> {
 
 /// Directory with mode 0700. An existing real directory is kept (and its mode
 /// tightened); a link or a file in its place is refused.
+pub(crate) fn only_mine(path: &Path) -> Result<()> {
+    private_dir(path)
+}
+
 fn private_dir(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => {
@@ -106,7 +114,7 @@ fn private_dir(path: &Path) -> Result<()> {
 
 impl AppDirs {
     /// The folders of an app whose private home is `root` and whose cache is `cache`.
-    fn below(root: PathBuf, cache: PathBuf) -> AppDirs {
+    pub(crate) fn below(root: PathBuf, cache: PathBuf) -> AppDirs {
         // An app id never starts with a dot, so `.tmp` is never the cache of an app.
         let view_tmp = match (cache.parent(), cache.file_name()) {
             (Some(p), Some(id)) => p.join(".tmp").join(id),

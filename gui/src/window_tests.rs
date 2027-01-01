@@ -143,6 +143,8 @@ fn every_page() {
         );
     };
 
+    the_question(&app, narrow);
+    the_process_of_a_question();
     // No program at all.
     ui.wait_for(tr("The installation of Panpak is incomplete"));
     ui.wait_for(tr(
@@ -1239,6 +1241,273 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     file("list", &list(without));
     ui.refresh();
     ui.wait("the list again", || ui.page.borrow().is_none());
+}
+
+fn asked(data: serde_json::Value) -> serde_json::Value {
+    let png = include_bytes!("../../panpak-icon/tests/data/ok-48-rgba.png");
+    let mut q = json!({"kind": "remove", "app_id": "org.example.app", "title": "Rimuovere Audacity?", "icon": glib::base64_encode(png).as_str(), "yes": "Rimuovi", "no": "Annulla"});
+    let words = if data.get("data").is_some() {
+        json!(["remove", "remove-data"])
+    } else {
+        json!(["remove"])
+    };
+    q.as_object_mut()
+        .unwrap()
+        .extend(data.as_object().unwrap().clone());
+    json!({"panpak_json": 1, "panpak": "0.1.0", "lang": "it", "id": "aa", "answers": words, "question": q})
+}
+
+#[test]
+fn a_question_with_anything_unknown_is_not_one() {
+    let read = |v: &serde_json::Value| question::read(v.to_string().as_bytes()).is_some();
+    let whole = asked(json!({"data": {"label": "a", "text": "b", "stays": "c"}, "same_name": "d"}));
+    assert!(read(&whole) && read(&asked(json!({"data_stays": "a"}))));
+    for (at, v) in [
+        ("/warning", json!("x")),
+        ("/question/warning", json!("x")),
+        ("/question/data/warning", json!("x")),
+        ("/question/kind", json!("install")),
+        ("/panpak_json", json!(2)),
+        ("/answers", json!(["remove", "install"])),
+    ] {
+        let mut bad = whole.clone();
+        let (parent, key) = at.rsplit_once('/').unwrap();
+        bad.pointer_mut(parent).unwrap()[key] = v;
+        assert!(!read(&bad), "{at}");
+    }
+}
+
+static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The window of a question: called from the one test that has GTK.
+fn the_question(app: &adw::Application, narrow: bool) {
+    let said = Rc::new(RefCell::new(Vec::<String>::new()));
+    let spin = |ms: u64| {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let open = |data: serde_json::Value| {
+        said.borrow_mut().clear();
+        let of = said.clone();
+        let q = question::read(asked(data).to_string().as_bytes()).unwrap();
+        let (w, front) = question::build(app, &q, move |word| of.borrow_mut().push(word.into()));
+        if narrow {
+            w.set_default_size(360, -1);
+        }
+        w.present();
+        spin(200);
+        if let Some(dir) = std::env::var_os("PANPAK_TEST_PICTURES") {
+            let of = gtk::WidgetPaintable::new(Some(&w));
+            let s = gtk::Snapshot::new();
+            of.snapshot(&s, w.width() as f64, w.height() as f64);
+            let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let node = s.to_node().unwrap();
+            let t = w.renderer().unwrap().render_texture(node, None);
+            t.save_to_png(PathBuf::from(dir).join(format!("question-{}-{n}.png", w.width())))
+                .unwrap();
+        }
+        (w, front)
+    };
+    fn all<T: IsA<gtk::Widget>>(of: &impl IsA<gtk::Widget>, out: &mut Vec<T>) {
+        let mut child = of.first_child();
+        while let Some(c) = child {
+            if let Ok(t) = c.clone().downcast::<T>() {
+                out.push(t);
+            }
+            all(&c, out);
+            child = c.next_sibling();
+        }
+    }
+    let button = |w: &adw::ApplicationWindow, text: &str| {
+        let mut b: Vec<gtk::Button> = Vec::new();
+        all(w, &mut b);
+        b.into_iter()
+            .find(|b| b.label().as_deref() == Some(text))
+            .unwrap()
+    };
+    let check = |w: &adw::ApplicationWindow| {
+        let mut c: Vec<gtk::CheckButton> = Vec::new();
+        all(w, &mut c);
+        c.pop()
+    };
+    let data = json!({"data": {"label": "Elimina anche i suoi dati e le impostazioni (240 MB)", "text": "Altrimenti restano qui e potrai riusarli.", "stays": "3 file che sembrano tuoi resteranno qui."}});
+
+    // At the beginning only "Cancel" can be pressed, and it has the focus; the data stay unless the person says so.
+    let (w, front) = open(data.clone());
+    let (yes, no, choice) = (
+        button(&w, "Rimuovi"),
+        button(&w, "Annulla"),
+        check(&w).unwrap(),
+    );
+    assert!(
+        !yes.is_sensitive() && !choice.is_sensitive() && no.is_sensitive() && !choice.is_active()
+    );
+    assert_eq!(
+        gtk::prelude::GtkWindowExt::focus(&w),
+        Some(no.clone().upcast())
+    );
+    assert!(!narrow || w.width() == 360, "{}", w.width());
+    // (This display has no keyboard, so no window is ever in front by itself.) Behind another one it can wait as long as it likes.
+    spin(1100);
+    assert!(!yes.is_sensitive() && !choice.is_sensitive());
+    front(true);
+    spin(500);
+    // Away and back: the second begins again.
+    front(false);
+    front(true);
+    spin(700);
+    assert!(!yes.is_sensitive());
+    spin(500);
+    assert!(yes.is_sensitive() && choice.is_sensitive());
+    front(false);
+    assert!(!yes.is_sensitive() && !choice.is_sensitive() && no.is_sensitive());
+    front(true);
+    spin(1100);
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    all(&w, &mut labels);
+    let stays = labels
+        .into_iter()
+        .find(|l| l.text().starts_with("3 file"))
+        .unwrap();
+    assert!(!stays.is_child_visible());
+    choice.set_active(true);
+    spin(50);
+    assert!(stays.is_child_visible() && stays.is_mapped());
+    yes.emit_clicked();
+    // One answer, whatever comes after it.
+    no.emit_clicked();
+    assert_eq!(*said.borrow(), ["remove-data"]);
+
+    let (w, front) = open(data);
+    front(true);
+    spin(1100);
+    button(&w, "Rimuovi").emit_clicked();
+    assert_eq!(*said.borrow(), ["remove"]);
+    let (w, _) = open(
+        json!({"data_stays": "I dati restano: Panpak non sa di chi sono.", "same_name": "Hai un'altra app con questo nome: org.example.app."}),
+    );
+    assert!(check(&w).is_none());
+    w.close();
+    assert_eq!(*said.borrow(), ["cancel"]);
+    // A name with no end: the buttons are there all the same.
+    let (w, _) =
+        open(json!({"title": "Rimuovere ".to_string() + &"W".repeat(300) + "?", "icon": "AAAA"}));
+    assert!(!narrow || w.width() == 360, "{}", w.width());
+    for b in ["Annulla", "Rimuovi"] {
+        let at = button(&w, b).compute_bounds(&w).unwrap();
+        assert!(
+            at.y() > 0.0 && at.y() + at.height() <= w.height() as f32,
+            "{b}: {at:?} in {}",
+            w.height()
+        );
+    }
+    button(&w, "Annulla").emit_clicked();
+    assert_eq!(*said.borrow(), ["cancel"]);
+}
+
+/// The program of a question, started by `the_process_of_a_question`. Not a test by itself.
+#[test]
+#[ignore = "it is the other process of every_page"]
+fn question_process() {
+    use std::os::fd::FromRawFd;
+    let Some(fd) = std::env::var("PANPAK_TEST_QUESTION").ok() else {
+        return;
+    };
+    // SAFETY: the test that started this process put its end of the socket there.
+    let panpak = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd.parse().unwrap()) };
+    glib::set_prgname(Some(APP_ID));
+    gio::resources_register_include!("panpak.gresource").unwrap();
+    question::run(panpak);
+}
+
+/// The real program, while somebody else has its name on the bus, as the main window does: it opens by itself, only when it is told to, and ends with `panpak`.
+fn the_process_of_a_question() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::{
+        fd::AsRawFd,
+        unix::{net::UnixStream, process::CommandExt},
+    };
+    let bus = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>)
+        .expect("a bus of the test");
+    let held = Rc::new(std::cell::Cell::new(false));
+    let got = held.clone();
+    let name = gio::bus_own_name_on_connection(
+        &bus,
+        APP_ID,
+        gio::BusNameOwnerFlags::NONE,
+        move |_, _| got.set(true),
+        |_, _| panic!("the name was not free"),
+    );
+    let filter = bus.add_filter(|_, m, incoming| {
+        if incoming
+            && m.interface()
+                .is_some_and(|i| i == "org.freedesktop.Application" || i == "org.gtk.Actions")
+        {
+            panic!("the window of the question spoke with the main one");
+        }
+        Some(m.clone())
+    });
+    while !held.get() {
+        glib::MainContext::default().iteration(true);
+    }
+    let start = || {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let fd = theirs.as_raw_fd();
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+        c.args(["--ignored", "--exact", "window_tests::question_process"])
+            .env("PANPAK_TEST_QUESTION", fd.to_string());
+        // SAFETY: only fcntl.
+        unsafe {
+            c.pre_exec(move || {
+                libc::fcntl(fd, libc::F_SETFD, 0);
+                Ok(())
+            })
+        };
+        let child = c.stdout(std::process::Stdio::null()).spawn().unwrap();
+        ours.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        (&ours)
+            .write_all(format!("{}\n", asked(json!({"data_stays": "x"}))).as_bytes())
+            .unwrap();
+        (child, BufReader::new(ours))
+    };
+    let next = |r: &mut BufReader<UnixStream>| {
+        let mut l = String::new();
+        r.read_line(&mut l).map(|_| l)
+    };
+    let ends = |mut child: std::process::Child| {
+        let until = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "it is still there");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // Told to appear; then `panpak` goes away.
+    let (child, mut r) = start();
+    assert_eq!(next(&mut r).unwrap(), "ready\n");
+    // It waits for the word.
+    r.get_ref()
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    assert!(next(&mut r).is_err());
+    r.get_ref()
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    r.get_mut().write_all(b"show\n").unwrap();
+    assert_eq!(next(&mut r).unwrap(), "shown\n");
+    drop(r);
+    ends(child);
+    // Not told in time: it ends, and never said that it was shown.
+    let (child, mut r) = start();
+    assert_eq!(next(&mut r).unwrap(), "ready\n");
+    r.get_ref().shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(next(&mut r).unwrap(), "");
+    ends(child);
+    bus.remove_filter(filter);
+    gio::bus_unown_name(name);
 }
 
 /// A permission without a picture of ours would have the one of the theme, which is not the same on every desktop.

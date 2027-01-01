@@ -1940,6 +1940,33 @@ msgstr "{name} è stata aggiornata."
 msgid "{name} was removed. Its settings and data stay on this computer."
 msgstr "{name} è stata rimossa. Le sue impostazioni e i suoi dati restano su questo computer."
 
+msgid "Opening the confirmation…"
+msgstr "Sto aprendo la conferma…"
+
+msgid "The confirmation window did not open. Nothing was changed."
+msgstr "La finestra di conferma non si è aperta. Non è cambiato niente."
+
+msgid "Also delete its data and settings ({size})"
+msgstr "Elimina anche i suoi dati e le impostazioni ({size})"
+
+msgid "Otherwise they stay here, and you can use them again."
+msgstr "Altrimenti restano qui e potrai riusarli."
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "The data stays: Panpak does not know whose it is."
+msgstr "I dati restano: Panpak non sa di chi sono."
+
+msgid "{name} was removed, data included."
+msgstr "{name} è stata rimossa, dati compresi."
+
+msgid "{name} changed in the meantime. Nothing was removed."
+msgstr "{name} è cambiata nel frattempo. Non è stato rimosso niente."
+
+msgid "You have another app with this name: {id}."
+msgstr "Hai un'altra app con questo nome: {id}."
+
 msgid "There is another new version now. Nothing was changed."
 msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."
 

@@ -17,6 +17,8 @@ pub enum Given {
     /// Not started by a runtime that knows the window: a build that is tried by hand, and the tests.
     Nothing,
     Channel(Arc<Channel>),
+    /// This is the window of a question: the other end is a `panpak` that waits for the answer.
+    Question(UnixStream),
     /// This start is in protected mode. `by_hand`: the automatic updates are off.
     Old {
         by_hand: bool,
@@ -41,13 +43,17 @@ fn of_mark(mark: Option<std::ffi::OsString>, packaged: bool) -> Given {
             Given::Nothing
         };
     };
-    let fd = v
-        .to_str()
-        .and_then(|v| v.parse::<i32>().ok())
+    let text = v.to_str().unwrap_or_default();
+    let of_a_question = text.strip_prefix("question:");
+    let fd = of_a_question
+        .unwrap_or(text)
+        .parse::<i32>()
+        .ok()
         .filter(|n| *n > 2);
     match fd {
         // SAFETY: the runtime gave this descriptor to this process, and says so once. The copy is closed in every program that is started; the first one ends here.
         Some(n) => match unsafe { UnixStream::from_raw_fd(n) }.try_clone() {
+            Ok(s) if of_a_question.is_some() => Given::Question(s),
             Ok(s) => Channel::of(s).map_or(Given::Copy, Given::Channel),
             Err(_) => Given::Copy,
         },

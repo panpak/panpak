@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **The lists of the archives of the build images are kept with the packages** (`PANPAK_BUILD_DEBS`): the CI no longer asks the archive of Ubuntu and Debian for them at each run. apt checks their signature and hashes every time; a list that changed stops the build and is not downloaded again in silence (docs/CI.md).
+- **`panpak ask-remove --json <id>`** asks the person in a window of its own whether an app goes, and whether its data go too, and does only that (docs/JSON.md). The window is another start of the Panpak app and reads no folder that
+  the main one can write; for a removal, the channel of the main one can only have the question asked (PANPAK-FORMAT.md §9.11, THREAT-MODEL.md KL-51). The Panpak app has no button for it yet.
 - **Deleting an app with its data leaves the files that look like yours** (`panpak remove --purge-data`). An app saves in a home of its own that has the path of yours, so a note in `~/Notes` can be there. Panpak says how many they are and where; `panpak data clear` deletes them too, and says it first. A removal with the data that was interrupted is finished with the data, unless the app was installed or opened again meanwhile: before, they stayed without a word.
 - With the automatic updates off, "Update" is there also for an app that is open: the app is not touched, and the version that was found by hand starts the next time it is opened. Before, the list said that the version was ready and not what to do.
 - **A button of the Panpak app that becomes another one in the same place does nothing for a second** ("Cancel" that is "Update", rows that change places), by the mouse and by the keyboard: a click that comes late no longer does something else.

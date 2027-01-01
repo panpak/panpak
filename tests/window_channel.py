@@ -122,6 +122,9 @@ elif what == 'check':
     print('again', answer(4)[-1], flush=True)
     ask(5, 'check org.example.none')
     print('none', answer(5)[-1], flush=True)
+elif what == 'ask':
+    ask(1, sys.argv[2])
+    print('said', answer(1)[-1], flush=True)
 elif what == 'search':
     ask(1, 'check org.example.app')
     print('search', answer(1)[-1], flush=True)
@@ -295,7 +298,7 @@ def main():
         ran = starts.read_text().count('started')
         print('three hundred apps that are not there leave nothing PASS')
 
-        for bad in ('1 1 remove org.example.app', '1 1 rollback org.example.app', '1 1 doctor', '1 1 cancel org.example.app', '1 1 check', '1 1 check org.example.app --yes', '1 1 list --yes', '1 1 inspect /etc/passwd', '1 1 inspect -- /etc/passwd',
+        for bad in (f'1 1 remove {ID}', '1 1 remove', '1 1 ask-remove org.example.app', '1 1 rollback org.example.app', '1 1 doctor', '1 1 cancel org.example.app', '1 1 check', '1 1 check org.example.app --yes', '1 1 list --yes', '1 1 inspect /etc/passwd', '1 1 inspect -- /etc/passwd',
                     '1 1 update org.example.app', '1 1 update org.example.app --yes', f'1 1 start {ID}', '1 1 link https://example.org/', '1 1', '\\x00\\xff', ''):
             out, p = window(h, 'hostile', bad)
             assert out['first'] == '1 False []' and out['third'] == 'EOF', (bad, p)
@@ -304,6 +307,32 @@ def main():
         run([BIN / 'panpak', 'inspect', '--json', 'org.example.app'], h.env)
         assert ran == starts.read_text().count('started')
         print('what is not on the list does nothing, and the third time the channel ends PASS')
+
+        # `panpak remove` asks nobody, with `--json` neither: no line of the window reaches it. The `panpak` of the store writes down each command that it gets.
+        store_panpak = h.dir / 'data/panpak/bin/panpak'
+        real = store_panpak.with_name('panpak.real')
+        store_panpak.rename(real)
+        store_panpak.write_text(f'#!/bin/sh\nprintf "%s|" "$@" >> {h.dir}/commands\necho >> {h.dir}/commands\nexec {real} "$@"\n')
+        store_panpak.chmod(0o755)
+        try:
+            for bad in ('1 1 remove --json org.example.app', '1 1 remove --json=1 org.example.app', '1 1 remove org.example.app --purge-data', '1 1 --json remove org.example.app', '1 1  remove org.example.app',
+                        '1 1 list remove org.example.app', '1 1 list;remove org.example.app', '1 1 protected org.example.app remove', '1 1 inspect remove', '1 1 REMOVE org.example.app',
+                        '1 1 list\\r1 2 remove org.example.app', f"1 1 answer {'0' * 32} remove", f"answer {'0' * 32} remove-data", '1 1 answer remove', '1 1 shown', '1 1 protected\\x00remove org.example.app', 'remove --json org.example.app'):
+                out, p = window(h, 'hostile', bad)
+                assert out['first'] == '1 False []' and out['third'] == 'EOF', (bad, p)
+            seen = (h.dir / 'commands').read_text().splitlines()
+            assert seen and set(seen) == {'protected|--json=1|'}, seen
+            # The request that there is only makes `panpak` ask. (The window of this test does not answer as the one of a question: nothing appears, and nothing is removed.)
+            (h.dir / 'commands').unlink()
+            out, p = window(h, 'ask', 'remove org.example.app')
+            assert 'The confirmation window did not open. Nothing was changed.' in out['said'], p
+            seen = (h.dir / 'commands').read_text().splitlines()
+            assert seen == ['ask-remove|--json=1|org.example.app|'], seen
+        finally:
+            store_panpak.unlink()
+            real.rename(store_panpak)
+        assert os.path.realpath(h.dir / 'data/panpak/apps/org.example.app/current') and (h.dir / 'data/panpak/apps/org.example.app/current').exists()
+        print('no line of the window reaches `panpak remove` PASS')
 
         # A search by hand, with a `panpak` that waits for the word: it gets `check` and nothing else, and a `cancel` of the window reaches it.
         store_panpak = h.dir / 'data/panpak/bin/panpak'

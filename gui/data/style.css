@@ -66,3 +66,10 @@ button.small:not(.suggested-action) { background: #e6e6e9; color: #222226; }
 button.main { min-height: 48px; min-width: 82px; padding: 0 24px; border-radius: 14px; font-size: 17px; font-weight: 650; background: #ffffff; color: #06203f; }
 .buttons { margin: 0 0 0 12px; }
 .narrow .buttons { margin: 8px 0 0 0; }
+/* The window of a question. */
+toolbarview > .bottom-bar { background: none; box-shadow: none; }
+.answers { padding: 0 28px 26px; }
+.choice { padding: 16px 18px; font-size: 16px; }
+.choice checkbutton > check { min-width: 20px; min-height: 20px; margin-right: 14px; border-radius: 7px; -gtk-icon-size: 16px; }
+.choice check:checked { background-color: #0b5cd5; color: #ffffff; }
+button.destructive-action { background-color: #b3261e; color: #ffffff; }
