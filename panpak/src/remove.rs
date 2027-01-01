@@ -1821,10 +1821,17 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>) -
 
     // And what the desktop remembers that the person allowed it (notifications, camera, screen), also when the data stay. A desktop that cannot forget does not keep a person from removing an app: it is said. The next
     // owner of the name does not get them in any case (`owners::free_name`).
-    match panpak_core::permstore::clear(&space.desktop_id()) {
-        Ok(true) => removed.push("what your desktop remembered that it may do".to_string()),
-        Ok(false) => {}
-        Err(e) => kept.push(format!("what your desktop remembers that it may do: it could not be taken back ({e:#}), so the app will have it if you install it again")),
+    let remembered = "what your desktop remembers that it may do";
+    if known.is_err() {
+        kept.push(format!(
+            "{remembered}: it is not certain that it is of this app"
+        ));
+    } else {
+        match panpak_core::permstore::take_back(&space.desktop_id()) {
+            Ok(true) => removed.push("what your desktop remembered that it may do".to_string()),
+            Ok(false) => {}
+            Err(e) => kept.push(format!("{remembered}: it could not be taken back ({e:#})")),
+        }
     }
 
     // The key of the app and the warnings of its author, which go with the store folder: beside the data first. Trouble does not keep a person from removing an app.

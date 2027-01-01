@@ -2,7 +2,7 @@
 //! What the desktop keeps by the id of an app (notifications, camera, screen cast, shortcuts...), in the permission store of the session.
 //!
 //! It is of the app that had the id when the person gave it. Before the name of an app on the desktop goes to another owner it goes away: else that one would have it without a
-//! question (PANPAK-FORMAT.md 6.11). It goes at every removal too, also when the data stay: an app that is installed again asks again.
+//! question (PANPAK-FORMAT.md 6.11). A removal takes it back too, also when the data stay ([`take_back`]): an app that is installed again asks again.
 //!
 //! The tables are those that are there, never a list of our own: the portals and the desktops add new ones.
 use crate::dbus::{Connection, DbusError, Value};
@@ -60,16 +60,12 @@ fn tables(dir: &Path, names: &[String]) -> Result<Vec<String>> {
 }
 
 /// Take away everything that the desktop keeps for `app` (`panpak.<id>`), and look again. An error when something is left or the store cannot say, also because there is no session bus:
-/// it is on the disk, and would be there at the next session. Whether a table named the app.
-pub fn clear(app: &str) -> Result<bool> {
-    let dir = dirs::data_dir()
-        .context("no data folder")?
-        .join("flatpak/db");
-    // GNOME writes the name of the file of the menu entry (its table `gnome`: who may take the shortcuts of the desktop).
-    let names = [app.to_string(), format!("{app}.desktop")];
+/// it is on the disk, and would be there at the next session.
+pub fn clear(app: &str) -> Result<()> {
+    let (dir, names) = (folder()?, names(app));
     let tables = tables(&dir, &names)?;
     let mut conn = match Connection::session(std::time::Duration::from_secs(10)) {
-        Err(_) if tables.is_empty() => return Ok(false),
+        Err(_) if tables.is_empty() => return Ok(()),
         r => r?,
     };
     conn.allow_long_lists();
@@ -106,12 +102,45 @@ pub fn clear(app: &str) -> Result<bool> {
         };
         forget(&mut conn, t, names).with_context(|| format!("the permissions `{t}`"))?;
     }
-    Ok(!tables.is_empty())
+    Ok(())
+}
+
+fn folder() -> Result<std::path::PathBuf> {
+    Ok(dirs::data_dir()
+        .context("no data folder")?
+        .join("flatpak/db"))
+}
+
+/// GNOME writes the name of the file of the menu entry (its table `gnome`: who may take the shortcuts of the desktop).
+fn names(app: &str) -> [String; 2] {
+    [app.to_string(), format!("{app}.desktop")]
+}
+
+/// At a removal: everything but the documents, which are taken back by [`crate::docshare::revoke_app`] just before (the document portal does not wait for the store, so the file of its table may still name the app).
+/// Every table is tried, then the trouble is said. Whether something was taken away.
+pub fn take_back(app: &str) -> Result<bool> {
+    let names = names(app);
+    let mut tables = tables(&folder()?, &names)?;
+    tables.retain(|t| t != "documents");
+    if tables.is_empty() {
+        return Ok(false);
+    }
+    let mut conn = Connection::session(std::time::Duration::from_secs(10))?;
+    conn.allow_long_lists();
+    let (mut some, mut trouble) = (false, Vec::new());
+    for t in &tables {
+        match forget(&mut conn, t, &names) {
+            Ok(w) => some |= w,
+            Err(e) => trouble.push(format!("`{t}`: {e:#}")),
+        }
+    }
+    ensure!(trouble.is_empty(), "{}", trouble.join("; "));
+    Ok(some)
 }
 
 /// Take `names` out of every entry of a table whose file has one of them. The store answers a deletion once its file is written, with an error when it could not write it, but it
-/// remembers the deletion all the same: so it is told to delete also when it says that nothing is there.
-fn forget(conn: &mut Connection, table: &str, names: &[String]) -> Result<()> {
+/// remembers the deletion all the same: so it is told to delete also when it says that nothing is there. Whether it had something.
+fn forget(conn: &mut Connection, table: &str, names: &[String]) -> Result<bool> {
     let body = call(conn, "List", vec![Value::str(table)])?;
     let Some(Value::Array(_, ids)) = body.first() else {
         bail!("List: unexpected reply")
@@ -135,7 +164,7 @@ fn forget(conn: &mut Connection, table: &str, names: &[String]) -> Result<()> {
             bail!("{n} is still there after it was taken away");
         }
     }
-    Ok(())
+    Ok(written)
 }
 
 fn delete(conn: &mut Connection, mut entry: Vec<Value>, name: &str) -> Result<()> {

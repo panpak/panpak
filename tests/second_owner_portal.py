@@ -128,6 +128,25 @@ def scenario(lab, session):
         assert (documents(first), documents(second)) == (1, 1)
         lab.cli('remove', '--yes', *purge, ID)
         assert (documents(first), documents(second), allowed(first), allowed(second)) == (1, 0, len(ENTRIES), 0), (purge, documents(first), documents(second), allowed(first), allowed(second))
+    # Its only document and its permissions go together: the document portal writes its table later than it answers.
+    lab.scratch()
+    for n in range(5):
+        lab.install(a1)
+        lab.start()
+        allow(first)
+        give(first, f'only-{n}')
+        p = lab.cli('remove', '--yes', '--purge-data', ID)
+        assert 'could not be taken back' not in p.stdout and 'what your desktop remembered that it may do' in p.stdout and (documents(first), allowed(first)) == (0, 0), (n, p.stdout + p.stderr)
+    # A table that names only an app with a longer name is nothing of this one.
+    lab.install(a1)
+    p = lab.cli('remove', '--yes', ID)
+    assert 'your desktop' not in p.stdout, p.stdout
+    # Not certain whose they are: they stay, and it is said.
+    lab.install(a1)
+    allow(first)
+    (lab.app / 'trust').write_text('broken')
+    p = lab.cli('remove', '--yes', ID)
+    assert 'it is not certain that it is of this app' in p.stdout and allowed(first) == len(ENTRIES) and not (lab.app / 'current').exists(), p.stdout + p.stderr
     print('  1. a removal takes back what was allowed, also when the data stay; the one of the second owner takes nothing of the first one PASS')
 
     lab.scratch()
@@ -214,7 +233,7 @@ def forgets_nothing(lab, session):
     (db / 'made-tomorrow').write_bytes(first.encode() + b'\0')
     # The app goes all the same, and the person reads that the desktop did not forget.
     p = lab.cli('remove', '--yes', ID)
-    assert 'is still there after it was taken away' in p.stdout and 'if you install it again' in p.stdout and not (lab.app / 'current').exists(), p.stdout + p.stderr
+    assert 'it could not be taken back (`made-tomorrow`' in p.stdout and 'is still there after it was taken away' in p.stdout and not (lab.app / 'current').exists(), p.stdout + p.stderr
     lab.scratch()
     (lab.data / '.config').mkdir(parents=True)
     (lab.data / '.config/labels').write_text('X\n')

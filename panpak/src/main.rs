@@ -10645,7 +10645,7 @@ fn space_line(h: &panpak_core::owners::Held) -> String {
 /// cannot be taken away nothing is given.
 fn give_data(store: &Path, space: &Space, man: &Manifest, package: &str) -> Result<()> {
     let _copies = remove::lock_no_copies_of(space, "giving its data to another app")?;
-    let _ = panpak_core::permstore::clear(&space.desktop_id()).map_err(|e| {
+    panpak_core::permstore::clear(&space.desktop_id()).map_err(|e| {
         coded(
             ErrorCode::E2013,
             format!("Nothing was changed. The data was not given to this app, because Panpak could not take back the permissions that your desktop had given to the app before ({e:#})."),
