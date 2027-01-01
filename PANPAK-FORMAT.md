@@ -3152,10 +3152,9 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
 - The socket is served by a process of its own, the receiver (§9.7, "The resident stub in two pieces"),
   which serves one connection at a time with 2 s of read and write time; the request is
   the line `OPEN <address>` of at most 2056 bytes and the reply is `OK` or `ERR <reason>`.
-  The request rate is at most 5 per second with a burst of 3 (a refused request counts); the rest is refused.
 - Of the addresses, an app MUST NOT have more than 10 opened at once, and then one every 6 seconds (the runtime cannot know whether a person asked for one, and a browser may download what is there
   without a question). The count is one for the app, for all its copies and for both ways of asking (the channel and the portal): it is in the file `opened` of the runtime folder of the app, which
-  the view does not have. The app gets an error for the others, and the person is told, at most once every ten minutes in each start. This does not hold for an app without the view, with the whole session bus or with full access.
+  the view does not have. This is the one rule on how many. At most 10 processes that open an address are alive in each copy, and an address over that is refused in the same way, without using a place; the router keeps at most 32 addresses waiting for each connection, more than the rule lets pass. The app gets an error for the others, and the person is told, at most once every ten minutes in each start. This does not hold for an app without the view, with the whole session bus or with full access.
 - The receiver checks the address and the outer runtime (the actor) MUST accept only an address that passes all of
   these, whatever the receiver checked:
   at most 2048 bytes of printable ASCII %x21-7E without `"`, `\`, `<`, `>`, `` ` ``; the scheme
@@ -3166,7 +3165,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   digits; `%00` and other control codes are refused, and line breaks (`%0A`, `%0D`) only in `body`.
 - It then runs `xdg-open` of the system (THREAT-MODEL.md §2.7, found by the outer runtime at start, never in `PATH`), with the address as the only
   argument, no shell, no input and no output, in its own process group, with the environment of the outer
-  runtime and nothing from the app. At most 4 such processes live at once. The process is detached from the
+  runtime and nothing from the app. At most 10 such processes live at once in each copy. The process is detached from the
   runtime and from the app: it leads a session of its own (`setsid`), every descriptor above 2 is closed
   before it starts, its input and output are `/dev/null`, and nobody waits for it in the request (a thread
   reaps it). It lives on when the app and the outer runtime end, so a browser it starts stays open.
@@ -3540,10 +3539,10 @@ used to read the bytes of the app itself. It is now two pieces:
   seccomp **allow list** (`accept4`, `poll`, `recvfrom`, `sendto`, `close`, `setsockopt`, `clock_gettime`,
   `mmap`, `munmap`, `mremap`, `brk`, `madvise`, `rt_sigprocmask`, `read`, `write`, `exit`, `exit_group`) under
   which any other call, any other architecture and x32 end the process. If any of this fails the receiver ends and the
-  channel is off. It ends when the actor closes its side. It reads the request line, applies the shape check, the address check
-  and the rate limit of §9.3, and passes a valid address on as a frame.
+  channel is off. It ends when the actor closes its side. It reads the request line, applies the shape check and the address check
+  of §9.3, and passes a valid address on as a frame.
 - The **actor** is the outer runtime. It reads frames from the receiver, checks each one again as if the
-  receiver could not be trusted (the address check and its own rate limit), and acts. It never sees the app's bytes.
+  receiver could not be trusted (the address check, and how many may be opened, §9.3), and acts. It never sees the app's bytes.
   A frame that is not a frame (bad magic or version, a length over the limit) ends the conversation.
 
 A request frame is `"PKRQ"`, a version byte (1), a kind byte, a 16-bit length in big-endian order (at most 4096, 32772 for kind 2) and

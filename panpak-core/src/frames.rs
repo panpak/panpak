@@ -8,9 +8,8 @@
 //! `PKRS`, the version, a status byte, a 16-bit length and a short text. The receiver sends requests, the actor
 //! answers each with one response, in order. Descriptors never cross: no frame carries one, and the app's own
 //! descriptors stop at the receiver.
-use crate::openchan::{RateLimit, Target};
+use crate::openchan::Target;
 use crate::openurl::check_url;
-use std::time::Instant;
 
 pub const REQUEST_MAGIC: [u8; 4] = *b"PKRQ";
 pub const RESPONSE_MAGIC: [u8; 4] = *b"PKRS";
@@ -213,8 +212,7 @@ pub fn parse_response(buf: &[u8]) -> Result<Option<(Response, usize)>, FrameErro
     )))
 }
 
-/// What the actor does with a request. The actor does not trust the receiver: the address is checked again, and
-/// the rate limit is its own. A kind that is not done yet is `Unsupported`.
+/// What the actor does with a request. The actor does not trust the receiver: the address is checked again. A kind that is not done yet is `Unsupported`.
 /// At most `MAX_TEXT` bytes, cut at a character (an error message may repeat the scheme of an address, which can be 2 KiB).
 fn bounded(mut text: String) -> String {
     if text.len() > MAX_TEXT {
@@ -227,20 +225,9 @@ fn bounded(mut text: String) -> String {
     text
 }
 
-pub fn act(
-    req: &Request,
-    limit: &mut RateLimit,
-    now: Instant,
-    target: &mut dyn Target,
-) -> Response {
+pub fn act(req: &Request, target: &mut dyn Target) -> Response {
     match req.kind {
         KIND_OPEN_URI => {
-            if !limit.allow(now) {
-                return Response {
-                    status: Status::Refused,
-                    text: "too many requests".into(),
-                };
-            }
             let Ok(url) = std::str::from_utf8(&req.payload) else {
                 return Response {
                     status: Status::Refused,
@@ -296,14 +283,11 @@ mod tests {
     #[test]
     fn an_error_text_is_bounded_even_when_it_repeats_a_long_scheme() {
         let url = format!("{}:x", "a".repeat(2000));
-        let mut limit = RateLimit::new(Instant::now());
         let r = act(
             &Request {
                 kind: KIND_OPEN_URI,
                 payload: url.into_bytes(),
             },
-            &mut limit,
-            Instant::now(),
             &mut Rec(Vec::new()),
         );
         assert_eq!(r.status, Status::Refused);
@@ -392,17 +376,13 @@ mod tests {
     }
 
     #[test]
-    fn act_checks_again_and_limits() {
-        let t0 = Instant::now();
+    fn act_checks_again() {
         let mut rec = Rec(Vec::new());
-        let mut lim = RateLimit::new(t0);
         let ok = act(
             &Request {
                 kind: KIND_OPEN_URI,
                 payload: b"https://example.org/".to_vec(),
             },
-            &mut lim,
-            t0,
             &mut rec,
         );
         assert_eq!(ok.status, Status::Done);
@@ -419,8 +399,6 @@ mod tests {
                     kind: KIND_OPEN_URI,
                     payload: bad.to_vec(),
                 },
-                &mut RateLimit::new(t0),
-                t0,
                 &mut rec,
             );
             assert_eq!(r.status, Status::Refused, "{bad:?}");
@@ -436,29 +414,9 @@ mod tests {
                     kind: k,
                     payload: vec![],
                 },
-                &mut RateLimit::new(t0),
-                t0,
                 &mut rec,
             );
             assert_eq!(r.status, Status::Unsupported, "kind {k}");
         }
-        // A flood: the burst passes, the rest is refused.
-        let mut lim = RateLimit::new(t0);
-        let done = (0..30)
-            .filter(|_| {
-                act(
-                    &Request {
-                        kind: KIND_OPEN_URI,
-                        payload: b"https://example.org/".to_vec(),
-                    },
-                    &mut lim,
-                    t0,
-                    &mut rec,
-                )
-                .status
-                    == Status::Done
-            })
-            .count();
-        assert!(done <= 3, "{done}");
     }
 }

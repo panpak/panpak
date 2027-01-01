@@ -100,10 +100,7 @@ pub use layout::{
     xdg_search_dirs, AppDirs, EnvLayers, IsolationReport, SocketIsolation,
     ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER, VIEW_TMP,
 };
-pub use openchan::{
-    handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,
-    RATE_PER_SEC,
-};
+pub use openchan::{handle as handle_open_request, Target as OpenTarget, MAX_REQUEST};
 pub use openurl::{
     check_mime_type, check_scheme_name, check_url, mime_types_from_desktop, UrlKind,
     MAX_MIME_TYPES, MAX_URL,

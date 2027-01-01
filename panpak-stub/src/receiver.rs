@@ -10,12 +10,12 @@
 //! frames, checks them again and acts on the ones that pass.
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::frames::{self, Status};
-use panpak_core::{handle_open_request, OpenTarget, RateLimit, MAX_REQUEST};
+use panpak_core::{handle_open_request, OpenTarget, MAX_REQUEST};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
     os::unix::net::{UnixListener, UnixStream},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// The argument that makes the stub the receiver.
@@ -216,14 +216,14 @@ impl OpenTarget for Forward {
 }
 
 /// One connection of the app: a line, an answer.
-fn serve(conn: UnixStream, limit: &mut RateLimit, target: &mut dyn OpenTarget) {
+fn serve(conn: UnixStream, target: &mut dyn OpenTarget) {
     let _ = conn.set_read_timeout(Some(IO_TIMEOUT));
     let _ = conn.set_write_timeout(Some(IO_TIMEOUT));
     // One line, read up to the longest request plus one byte: a longer one is not a request.
     let mut line = Vec::new();
     let mut r = BufReader::new((&conn).take(MAX_REQUEST as u64 + 1));
     let reply = match r.read_until(b'\n', &mut line) {
-        Ok(n) if n > 0 => handle_open_request(&line, limit, Instant::now(), target),
+        Ok(n) if n > 0 => handle_open_request(&line, target),
         _ => "ERR bad request".into(),
     };
     let _ = (&conn).write_all(format!("{reply}\n").as_bytes());
@@ -238,7 +238,6 @@ pub fn serve_loop(listener: UnixListener, actor: UnixStream) -> Result<()> {
     actor
         .set_write_timeout(Some(ACTOR_TIMEOUT))
         .context("actor timeout")?;
-    let mut limit = RateLimit::new(Instant::now());
     let mut target = Forward {
         actor,
         pending: Vec::new(),
@@ -274,7 +273,7 @@ pub fn serve_loop(listener: UnixListener, actor: UnixStream) -> Result<()> {
         }
         if fds[0].revents & libc::POLLIN != 0 {
             match listener.accept() {
-                Ok((c, _)) => serve(c, &mut limit, &mut target),
+                Ok((c, _)) => serve(c, &mut target),
                 Err(e)
                     if matches!(
                         e.kind(),

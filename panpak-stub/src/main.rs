@@ -6254,7 +6254,7 @@ fn open_channel(
         .and_then(|exe| {
             opener::Server::bind(
                 &dir,
-                opener::SystemXdgOpen::new(real),
+                opener::SystemXdgOpen::of_this_copy(real),
                 opener::Launch::Exec(exe),
             )
         }) {

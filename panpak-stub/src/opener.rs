@@ -6,7 +6,7 @@
 //! Rules: PANPAK-FORMAT.md §9.3, THREAT-MODEL.md §3.
 use crate::receiver;
 use anyhow::{bail, ensure, Context, Result};
-use panpak_core::{frames, OpenTarget as Target, RateLimit};
+use panpak_core::{frames, OpenTarget as Target};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::{
@@ -31,11 +31,15 @@ pub const NAMES: &[&str] = &[
 /// In the view, below the runtime folder: the folder of the links (first in `PATH`) and the socket.
 pub const BIN_DIR: &str = "panpak/bin";
 /// How long the actor waits to learn whether `xdg-open` worked.
-const OPEN_WAIT: Duration = Duration::from_secs(4);
+const OPEN_WAIT: Duration = Duration::from_secs(3);
 pub const SOCKET: &str = "panpak/open.sock";
 
-/// Opener processes alive at the same time. A browser started by `xdg-open` may be that process.
-const MAX_LIVE: usize = 4;
+/// Opener processes of one copy alive at the same time, for both ways of asking. A browser started by `xdg-open` may be that process. As many as the app may open in a row (`FEW`).
+const MAX_LIVE: usize = FEW as usize;
+/// The least time for one in a row: requests that come one after the other share one `OPEN_WAIT`, because each waits for those before it and the app waits 5 seconds in all.
+const NEXT_WAIT: Duration = Duration::from_millis(50);
+/// A request that comes this long after the last answer begins a new row.
+const ROW_GAP: Duration = Duration::from_secs(1);
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Is this program name one of the opener commands?
@@ -57,6 +61,26 @@ pub fn is_opener_name(argv0: &str) -> bool {
 pub struct SystemXdgOpen {
     program: PathBuf,
     live: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// The row of requests: until when they wait, and when the last one was answered.
+    row: Option<(Instant, Instant)>,
+}
+
+/// A place among the `MAX_LIVE`, given back when it is dropped.
+struct Place(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Place {
+    fn take(live: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Option<Self> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let one = |n| (n < MAX_LIVE).then_some(n + 1);
+        live.try_update(SeqCst, SeqCst, one).ok()?;
+        Some(Self(live.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl SystemXdgOpen {
@@ -64,6 +88,19 @@ impl SystemXdgOpen {
         Self {
             program,
             live: Default::default(),
+            row: None,
+        }
+    }
+
+    /// The opener of an app, with one count of its processes for both ways of asking.
+    pub fn of_this_copy(program: PathBuf) -> Self {
+        static LIVE: std::sync::OnceLock<std::sync::Arc<std::sync::atomic::AtomicUsize>> =
+            std::sync::OnceLock::new();
+        let live = LIVE.get_or_init(Default::default).clone();
+        Self {
+            program,
+            live,
+            row: None,
         }
     }
 }
@@ -271,26 +308,49 @@ impl Target for SystemXdgOpen {
                 return Err("this app cannot open addresses".into());
             };
             tell(n, &PROTECTED_TOLD, PROTECTED_EVERY);
-        } else if let Some((file, notice)) = COUNT.get() {
-            if !one_more(file, since_boot()).map_err(|e| format!("count the addresses: {e}"))? {
-                tell(notice, &MANY_TOLD, MANY_EVERY);
-                return Err("too many addresses: wait a few seconds".into());
-            }
         }
-        self.open_unless(url, forbidden)
+        self.open_counted(url, forbidden, COUNT.get(), &MANY_TOLD)
     }
 }
 
 impl SystemXdgOpen {
-    /// `open`, with the answer to "is the app in protected mode" given by the caller (the tests do not touch the flag of the process).
+    /// `open`, with the answer to "is the app in protected mode" given by the caller (the tests do not touch the flag of the process), and with no count.
     pub fn open_unless(&mut self, url: &str, forbidden: bool) -> Result<(), String> {
-        use std::sync::atomic::Ordering::SeqCst;
+        self.open_counted(url, forbidden, None, &MANY_TOLD)
+    }
+
+    /// The one rule on how many: an address that it refuses is told to the person. A place among the processes first: an address that cannot be opened now does not count.
+    fn open_counted(
+        &mut self,
+        url: &str,
+        forbidden: bool,
+        count: Option<&(PathBuf, Notice)>,
+        told: &std::sync::atomic::AtomicU64,
+    ) -> Result<(), String> {
         if forbidden {
             return Err("this app is in protected mode: it cannot open addresses".into());
         }
-        if self.live.load(SeqCst) >= MAX_LIVE {
-            return Err("too many openers running".into());
+        let mut place = Place::take(&self.live);
+        if let Some((file, notice)) = count {
+            let may = || one_more(file, since_boot());
+            if place.is_none() || !may().map_err(|e| format!("count the addresses: {e}"))? {
+                tell(notice, told, MANY_EVERY);
+                return Err("too many addresses: wait a few seconds".into());
+            }
         }
+        let Some(place) = place.take() else {
+            return Err("too many openers running".into());
+        };
+        let now = Instant::now();
+        let row = self.row.filter(|(_, last)| now < *last + ROW_GAP);
+        let end = row.map_or(now + OPEN_WAIT, |(end, _)| end);
+        let done = self.open_now(url, place, end.max(now + NEXT_WAIT));
+        self.row = Some((end, Instant::now()));
+        done
+    }
+
+    /// Starts the program and waits for it until `end`; `place` is kept as long as it runs.
+    fn open_now(&self, url: &str, place: Place, end: Instant) -> Result<(), String> {
         let mut cmd = Command::new(&self.program);
         // The address starts with http:, https: or mailto:, so it cannot be taken for an option.
         cmd.arg(url)
@@ -309,23 +369,16 @@ impl SystemXdgOpen {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("run {}: {e}", self.program.display()))?;
-        self.live.fetch_add(1, SeqCst);
-        let live = self.live.clone();
-        let end = Instant::now() + OPEN_WAIT;
         let outcome = loop {
             match child.try_wait() {
                 Ok(Some(st)) => break Some(st),
                 Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(15)),
                 Ok(None) => break None,
-                Err(e) => {
-                    live.fetch_sub(1, SeqCst);
-                    return Err(format!("cannot wait for xdg-open: {e}"));
-                }
+                Err(e) => return Err(format!("cannot wait for xdg-open: {e}")),
             }
         };
         match outcome {
             Some(st) => {
-                live.fetch_sub(1, SeqCst);
                 if st.success() {
                     return Ok(());
                 }
@@ -351,7 +404,7 @@ impl SystemXdgOpen {
                 // Still running: a browser that xdg-open started and waits for. A thread reaps it.
                 std::thread::spawn(move || {
                     let _ = child.wait();
-                    live.fetch_sub(1, SeqCst);
+                    drop(place);
                 });
                 Ok(())
             }
@@ -573,7 +626,7 @@ pub fn serve_actor_with(
 
 /// The program that opens addresses: `xdg-open` of the system (`hostprog`, THREAT-MODEL.md §2.7), never one found in `PATH`.
 pub fn system_target() -> Option<SystemXdgOpen> {
-    panpak_core::hostprog::find("xdg-open").map(SystemXdgOpen::new)
+    panpak_core::hostprog::find("xdg-open").map(SystemXdgOpen::of_this_copy)
 }
 
 /// A target for an actor that has no `xdg-open`: every address fails with a message.
@@ -601,7 +654,6 @@ fn act_loop(
         Ok(w) => std::sync::Arc::new(std::sync::Mutex::new(w)),
         Err(_) => return,
     };
-    let mut limit = RateLimit::new(Instant::now());
     let mut pending: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
@@ -636,7 +688,7 @@ fn act_loop(
                         }
                         continue;
                     }
-                    let resp = frames::act(&req, &mut limit, Instant::now(), &mut *target);
+                    let resp = frames::act(&req, &mut *target);
                     let ok = writer
                         .lock()
                         .map(|mut w| {
@@ -747,7 +799,7 @@ mod tests {
     }
 
     #[test]
-    fn the_channel_end_to_end_and_a_flood() {
+    fn the_channel_end_to_end() {
         // The receiver is a process (here a child of the test process): the test runs alone, in a process of its own.
         if !crate::testutil::alone() {
             return;
@@ -770,19 +822,17 @@ mod tests {
             let _ = BufReader::new(s).read_line(&mut r);
             r.trim_end().to_string()
         };
-        // Wait out the burst of the first requests in a predictable way: ask for the refusals first,
-        // they do not use the target, and the limit counts every request.
         assert_eq!(ask(b"OPEN https://example.org/a\n"), "OK");
         assert!(ask(b"OPEN file:///etc/passwd\n").starts_with("ERR"));
         // No newline and a line much longer than an address are refused without waiting.
         let long = vec![b'a'; 100_000];
         assert!(ask(&long).starts_with("ERR"));
-        // A flood: most requests are refused and the target sees few.
-        let ok = (0..30)
-            .filter(|_| ask(b"OPEN https://example.org/b\n") == "OK")
-            .count();
-        assert!(ok <= 4, "{ok} requests passed in a flood");
-        assert!(sent.lock().unwrap().len() <= 5);
+        // Bad requests in a row do not stop a good one: how many addresses are opened is decided by the target alone (`one_more`).
+        for _ in 0..100 {
+            assert!(ask(b"OPEN file:///etc/passwd\n").starts_with("ERR"));
+        }
+        assert_eq!(ask(b"OPEN https://example.org/b\n"), "OK");
+        assert_eq!(sent.lock().unwrap().len(), 2);
         let path = server.socket().to_path_buf();
         drop(server);
         assert!(!path.exists(), "the socket goes away with the server");
@@ -877,12 +927,6 @@ mod tests {
             .is_empty(),
             "a length over the limit"
         );
-        // A flood is limited by the actor itself.
-        let flood: Vec<u8> = (0..40)
-            .flat_map(|_| req(1, b"https://example.org/f"))
-            .collect();
-        let done = ask(&flood).iter().filter(|r| r.status == Done).count();
-        assert!(done <= 3, "{done}");
         assert!(!sent
             .lock()
             .unwrap()
@@ -1206,7 +1250,7 @@ mod tests {
     }
 
     #[test]
-    fn at_most_four_processes_stay_alive_and_none_is_waited_for() {
+    fn at_most_ten_processes_stay_alive_and_none_is_waited_for() {
         // A script written and then run fails with ETXTBSY if another thread forks while it is open for writing.
         if !crate::testutil::alone() {
             return;
@@ -1224,10 +1268,17 @@ mod tests {
         std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
         let mut t = SystemXdgOpen::new(prog);
-        let results: Vec<bool> = (0..6)
+        let start = Instant::now();
+        let results: Vec<bool> = (0..12)
             .map(|_| t.open("https://example.org/").is_ok())
             .collect();
-        assert_eq!(results, [true, true, true, true, false, false]);
+        assert_eq!(results, [[true; 10].as_slice(), &[false; 2]].concat());
+        // All of them within the time that an app waits for its answer (`client`).
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
         std::thread::sleep(Duration::from_millis(300));
         for pid in std::fs::read_to_string(dir.join("pids"))
             .unwrap()
@@ -1237,6 +1288,56 @@ mod tests {
             unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) };
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Ten programs that do not end, through both ways of asking: the next address is refused, uses no place of the ten, and the person is told.
+    #[test]
+    fn an_address_over_the_processes_is_told_and_does_not_count() {
+        use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+        let dir = std::env::temp_dir().join(format!("panpak-opener-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut a, mut b) = (
+            SystemXdgOpen::of_this_copy("/bin/true".into()),
+            SystemXdgOpen::of_this_copy("/bin/true".into()),
+        );
+        let notice = Notice {
+            title: "a".into(),
+            text: "b".into(),
+            line: "the line of a test".into(),
+            graphical: false,
+        };
+        let (count, told) = ((dir.join("opened"), notice), AtomicU64::new(0));
+        let open = |t: &mut SystemXdgOpen| {
+            t.open_counted("https://example.org/", false, Some(&count), &told)
+        };
+        let places: Vec<_> = (0..MAX_LIVE).map(|_| Place::take(&a.live)).collect();
+        assert!(places.iter().all(Option::is_some) && Place::take(&b.live).is_none());
+        assert!(open(&mut a).is_err() && open(&mut b).is_err());
+        assert!(told.load(SeqCst) != 0, "the person was not told");
+        assert!(!count.0.exists(), "an address that was not opened counted");
+        drop(places);
+        let opened = (0..12).filter(|n| open(if n % 2 == 0 { &mut a } else { &mut b }).is_ok());
+        assert_eq!(opened.count(), 10);
+        assert_eq!(a.live.load(SeqCst), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One that fails after others is still said, and one much later has the whole time again.
+    #[test]
+    fn requests_in_a_row_share_one_wait() {
+        let mut t = SystemXdgOpen::new("/bin/false".into());
+        let mut ends = Vec::new();
+        for _ in 0..3 {
+            assert!(t.open_unless("https://example.org/", false).is_err());
+            ends.push(t.row.unwrap().0);
+        }
+        let (end, last) = t.row.unwrap();
+        assert_eq!(ends, [end; 3]);
+        assert!(end <= Instant::now() + OPEN_WAIT);
+        t.row = Some((end, last - ROW_GAP));
+        assert!(t.open_unless("https://example.org/", false).is_err());
+        assert!(t.row.unwrap().0 > end);
     }
 
     #[test]

@@ -230,8 +230,8 @@ installed app follows the same rule.
   is allowed only in the isolated view, where the home folder holds just the granted folders.
 - **Opening addresses (new outward channel).** The app can ask the outer runtime to run the system `xdg-open`.
   The outer runtime is the only one that runs it, with its own environment, one argument and no shell. The
-  rules are in PANPAK-FORMAT.md §9.3: `http`, `https`, `mailto` only, bounded length, 5 per second
-  with a burst of 3, at most 4 processes alive, and for each app 10 addresses at once and then one every 6 seconds.
+  rules are in PANPAK-FORMAT.md §9.3: `http`, `https`, `mailto` only, bounded length, at most 10
+  processes alive in each copy, and for each app 10 addresses at once and then one every 6 seconds.
   - *Without a gesture.* An app can have addresses opened that nobody asked for, and a browser may download files from them on its own; Panpak cannot tell a click from no click. The limit slows
     them: ten at once, then at most ten a minute. The count does not begin again with a new start of the app. It does not hold without the view, with the whole session bus or with full access.
   - *`file:` and paths* are refused: they would make an application outside the sandbox open a file the

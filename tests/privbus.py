@@ -231,17 +231,16 @@ elif mode == "link":
             time.sleep(0.01)
         res["links"][uri] = [r[:90], [answers[path]] if path in answers else []]
     # More than an app may have opened in a row.
-    res["many"] = []
-    for n in range(14):
-        # Slower than the five a second that stop a flood: that limit has its own test.
-        time.sleep(0.4)
-        path = "/org/freedesktop/portal/desktop/request/" + res["unique"][1:].replace(".", "_") + "/many%d" % n
-        call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI", "OpenURI", ("", "https://example.org/many%d" % n, {"handle_token": GLib.Variant("s", "many%d" % n)}), "(ssa{sv})")
-        t0 = time.time()
-        while time.time() - t0 < 4 and path not in answers:
-            ctx.iteration(False)
-            time.sleep(0.01)
-        res["many"].append(answers.get(path))
+    many = ["/org/freedesktop/portal/desktop/request/" + res["unique"][1:].replace(".", "_") + "/many%d" % n for n in range(28)]
+    # All asked for at once, without waiting for any, and then the answers.
+    for n in range(28):
+        args = GLib.Variant("(ssa{sv})", ("", "https://example.org/many%d" % n, {"handle_token": GLib.Variant("s", "many%d" % n)}))
+        c.call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI", "OpenURI", args, None, Gio.DBusCallFlags.NONE, 10000, None, None)
+    t0 = time.time()
+    while time.time() - t0 < 10 and any(p not in answers for p in many):
+        ctx.iteration(False)
+        time.sleep(0.01)
+    res["many"] = [answers.get(p) for p in many]
     res["many_took"] = time.monotonic() - first
 elif mode == "dialog":
     # The file dialog as a toolkit asks for it: OpenFile or SaveFile with a handle token, the answer as a Response signal, then the file through the address given.

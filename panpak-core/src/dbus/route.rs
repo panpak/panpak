@@ -62,7 +62,10 @@ pub const MAX_MESSAGE: usize = 16 << 20;
 pub const MAX_NAMES_PER_CLIENT: usize = 32;
 pub const MAX_RULES_PER_CLIENT: usize = 64;
 const MAX_RULE_LEN: usize = 1024;
-const MAX_OPENS_PER_CLIENT: usize = 8;
+/// Addresses that wait for their answer at once: more than the app may open in a row, so that the one rule on how many (PANPAK-FORMAT.md §9.3) is the one that refuses, and tells the person.
+const MAX_OPENS_PER_CLIENT: usize = 32;
+/// The longest `handle_token` that is kept while an address waits; with a longer one the handle is ours.
+const MAX_TOKEN: usize = 256;
 const MAX_SWALLOW: usize = 16;
 /// Calls to the portal that wait for the answer to `Register` (one connection).
 const MAX_HELD: usize = 16;
@@ -1680,7 +1683,10 @@ impl<F> Router<F> {
         let unique = self.unique(c);
         // The handle the portal would give: the connection's name with `.` as `_`, and the app's token (or one of ours).
         let token_s = token
-            .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .filter(|t| {
+                (1..=MAX_TOKEN).contains(&t.len())
+                    && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
             .unwrap_or_else(|| format!("panpak{}", m.serial));
         let handle = format!(
             "/org/freedesktop/portal/desktop/request/{}/{}",
@@ -3683,6 +3689,42 @@ mod tests {
             ups(&outs, c).is_empty() && not_allowed(&outs, c, 33),
             "no interface field: {outs:?}"
         );
+    }
+
+    /// The handle has the token of the app up to `MAX_TOKEN` bytes; for a longer one it is ours, and nothing long is kept while the address waits.
+    #[test]
+    fn a_long_token_of_an_address_is_not_kept() {
+        for (long, ours) in [(MAX_TOKEN, false), (MAX_TOKEN + 1, true)] {
+            let mut r = R::new(config());
+            let c = connect(&mut r, 5);
+            let token = "t".repeat(long);
+            let opts = vec![Value::Entry(
+                Box::new(Value::str("handle_token")),
+                Box::new(Value::variant(Value::str(&token))),
+            )];
+            let args = vec![
+                Value::str(""),
+                Value::str("https://example.org/a"),
+                Value::Array("{sv}".into(), opts),
+            ];
+            let raw = call(
+                20,
+                PORTAL,
+                PORTAL_PATH,
+                OPENURI_IFACE,
+                "OpenURI",
+                "ssa{sv}",
+                args,
+            );
+            r.from_app(c, msg(raw));
+            let handle = &r.opens.values().next().expect("no address waits").2;
+            let end = if ours {
+                "/panpak20".into()
+            } else {
+                format!("/{token}")
+            };
+            assert!(handle.ends_with(&end), "{long}: {handle}");
+        }
     }
 
     #[test]
