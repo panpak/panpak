@@ -83,6 +83,22 @@ else:
     out['secrets'] = gd('--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets', '--method', 'org.freedesktop.Secret.Service.OpenSession', 'plain', '<""')
     out['systemd'] = gd('--dest', 'org.freedesktop.systemd1', '--object-path', '/org/freedesktop/systemd1', '--method', 'org.freedesktop.systemd1.Manager.ListUnits')
     out['old_notify'] = gd('--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications', '--method', 'org.freedesktop.Notifications.GetServerInformation')
+    # Each call is a connection of its own, as of another copy of the app.
+    NOTES = ['--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications', '--method']
+    def note(title, n):
+        t = gd(*NOTES, 'org.freedesktop.Notifications.Notify', 'app', f'uint32 {n}', '', title, 'text', '@as []', '@a{sv} {}', 'int32 -1')
+        return int(t.split('uint32 ')[1].split(',')[0]) if 'uint32 ' in t else t
+    def close(n):
+        return gd(*NOTES, 'org.freedesktop.Notifications.CloseNotification', f'uint32 {n}').split(' ')[0]
+    one = note('one', 0)
+    if isinstance(one, int):
+        other = note('other', one + 1000)
+        said = [note('changed', one) == one, other == one + 1, close(one + 1000), close(one), note('restart', other) == other]
+        time.sleep(1)
+        said += [note('late', other), note('later', other)]
+        out['notes'] = ' '.join(map(str, said))
+    else:
+        out['notes'] = one
     out['portal_notify'] = gd(*PORTAL, 'org.freedesktop.portal.Notification.AddNotification', 'n1', '{"title": <"hello">, "body": <"world">}')
     out['inhibit'] = gd(*PORTAL, 'org.freedesktop.portal.Inhibit.Inhibit', '', 'uint32 4', '{"reason": <"test">}')
     out['own_self'] = gd(*BUS, 'org.freedesktop.DBus.RequestName', os.environ.get('PANPAK_APP_ID', ''), '4')
@@ -552,6 +568,11 @@ def run_all(lab, sess, work):
         rc, out = sess.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.GetNameOwner', name)
         need(rc != 0, f'{name} is owned on the host bus: {out}')
     log = sess.log.read_text()
+    # Of the older service: its own notification is changed and closed; another number is made new, or refused. After the service started again the first change of an old one
+    # fails and the next makes a new one (the numbers began again).
+    need(rep['notes'] == 'True True denied ok True denied 1', f'the notifications of the app: {rep["notes"]}')
+    made = [l for l in log.splitlines() if l.startswith('note ')]
+    need([l.split(' is=')[0] for l in made[:2]] == ['note one replaces=0', 'note other replaces=0'] and sum('close=' in l for l in made) == 1 and made[-1] == 'note later replaces=0 is=1', f'the notification service got {made}')
     need(f'AddNotification app_id={pid} id=n1' in log, f'the portal did not know the app as {pid}: {log!r}')
     need(f'Inhibit app_id={pid}' in log, f'inhibit identity: {log!r}')
     need(rep['doc_dir'] == 'empty', f'document folder: {rep["doc_dir"]}')
@@ -561,7 +582,7 @@ def run_all(lab, sess, work):
     # --- 3. without the permission: no notification, no declared name
     need(lab.install('').returncode == 0, 'install failed')
     rep = report(lab)
-    for k in ('portal_notify', 'old_notify'):
+    for k in ('portal_notify', 'old_notify', 'notes'):
         need(rep[k] == 'denied', f'without the permission {k}: {rep[k]}')
     need('org.freedesktop.Notifications' not in rep['names'], f'the notification service is visible without the permission: {rep["names"]}')
     need(rep['inhibit'].startswith('ok') and rep['own_self'].startswith('ok'), 'base rules lost')

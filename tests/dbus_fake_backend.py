@@ -68,13 +68,48 @@ DECOYS = ['org.freedesktop.secrets', 'org.freedesktop.systemd1', 'org.freedeskto
 # them the same way, so that a test sees which of the clients' calls cross the proxy and which are refused.
 STAND_INS = ['org.freedesktop.portal.IBus', 'org.freedesktop.portal.Fcitx']
 filtered = [False]
+# The notification service is on a connection of its own, so that it can start again under another unique name; its numbers then begin again.
+NOTES = 'org.freedesktop.Notifications'
+notes = {'conn': None, 'last': 0}
+
+
+def serve_notes():
+    if notes['conn']:
+        notes['conn'].close_sync(None)
+    c = Gio.DBusConnection.new_for_address_sync(
+        Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    notes.update(conn=c, last=0)
+    c.add_filter(decoy_filter)
+    c.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'RequestName', GLib.Variant('(su)', (NOTES, 4)), None, 0, -1, None)
+    return False
+
+
+def note_reply(message):
+    """What a service that lets any client reach any number answers; `None` for a call that is not one of the two."""
+    body = message.get_body()
+    kind = (message.get_member(), body.get_type_string() if body else '')
+    if kind == ('Notify', '(susssasa{sv}i)'):
+        n, title = body.unpack()[1], body.unpack()[3]
+        if n == 0:
+            notes['last'] += 1
+            n = notes['last']
+        log(f'note {title} replaces={body.unpack()[1]} is={n}')
+        if title == 'restart':
+            GLib.timeout_add(200, serve_notes)
+        return GLib.Variant('(u)', (n,))
+    if kind == ('CloseNotification', '(u)'):
+        log(f'note close={body.unpack()[0]}')
+        return GLib.Variant('()', ())
+    return None
 
 
 def decoy_filter(conn, message, incoming):
-    if incoming and message.get_message_type() == Gio.DBusMessageType.METHOD_CALL and message.get_destination() in DECOYS + STAND_INS:
+    if incoming and message.get_message_type() == Gio.DBusMessageType.METHOD_CALL and (
+            message.get_destination() in DECOYS + STAND_INS or message.get_member() in ('Notify', 'CloseNotification')):
         log(f'decoy {message.get_destination()} {message.get_interface()}.{message.get_member()}')
         reply = Gio.DBusMessage.new_method_reply(message)
-        reply.set_body(GLib.Variant('(s)', ('reached',)))
+        reply.set_body(note_reply(message) or GLib.Variant('(s)', ('reached',)))
         conn.send_message(reply, Gio.DBusSendMessageFlags.NONE)
         return None
     return message
@@ -141,6 +176,7 @@ def on_bus(conn, name):
 
 loop = GLib.MainLoop()
 Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.impl.portal.desktop.fake', Gio.BusNameOwnerFlags.NONE, on_bus, lambda c, n: log('ready'), lambda c, n: loop.quit())
-for n in DECOYS + STAND_INS:
+serve_notes()
+for n in [d for d in DECOYS if d != NOTES] + STAND_INS:
     Gio.bus_own_name(Gio.BusType.SESSION, n, Gio.BusNameOwnerFlags.NONE, on_bus, None, None)
 loop.run()

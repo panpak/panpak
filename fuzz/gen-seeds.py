@@ -236,6 +236,19 @@ def router_seeds():
     out["mpris"] = start + ev(1, 0, request(2, "org.mpris.MediaPlayer2.vlc", 4)) + ev(2, 0, dbus_message(2, 9, [(5, "u", struct.pack("<I", 1073741825))], "u", struct.pack("<I", 1)))
     out["openuri"] = start + ev(1, 0, dbus_message(1, 3, [path("/org/freedesktop/portal/desktop"), iface("org.freedesktop.portal.OpenURI"), member("OpenURI"), dest("org.freedesktop.portal.Desktop")], "ssa{sv}", _str("") + _str("https://example.org/") + b"\0" * 0 + struct.pack("<I", 0) + b"\0" * 4)) + ev(4, 0, b"\0")
     out["match"] = start + ev(1, 0, dbus_message(1, 4, bus + [member("AddMatch")], "s", _str("type='signal',interface='org.example.I',arg0='x'")))
+    notes = [path("/org/freedesktop/Notifications"), iface("org.freedesktop.Notifications"), dest("org.freedesktop.Notifications")]
+
+    def notify(serial, n):
+        b = b""
+        for part in (_str("m"), struct.pack("<I", n), _str(""), _str("t"), _str("b"), struct.pack("<I", 0)):
+            b = _al(b, 4) + part
+        b = _al(b, 4) + struct.pack("<I", 0)
+        return dbus_message(1, serial, notes + [member("Notify")], "susssasa{sv}i", _al(b, 8) + struct.pack("<i", -1))
+
+    # The calls of the router have numbers of their own: the answer is there for each of the first ones that the `Notify` can have.
+    given = b"".join(ev(2, 0, dbus_message(2, 20 + n, [(5, "u", struct.pack("<I", n)), (7, "s", _str(":1.9"))], "u", struct.pack("<I", 7))) for n in range(1, 6))
+    close = lambda serial, n: dbus_message(1, serial, notes + [member("CloseNotification")], "u", struct.pack("<I", n))
+    out["notifications"] = start + ev(1, 0, notify(3, 0)) + given + ev(1, 0, notify(4, 7)) + ev(1, 0, notify(5, 8)) + ev(1, 0, close(6, 7)) + ev(1, 0, close(7, 8))
     return out
 
 

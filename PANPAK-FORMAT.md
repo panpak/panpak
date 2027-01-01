@@ -487,7 +487,7 @@ These fields are used only when the filtered session bus (§9.5) is active.
 portal (`org.freedesktop.portal.Notification`) and the methods `Notify`, `CloseNotification`,
 `GetCapabilities` and `GetServerInformation` of `org.freedesktop.Notifications`. The signals of that
 older service (`ActionInvoked`, `NotificationClosed`) are broadcasts that every client on the bus
-can see; the runtime MUST NOT forward them (measured on GNOME Shell: `NotificationClosed` is sent with no destination). Actions
+can see; the runtime MUST NOT forward them (measured on GNOME Shell: `NotificationClosed` is sent with no destination). Of the notifications of that service the app reaches only its own (§9.5). Actions
 are delivered only by the portal.
 
 **`permissions.tray`** (boolean). Lets the app put an icon in the notification area: it may talk to
@@ -1679,7 +1679,7 @@ two buttons as the only answers (a click on the body is no answer): to the notif
 not there, does not show buttons (its `GetCapabilities` does not list `actions`) or does not take it (the call fails, or the subscription to its answer signals fails), to the notification portal (`org.freedesktop.portal.Notification`), and only from a process whose cgroup ends in a scope or service of an app (`app-...scope`, `app-...service`). The service is first because a process that the shell starts from the menu may be in
 no application scope (for example `org.gnome.Shell@user.service`), where the portal cannot tell which app it is: it answers `ok` and refuses the notification in silence (`InvalidApp` in its journal, nothing on the screen), while the service takes any caller. From a process that is in no scope of an app a client MUST NOT use the portal: the question stays pending and the line of the command is shown, as with no window tool. The action "Uninstall" (`remove --ask`) leaves the scope of the app for a scope of its own (`panpak-remove-...`, so that the document portal does not take the process for the app) *before* it asks, so for it the portal is never used: with no notification service nothing is asked, nothing is removed, and the command is told. A notification of the service has the action `default` (what a click on the body sends) next to the two buttons, and the hint `resident`, so that a click on the body neither answers nor withdraws it; a notification of the portal has a `default-action` that nobody listens to, so that the shell does not start the app that the portal names. The answer signals of the service (`ActionInvoked`, `NotificationClosed`) are
 broadcasts and the number of a notification is small and can be guessed, so a client MUST accept them only from the owner of the name `org.freedesktop.Notifications`, and only for the number that
-`Notify` returned. A client MUST NOT take a closed or unseen notification, or a window that was closed with the cross, for an answer: a notification that the person dismisses (or that expires) ends the wait at once and the
+`Notify` returned. Some services (KDE Plasma 6.8) also let any program put its own text and buttons in the place of a notification with that number. So the name of each button MUST end with a word of at least 128 bits drawn at random for that one notification, a client MUST take no other name for an answer, and with no such word it MUST show no button. This holds for every notification of a client that has a button. A client MUST NOT take a closed or unseen notification, or a window that was closed with the cross, for an answer: a notification that the person dismisses (or that expires) ends the wait at once and the
 question stays unanswered; a client MUST NOT count the question as answered until a button was pressed. The process that asks stays alive and
 waits for the button for at most 5 minutes on the service (a person who started "Uninstall" may leave for a moment, and the notification is surely shown) and for at most 1 minute on the portal (it can be refused later without a sign, so a question that nobody answers is not held for long), then it withdraws the notification (`CloseNotification`, or `RemoveNotification` of the portal), so that no button is left that nobody listens to. The question is
 **pending** from the moment it is asked until a button answers it and the answer was carried out: the file `apps/<id>/pending-question` (`kind=kept-versions`, `root=<record>`) holds it, and one process at a
@@ -1707,7 +1707,7 @@ The pin of an app (§3.2) goes with the app, and its data can stay. A client MUS
 desktop. The space of the first owner of an id has the name `<id>`, and the name on the desktop `panpak.<id>`: the names that an app always had. Another owner has `<id>@<16 lowercase hex digits>`, and on the desktop
 `panpak_<16 digits>.<id>`; the digits are drawn at random and MUST NOT be made from the key. No folder, lock or name of one space is ever opened, cleared or removed for another one. The folder `apps/<id>`, the launcher and the
 lock of the commands are one for each id: two owners of an id are never installed at once. The file has `key=value` lines: `format` (1), `space`, `id`, `kind` (`built` or `converted`), `key` and `recovery` (the pin), one `earlier` for each key before it, `floor`,
-`floor_version`, `waived_floor`, `seen_revision`, `package` (the signed hash, for a converted app), and last `check`, the BLAKE3 hash of everything above it. `born=replaced`, `choice=pending` and `left=1` are said below. Lines that are not known are
+`floor_version`, `waived_floor`, `seen_revision`, `package` (the signed hash, for a converted app), `name` (the name of the app, written when it is removed), and last `check`, the BLAKE3 hash of everything above it. `born=replaced`, `choice=pending` and `left=1` are said below. Lines that are not known are
 kept. The file `apps/<id>/trust` names the space of the installed app (`space`), and that name decides, whatever the files of the owners say. With a space that is not the first one its `format` is 2: a client that knows
 only 1 stops there, instead of opening the data of the first owner. A `format` of 2 without such a space, and such a space with a `format` of 1, are a damaged record. When the key record of an installed app cannot be read, or is missing, the space is not known, and the first one MUST NOT take its place.
 
@@ -3374,10 +3374,16 @@ it from the state it keeps:
   `/org/freedesktop/portal/inputcontext` or below it MUST be refused (`AccessDenied`) unless the path is a context of that connection or the call is for a
   name or connection of the app. A call on a context of the connection goes to the unique name of the portal that made it, with that name in its
   destination field, and a call on it addressed to another unique name MUST be refused. When the app closes one of its contexts, the router forgets it.
+- with `permissions.notifications`, the older notification service (`org.freedesktop.Notifications`): an app reaches only the notifications it made, in any of its
+  copies. The router keeps the numbers of the answers to `Notify`, each answer recognised by the number the call had on its way to the host, with the unique name of
+  the service that gave them. `CloseNotification` of another number MUST be refused (`AccessDenied`); in a `Notify` with another `replaces_id` the router MUST write 0, so a
+  new notification is made; a call to one of the two with arguments of another shape MUST be refused. A call about a notification of the app goes to the unique name of the
+  service that gave the number: after the service started again the numbers are of nobody, and the first change of an old notification can fail. The numbers are
+  forgotten when the last copy of the app has ended: the next start does not change a notification of the one before.
 
 The router MUST NOT have privileges: no new privileges, no dump, `RLIMIT_NPROC` 0, Landlock with no rule, a seccomp allow list of the calls it needs
 (sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64), open requests (8), input contexts (256
-per connection) and calls that make one and wait for their answer (16). It does not open or connect a path: the stub of each copy passes it the
+per connection), notifications (1024, the oldest forgotten) and calls that make one of the two and wait for their answer (64 per connection). It does not open or connect a path: the stub of each copy passes it the
 descriptors. The parser of the router is fuzzed (`fuzz_router`).
 
 *Printing.* With `permissions.printing` the stub of the copy also passes the router the listening socket of the print socket of the view (§3.1.5). For each

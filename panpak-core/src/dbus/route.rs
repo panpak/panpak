@@ -84,10 +84,19 @@ const FCITX_IM_IFACE: &str = "org.fcitx.Fcitx.InputMethod1";
 /// Where the input contexts are: below the main object of IBus (not the object itself), and the node of the Fcitx contexts with every path below it.
 const IBUS_CONTEXTS: &str = "/org/freedesktop/IBus/";
 const FCITX_CONTEXTS: &str = "/org/freedesktop/portal/inputcontext";
-/// The most input contexts one connection keeps, and the most `CreateInputContext` calls of one connection that wait for their answer.
+/// The most input contexts one connection keeps.
 const MAX_CONTEXTS: usize = 256;
-const MAX_CREATING: usize = 16;
+/// The most calls of one connection whose answer the router waits to read (`Making`).
+const MAX_MAKING: usize = 64;
 const PORTAL_IFACE_PREFIX: &str = "org.freedesktop.portal.";
+/// The notification service of the desktop (the permission `notifications`), its errors when the owner of the name is gone, and how many numbers the router keeps.
+const NOTIFY_IFACE: &str = "org.freedesktop.Notifications";
+const OWNER_GONE: [&str; 2] = [
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+];
+const NOTIFY_SIG: &str = "susssasa{sv}i";
+const MAX_NOTES: usize = 1024;
 /// The portal that keeps its own list of callers by their app id (documents), not by `Register`: not part of the identity rule.
 const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
 /// The portal interfaces that stay open when the portal did not give the app an identity: appearance, the inhibit calls, the two the router serves,
@@ -390,10 +399,36 @@ struct Client {
     /// The input contexts this connection made, with the unique name of the portal that made each: the only paths of the input method portals it
     /// may call, and only there.
     contexts: HashMap<String, String>,
-    /// Calls of `CreateInputContext` that wait for their answer, with `true` for IBus: by the number of the app until the call goes to the host
-    /// (`creating_app`), then by the number it went up with (`creating`), so that no other answer can pass for theirs.
-    creating_app: std::collections::BTreeMap<u32, bool>,
-    creating: std::collections::BTreeMap<u32, bool>,
+    /// Calls that wait for the answer that gives the app something of its own: by the number of the app until the call goes to the host (`making_app`), then by the number it
+    /// went up with (`making`), so that no other answer can pass for theirs.
+    making_app: std::collections::BTreeMap<u32, Making>,
+    making: std::collections::BTreeMap<u32, Making>,
+}
+
+/// What a call makes for the app, which its answer names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Making {
+    IbusContext,
+    FcitxContext,
+    Notification,
+}
+
+impl Making {
+    fn of(m: &Message) -> Option<Making> {
+        match (m.member.as_deref()?, m.interface.as_deref()) {
+            ("CreateInputContext", Some(IBUS_PORTAL_IFACE)) => Some(Making::IbusContext),
+            ("CreateInputContext", Some(FCITX_IM_IFACE)) => Some(Making::FcitxContext),
+            ("Notify", None | Some(NOTIFY_IFACE)) => Some(Making::Notification),
+            _ => None,
+        }
+    }
+}
+
+/// The notifications of this app, of all its copies: the numbers that the service gave it, and the unique name of the service that gave them.
+#[derive(Debug, Default)]
+struct Notes {
+    owner: String,
+    ids: VecDeque<u32>,
 }
 
 /// The key of a transfer of the document portal: from xdg-desktop-portal 1.22.1, 16 random bytes in base64 with `_` for `+` and `/`; before, a
@@ -434,9 +469,21 @@ pub struct Router<F> {
     retrievals: HashMap<u64, (ClientId, Message, Vec<Value>)>,
     /// Calls to a closed portal interface that wait for the answer to `Register`.
     held: HashMap<ClientId, Vec<Msg<F>>>,
+    notes: Notes,
     next_client: ClientId,
     next_token: u64,
     _f: std::marker::PhantomData<F>,
+}
+
+/// The number of the call that `msg` answers, as the call had it on its way to the host.
+fn answers<F>(msg: &Msg<F>) -> Option<u32> {
+    if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l') {
+        return None;
+    }
+    let at = reply_serial_offset(&msg.raw)?;
+    Some(u32::from_le_bytes(
+        msg.raw.get(at..at + 4)?.try_into().ok()?,
+    ))
 }
 
 fn new_message(kind: u8, serial: u32) -> Message {
@@ -464,6 +511,7 @@ impl<F> Router<F> {
             choosers: HashMap::new(),
             retrievals: HashMap::new(),
             held: HashMap::new(),
+            notes: Notes::default(),
             next_client: 1,
             next_token: 1,
             _f: std::marker::PhantomData,
@@ -881,31 +929,34 @@ impl<F> Router<F> {
         if let Some(outs) = self.register_answer(c, &msg) {
             return self.number_up(outs);
         }
-        let made = self.context_made(c, &msg);
+        let made = self.made(c, &msg);
         let msg = self.give_back_serial(c, msg);
         let mut outs = self.handle_up(c, msg);
         outs.extend(made.map(Out::Log));
         self.number_up(outs)
     }
 
-    /// If `msg` answers a `CreateInputContext` of this connection (by the number the call went up with), the path it gives becomes one of the
-    /// connection's input contexts, when it is where that portal keeps them. A line for the log when it is not kept.
-    fn context_made(&mut self, c: ClientId, msg: &Msg<F>) -> Option<String> {
-        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l')
-        {
-            return None;
-        }
-        let at = reply_serial_offset(&msg.raw)?;
-        let now = u32::from_le_bytes(msg.raw.get(at..at + 4)?.try_into().ok()?);
-        let ibus = self.clients.get_mut(&c)?.creating.remove(&now)?;
-        if msg.raw[1] != RETURN {
-            return None;
-        }
+    /// If `msg` answers a call that made something for the app (by the number the call went up with), what it made is kept. A line for the log when it is not.
+    fn made(&mut self, c: ClientId, msg: &Msg<F>) -> Option<String> {
+        let now = answers(msg)?;
+        let making = self.clients.get_mut(&c)?.making.remove(&now)?;
         let full = parse_message(&msg.raw, msg.fds.len(), &self.lim).ok()?;
+        match making {
+            Making::Notification => {
+                self.notification_made(full);
+                None
+            }
+            _ if full.kind != RETURN => None,
+            _ => self.context_made(c, making, full),
+        }
+    }
+
+    /// The path of the answer becomes one of the connection's input contexts, when it is where that portal keeps them.
+    fn context_made(&mut self, c: ClientId, making: Making, full: Message) -> Option<String> {
         let (Some(Value::Path(p)), Some(owner)) = (full.body.first(), full.sender.clone()) else {
             return Some("an answer to CreateInputContext without a path or a sender".into());
         };
-        let fits = if ibus {
+        let fits = if making == Making::IbusContext {
             p.starts_with(IBUS_CONTEXTS)
         } else {
             p.strip_prefix(FCITX_CONTEXTS)
@@ -921,15 +972,39 @@ impl<F> Router<F> {
         None
     }
 
+    /// The number of the answer is one of the app's notifications. Another owner of the service, or the error that says that the owner is gone: the numbers of before are of
+    /// nobody.
+    fn notification_made(&mut self, full: Message) -> Option<()> {
+        if full.kind == ERROR {
+            if OWNER_GONE.contains(&full.error_name.as_deref()?) {
+                self.notes = Notes::default();
+            }
+            return None;
+        }
+        let owner = full.sender.filter(|s| valid_unique(s))?;
+        // 0 is no number of a notification: a new one asks with it.
+        let [Value::U32(id @ 1..)] = full.body[..] else {
+            return None;
+        };
+        if self.notes.owner != owner {
+            self.notes = Notes {
+                owner,
+                ids: VecDeque::new(),
+            };
+        }
+        let ids = &mut self.notes.ids;
+        ids.retain(|i| *i != id);
+        ids.push_back(id);
+        if ids.len() > MAX_NOTES {
+            ids.pop_front();
+        }
+        None
+    }
+
     /// The answer to the router's own `Register`, if `msg` is it (by the number the call went up with): what the portal said decides the identity of the
     /// connection, and the calls that waited are decided. The message is not for the app.
     fn register_answer(&mut self, c: ClientId, msg: &Msg<F>) -> Option<Vec<Out<F>>> {
-        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l')
-        {
-            return None;
-        }
-        let at = reply_serial_offset(&msg.raw)?;
-        let now = u32::from_le_bytes(msg.raw.get(at..at + 4)?.try_into().ok()?);
+        let now = answers(msg)?;
         if self.clients.get(&c)?.register_up != Some(now) {
             return None;
         }
@@ -997,18 +1072,14 @@ impl<F> Router<F> {
             if m.raw[1] == CALL && cl.register == Some(old) && cl.register_up.is_none() {
                 cl.register_up = Some(new);
             }
-            // A `CreateInputContext` gets its answer known by the new number; another call of the app with the same number is not it.
-            if m.raw[1] == CALL && cl.creating_app.contains_key(&old) {
-                if let Ok(h) = parse_head(&m.raw, m.fds.len(), lim) {
-                    let iface = h.msg.interface.as_deref();
-                    if h.msg.member.as_deref() == Some("CreateInputContext")
-                        && matches!(iface, Some(IBUS_PORTAL_IFACE | FCITX_IM_IFACE))
-                    {
-                        cl.creating_app.remove(&old);
-                        cl.creating.insert(new, iface == Some(IBUS_PORTAL_IFACE));
-                        if cl.creating.len() > MAX_CREATING {
-                            cl.creating.pop_first();
-                        }
+            // A call that makes something gets its answer known by the new number; another call of the app with the same number is not it.
+            if let (CALL, Some(making)) = (m.raw[1], cl.making_app.get(&old).copied()) {
+                let head = parse_head(&m.raw, m.fds.len(), lim);
+                if head.is_ok_and(|h| Making::of(&h.msg) == Some(making)) {
+                    cl.making_app.remove(&old);
+                    cl.making.insert(new, making);
+                    if cl.making.len() > MAX_MAKING {
+                        cl.making.pop_first();
                     }
                 }
             }
@@ -1139,7 +1210,7 @@ impl<F> Router<F> {
         self.number_up(outs)
     }
 
-    fn handle_app(&mut self, c: ClientId, msg: Msg<F>) -> Vec<Out<F>> {
+    fn handle_app(&mut self, c: ClientId, mut msg: Msg<F>) -> Vec<Out<F>> {
         let mut outs = Vec::new();
         if !self.clients.contains_key(&c) {
             return outs;
@@ -1250,6 +1321,16 @@ impl<F> Router<F> {
                         return outs;
                     }
                 }
+                // What the answer will name is the app's: not for a name or a connection of its own.
+                if let Some(making) = Making::of(&m).filter(|_| m.flags & FLAG_NO_REPLY == 0) {
+                    let here = self.is_here(dest.as_deref());
+                    if let Some(cl) = self.clients.get_mut(&c).filter(|_| !here) {
+                        cl.making_app.insert(m.serial, making);
+                        if cl.making_app.len() > MAX_MAKING {
+                            cl.making_app.pop_first();
+                        }
+                    }
+                }
                 match self.input_context_call(c, &h, &msg.raw, &iface, &mut outs) {
                     ContextCall::Pass => {}
                     ContextCall::Refused => return outs,
@@ -1257,6 +1338,9 @@ impl<F> Router<F> {
                         outs.push(Out::Up(c, Msg { raw, fds: msg.fds }));
                         return outs;
                     }
+                }
+                if self.not_its_notification(c, &h, &mut msg.raw, &iface, &mut outs) {
+                    return outs;
                 }
                 if iface == OPENURI_IFACE && self.cfg.open_uri {
                     self.open_uri(c, &h, &msg, &mut outs);
@@ -1659,22 +1743,13 @@ impl<F> Router<F> {
     ) -> ContextCall {
         let m = &h.msg;
         let dest = m.destination.as_deref();
-        if dest.is_some_and(|d| self.names.contains_key(d) || self.by_unique.contains_key(d)) {
+        if self.is_here(dest) {
             return ContextCall::Pass;
         }
         let member = m.member.as_deref().unwrap_or_default();
         let Some(cl) = self.clients.get_mut(&c) else {
             return ContextCall::Pass;
         };
-        if member == "CreateInputContext"
-            && matches!(iface, IBUS_PORTAL_IFACE | FCITX_IM_IFACE)
-            && m.flags & FLAG_NO_REPLY == 0
-        {
-            cl.creating_app.insert(m.serial, iface == IBUS_PORTAL_IFACE);
-            if cl.creating_app.len() > MAX_CREATING {
-                cl.creating_app.pop_first();
-            }
-        }
         let Some(path) = m.path.as_deref().filter(|p| context_path(p)) else {
             return ContextCall::Pass;
         };
@@ -1711,6 +1786,81 @@ impl<F> Router<F> {
             "a call to {path}, an input context this connection did not make on the portal called, refused"
         )));
         ContextCall::Refused
+    }
+
+    /// Whether `dest` is a name or a connection of this app.
+    fn is_here(&self, dest: Option<&str>) -> bool {
+        dest.is_some_and(|d| self.names.contains_key(d) || self.by_unique.contains_key(d))
+    }
+
+    /// The older notification service of the desktop (§9.5): an app reaches only the notifications that it made. Some services let any client close or replace the
+    /// notification of another one by its number, which is small. `CloseNotification` of a number that is not one of the app's is refused (`true`: nothing goes on), and
+    /// `Notify` in the place of such a number makes a new notification (the number becomes 0). A call about a notification of the app goes to the service that
+    /// gave the number, and only there: after a restart the numbers begin again, and an old one could be that of another program.
+    fn not_its_notification(
+        &mut self,
+        c: ClientId,
+        h: &Head,
+        raw: &mut Vec<u8>,
+        iface: &str,
+        outs: &mut Vec<Out<F>>,
+    ) -> bool {
+        let m = &h.msg;
+        let notify = match m.member.as_deref() {
+            Some("Notify") => true,
+            Some("CloseNotification") => false,
+            _ => return false,
+        };
+        // With no interface field the service looks at the member alone.
+        if !(iface == NOTIFY_IFACE || iface.is_empty()) || self.is_here(m.destination.as_deref()) {
+            return false;
+        }
+        // Where the number is in the message: the only argument, or after the name of the app.
+        let at = if !notify {
+            (m.signature == "u").then_some(h.body_start)
+        } else if m.signature == NOTIFY_SIG {
+            raw.get(h.body_start..h.body_start + 4)
+                .map(|l| u32::from_le_bytes(l.try_into().unwrap()) as usize)
+                .filter(|l| *l < h.body_len)
+                .map(|l| h.body_start + (4 + l + 1).next_multiple_of(4))
+        } else {
+            None
+        };
+        let number = at
+            .filter(|at| at + 4 <= h.body_start + h.body_len)
+            .and_then(|at| Some((at, raw.get(at..at + 4)?.try_into().ok()?)));
+        let why = match number.map(|(at, n)| (at, u32::from_le_bytes(n))) {
+            None => "the arguments are not those of the notification service",
+            Some((at, n)) => {
+                let mut to = m.clone();
+                to.destination = Some(self.notes.owner.clone());
+                let new =
+                    self.notes.ids.contains(&n).then(|| {
+                        encode_with_body(&to, &raw[h.body_start..h.body_start + h.body_len])
+                    });
+                let its = matches!(new, Some(Ok(_)));
+                if let Some(Ok(new)) = new {
+                    *raw = new;
+                } else if notify && n != 0 {
+                    raw[at..at + 4].fill(0);
+                    outs.push(Out::Log(
+                        "a notification in the place of one that is not of the app: made new"
+                            .into(),
+                    ));
+                }
+                if notify || its {
+                    return false;
+                }
+                "this notification is not of the app"
+            }
+        };
+        if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.AccessDenied", why) {
+            outs.push(app(c, raw));
+        }
+        outs.push(Out::Log(format!(
+            "a call to the notification service refused: {why}"
+        )));
+        true
     }
 
     /// The opener answered. `Ok` means the address was handed to the system; `Err(text)` says why not.
@@ -4399,6 +4549,189 @@ mod tests {
         }
     }
 
+    fn notify_call(serial: u32, dest: &str, iface: Option<&str>, app: &str, n: u32) -> Vec<u8> {
+        let mut m = new_message(CALL, serial);
+        m.destination = Some(dest.into());
+        m.path = Some("/org/freedesktop/Notifications".into());
+        m.interface = iface.map(String::from);
+        m.member = Some("Notify".into());
+        m.signature = NOTIFY_SIG.into();
+        m.body = vec![
+            Value::str(app),
+            Value::U32(n),
+            Value::str("icon"),
+            Value::str("title"),
+            Value::str("text"),
+            Value::Array("s".into(), vec![Value::str("yes"), Value::str("Play")]),
+            Value::Array("{sv}".into(), vec![]),
+            Value::I32(-1),
+        ];
+        encode_message(&m).unwrap()
+    }
+
+    fn close_note(serial: u32, dest: &str, n: u32) -> Vec<u8> {
+        call(
+            serial,
+            dest,
+            "/org/freedesktop/Notifications",
+            NOTIFY_IFACE,
+            "CloseNotification",
+            "u",
+            vec![Value::U32(n)],
+        )
+    }
+
+    /// The service `owner` answers the call that went up with `up`: a number, or an error.
+    fn notify_answer(r: &mut R, c: ClientId, up: u32, owner: &str, said: Result<u32, &str>) {
+        let mut m = new_message(if said.is_ok() { RETURN } else { ERROR }, 80);
+        m.reply_serial = Some(up);
+        m.destination = r.unique_of(c).map(String::from);
+        m.sender = Some(owner.into());
+        match said {
+            Ok(n) => (m.signature, m.body) = ("u".into(), vec![Value::U32(n)]),
+            Err(e) => m.error_name = Some(e.into()),
+        }
+        r.from_up(c, msg(encode_message(&m).unwrap()));
+    }
+
+    /// What goes up for `raw`: where to, the number in it, and the number of the call. `None`: nothing goes up.
+    fn note_up(r: &mut R, c: ClientId, raw: Vec<u8>) -> Option<(String, u32, u32)> {
+        let m = parsed(ups(&r.from_app(c, msg(raw)), c).first()?);
+        let n = m.body.iter().find_map(|v| match v {
+            Value::U32(n) => Some(*n),
+            _ => None,
+        });
+        Some((m.destination.unwrap(), n.unwrap(), m.serial))
+    }
+
+    #[test]
+    fn an_app_reaches_only_the_notifications_that_it_made() {
+        const S: &str = ":1.28";
+        let mut r = R::new(config());
+        let (a, b) = (registered(&mut r, 5), registered(&mut r, 6));
+        // A notification of another program, by the name of the service, by its unique name, with no interface, with names of each length: it is made new.
+        for (i, app) in ["", "a", "ab", "abc", "abcd"].into_iter().enumerate() {
+            for (dest, iface) in [
+                (NOTIFY_IFACE, Some(NOTIFY_IFACE)),
+                (S, Some(NOTIFY_IFACE)),
+                (NOTIFY_IFACE, None),
+            ] {
+                let raw = notify_call(10 + i as u32, dest, iface, app, 41);
+                let went = parsed(&ups(&r.from_app(a, msg(raw.clone())), a)[0]);
+                let mut sent = parsed(&raw);
+                sent.body[1] = Value::U32(0);
+                assert_eq!(went.body, sent.body, "{app} {dest}");
+            }
+        }
+        // Closing it is refused, with an answer.
+        for dest in [NOTIFY_IFACE, S] {
+            let outs = r.from_app(a, msg(close_note(20, dest, 41)));
+            assert!(ups(&outs, a).is_empty() && access_denied(&outs, a, 20));
+        }
+        // Its own: changed and closed, from another copy too, and always at the service that gave the number.
+        let (_, _, up) = note_up(&mut r, a, notify_call(21, NOTIFY_IFACE, None, "m", 0)).unwrap();
+        notify_answer(&mut r, a, up, S, Ok(42));
+        for (c, serial) in [(a, 22), (b, 22)] {
+            let raw = notify_call(serial, NOTIFY_IFACE, Some(NOTIFY_IFACE), "m", 42);
+            let (to, n, up) = note_up(&mut r, c, raw).unwrap();
+            assert_eq!((to.as_str(), n), (S, 42));
+            notify_answer(&mut r, c, up, S, Ok(42));
+        }
+        let (to, n, _) = note_up(&mut r, b, close_note(23, NOTIFY_IFACE, 42)).unwrap();
+        assert_eq!((to.as_str(), n), (S, 42));
+        // An answer with 0 is no number: a new notification still goes to whoever has the name.
+        let (_, _, up) = note_up(&mut r, a, notify_call(27, NOTIFY_IFACE, None, "m", 0)).unwrap();
+        notify_answer(&mut r, a, up, S, Ok(0));
+        let (to, n, _) = note_up(&mut r, a, notify_call(28, NOTIFY_IFACE, None, "m", 0)).unwrap();
+        assert_eq!((to.as_str(), n), (NOTIFY_IFACE, 0));
+        // With no destination, and with no answer wanted.
+        let mut m = parsed(&notify_call(29, NOTIFY_IFACE, None, "m", 41));
+        (m.destination, m.flags) = (None, FLAG_NO_REPLY);
+        let went = ups(&r.from_app(a, msg(encode_message(&m).unwrap())), a);
+        assert_eq!(parsed(&went[0]).body[1], Value::U32(0));
+        let mut m = parsed(&close_note(30, NOTIFY_IFACE, 41));
+        (m.destination, m.flags) = (None, FLAG_NO_REPLY);
+        assert!(r
+            .from_app(a, msg(encode_message(&m).unwrap()))
+            .iter()
+            .all(|o| matches!(o, Out::Log(_))));
+        // Arguments of another shape, and a name longer than the message: refused.
+        let odd = call(
+            25,
+            NOTIFY_IFACE,
+            "/x",
+            NOTIFY_IFACE,
+            "Notify",
+            "su",
+            vec![Value::str("m"), Value::U32(41)],
+        );
+        assert!(note_up(&mut r, a, odd).is_none());
+        let mut long = notify_call(26, NOTIFY_IFACE, Some(NOTIFY_IFACE), "m", 41);
+        let at = parse_head(&long, 0, &Limits::default()).unwrap().body_start;
+        for l in [u32::MAX, 1 << 20, 0x7fff_ffff] {
+            long[at..at + 4].copy_from_slice(&l.to_le_bytes());
+            assert!(ups(&r.from_app(a, msg(long.clone())), a).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_a_notification_service_that_is_gone_are_of_nobody() {
+        let mut r = R::new(config());
+        let a = registered(&mut r, 5);
+        let make = |r: &mut R, serial, n| {
+            note_up(r, a, notify_call(serial, NOTIFY_IFACE, None, "m", n)).unwrap()
+        };
+        let (_, _, up) = make(&mut r, 10, 0);
+        notify_answer(&mut r, a, up, ":1.28", Ok(3));
+        // The service starts again: the call still goes to the old one, which is gone, and the next one makes a new notification.
+        let (to, _, up) = make(&mut r, 11, 3);
+        assert_eq!(to, ":1.28");
+        notify_answer(&mut r, a, up, BUS, Err(OWNER_GONE[0]));
+        assert_eq!(make(&mut r, 12, 3).1, 0);
+        // The same when the new service is known by its first answer; another error takes nothing away.
+        let (_, _, up) = make(&mut r, 13, 0);
+        notify_answer(&mut r, a, up, ":1.28", Ok(3));
+        let (_, _, up) = make(&mut r, 14, 3);
+        notify_answer(
+            &mut r,
+            a,
+            up,
+            ":1.28",
+            Err("org.freedesktop.DBus.Error.InvalidArgs"),
+        );
+        let (_, _, up) = make(&mut r, 15, 0);
+        assert_eq!(make(&mut r, 16, 3).1, 3);
+        notify_answer(&mut r, a, up, ":1.99", Ok(1));
+        assert_eq!(make(&mut r, 17, 3).1, 0);
+        // An answer to another call is no number of a notification, and the numbers are bounded.
+        let other = note_up(
+            &mut r,
+            a,
+            call(
+                18,
+                "org.example.X",
+                "/x",
+                "org.example.X",
+                "Get",
+                "u",
+                vec![Value::U32(7)],
+            ),
+        )
+        .unwrap()
+        .2;
+        notify_answer(&mut r, a, other, ":1.99", Ok(41));
+        assert_eq!(make(&mut r, 19, 41).1, 0);
+        for n in 100..100 + 2 * MAX_NOTES as u32 {
+            let (_, _, up) = make(&mut r, n, 0);
+            notify_answer(&mut r, a, up, ":1.99", Ok(n));
+        }
+        assert_eq!(r.notes.ids.len(), MAX_NOTES);
+        for n in 0..3 * MAX_MAKING as u32 {
+            make(&mut r, 5000 + n, 0);
+        }
+        assert!(r.clients[&a].making.len() <= MAX_MAKING);
+    }
+
     #[test]
     fn a_context_is_reached_only_on_the_portal_that_made_it() {
         // The portal starts again under a new unique name. Addressed to the portal's name, the call of `a` on its old path still goes to the
@@ -4573,15 +4906,15 @@ mod tests {
             1001
         ));
         assert_eq!(ups(&r.from_app(a, msg(get(1002, &path(0)))), a).len(), 1);
-        // MAX_CREATING calls wait for their answer; one more pushes out the oldest, whose late answer gives no context.
+        // MAX_MAKING calls wait for their answer; one more pushes out the oldest, whose late answer gives no context.
         let b = registered(&mut r, 6);
-        let ups_of: Vec<u32> = (0..=MAX_CREATING as u32)
+        let ups_of: Vec<u32> = (0..=MAX_MAKING as u32)
             .map(|n| {
                 parsed(&ups(&r.from_app(b, msg(create_call(10 + n, true, IBUS))), b)[0]).serial
             })
             .collect();
         context_answer(&mut r, b, ups_of[0], true, &path(500));
-        context_answer(&mut r, b, ups_of[MAX_CREATING], true, &path(501));
+        context_answer(&mut r, b, ups_of[MAX_MAKING], true, &path(501));
         assert!(access_denied(
             &r.from_app(b, msg(get(40, &path(500)))),
             b,

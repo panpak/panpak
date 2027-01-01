@@ -48,7 +48,7 @@ XML = """<node><interface name="org.freedesktop.Notifications">
 <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
 <method name="GetCapabilities"><arg type="as" direction="out"/></method>
 <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal></interface></node>"""
-conn_box = []
+conn_box, names = [], []
 def on_call(conn, sender, path, iface, method, params, inv):
     if method == 'GetCapabilities':
         inv.return_value(GLib.Variant('(as)', (['actions', 'body'],)))
@@ -56,11 +56,13 @@ def on_call(conn, sender, path, iface, method, params, inv):
     p = params.unpack()
     with open(log, 'a') as f:
         f.write(json.dumps({'summary': p[3], 'body': p[4], 'actions': p[5]}) + '\n')
+    names[:] = p[5][::2]
     inv.return_value(GLib.Variant('(u)', (7,)))
 def poll():
     if os.path.exists(click) and conn_box:
+        said = open(click).read()
         os.unlink(click)
-        conn_box[0].emit_signal(None, '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', 'ActionInvoked', GLib.Variant('(us)', (7, 'update')))
+        conn_box[0].emit_signal(None, '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', 'ActionInvoked', GLib.Variant('(us)', (7, said or names[0])))
     return True
 def acquired(conn, name):
     conn_box.append(conn)
@@ -268,12 +270,15 @@ def main_inner(lab, tmp):
     run([BIN / 'panpak', 'protected-start', ID], env_bus)
     wait_for(lambda: nlog.exists(), 'the notification')
     n = last_notice()
-    assert n['summary'] == 'Prui is running in protected mode' and n['body'].startswith('The author of Prui reported a serious problem in this version. Until you update, it runs without internet.') and 'files are safe' not in n['body'] and n['actions'] == ['update', 'Update now'], n
+    assert n['summary'] == 'Prui is running in protected mode' and n['body'].startswith('The author of Prui reported a serious problem in this version. Until you update, it runs without internet.') and 'files are safe' not in n['body'] and n['actions'][0].startswith('update-') and n['actions'][1:] == ['Update now'], n
     assert 'panpak update' not in n['body'] and 'allow-internet' not in n['body'], n
     assert 'will download the fixed version' not in n['body'] and 'downloaded' not in n['body'], n
-    # Another client of the bus sends the same signal (the number of the fake service is 7, the key is `update`): it is no answer, no window appears and nothing changes.
+    # Another client of the bus sends the same signal (the number of the fake service is 7, the key is that of the button): it is no answer, no window appears and nothing changes.
     (lab.tmp / 'spoof.py').write_text(SPOOFER)
-    run([sys.executable, lab.tmp / 'spoof.py', '7', 'update'], env_bus)
+    run([sys.executable, lab.tmp / 'spoof.py', '7', n['actions'][0]], env_bus)
+    # Another program put its own button in the place of ours: our number, with a name that is not ours.
+    click.write_text('update')
+    wait_for(lambda: not click.exists(), 'the fake service took the click')
     time.sleep(1.5)
     assert not lab.zenity_calls(), f'a signal of another client opened the window: {lab.zenity_calls()}'
     assert 'v1' in lab.current_version() and lab.state()['update']['accepted'] is False, 'a signal of another client changed something'
@@ -346,7 +351,7 @@ def main_inner(lab, tmp):
     lines = nlog.read_text().splitlines()
     assert len(lines) == asked + 1, 'the question was not sent to the notification service'
     n = json.loads(lines[-1])
-    assert n['summary'] == 'Turn the internet back on for Prui?' and n['actions'] == ['default', '', 'yes', 'Turn the internet on', 'no', 'Not now'], n
+    assert n['summary'] == 'Turn the internet back on for Prui?' and [x.partition('-')[0] for x in n['actions']] == ['default', '', 'yes', 'Turn the internet on', 'no', 'Not now'], n
     assert not (lab.appdir / 'protected-net').exists(), 'no answer changes nothing'
     # No dialog tool and no notification service (a bus with nobody on it): nothing is changed, and the person is told that there is nothing to answer with.
     nobody = dict(lab.env, DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(lab.tmp / 'no-such-bus'))

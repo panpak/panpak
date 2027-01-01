@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use libfuzzer_sys::fuzz_target;
 use panpak_core::dbus::{
-    message_len, parse_head, ClientId, Limits, Msg, Out, Router, RouterConfig,
+    message_len, parse_head, parse_message, ClientId, Limits, Msg, Out, Router, RouterConfig, Value,
 };
 
 // The router of the private bus, fed with what an app and the host can send: a sequence of events, each made of a tag, a connection
 // number and a message that is not trusted. It must never panic, and:
 // - everything it sends is a message that reads back (header);
 // - a message it sends to the host for a call of the app is either the app's own bytes (but for the serial, which the router numbers)
-//   or a call of the router itself (to the bus daemon or the portal);
+//   or a call of the router itself (to the bus daemon or the portal), or a call about an input context or a notification, sent to the program that made it;
+// - a `Notify` that goes up replaces nothing, or a number that some answer gave, and a `CloseNotification` closes such a number;
 // - the serials of the messages it sends up grow for each connection (xdg-dbus-proxy 0.1.5 closes a connection whose serials do not);
 // - a call for a name that the app owns here is never sent to the host;
 // - a call to the host registry from the app is never sent to the host.
@@ -34,6 +35,7 @@ fuzz_target!(|data: &[u8]| {
     let mut ids: Vec<ClientId> = Vec::new();
     let mut tokens: Vec<u64> = Vec::new();
     let mut dialogs: Vec<u64> = Vec::new();
+    let mut given: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let mut last_up: std::collections::HashMap<ClientId, u32> = std::collections::HashMap::new();
     let mut p = data;
     let mut steps = 0;
@@ -70,6 +72,13 @@ fuzz_target!(|data: &[u8]| {
                 } else {
                     None
                 };
+                if tag == 2 {
+                    if let Ok(m) = parse_message(&raw, nfds, &lim) {
+                        if let Some(Value::U32(n)) = m.body.first() {
+                            given.insert(*n);
+                        }
+                    }
+                }
                 let outs = if tag == 1 {
                     r.from_app(
                         c,
@@ -107,13 +116,43 @@ fuzz_target!(|data: &[u8]| {
                                     }
                                     v
                                 };
+                                // To an input context the call goes as it is, to the portal that made it.
+                                let context = h.msg.path.as_deref().is_some_and(|p| {
+                                    p.starts_with("/org/freedesktop/IBus/")
+                                        || p.starts_with("/org/freedesktop/portal/inputcontext/")
+                                });
                                 if unnumbered(&m.raw) != unnumbered(&raw) {
                                     let to_bus = matches!(
                                         sent.msg.destination.as_deref(),
                                         Some("org.freedesktop.DBus")
                                             | Some("org.freedesktop.portal.Desktop")
                                     );
-                                    assert!(sent.msg.kind == 1 && to_bus, "a message to the host that is neither the app's nor the router's");
+                                    let notes = matches!(
+                                        h.msg.interface.as_deref(),
+                                        None | Some("org.freedesktop.Notifications")
+                                    ) && matches!(
+                                        h.msg.member.as_deref(),
+                                        Some("Notify" | "CloseNotification")
+                                    );
+                                    assert!(sent.msg.kind == 1 && (to_bus || notes || context), "a message to the host that is neither the app's nor the router's");
+                                }
+                                // Calls only: a signal or an answer with these names is no call to the service.
+                                let to_notes = sent.msg.kind == 1
+                                    && !context
+                                    && sent.msg.interface.as_deref()
+                                        == Some("org.freedesktop.Notifications");
+                                let at = match sent.msg.member.as_deref() {
+                                    Some("Notify") if to_notes => Some(1),
+                                    Some("CloseNotification") if to_notes => Some(0),
+                                    _ => None,
+                                };
+                                if let Some(at) = at {
+                                    if let Ok(full) = parse_message(&m.raw, m.fds.len(), &lim) {
+                                        assert!(
+                                            matches!(full.body.get(at), Some(Value::U32(n)) if (*n == 0 && at == 1) || given.contains(n)),
+                                            "a notification that is not of the app would be replaced or closed"
+                                        );
+                                    }
                                 }
                                 if let Some(d) = &h.msg.destination {
                                     if h.msg.kind == 1 && local_before.contains(d) {

@@ -588,7 +588,9 @@ fn a_file_that_a_person_may_have_saved_stays_with_the_note_on_whose_it_is() {
     );
     assert!(!e.cache(A).exists() && e.home.join("Pictures/mine.png").exists());
     assert!(!e.view_tmp(A).exists());
-    assert!(e.store().join("userdata/.owners").join(A).is_file());
+    // What is left says the name of the app, which nothing else does now.
+    let owner = fs::read_to_string(e.store().join("userdata/.owners").join(A)).unwrap();
+    assert!(owner.contains(&format!("\nname=App {A}\n")), "{owner}");
     // They are found again without the app, and the way to delete everything says them.
     let t = text(&cli(&e.home, &["data", A]));
     assert!(t.contains(home.to_str().unwrap()), "{t}");

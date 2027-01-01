@@ -58,7 +58,7 @@ XML = """<node><interface name="org.freedesktop.portal.Notification">
 <method name="AddNotification"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method>
 <method name="RemoveNotification"><arg type="s" direction="in"/></method>
 <signal name="ActionInvoked"><arg type="s"/><arg type="s"/><arg type="av"/></signal></interface></node>"""
-conn_box, last = [], []
+conn_box, last, names = [], [], []
 def note(d):
     d['ts'] = round(__import__('time').time(), 3)
     with open(log, 'a') as f:
@@ -67,6 +67,7 @@ def on_call(conn, sender, path, iface, method, params, inv):
     p = params.unpack()
     if method == 'AddNotification':
         last.append(p[0])
+        names[:] = [b.get('action') for b in p[1].get('buttons', [])]
         note({'add': p[0], 'title': p[1].get('title'), 'body': p[1].get('body'), 'buttons': p[1].get('buttons'), 'default_action': p[1].get('default-action')})
     else:
         note({'remove': p[0]})
@@ -77,6 +78,8 @@ def poll():
         if not action:
             return True
         os.unlink(click)
+        # `yes` is the button whose name begins so; `=yes` is that very name, which no button has.
+        action = action[1:] if action[0] == '=' else next(n for n in names if n.startswith(action + '-'))
         note({'click': action, 'to': last[-1]})
         conn_box[0].emit_signal(None, '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.Notification', 'ActionInvoked', GLib.Variant('(ssav)', (last[-1], action, [])))
     return True
@@ -104,7 +107,7 @@ XML = """<node><interface name="org.freedesktop.Notifications">
 <method name="GetCapabilities"><arg type="as" direction="out"/></method>
 <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
 <signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal></interface></node>"""
-conn_box, last, target = [], [], {}
+conn_box, last, target, names = [], [], {}, {}
 def note(d):
     d['ts'] = round(time.time(), 3)
     with open(log, 'a') as f:
@@ -115,10 +118,12 @@ def on_call(conn, sender, path, iface, method, params, inv):
         n = p[1] if p[1] else len(last) + 100
         last.append(n)
         # the notification that a button or a close is meant for: the last question (it has `yes`), and the last notice of an app that did not start (it has `details`)
-        if 'yes' in list(p[5]):
+        kinds = [a.partition('-')[0] for a in p[5][::2]]
+        if 'yes' in kinds:
             target['q'] = n
-        if 'details' in list(p[5]):
+        if 'details' in kinds:
             target['d'] = n
+        names.update(zip(kinds, p[5][::2]))
         note({'notify': n, 'app': p[0], 'replaces': p[1], 'title': p[3], 'body': p[4], 'actions': list(p[5]), 'hints': dict(p[6]), 'expire': p[7]})
         inv.return_value(GLib.Variant('(u)', (n,)))
     elif method == 'CloseNotification':
@@ -135,6 +140,9 @@ def poll():
         os.unlink(cmd)
         what, _, arg = text.partition(' ')
         to = target.get('d') if arg == 'details' else target.get('q')
+        # `yes` is the button whose name begins so; `=yes` is that very name, which no button has.
+        if what == 'action':
+            arg = arg[1:] if arg[0] == '=' else names[arg]
         note({'send': text, 'to': to})
         if what == 'action':
             conn_box[0].emit_signal(None, '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', 'ActionInvoked', GLib.Variant('(us)', (to, arg)))
@@ -260,6 +268,13 @@ def failed_starts(appdir):
     return int(m.group(1)) if m else None
 
 
+def kinds(actions):
+    """What the buttons of a notification are, without the word drawn at random that ends the name of each: the same for the two of a question."""
+    words = {a.partition('-')[2] for a in actions[::2] if a != 'default'}
+    assert len(words) <= 1 and all(re.fullmatch('[0-9a-f]{32}', w) for w in words), actions
+    return [a.partition('-')[0] if i % 2 == 0 else a for i, a in enumerate(actions)]
+
+
 def records(log):
     return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
 
@@ -356,7 +371,7 @@ def main():
             wait_for(lambda: any('add' in r for r in records(log)), 'the notification is shown')
             first = records(log)[0]
             assert first['title'] == "Ask App doesn't start" and first['default_action'] == 'ignore', first
-            assert [b['label'] for b in first['buttons']] == ['Go back to 1.0', 'Try again'] and [b['action'] for b in first['buttons']] == ['yes', 'no'], first
+            assert [b['label'] for b in first['buttons']] == ['Go back to 1.0', 'Try again'] and kinds([x for b in first['buttons'] for x in (b['action'], '')])[::2] == ['yes', 'no'], first
             assert 'failed to start twice' in first['body'], first
             wait_for(lambda: any(r.get('remove') == first['add'] for r in records(log)), 'the notification is withdrawn after the wait')
             assert (appdir / 'pending-question').exists() and os.readlink(appdir / 'current') == bad
@@ -370,6 +385,9 @@ def main():
             n = len([r for r in records(log) if 'add' in r])
             run(start, env, ok=False)
             wait_for(lambda: len([r for r in records(log) if 'add' in r]) > n, 'the question is shown again at the next start')
+            put_click(click, '=yes')
+            time.sleep(1.0)
+            assert os.readlink(appdir / 'current') == bad, 'a button that is not of this question answered it'
             put_click(click, 'yes')
             wait_for(lambda: os.readlink(appdir / 'current') == good, 'the button "Go back" goes back')
             wait_for(lambda: not (appdir / 'pending-question').exists(), 'the question is no longer pending')
@@ -429,10 +447,10 @@ def main():
 
             def notifies():
                 # the questions (they have the button `yes`); the notices of an app that did not start are in `notices()`
-                return [r for r in records(slog) if 'notify' in r and 'yes' in r['actions']]
+                return [r for r in records(slog) if 'notify' in r and 'yes' in kinds(r['actions'])]
 
             def notices():
-                return [r for r in records(slog) if 'notify' in r and 'details' in r['actions']]
+                return [r for r in records(slog) if 'notify' in r and 'details' in kinds(r['actions'])]
 
             def all_notices():
                 # every notice of an app that did not start, with or without the button
@@ -460,18 +478,18 @@ def main():
             wait_for(lambda: len(notices()) > notices_before, 'the first failed start is told')
             nt = notices()[notices_before]
             assert nt['title'] == "Ask App didn't start" and nt['body'] == 'Ask App closed right after starting. It may not work with Panpak. The reason is in “Show details”.', nt
-            assert nt['actions'] == ['details', 'Show details'] and nt['hints'] == {'transient': True} and nt['expire'] == -1 and nt['app'] == 'Panpak', nt
+            assert kinds(nt['actions']) == ['details', 'Show details'] and nt['hints'] == {'transient': True} and nt['expire'] == -1 and nt['app'] == 'Panpak', nt
             # The second failure is the question and no second notice (two notifications side by side are what `transient` and this rule avoid).
             assert len(notices()) == notices_before + 1, f'a notice at the second failure: {notices()[notices_before:]}'
             # The second failure is the question, with the reason in front of its sentence.
             assert first['body'].startswith('The app closed right after starting (error code 3). After the update to 2.0'), first
-            assert first['actions'] == ['default', '', 'yes', 'Go back to 1.0', 'no', 'Try again'], first
+            assert kinds(first['actions']) == ['default', '', 'yes', 'Go back to 1.0', 'no', 'Try again'], first
             assert first['hints'] == {'resident': True} and first['expire'] == 0, first
             assert first['title'] == "Ask App doesn't start" and 'failed to start twice' in first['body'], first
             assert len([r for r in records(log) if 'add' in r]) == portal_adds, 'the portal was asked although the service is there'
             print('4a. the question goes to the service, the two buttons and a default that is no answer, resident, the portal not asked: ok')
             # The same signal from another client is not an answer; the answer of the service is.
-            subprocess.run([sys.executable, tmp / 'spoof.py', str(first['notify']), 'yes'], env=env, check=True, timeout=30)
+            subprocess.run([sys.executable, tmp / 'spoof.py', str(first['notify']), first['actions'][2]], env=env, check=True, timeout=30)
             time.sleep(1.0)
             assert os.readlink(appdir / 'current') == bad and (appdir / 'pending-question').exists(), 'a signal of another client answered the question'
             # A click on the body (the key `default`) is no answer and the notification stays: nothing is closed, nothing changes.
@@ -480,6 +498,10 @@ def main():
             time.sleep(1.0)
             assert os.readlink(appdir / 'current') == bad and (appdir / 'pending-question').exists(), 'a click on the body answered the question'
             assert not any(r.get('close') == first['notify'] for r in records(slog)), 'a click on the body withdrew the notification'
+            # Another program put its own button in the place of ours, where the desktop allows it: the service sends our number with a name of its choice.
+            send('action =yes')
+            time.sleep(1.0)
+            assert os.readlink(appdir / 'current') == bad and (appdir / 'pending-question').exists(), 'a button that is not of this question answered it'
             send('action yes')
             wait_for(lambda: os.readlink(appdir / 'current') == good and not (appdir / 'pending-question').exists(), 'the button of the service goes back')
             wait_for(lambda: any(r.get('close') == first['notify'] for r in records(slog)), 'the notification is closed after the answer')
@@ -648,7 +670,7 @@ def main():
                 pr = subprocess.Popen([BIN / 'panpak', 'remove', '--ask', ID], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 wait_for(lambda: len(notifies()) > n, 'the question to remove is shown by the service')
                 q = notifies()[-1]
-                assert q['app'] == 'Panpak' and q['actions'][:5] == ['default', '', 'yes', q['actions'][3], 'no'], q
+                assert q['app'] == 'Panpak' and kinds(q['actions'])[:5] == ['default', '', 'yes', q['actions'][3], 'no'] and q['actions'][2] != first['actions'][2], q
                 send('action ' + key)
                 out, err = pr.communicate(timeout=60)
                 assert pr.returncode == 0, (out, err)

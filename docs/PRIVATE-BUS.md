@@ -131,9 +131,10 @@ bytes) and then:
 | call to a portal interface that needs the identity, from an app without it | refuses it with `NotAllowed` | no |
 | `CreateInputContext` of the IBus or Fcitx portal, and its answer | keeps the path of the answer with the unique name of the portal that answered | yes: the answer |
 | call to a path of the input contexts | passes it on to the portal that made the context if the connection made it; else refuses it with `AccessDenied` | no |
+| `Notify` and `CloseNotification` of `org.freedesktop.Notifications`, and the answer to `Notify` | keeps the numbers that the service gave the app; a call about one of them goes to that service; with another number `Notify` goes on with 0 and `CloseNotification` is refused with `AccessDenied` | yes: the number |
 | everything else | passes it on unchanged (bytes and file descriptors) | no |
 
-It decides whether a call is allowed only for the identity of the portals, the properties of the portal object and the input contexts (`PANPAK-FORMAT.md` §9.5).
+It decides whether a call is allowed only for the identity of the portals, the properties of the portal object, the input contexts and the notifications of the older service (`PANPAK-FORMAT.md` §9.5).
 Every other name that is not the app's goes to the proxy, which decides with the rules of
 today (`proxy_args`). The router has no list of names to keep: an app owns any name on its own bus, because it is its own bus.
 The only list is in the proxy, where it already is. (One exception on purpose: the alias of the media player, section 5.1.)
@@ -148,7 +149,7 @@ The only list is in the proxy, where it already is. (One exception on purpose: t
 | `...Session.*`, `Session.Closed` | both | passes through |
 | `...Inhibit.*`, `Inhibit.StateChanged` | app to portal; portal to app | passes through |
 | `...Notification.*` | app to portal | passes through with the notifications permission when the portal accepted the identity `panpak.<id>`; when it refused it, the router answers `NotAllowed` (the router reads the answer to its own `Register`; calls made before the answer wait, in order, at most 16 and 1 MiB per connection) |
-| `org.freedesktop.Notifications` (`Notify`, `CloseNotification`, ...) | app to the old service | passes through with the permission. Its signals (`ActionInvoked`, `NotificationClosed`) are not delivered today and are not after |
+| `org.freedesktop.Notifications` (`Notify`, `CloseNotification`, ...) | app to the old service | passes through with the permission, for the notifications that the app made (PANPAK-FORMAT.md §9.5). Its signals (`ActionInvoked`, `NotificationClosed`) are not delivered today and are not after |
 | `org.kde.StatusNotifierWatcher.RegisterStatusNotifierItem` | app to watcher | passes through with the tray permission; the item is the app's unique name |
 | `org.kde.StatusNotifierItem`, `com.canonical.dbusmenu` on the app's unique name | host (shell or panel) to app | the host calls the unique name of the app's connection on the real bus; the proxy passes it to the router, the router to the app. Tested with a fake host (lab); the real GNOME and KDE hosts are in section 8 |
 | `org.mpris.MediaPlayer2.*` | host to app | an alias with the id, section 5.1 |
@@ -661,7 +662,7 @@ asks without that condition.
 **Update of 2026-12-11 (code).** The input method portals do not fully bind an input context to the app that made it, and the router now does. It
 notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and `org.fcitx.Fcitx.InputMethod1`, knows its answer by the number the call went up
 with, and keeps the path the answer gives, when it is where that portal keeps its contexts, with the unique name of the portal that answered (at most
-256 per connection, 16 calls waiting). A call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is
+256 per connection, 64 calls waiting together with those of `Notify`). A call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is
 refused with `AccessDenied` unless the path is a context of the connection or the call is for a name or connection of the app. A call on a context of
 the connection goes to the unique name of the portal that made it, so that after a restart of the portal an old path reaches no one. fcitx5-gtk calls
 its context by that unique name, and so does the IBus client of GTK; the IBus module of Qt calls it by the portal's name, and the router changes the

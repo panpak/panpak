@@ -48,6 +48,8 @@ pub struct Owner {
     pub choice_pending: bool,
     /// A person chose other data for the owner: this space is not found by its key any more, and is only listed.
     pub left: bool,
+    /// The name of the app, written when it is removed: nothing else says it then.
+    pub name: Option<String>,
     extra: Vec<String>,
 }
 
@@ -106,6 +108,9 @@ impl Owner {
         if let Some(p) = &self.package {
             line("package", p);
         }
+        if let Some(n) = self.name.as_deref().filter(|n| one_line(n)) {
+            line("name", n);
+        }
         for (set, k, v) in [
             (self.born_replaced, "born", "replaced"),
             (self.choice_pending, "choice", "pending"),
@@ -148,6 +153,7 @@ impl Owner {
                 "waived_floor" => o.waived_floor = num(v)?,
                 "seen_revision" => o.seen_revision = num(v)?,
                 "package" => o.package = Some(v.into()),
+                "name" => o.name = Some(v.into()),
                 "born" if v == "replaced" => o.born_replaced = true,
                 "choice" if v == "pending" => o.choice_pending = true,
                 "left" if v == "1" => o.left = true,
@@ -691,6 +697,7 @@ fn advance(store: &Path, space: &Space, man: &Manifest, package: &str) -> Result
     }
     (new.born_replaced, new.choice_pending) = (old.born_replaced, old.choice_pending);
     new.extra = old.extra.clone();
+    new.name = old.name.clone();
     write(store, &new)
 }
 
@@ -973,6 +980,15 @@ pub fn before_removal(store: &Path, app_id: &str, appdir: &Path) -> Result<()> {
             // `sync` writes it, but not for a version that cannot be read: the key and the floor are known all the same.
             Found::None if !here || synced.is_err() => write(store, &mine)?,
             _ => {}
+        }
+    }
+    // The name, for the documents that stay: no trouble when it cannot be written.
+    if let (Some(space), Some((man, _))) = (&space, &installed) {
+        if let Found::Owner(mut o) = read(store, space.name()) {
+            if o.key == mine.key {
+                o.name = Some(man.app.name.clone());
+                let _ = write(store, &o);
+            }
         }
     }
     synced.and(floor).and(others).map(|_| ())
@@ -1627,9 +1643,16 @@ mod tests {
         };
         assert_eq!(*got, o);
         assert_eq!(fs::metadata(file(&s)).unwrap().mode() & 0o777, 0o600);
-        // A second space of the same id has a file of its own.
+        // A second space of the same id has a file of its own, here with the name of the app. A name of more than one line is not written.
         let mut second = owner(4);
         second.space = format!("{ID}@0123456789abcdef");
+        second.name = Some("a\nkey=b".into());
+        assert!(!second.render().contains("name="));
+        second.name = Some("Notes = \u{1F4D3} di Ada".into());
+        assert_eq!(
+            Owner::parse(&second.render(), &second.space).as_ref(),
+            Ok(&second)
+        );
         write(&s, &second).unwrap();
         assert!(matches!(read(&s, &second.space), Found::Owner(o) if o.key == key(4)));
         assert!(matches!(read(&s, ID), Found::Owner(o) if o.key == key(1)));
@@ -2032,6 +2055,13 @@ mod tests {
         let mut other = man(1, 9, vec![]);
         other.app.id = "org.example.other".into();
         assert!(!o.is_owner(&other), "another id");
+        // A later key takes the record over with the name that is in it.
+        let s = store("later");
+        o.name = Some("Notes".into());
+        write(&s, &o).unwrap();
+        advance(&s, &Space::first(ID).unwrap(), &stolen, "").unwrap();
+        assert!(matches!(read(&s, ID), Found::Owner(n) if n.key == key(2) && n.name == o.name));
+        fs::remove_dir_all(&s).unwrap();
         // Once the data are of key 3, neither the key of the author before it nor that of the thief has them.
         let mut st = trust::State::default();
         st.roots = vec![key(3)];

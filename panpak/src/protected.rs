@@ -788,11 +788,12 @@ pub fn cmd_notice(app_id: &str, pressed: bool, not_kept: bool) -> Result<()> {
     };
     // The button only when the answer can be heard, and only from the service: another client's `ActionInvoked` is no answer (the same functions as the questions of
     // `dialog.rs`). A button that nobody hears is not shown.
-    let buttons = st.update.is_some() && crate::dialog::subscribe(&mut conn, &["ActionInvoked"]);
-    let actions = if buttons {
-        vec![Value::str("update"), Value::str(&tr(m::UPDATE_NOW))]
-    } else {
-        Vec::new()
+    let key = crate::dialog::word()
+        .map(|w| format!("update-{w}"))
+        .filter(|_| st.update.is_some() && crate::dialog::subscribe(&mut conn, &["ActionInvoked"]));
+    let actions = match &key {
+        Some(k) => vec![Value::str(k), Value::str(&tr(m::UPDATE_NOW))],
+        None => Vec::new(),
     };
     let args = vec![
         Value::str("Panpak"),
@@ -814,14 +815,14 @@ pub fn cmd_notice(app_id: &str, pressed: bool, not_kept: bool) -> Result<()> {
     ) else {
         return Ok(());
     };
-    if !buttons {
+    if key.is_none() {
         return Ok(());
     }
     let Some(Value::U32(id)) = reply.body.first().cloned() else {
         return Ok(());
     };
     let pressed = conn.wait_signal(NOTICE_WAIT, |msg| {
-        crate::dialog::action_of(msg, &owner, id).as_deref() == Some("update")
+        crate::dialog::action_of(msg, &owner, id) == key
     });
     if matches!(pressed, Ok(Some(_))) {
         update_with_windows(&st);
