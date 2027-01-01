@@ -211,6 +211,8 @@ fn full_access(man: Option<&Manifest>, id: &str, name: &str, tree: &str) -> Opti
 pub struct App {
     pub id: String,
     pub name: String,
+    /// Another installed app has the same name: only the id tells them apart.
+    pub same_name: bool,
     pub version: String,
     pub version_text: String,
     /// Whether the app has a window (the others are programs of the terminal).
@@ -686,6 +688,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         full_access: full_access(man, &f.id, &name, &tree),
         id: f.id.clone(),
         name,
+        same_name: false,
         version,
         version_text,
         window: man.is_some_and(panpak_core::release::is_graphical),
@@ -717,6 +720,14 @@ pub fn list(facts: &[remove::Facts]) -> Result<()> {
     let checks_on = panpak_core::config::load().updates;
     let mut apps: Vec<App> = facts.iter().map(|f| app(f, checks_on)).collect();
     apps.sort_by_cached_key(|a| (a.name.to_lowercase(), a.id.clone()));
+    let mut names = HashMap::new();
+    for a in apps.iter().filter(|a| a.status != "data-only") {
+        *names.entry(plain(&a.name)).or_insert(0) += 1;
+    }
+    for a in apps.iter_mut().filter(|a| a.status != "data-only") {
+        // The rule of `inspect` and of the question, asked only where it may say yes: it reads the other apps.
+        a.same_name = names[&plain(&a.name)] > 1 && same_name(&a.id, &a.name);
+    }
     let n = apps.iter().filter(|a| a.status != "data-only").count() as u64;
     json::print(List {
         summary: fill(
@@ -824,7 +835,11 @@ pub fn permissions(
 /// The installed app `id`, for `panpak inspect --json <id>`.
 pub fn one(id: &str) -> Result<Option<App>> {
     let checks_on = panpak_core::config::load().updates;
-    Ok(remove::facts_of(id, false)?.map(|f| app(&f, checks_on)))
+    Ok(remove::facts_of(id, false)?.map(|f| {
+        let mut a = app(&f, checks_on);
+        a.same_name = a.status != "data-only" && same_name(id, &a.name);
+        a
+    }))
 }
 
 /// `panpak sizes --json <id>`: apart from `inspect`, since counting reads every folder of the app and the page of an app does not wait for it.
@@ -1339,14 +1354,20 @@ struct AskData {
     stays: Option<String>,
 }
 
+/// A name as it is compared with others: neither the case nor the spaces tell two apps apart. Of a name that is shown, so without the characters that nobody sees.
+fn plain(shown: &str) -> String {
+    shown.to_lowercase().split_whitespace().collect()
+}
+
+/// Whether another installed app has the name of `id`.
 fn same_name(id: &str, name: &str) -> bool {
-    let plain = |n: &str| n.to_lowercase().split_whitespace().collect::<String>();
     let Ok(apps) = store_dir().and_then(|s| Ok(fs::read_dir(s.join("apps"))?)) else {
         return false;
     };
     apps.flatten().any(|a| {
         a.file_name() != id
-            && manifest_of(&a.path()).is_some_and(|m| plain(&m.app.name) == plain(name))
+            && manifest_of(&a.path())
+                .is_some_and(|m| plain(&shown_name(Some(&m.app.name), &m.app.id)) == plain(name))
     })
 }
 

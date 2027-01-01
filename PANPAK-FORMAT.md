@@ -2933,7 +2933,8 @@ with a private config folder. If `GTK_THEME` is not set and `gsettings` is at `/
 the runtime reads `org.gnome.desktop.interface` `color-scheme` and `gtk-theme` before
 the sandbox, waiting at most 200 ms in total. If the scheme is `prefer-dark`, it sets
 `GTK_THEME=<gtk-theme>:dark` (`Adwaita:dark` when `gtk-theme` is empty). Any failure
-is ignored. The value is read once at start: the theme does not follow changes while
+is ignored. An app that carries libadwaita (a SONAME `libadwaita-1.so` in the signed index) gets none: it follows the desktop by itself, through the settings portal, and with the variable it leaves its own style out. Without the isolated view it has no portal, and is light.
+The value is read once at start: the theme does not follow changes while
 the app is open. The settings portal is planned to replace this.
 
 Landlock binds each rule to the folder opened when the rules are built, so a later

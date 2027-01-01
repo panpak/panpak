@@ -2590,7 +2590,7 @@ impl Drop for InterfaceQuery {
 /// `GTK_THEME` for a dark desktop. GTK3 reads the dark preference from dconf, which the app
 /// cannot reach with its private config folder. If the user prefers dark, the stub hands the
 /// theme over as `<gtk-theme>:dark` (`Adwaita:dark` when no theme is set). The value is read once
-/// at start: the app does not follow later changes. None when GTK_THEME is already set,
+/// at start: the app does not follow later changes. Not asked for an app that carries libadwaita, which would lose its style (`carries_libadwaita`). None when GTK_THEME is already set,
 /// `gsettings` is missing, slow or fails, or the scheme is not `prefer-dark`.
 fn gtk_dark_theme(query: Option<InterfaceQuery>) -> Option<String> {
     let (scheme, theme) = query?.finish()?;
@@ -4070,6 +4070,9 @@ fn real_main() -> Result<()> {
         stage("menu entry checked");
     }
     let (chunks, entries) = parse_index(&raw_index)?;
+    if panpak_core::carries_libadwaita(&entries) {
+        theme_query = None;
+    }
     // The stub being run (ourselves in direct-mode, never the one in the file in
     // run-mode) must match the signed one: no other stub runs.
     stage("index parsed");

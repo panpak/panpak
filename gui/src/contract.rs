@@ -98,6 +98,9 @@ pub struct State {
 pub struct App {
     pub id: String,
     pub name: String,
+    /// Another app has this name: the id is shown too.
+    #[serde(default)]
+    pub same_name: bool,
     pub version_text: String,
     pub status: String,
     pub problems: Vec<String>,

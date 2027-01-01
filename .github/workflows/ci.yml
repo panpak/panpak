@@ -287,6 +287,7 @@ jobs:
         timeout-minutes: 4
         run: |
           python3 tests/with_timeout.py 120 tests/menu_hide.py
+          python3 tests/with_timeout.py 120 tests/dark_desktop.py
           python3 tests/with_timeout.py 60 tests/whole_copy.py
       - name: What was skipped is what tests/allowed-skips.txt says, no more and no less
         if: ${{ matrix.shard == 'unit' || matrix.shard == 'cli' || matrix.shard == 'scripts' || matrix.shard == 'points' }}

@@ -55,8 +55,12 @@ fn away<T: Send + 'static>(
 
 /// A label that shows a text as it is: a text of a package is never read as markup.
 fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    // A long id or name goes on in the next line as it is: a hyphen there would look like a part of it.
+    let whole = pango::AttrList::new();
+    whole.insert(pango::AttrInt::new_insert_hyphens(false));
     gtk::Label::builder()
         .label(text)
+        .attributes(&whole)
         .use_markup(false)
         .css_classes(classes)
         .wrap(true)
@@ -576,7 +580,7 @@ impl Ui {
             _ => return,
         };
         if let Some(p) = self.rows.borrow().get(id) {
-            let told = format!("{}: {told}", p.app.name);
+            let told = format!("{}: {told}", called(&p.app));
             self.tell(&told);
         }
     }
@@ -637,12 +641,15 @@ impl Ui {
             // A version that is here enters all the same.
             Some(_) if !(matches!(work, Some(Work::NotChecked(_))) && p.app.updates.now) => (
                 tr("Try again"),
-                format!("{}: {}", tr("Try again"), p.app.name),
+                format!("{}: {}", tr("Try again"), called(&p.app)),
             ),
-            _ if coming.is_some() => (tr("Cancel"), format!("{}: {}", tr("Cancel"), p.app.name)),
+            _ if coming.is_some() => (
+                tr("Cancel"),
+                format!("{}: {}", tr("Cancel"), called(&p.app)),
+            ),
             _ => (
                 tr("Update"),
-                tr("Update {name}").replace("{name}", &p.app.name),
+                tr("Update {name}").replace("{name}", &called(&p.app)),
             ),
         };
         p.update.set_label(text);
@@ -1010,7 +1017,7 @@ impl Ui {
         for app in apps {
             let r = self.app_row(app);
             list.append(&r);
-            names.push((r, app.name.to_lowercase()));
+            names.push((r, called(app).to_lowercase()));
         }
         let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
         let ui = self.clone();
@@ -1076,6 +1083,9 @@ impl Ui {
                 names.append(&beside(&name, &both));
             }
         }
+        if app.same_name {
+            names.append(&label(&app.id, &["secondary"]));
+        }
         let says = boxed(gtk::Orientation::Vertical, 2);
         names.append(&says);
         let buttons = boxed(gtk::Orientation::Horizontal, 10);
@@ -1121,7 +1131,7 @@ impl Ui {
 
     /// "Open" and "Update" of an app. This window does not open itself, and what is not whole does not open.
     fn buttons(&self, app: &App, class: &str) -> (Option<gtk::Button>, gtk::Button) {
-        let about = |t: &str| t.replace("{name}", &app.name);
+        let about = |t: &str| t.replace("{name}", &called(app));
         let open = (app.status == "ok" && app.id != APP_ID).then(|| {
             let b = button(tr("Open"), &about(tr("Open {name}")), &[class]);
             let (ui, of) = (self.clone(), app.clone());
@@ -1482,6 +1492,9 @@ impl Ui {
         let size = label(version, &["head-text"]);
         size.set_visible(!version.is_empty());
         names.append(&size);
+        if app.same_name {
+            names.append(&label(&app.id, &["head-text"]));
+        }
         let p = &permissions.protection;
         let open = ["off", "asks", "does_not_open"].contains(&p.key.as_str());
         if open {
@@ -1686,6 +1699,15 @@ impl Ui {
             content.append(&alone(&line, &["refused"]));
         }
         content.set_visible(content.first_child().is_some());
+    }
+}
+
+/// How an app is named where nothing else tells it from another one: for a screen reader, which hears one thing at a time.
+fn called(app: &App) -> String {
+    if app.same_name {
+        format!("{}, {}", app.name, app.id)
+    } else {
+        app.name.clone()
     }
 }
 
@@ -2029,7 +2051,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     ui
 }
 
-/// On a dark desktop the runtime sets `GTK_THEME`, for the apps of GTK 3, and with it libadwaita leaves its own style out. This window follows the desktop by itself. Called before any thread is started.
+/// With a `GTK_THEME` libadwaita leaves its own style out. The person may have set one, and a runtime from before gave it on a dark desktop. This window follows the desktop by itself. Called before any thread is started.
 fn own_style() {
     std::env::remove_var("GTK_THEME");
 }
