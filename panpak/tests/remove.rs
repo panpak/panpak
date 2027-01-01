@@ -1327,6 +1327,20 @@ fn the_folder_of_the_files_that_stayed_opens_only_after_the_removal_and_is_never
     assert_eq!(show(false), None, "the app is installed");
     assert!(e.remove(&["--purge-data", "--yes", A]).status.success());
     assert_eq!(show(true), Some(format!("{}\n", home.display())));
+    // While a copy is open, from its file, the folder is in use.
+    let lock_dir = panpak_core::stalelocks::app_runtime_dir(
+        &runtime_of(&e.home),
+        &panpak_core::space::Space::first(A).unwrap(),
+    );
+    fs::create_dir_all(&lock_dir).unwrap();
+    let lock = File::create(lock_dir.join("lock")).unwrap();
+    // SAFETY: flock on a descriptor of this test.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
+    assert_eq!(show(false), None, "a copy is open");
+    drop(lock);
     // A link in its place, and data in two places: nobody knows which one is meant.
     let aside = e.home.join("aside");
     fs::rename(&home, &aside).unwrap();

@@ -1508,11 +1508,15 @@ pub fn left(id: &str) -> Result<PathBuf> {
         ErrorCode::E5001,
         "{id} is installed"
     );
-    ensure_code!(!is_open(id)?, ErrorCode::E2002, "{id} is open");
+    ensure_code!(
+        is_open(id).is_ok_and(|open| !open),
+        ErrorCode::E2002,
+        "{id} is open, or nobody knows whether it is"
+    );
     let space = crate::data_space(&store, id, None).map_err(|_| {
         coded(
             ErrorCode::E5002,
-            format!("there is data of {id} in more than one place"),
+            format!("it is not known which data of {id} are meant"),
         )
     })?;
     let root = panpak_core::app_dirs(&space)?.root;
