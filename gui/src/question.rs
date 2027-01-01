@@ -141,6 +141,7 @@ pub fn build(
         titles.append(w);
     }
     head.append(&titles);
+    crate::words_have_room(&head);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 16);
     body.add_css_class("explain");

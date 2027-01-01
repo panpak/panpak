@@ -37,6 +37,8 @@ const LIST: &str = "list";
 
 /// A window that comes in front reads the list again, unless it did just now: an app was closed or opened meanwhile.
 const FRESH: Duration = Duration::from_secs(2);
+/// The least width of the window.
+const NARROWEST: i32 = 360;
 /// How long "Opening…" is said of an app whose window does not come to the front.
 const OPENS_WITHIN: Duration = Duration::from_secs(20);
 
@@ -145,6 +147,19 @@ fn column(child: &gtk::Box) -> adw::Clamp {
         .build()
 }
 
+/// The words of a band, which does not scroll, are never in less than the width of some letters, which is there in the narrowest window too. Up to 1.5 libadwaita asks for the height that they
+/// would have in their least width, one letter in each line, and the window could not be made low.
+fn words_have_room(band: &gtk::Box) {
+    fn down(w: &gtk::Widget) {
+        if let Some(l) = w.downcast_ref::<gtk::Label>() {
+            l.set_width_chars(12);
+        }
+        let next = |c: &gtk::Widget| c.next_sibling();
+        std::iter::successors(w.first_child(), next).for_each(|c| down(&c));
+    }
+    down(band.upcast_ref());
+}
+
 /// A page: the title bar and the band below it, always dark blue, and the column with its content.
 fn page(
     title: &str,
@@ -160,6 +175,7 @@ fn page(
     let view = adw::ToolbarView::builder().content(&scrolled).build();
     view.add_top_bar(bar);
     band.add_css_class("head");
+    words_have_room(band);
     view.add_top_bar(&column(band));
     adw::NavigationPage::builder()
         .title(title)
@@ -790,6 +806,12 @@ impl Ui {
         );
     }
 
+    /// "Opening…" is said of it: not of an app of which the list says already that it does not start.
+    fn is_opening(&self, app: &App) -> bool {
+        let fails = |w: &contract::Waiting| w.kind == "does_not_start";
+        self.coming.borrow().contains_key(&app.id) && !app.waiting.iter().any(fails)
+    }
+
     /// Nothing more is said of the opening of `id`, or of any app.
     fn opened(&self, id: Option<&str>) {
         let all: Vec<String> = self.coming.borrow().keys().cloned().collect();
@@ -1231,7 +1253,7 @@ impl Ui {
             names.append(&l);
             l
         };
-        if self.coming.borrow().contains_key(&app.id) {
+        if self.is_opening(app) {
             below(tr("Opening…"), false);
             return;
         }
@@ -1726,7 +1748,7 @@ impl Ui {
             }
             content.append(&alone(&line, &[]));
         }
-        let coming = self.coming.borrow().contains_key(&app.id);
+        let coming = self.is_opening(app);
         let going = match work {
             _ if coming => Some(tr("Opening…").to_string()),
             Some(Work::Updating) => Some(updating(app)),
@@ -1772,21 +1794,27 @@ impl Ui {
 fn message(over: &adw::ToastOverlay, text: &str) -> adw::Toast {
     let words = label(text, &["message"]);
     words.set_natural_wrap_mode(gtk::NaturalWrapMode::Inherit);
-    let (of, at) = (over.downgrade(), words.downgrade());
-    let fit = move || {
-        if let (Some(over), Some(words)) = (of.upgrade(), at.upgrade()) {
-            fit(&over, &words);
-        }
+    // For some frames after it appears and after each new width of the window: the widgets have their size only then.
+    let over = over.downgrade();
+    let soon = move |w: &gtk::Label| {
+        let (over, left) = (over.clone(), Cell::new(10));
+        w.add_tick_callback(move |w, _| {
+            if let Some(over) = over.upgrade() {
+                fit(&over, w);
+            }
+            left.set(left.get() - 1);
+            glib::ControlFlow::from(left.get() > 0)
+        });
     };
     words.connect_map(move |w| {
-        fit();
-        // Again each time the window gets another width.
-        let (fit, was) = (fit.clone(), RefCell::new(None));
+        soon(w);
+        let (soon, at, was) = (soon.clone(), w.downgrade(), RefCell::new(None));
         let surface = w.native().and_then(|n| n.surface());
-        // (the widgets have their new width only after this)
         was.replace(surface.as_ref().map(|s| {
             s.connect_width_notify(move |_| {
-                glib::idle_add_local_once(fit.clone());
+                if let Some(w) = at.upgrade() {
+                    soon(&w);
+                }
             })
         }));
         w.connect_unmap(move |_| {
@@ -1815,22 +1843,25 @@ fn fit(over: &adw::ToastOverlay, words: &gtk::Label) {
     let m = words.pango_context().metrics(None, None);
     let one = m.approximate_char_width().max(m.approximate_digit_width()) / pango::SCALE;
     // (the margins around a message)
-    let room = over.width() - 24 - others;
-    words.set_max_width_chars((room / one.max(1)).clamp(8, 44));
+    let chars = |window: i32| ((window - 24 - others) / one.max(1)).clamp(8, 44);
+    words.set_max_width_chars(chars(over.width()));
+    // Never narrower than in the narrowest window: a library of before 1.6 makes the window as high as the text would be in its least width.
+    words.set_width_chars(chars(NARROWEST));
     // While a message stays until it is closed, a page can be scrolled so far that nothing is below it.
-    thread_local!(static ROOM: gtk::CssProvider = {
+    thread_local!(static ROOM: (gtk::CssProvider, Cell<i32>) = {
         let p = gtk::CssProvider::new();
         let display = gtk::gdk::Display::default().expect("a display");
         gtk::style_context_add_provider_for_display(&display, &p, gtk::STYLE_PROVIDER_PRIORITY_USER);
-        p
+        (p, Cell::new(0))
     });
     let width = wants(&toast).min(over.width() - 24);
     let height = toast.measure(gtk::Orientation::Vertical, width).1;
-    let css = format!(
-        ".said .column:not(.head) {{ padding-bottom: {}px; }}",
-        height + 48
-    );
-    ROOM.with(|p| p.load_from_string(&css));
+    ROOM.with(|(p, was)| {
+        if was.replace(height) != height {
+            let css = ".said .column:not(.head) { padding-bottom: ";
+            p.load_from_string(&format!("{css}{}px; }}", height + 48));
+        }
+    });
 }
 
 /// "Updated to version 2.0" is said until the window is closed or the app is opened, unless the app is at another version or there is something else to say of it.
@@ -2113,7 +2144,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         .icon_name(APP_ID)
         .default_width(744)
         .default_height(694)
-        .width_request(360)
+        .width_request(NARROWEST)
         .height_request(360)
         .content(&toasts)
         .build();

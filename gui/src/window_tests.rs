@@ -657,6 +657,7 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.wait("the page of a twin", || ui.page.borrow().is_some());
     assert!(has(ui, long));
     fits(ui);
+    low(ui);
     shot(&ui.window, "twin-page");
     let of = |v: &Value| called(&serde_json::from_value::<App>(v.clone()).unwrap());
     assert_eq!(of(&d), format!("Twin, {long}"));
@@ -847,6 +848,13 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.window.close();
 }
 
+/// The window can be made as low as it says: no page asks for more height.
+fn low(ui: &Ui) {
+    let way = gtk::Orientation::Vertical;
+    let asks = ui.toasts.measure(way, -1).0;
+    assert!(asks <= 360, "the page asks for {asks} px");
+}
+
 /// The messages at the bottom are read whole, over a long list wherever it was scrolled, in the smallest window and with larger text; their button can be pressed and the last app reached.
 fn messages_at_the_bottom(app: &adw::Application, narrow: bool, fake: &Fake) {
     let mut l = example("list");
@@ -915,27 +923,28 @@ fn messages_at_the_bottom(app: &adw::Application, narrow: bool, fake: &Fake) {
                     .filter_map(|w| w.downcast::<gtk::Label>().ok());
                 l.find(|l| l.text() == text.as_str() && l.is_mapped())
             };
-            ui.wait("the message", || words(ui).is_some());
-            spin(600);
+            let within = |w: &gtk::Widget| {
+                let r = w.compute_bounds(&ui.window)?;
+                let (right, down) = (r.x() + r.width(), r.y() + r.height());
+                let (width, height) = (ui.window.width(), ui.window.height());
+                let fits = r.x() >= 0.0 && r.y() >= 0.0;
+                (fits && right <= width as f32 && down <= height as f32).then_some(r)
+            };
+            let whole = |l: &gtk::Label| {
+                let needs = l.measure(gtk::Orientation::Vertical, l.width()).1;
+                l.height() >= needs && !l.layout().is_ellipsized()
+            };
+            // Its frames may come late: it has the time in which the test waits for anything.
+            ui.wait("the whole message in the window", || {
+                spin(50);
+                words(ui).is_some_and(|l| within(l.upcast_ref()).is_some() && whole(&l))
+            });
+            spin(300);
             let l = words(ui).unwrap();
             shot(&ui.window, &format!("message-{size}-{height}-{documents}"));
-            let within = |w: &gtk::Widget| {
-                let r = w.compute_bounds(&ui.window).unwrap();
-                let (right, down) = (r.x() + r.width(), r.y() + r.height());
-                assert!(
-                    r.x() >= 0.0
-                        && r.y() >= 0.0
-                        && right <= ui.window.width() as f32
-                        && down <= ui.window.height() as f32,
-                    "{r:?} in {}x{}",
-                    ui.window.width(),
-                    ui.window.height()
-                );
-                r
-            };
-            let at = within(l.upcast_ref());
-            let (_, needs, _, _) = l.measure(gtk::Orientation::Vertical, l.width());
-            assert!(l.height() >= needs && !l.layout().is_ellipsized(), "{text}");
+            low(ui);
+            let at = within(l.upcast_ref()).unwrap();
+            assert!(whole(&l), "{text}");
             let list = ui.groups.borrow()[0].whole.clone();
             let scroll = list
                 .ancestor(gtk::ScrolledWindow::static_type())
@@ -969,7 +978,7 @@ fn messages_at_the_bottom(app: &adw::Application, narrow: bool, fake: &Fake) {
                 let b = b
                     .find(|b| b.label().as_deref() == Some(tr("Show")))
                     .unwrap();
-                within(b.upcast_ref());
+                assert!(within(b.upcast_ref()).is_some(), "the button is out");
             }
             close(ui);
             ui.wait("no message", || words(ui).is_none());
