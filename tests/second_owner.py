@@ -361,6 +361,12 @@ def deletions(lab, a1, b1):
     lab.run(b1)
     [mine] = lab.tagged()
     lab.cli('remove', '--yes', ID)
+    # The data are as they were; the file of their owner has the name of the app too, and nothing else.
+    note, kept = str(lab.store / 'userdata/.owners' / ID), lab.whole()
+    (was, now) = (w.pop(note)[-1].splitlines() for w in (before, kept))
+    assert kept == before and [l for l in now if l not in was and not l.startswith(b'check=')] == [b'name=Owner'], (was, now)
+    assert [l for l in was if l not in now and not l.startswith(b'check=')] == [], (was, now)
+    before = lab.whole()
     p = lab.cli('data', 'clear', '--yes', ID, ok=False)
     assert 'more than one place' in p.stderr and mine in p.stderr and lab.whole() == before
     lab.cli('data', 'clear', '--yes', '--space', ID, ID)
