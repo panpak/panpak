@@ -170,10 +170,10 @@ def main():
             told = lambda: (h.dir / 'commands').read_text() if (h.dir / 'commands').exists() else ''  # noqa: E731
             try:
                 before = sorted(p.name for p in app.iterdir())
-                for args, code in ((), 0), (('fail',), 1):
+                for args, status in ((), 0), (('fail',), 1):
                     p = question(launcher, *args)
                     out, err = p.communicate(timeout=60)
-                    assert p.returncode == code, out + err
+                    assert p.returncode == status, out + err
                 time.sleep(1)
                 assert not told() and sorted(p.name for p in app.iterdir()) == before, told()
                 # The same as a start of the app does all of it, so the silence above is of the question.
