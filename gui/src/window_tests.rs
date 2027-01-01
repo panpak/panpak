@@ -1581,6 +1581,300 @@ fn a_question_with_anything_unknown_is_not_one() {
     }
 }
 
+/// A click of the pointer in the middle of `on`, by the compositor: only a real one gives the focus, and with it GTK begins to speak for the widget.
+fn press(w: &adw::ApplicationWindow, on: &impl IsA<gtk::Widget>) {
+    let sway = |words: &[&str]| {
+        let o = std::process::Command::new("swaymsg")
+            .args(words)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{words:?}: {o:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    fn find(v: &Value) -> Option<&Value> {
+        if v["focused"] == json!(true) && v["pid"] == json!(std::process::id()) {
+            return Some(&v["rect"]);
+        }
+        ["nodes", "floating_nodes"]
+            .iter()
+            .filter_map(|k| v[k].as_array())
+            .flatten()
+            .find_map(find)
+    }
+    let tree: Value = serde_json::from_str(&sway(&["-t", "get_tree"])).unwrap();
+    let at = find(&tree).expect("the window is in front");
+    let (width, height) = (on.width() as f32, on.height() as f32);
+    let p = on
+        .compute_point(w, &gtk::graphene::Point::new(width / 2.0, height / 2.0))
+        .unwrap();
+    let (x, y) = (
+        at["x"].as_i64().unwrap() + p.x() as i64,
+        at["y"].as_i64().unwrap() + p.y() as i64,
+    );
+    sway(&["seat", "-", "cursor", "set", &x.to_string(), &y.to_string()]);
+    spin(100);
+    sway(&["seat", "-", "cursor", "press", "button1"]);
+    sway(&["seat", "-", "cursor", "release", "button1"]);
+    spin(300);
+}
+
+/// Lets the windows work until `done`.
+fn until(what: &str, done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < end, "not in time: {what}");
+        spin(20);
+    }
+}
+
+fn spin(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        glib::MainContext::default().iteration(false);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Reads a widget and all that is in it.
+fn read(b: &gio::DBusConnection, of: String, path: String) {
+    let then = (b.clone(), of.clone());
+    b.call(
+        Some(&of),
+        &path,
+        "org.a11y.atspi.Accessible",
+        "GetChildren",
+        None,
+        None,
+        gio::DBusCallFlags::NONE,
+        2000,
+        gio::Cancellable::NONE,
+        move |got| {
+            let children = got
+                .ok()
+                .and_then(|v| v.get::<(Vec<(String, glib::variant::ObjectPath)>,)>());
+            for (_, path) in children.unwrap_or_default().0 {
+                read(&then.0, then.1.clone(), path.as_str().to_string());
+            }
+        },
+    );
+}
+
+/// The registry of the screen readers, as little of it as GTK needs to speak, and what it then announces. In a thread of its own, with a loop of its own.
+fn listen(
+    address: &str,
+    heard: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ready: std::sync::mpsc::Sender<()>,
+) {
+    let context = glib::MainContext::new();
+    context
+        .with_thread_default(|| {
+            let flags = gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION;
+            let b =
+                gio::DBusConnection::for_address_sync(address, flags, None, gio::Cancellable::NONE)
+                    .unwrap();
+            let node = gio::DBusNodeInfo::for_xml(
+                "<node><interface name='org.a11y.atspi.Socket'><method name='Embed'><arg type='(so)' direction='in'/><arg type='(so)' direction='out'/></method></interface><interface name='org.a11y.atspi.Registry'><method name='GetRegisteredEvents'><arg type='a(ss)' direction='out'/></method></interface></node>",
+            )
+            .unwrap();
+            let _socket = b
+                .register_object(
+                    "/org/a11y/atspi/accessible/root",
+                    &node.lookup_interface("org.a11y.atspi.Socket").unwrap(),
+                )
+                .method_call(|c, _, _, _, _, app, call| {
+                    let name = c.unique_name().unwrap().to_string();
+                    let (of, path) = app
+                        .child_value(0)
+                        .get::<(String, glib::variant::ObjectPath)>()
+                        .unwrap();
+                    // (its first window is not among its children yet)
+                    let soon = glib::timeout_source_new(
+                        Duration::from_millis(300),
+                        None,
+                        glib::Priority::DEFAULT,
+                        move || {
+                            read(&c, of.clone(), path.as_str().to_string());
+                            glib::ControlFlow::Break
+                        },
+                    );
+                    soon.attach(glib::MainContext::thread_default().as_ref());
+                    let root = glib::variant::ObjectPath::try_from("/org/a11y/atspi/accessible/root").unwrap();
+                    call.return_value(Some(&((name, root),).to_variant()));
+                })
+                .build()
+                .unwrap();
+            // Somebody listens to everything: with nobody GTK says nothing.
+            let _registry = b
+                .register_object(
+                    "/org/a11y/atspi/registry",
+                    &node.lookup_interface("org.a11y.atspi.Registry").unwrap(),
+                )
+                .method_call(|c, _, _, _, _, _, call| {
+                    let who = c.unique_name().unwrap().to_string();
+                    call.return_value(Some(&(vec![(who, "object:".to_string())],).to_variant()));
+                })
+                .build()
+                .unwrap();
+            let _announced = b.subscribe_to_signal(
+                None,
+                Some("org.a11y.atspi.Event.Object"),
+                None,
+                None,
+                None,
+                gio::DBusSignalFlags::NONE,
+                move |s| {
+                    let about = s.parameters.child_value(3).as_variant();
+                    match s.signal_name {
+                        "Announcement" => heard
+                            .lock()
+                            .unwrap()
+                            .extend(about.and_then(|t| t.get::<String>())),
+                        // What is new is read, as a screen reader does: GTK speaks only for what was.
+                        "ChildrenChanged" => {
+                            let child = about.and_then(|c| c.get::<(String, glib::variant::ObjectPath)>());
+                            if let Some((of, path)) = child {
+                                read(s.connection, of, path.as_str().to_string());
+                            }
+                        }
+                        _ => {}
+                    }
+                },
+            );
+            b.call_sync(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "RequestName",
+                Some(&("org.a11y.atspi.Registry", 4u32).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                -1,
+                gio::Cancellable::NONE,
+            )
+            .unwrap();
+            ready.send(()).unwrap();
+            glib::MainLoop::new(Some(&context), false).run();
+        })
+        .unwrap();
+}
+
+/// Every announcement, where the session has the bus of the screen readers (`AT_SPI_BUS_ADDRESS`) and where it has not: there GTK ended the program.
+#[test]
+#[ignore = "needs a display: tests/window.sh"]
+fn what_is_announced_is_heard_and_ends_nothing() {
+    gio::resources_register_include!("panpak.gresource").unwrap();
+    let bus = std::env::var("AT_SPI_BUS_ADDRESS").ok();
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    if let Some(address) = bus.clone() {
+        let (of, (ready, wait)) = (heard.clone(), std::sync::mpsc::channel());
+        std::thread::spawn(move || listen(&address, of, ready));
+        wait.recv().unwrap();
+    }
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(None::<&gio::Cancellable>).unwrap();
+
+    // What was said since the last time, when somebody listens.
+    let heard_by = |wanted: &[&str]| {
+        if bus.is_some() {
+            until("it is heard", || {
+                heard.lock().unwrap().len() >= wanted.len()
+            });
+            assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), wanted);
+        }
+    };
+
+    // The box of the data, in the question of a removal; then the answer comes.
+    let said = Rc::new(RefCell::new(Vec::<String>::new()));
+    let of = said.clone();
+    let data = json!({"data": {"label": "a", "text": "b", "stays": "1 file stays"}});
+    let q = question::read(asked(data).to_string().as_bytes()).unwrap();
+    let (w, front) = question::build(&app, &q, move |word| of.borrow_mut().push(word.into()));
+    w.present();
+    spin(500);
+    front(true);
+    let page = |w: &adw::ApplicationWindow| {
+        let mut out = Vec::new();
+        all(w.upcast_ref(), &mut out);
+        out
+    };
+    let tick = page(&w)
+        .into_iter()
+        .find_map(|x| x.downcast::<gtk::CheckButton>().ok())
+        .unwrap();
+    until("the box can be ticked", || tick.is_sensitive());
+    press(&w, &tick);
+    until("the box is ticked", || tick.is_active());
+    let yes = page(&w)
+        .into_iter()
+        .filter_map(|x| x.downcast::<gtk::Button>().ok())
+        .find(|b| b.label().as_deref() == Some("Rimuovi"))
+        .unwrap();
+    heard_by(&["1 file stays"]);
+    press(&w, &yes);
+    until("the question is answered", || !said.borrow().is_empty());
+    assert_eq!(*said.borrow(), ["remove-data"]);
+
+    // A longer explanation that opens.
+    let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let link = expander(&words, "More", "The long one");
+    link.set_halign(gtk::Align::Start);
+    let w = adw::ApplicationWindow::builder()
+        .application(&app)
+        .content(&words)
+        .build();
+    w.present();
+    spin(500);
+    press(&w, &link);
+    until("the explanation is open", || {
+        words.last_child().unwrap().is_visible()
+    });
+    heard_by(&["The long one"]);
+    w.destroy();
+
+    // The end of an operation, in the main window.
+    let ui = build(
+        &app,
+        Panpak {
+            way: contract::Way::Program("/nowhere/panpak".into()),
+            patience: Duration::from_secs(1),
+        },
+    );
+    ui.window.present();
+    spin(500);
+    press(&ui.window, &ui.window);
+    ui.tell("Updated");
+    if bus.is_some() {
+        // Said again until the page was read: before that GTK says nothing.
+        until("it is heard", || {
+            ui.tell("Updated");
+            spin(200);
+            !heard.lock().unwrap().is_empty()
+        });
+        let all = std::mem::take(&mut *heard.lock().unwrap());
+        assert!(all.iter().all(|t| t == "Updated"), "{all:?}");
+    }
+    // And from the window itself, where GTK 4.22 ends the program without the bus (the widgets above do it in the GTK of the package).
+    say(&ui.window, "From the window");
+    heard_by(&["From the window"]);
+    spin(300);
+}
+
+/// One place asks GTK to announce, and it looks first (`say`).
+#[test]
+fn only_one_place_announces() {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let asks: usize = fs::read_dir(src)
+        .unwrap()
+        .map(|f| fs::read_to_string(f.unwrap().path()).unwrap())
+        .map(|t| t.matches(concat!(".ann", "ounce(")).count())
+        .sum();
+    assert_eq!(asks, 1);
+}
+
 static SHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The window of a question: called from the one test that has GTK.
