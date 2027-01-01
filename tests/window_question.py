@@ -110,7 +110,7 @@ def main():
         try:
             made = json.loads(hostile.stdout.readline())
             # It could write: with nothing written the rest would prove nothing.
-            assert {'home', 'config', 'cache', 'tmp', 'shm', 'tmpdir', 'runtime'} <= set(made), made
+            assert set(made) == {'home', 'config', 'data', 'state', 'cache', 'tmp', 'shm', 'tmpdir', 'runtime'}, made
             # As `panpak` starts the window of a question: its end of the channel is descriptor 3.
             ours, theirs = socket.socketpair()
             code = 'import os, sys; os.dup2(int(sys.argv[1]), 3); os.execv(sys.argv[2], sys.argv[2:])'

@@ -54,7 +54,7 @@ const ASKS: &[(&str, Takes)] = &[
     // Stops the `check` that this window asked for.
     ("cancel", Takes::Nothing),
     ("update", Takes::AppAndOffer),
-    // Asks the person, in a window of its own, whether an app goes. What the person says never comes here.
+    // Asks the person, in a window of its own, whether an app goes. The answer is not given here.
     ("remove", Takes::App),
     ("link", Takes::Link),
 ];

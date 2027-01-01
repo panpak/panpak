@@ -639,7 +639,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
       - name: GTK, libadwaita and Sway
         timeout-minutes: 24
-        run: ./scripts/apt-install.sh libgtk-4-dev libadwaita-1-dev librsvg2-common adwaita-icon-theme sway
+        run: ./scripts/apt-install.sh libgtk-4-dev libadwaita-1-dev librsvg2-common adwaita-icon-theme sway dbus-daemon
       - name: Format, lints and tests
         timeout-minutes: 12
         run: |

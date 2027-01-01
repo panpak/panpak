@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The window that asks a question, in a process of its own (PANPAK-FORMAT.md §9.11). `panpak` sends the question with every text ready, and gets one word back. The window shows itself only when
-//! `panpak` says so, and it never answers yes by itself: the focus is on "Cancel", the rest can be pressed after a second, and closing it is a no.
+//! `panpak` says so, and it never answers yes by itself: the focus is on "Cancel", the rest can be pressed a second after the window became the active one, and closing it is a no.
 use crate::{follow_scheme, label};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
