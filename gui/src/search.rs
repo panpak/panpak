@@ -205,7 +205,7 @@ impl Ui {
                             let of_start = |w: &Work| matches!(w, Work::NotOpened { .. });
                             again = s.before.take().filter(of_start);
                         }
-                        End::Result(_) => s.news = true,
+                        End::Result(_) | End::Staged(_) => s.news = true,
                         End::Trouble(_) => unreachable!("seen above"),
                     }
                 }

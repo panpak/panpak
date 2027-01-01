@@ -206,6 +206,7 @@ enum Work {
     Waiting,
     Updating,
     Updated,
+    Staged(String),
     Failed(Failure),
     /// "Check for updates": it is asked for, it comes, or it was not possible to know.
     Checking,
@@ -236,6 +237,9 @@ struct Parts {
     /// The words of a download, while it goes on.
     coming: glib::WeakRef<gtk::Label>,
 }
+
+/// Something that is seen, and since when it is another one than before.
+type Since<T> = (T, Option<Instant>);
 
 #[derive(Clone)]
 struct Ui {
@@ -279,6 +283,12 @@ struct Ui {
     all: Rc<RefCell<Option<gtk::Button>>>,
     /// The search for new versions that is being done, and the menu that begins and stops it.
     checking: Rc<RefCell<Option<search::Search>>>,
+    /// What the button beside "Open" said last, for each app, and since when it says another thing.
+    meant: Rc<RefCell<HashMap<String, Since<String>>>>,
+    /// Which rows are where, and since when they are in other places.
+    places: Rc<RefCell<Since<Vec<String>>>>,
+    /// How long a button that is another one now, in the same place, does nothing.
+    settle: Rc<Cell<Duration>>,
     check: gio::SimpleAction,
     menu: gio::Menu,
 }
@@ -431,6 +441,7 @@ impl Ui {
             Work::Waiting
             | Work::Updating
             | Work::Updated
+            | Work::Staged(_)
             | Work::Checking
             | Work::Downloading(_) => false,
         });
@@ -542,6 +553,7 @@ impl Ui {
         // The line changes where the focus is not: a screen reader is told.
         let told = match self.works.borrow().get(id) {
             Some(Work::Updated) => tr("Updated").to_string(),
+            Some(Work::Staged(text)) => text.clone(),
             Some(Work::Failed(f) | Work::NotChecked(f)) => f.said().to_string(),
             Some(Work::NotOpened { text, .. }) => text.clone(),
             _ => return,
@@ -593,7 +605,7 @@ impl Ui {
         let shown = match work {
             Some(Work::Downloading(_)) => true,
             Some(Work::NotChecked(f)) => p.app.updates.now || f.retry,
-            Some(Work::Updated | Work::Checking) => false,
+            Some(Work::Updated | Work::Staged(_) | Work::Checking) => false,
             _ => p.app.updates.now && failed.is_none_or(|f| f.retry),
         };
         p.update.set_visible(shown);
@@ -610,6 +622,14 @@ impl Ui {
             ),
         };
         p.update.set_label(text);
+        if shown {
+            let mut meant = self.meant.borrow_mut();
+            let was = meant.get(&p.app.id).filter(|m| m.0 != text).is_some();
+            if was || !meant.contains_key(&p.app.id) {
+                let since = was.then(Instant::now);
+                meant.insert(p.app.id.clone(), (text.to_string(), since));
+            }
+        }
         p.update
             .update_property(&[gtk::accessible::Property::Label(&about)]);
         // It stays while the update is done, so that the row does not move.
@@ -683,7 +703,7 @@ impl Ui {
                         ui.work(&id, Some(Work::NotOpened { text, details }));
                     }
                     // Now a copy is open.
-                    End::Result(_) => ui.refresh(),
+                    End::Result(_) | End::Staged(_) => ui.refresh(),
                 }
             },
         );
@@ -740,6 +760,8 @@ impl Ui {
                     End::Failed(f) if f.code == "PANPAK-E2004" => None,
                     End::Failed(f) => Some(Work::Failed(f)),
                     End::Result(r) if r == "done" => Some(Work::Updated),
+                    // The list says the same, when the others are done too.
+                    End::Staged(text) => Some(Work::Staged(text)),
                     // The app was opened meanwhile, the offer changed, or nobody knows: the list says it.
                     End::Result(_) => None,
                 };
@@ -902,11 +924,27 @@ impl Ui {
         } else {
             tr("Updates")
         };
-        for (title, apps) in [
+        let groups = [
             (tr("Waiting for your answer"), waiting),
             (tr("Updates"), updates),
             (tr("Other apps"), others),
-        ] {
+        ];
+        // The line on the protection of the computer is above all of them.
+        let above = less.map(|p| p.key.clone()).into_iter();
+        let ids = |(t, apps): &(&str, Vec<&App>)| {
+            let title = apps.first().map(|_| t.to_string());
+            title
+                .into_iter()
+                .chain(apps.iter().map(|a| a.id.clone()))
+                .collect::<Vec<_>>()
+        };
+        let places: Vec<String> = above.chain(groups.iter().flat_map(ids)).collect();
+        let was = self.places.borrow().0.clone();
+        if was != places {
+            let since = (!was.is_empty()).then(Instant::now);
+            self.places.replace((places, since));
+        }
+        for (title, apps) in groups {
             if !apps.is_empty() {
                 let all = if title == place { now.take() } else { None };
                 self.group(titled.then_some(title), &apps, all);
@@ -927,7 +965,7 @@ impl Ui {
                 let text = tr("Update all");
                 let all = button(text, text, &["suggested-action", "small"]);
                 let ui = self.clone();
-                all.connect_clicked(move |_| ui.update(&now));
+                self.on_press(&all, "", move || ui.update(&now));
                 line.append(&all);
                 whole.append(&line);
                 self.all.replace(Some(all));
@@ -1038,18 +1076,31 @@ impl Ui {
         row
     }
 
+    /// The click, or Enter, on a button of an app. The pointer and the keyboard stay where they were when the button under them becomes another one ("Cancel" that is "Update" now, the row of
+    /// another app): for a moment it does nothing, since who pressed it meant the one of before. `id`: of the app whose button can say another thing.
+    fn on_press(&self, b: &gtk::Button, id: &str, f: impl Fn() + 'static) {
+        let (ui, id) = (self.clone(), id.to_string());
+        b.connect_clicked(move |_| {
+            let new = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < ui.settle.get());
+            let of_app = ui.meant.borrow().get(&id).and_then(|m| m.1);
+            if !new(of_app) && !new(ui.places.borrow().1) {
+                f();
+            }
+        });
+    }
+
     /// "Open" and "Update" of an app. This window does not open itself, and what is not whole does not open.
     fn buttons(&self, app: &App, class: &str) -> (Option<gtk::Button>, gtk::Button) {
         let about = |t: &str| t.replace("{name}", &app.name);
         let open = (app.status == "ok" && app.id != APP_ID).then(|| {
             let b = button(tr("Open"), &about(tr("Open {name}")), &[class]);
             let (ui, of) = (self.clone(), app.clone());
-            b.connect_clicked(move |_| ui.start(&of));
+            self.on_press(&b, "", move || ui.start(&of));
             b
         });
         let update = button(tr("Update"), &about(tr("Update {name}")), &["small"]);
         let (ui, of) = (self.clone(), app.clone());
-        update.connect_clicked(move |_| {
+        self.on_press(&update, &app.id, move || {
             let work = ui.works.borrow().get(&of.id).cloned();
             match work {
                 Some(Work::Downloading(_)) => ui.panpak.cancel(),
@@ -1094,6 +1145,10 @@ impl Ui {
             }
             Some(Work::Updated) => {
                 below(tr("Updated"), false);
+                return;
+            }
+            Some(Work::Staged(text)) => {
+                below(text, false);
                 return;
             }
             Some(w @ (Work::Checking | Work::Downloading(_))) => {
@@ -1560,6 +1615,7 @@ impl Ui {
             Some(Work::Updating) => Some(updating(app)),
             Some(Work::Waiting) => Some(tr("Waiting").to_string()),
             Some(Work::Updated) => Some(tr("Updated").to_string()),
+            Some(Work::Staged(text)) => Some(text.clone()),
             Some(w @ (Work::Checking | Work::Downloading(_))) => Some(search::said(w)),
             _ => None,
         };
@@ -1904,6 +1960,9 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         updating: Rc::default(),
         all: Rc::default(),
         checking: Rc::default(),
+        meant: Rc::default(),
+        places: Rc::default(),
+        settle: Rc::new(Cell::new(Duration::from_secs(1))),
         check: check.clone(),
         menu,
     };

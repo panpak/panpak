@@ -2156,6 +2156,9 @@ msgstr "Raggiungere anche alcuni servizi della tua sessione."
 msgid "Wait a few seconds and try again."
 msgstr "Aspetta qualche secondo e riprova."
 
+msgid "Panpak is already downloading the update of {name}: waiting for it to finish."
+msgstr "Panpak sta già scaricando l'aggiornamento di {name}: aspetto che finisca."
+
 msgid "You just checked. Try again in a minute."
 msgstr "Hai appena cercato. Riprova tra un minuto."
 

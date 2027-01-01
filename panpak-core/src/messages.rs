@@ -528,6 +528,8 @@ pub const REMOVE_CHANGED: &str = "{name} changed in the meantime. Nothing was re
 pub const SAME_NAME: &str = "You have another app with this name: {id}.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
+pub const ALREADY_DOWNLOADING: &str =
+    "Panpak is already downloading the update of {name}: waiting for it to finish.";
 pub const WINDOW_CHECKED: &str = "You just checked. Try again in a minute.";
 pub const CHECK_FAILED_TITLE: &str = "The check failed";
 pub const FAILED_TITLE: &str = "The update to {version} failed";
@@ -1320,6 +1322,7 @@ pub const ALL: &[&str] = &[
     SAME_NAME,
     OPERATION_OFFER_CHANGED,
     WINDOW_WAIT,
+    ALREADY_DOWNLOADING,
     WINDOW_CHECKED,
     CHECK_FAILED_TITLE,
     FAILED_TITLE,
