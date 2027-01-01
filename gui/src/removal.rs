@@ -89,11 +89,15 @@ impl Ui {
             expander(&l.says, tr("Show details"), detail).add_css_class("secondary");
         }
         let again = matches!(&removal, Some(Removal::Failed(f)) if f.retry);
-        l.button.set_label(if again {
-            tr("Try again")
+        let (text, about) = if again {
+            let text = tr("Try again");
+            (text, format!("{text}: {}", p.app.name))
         } else {
-            tr("Remove…")
-        });
+            let about = tr("Remove {name}").replace("{name}", &p.app.name);
+            (tr("Remove…"), about)
+        };
+        l.button.set_label(text);
+        named(&l.button, &about);
         l.button.set_sensitive(!self.removing());
     }
 
@@ -110,8 +114,7 @@ impl Ui {
         self.paint_removal();
         // The line changes where the focus is not: a screen reader is told.
         if let Some(told) = told {
-            self.summary
-                .announce(&told, gtk::AccessibleAnnouncementPriority::Medium);
+            self.tell(&told);
         }
     }
 
@@ -204,6 +207,7 @@ impl Ui {
             .priority(adw::ToastPriority::High)
             .timeout(0)
             .build();
+        self.tell(&removed.text);
         // It covers the end of a page, where "Remove…" of another app is: there is room to scroll it away from there.
         self.window.add_css_class("said");
         self.stays.set(self.stays.get() + 1);

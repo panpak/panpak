@@ -138,8 +138,9 @@ pub fn build(
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_tooltip_text(Some(&q.title));
     titles.append(&title);
-    if let Some(s) = &q.same_name {
-        titles.append(&label(s, &["head-text"]));
+    let which = q.same_name.as_ref().map(|s| label(s, &["head-text"]));
+    if let Some(w) = &which {
+        titles.append(w);
     }
     head.append(&titles);
 
@@ -192,11 +193,18 @@ pub fn build(
         .build();
     buttons.append(&no);
     buttons.append(&yes);
+    // What the answer is about, for who hears the buttons and does not see what is above them.
+    let mut about: Vec<&gtk::Accessible> = vec![title.upcast_ref()];
+    about.extend(which.as_ref().map(|w| w.upcast_ref::<gtk::Accessible>()));
+    for b in [&no, &yes] {
+        b.update_relation(&[gtk::accessible::Relation::DescribedBy(&about)]);
+    }
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(
         &adw::HeaderBar::builder()
             .decoration_layout(":close")
+            .title_widget(&adw::WindowTitle::new("Panpak", ""))
             .build(),
     );
     view.add_top_bar(&head);
@@ -210,7 +218,8 @@ pub fn build(
     view.set_content(Some(&scrolled));
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Panpak")
+        // The focus is on "Cancel", below the question: a screen reader says the title first, so it is the question.
+        .title(&q.title)
         .icon_name(crate::APP_ID)
         .default_width(544)
         .width_request(360)

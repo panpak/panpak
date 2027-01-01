@@ -79,11 +79,20 @@ fn rows() -> gtk::ListBox {
 }
 
 fn row(child: &gtk::Box, activatable: bool) -> gtk::ListBoxRow {
-    gtk::ListBoxRow::builder()
+    let row = gtk::ListBoxRow::builder()
         .child(child)
         .activatable(activatable)
         .css_classes(["flat"])
-        .build()
+        .build();
+    // Nothing is selected in these lists: else a screen reader begins each row with "not selected".
+    row.reset_state(gtk::AccessibleState::Selected);
+    row
+}
+
+/// What a screen reader says for a button, in the place of the word that is on it: GTK takes the word as the name as long as the button is said to be labelled by it.
+fn named(b: &gtk::Button, about: &str) {
+    b.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    b.update_property(&[gtk::accessible::Property::Label(about)]);
 }
 
 /// A picture of the contract, or `None` for a type that the window does not know, or bytes that are of another. `panpak` checked the PNG; the SVG is its own.
@@ -307,7 +316,7 @@ fn button(text: &str, about: &str, classes: &[&str]) -> gtk::Button {
         .css_classes(classes)
         .valign(gtk::Align::Center)
         .build();
-    b.update_property(&[gtk::accessible::Property::Label(about)]);
+    named(&b, about);
     b
 }
 
@@ -568,9 +577,16 @@ impl Ui {
         };
         if let Some(p) = self.rows.borrow().get(id) {
             let told = format!("{}: {told}", p.app.name);
-            // Not through the window: without the bus of the screen readers, GTK 4.22 crashes there.
-            self.summary
-                .announce(&told, gtk::AccessibleAnnouncementPriority::Medium);
+            self.tell(&told);
+        }
+    }
+
+    /// Has a screen reader say something that changed where the focus is not.
+    fn tell(&self, text: &str) {
+        // Through what is on the screen: a page that is covered says nothing. And not through the window: without the bus of the screen readers, GTK 4.22 crashes there.
+        if let Some(page) = self.nav.visible_page() {
+            let page: &gtk::Widget = page.upcast_ref();
+            page.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
         }
     }
 
@@ -638,8 +654,7 @@ impl Ui {
                 meant.insert(p.app.id.clone(), (text.to_string(), since));
             }
         }
-        p.update
-            .update_property(&[gtk::accessible::Property::Label(&about)]);
+        named(&p.update, &about);
         // It stays while the update is done, so that the row does not move.
         // To look again waits for what is being done.
         let looks = matches!(work, Some(Work::NotChecked(_))) && !p.app.updates.now;
@@ -736,6 +751,7 @@ impl Ui {
             .use_markup(false)
             .priority(adw::ToastPriority::High)
             .build();
+        self.tell(text);
         self.toasts.add_toast(toast);
     }
 
