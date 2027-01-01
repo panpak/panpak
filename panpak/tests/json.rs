@@ -561,12 +561,11 @@ fn two_apps_with_one_name_are_marked() {
     assert!(o.status.success(), "{o:?}");
     l.install(&out);
     assert!(marked(ID) && marked(twin));
-    // One that lost its version: the list and the page of the other one still agree (`marked` compares them).
+    // The twin lost its version, and has no page: the list and the page of the other one still agree (`marked` compares them), and the question does not see a twin either.
     let current = l.appdir(twin).join("current");
     let to = fs::read_link(&current).unwrap();
     fs::remove_file(&current).unwrap();
-    marked(ID);
-    marked(twin);
+    assert!(!marked(ID));
     std::os::unix::fs::symlink(to, &current).unwrap();
     let data = l.home.join(".local/share/panpak/userdata").join(twin);
     fs::create_dir_all(&data).unwrap();
