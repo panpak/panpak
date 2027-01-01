@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """What the portals keep for an app belongs to its owner, not to its id (PANPAK-FORMAT.md 6.11): with the real permission store and document portal on a private bus.
 
-  1. the removal of the second owner of an id, with and without its data, takes away the documents of that one only: the documents and the permissions of the first owner stay;
+  1. a removal takes away what was allowed to the app, also when the data stay; the one of the second owner of an id, with and without its data, takes away the documents and the permissions of that one only: the documents and the permissions of the first owner stay;
   2. once the first owner is gone with its data, its name on the desktop goes to the next one without any document or permission;
   3. data of nobody that a person gives to an app come without what was allowed on the desktop to the app before;
   4. what a drag gave for one session goes too, although it is in no table; and a store that cannot write its file is an error, at the second try as at the first;
-  5. when the store still names the app after it was told to forget it, the data are not given and the name is not used again.
+  5. when the store still names the app after it was told to forget it, a removal says so, the data are not given and the name is not used again.
 
 The tables are the ones that are on the disk: the shortcuts of GNOME, which writes the name with `.desktop`, and one that Panpak has never heard of.
 """
@@ -113,7 +113,10 @@ def scenario(lab, session):
     lab.start()
     allow(first)
     lab.cli('remove', '--yes', ID)
-    assert allowed(first) == len(ENTRIES), 'a removal that keeps the data keeps what was allowed with them'
+    assert allowed(first) == 0 and lab.spaces() == [ID], 'a removal that keeps the data keeps what was allowed'
+    assert allowed(f'x.{first}') == len(ENTRIES), 'an app with a longer name lost what it was allowed'
+    # As a Panpak from before left it.
+    allow(first)
     give(first, 'of-a')
     for purge in ([], ['--purge-data']):
         lab.install(b1)
@@ -124,8 +127,8 @@ def scenario(lab, session):
         give(second, f'of-b{len(purge)}')
         assert (documents(first), documents(second)) == (1, 1)
         lab.cli('remove', '--yes', *purge, ID)
-        assert (documents(first), documents(second), allowed(first)) == (1, 0, len(ENTRIES)), (purge, documents(first), documents(second), allowed(first))
-    print('  1. the removal of the second owner leaves the documents and the permissions of the first one PASS')
+        assert (documents(first), documents(second), allowed(first), allowed(second)) == (1, 0, len(ENTRIES), 0), (purge, documents(first), documents(second), allowed(first), allowed(second))
+    print('  1. a removal takes back what was allowed, also when the data stay; the one of the second owner takes nothing of the first one PASS')
 
     lab.scratch()
     p = lab.run(b1)
@@ -205,8 +208,14 @@ def forgets_nothing(lab, session):
         time.sleep(0.05)
     db = Path(session.env['XDG_DATA_HOME']) / 'flatpak/db'
     db.mkdir(parents=True)
-    (db / 'made-tomorrow').write_bytes(first.encode() + b'\0')
     b1 = lab.pack('B1', 'b', 1)
+    lab.install(b1)
+    assert lab.trust()['space'] == ID
+    (db / 'made-tomorrow').write_bytes(first.encode() + b'\0')
+    # The app goes all the same, and the person reads that the desktop did not forget.
+    p = lab.cli('remove', '--yes', ID)
+    assert 'is still there after it was taken away' in p.stdout and 'if you install it again' in p.stdout and not (lab.app / 'current').exists(), p.stdout + p.stderr
+    lab.scratch()
     (lab.data / '.config').mkdir(parents=True)
     (lab.data / '.config/labels').write_text('X\n')
     p = lab.install(b1, '--use-existing-data', ok=False)
@@ -215,7 +224,7 @@ def forgets_nothing(lab, session):
     lab.scratch()
     lab.install(b1)
     assert lab.trust()['space'].startswith(f'{ID}@'), lab.trust()
-    print('  5. a store that still names the app: the data are not given, the name is not used again PASS')
+    print('  5. a store that still names the app: a removal says it, the data are not given, the name is not used again PASS')
 
 
 if __name__ == '__main__':

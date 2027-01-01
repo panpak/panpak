@@ -677,6 +677,104 @@ fn more_documents_than_can_be_counted_are_said_without_a_number_and_stay() {
     assert_eq!(names(&e.userdata(A)), ["Photos"]);
 }
 
+#[test]
+fn another_disk_in_the_home_of_the_app_is_left_there_and_said() {
+    let e = env("other-disk");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    let disk = home.join(".cache-of-the-app/disk");
+    fs::create_dir_all(&disk).unwrap();
+    // A disk in memory, which only this program and what it starts see.
+    let script =
+        "echo precious > \"$1/file\"; shift; \"$@\"; echo \"status $?\"; cat \"$DISK/file\"";
+    let mut c = Command::new("/usr/bin/bwrap");
+    for (k, v) in cmd(&e.home, &[]).get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let o = c
+        .env("DISK", &disk)
+        .args(["--dev-bind", "/", "/", "--tmpfs"])
+        .arg(&disk)
+        .args(["/bin/sh", "-c", script, "sh"])
+        .arg(&disk)
+        .arg(env!("CARGO_BIN_EXE_panpak"))
+        .args(["remove", "--purge-data", "--yes", A])
+        .output()
+        .unwrap();
+    let t = text(&o);
+    assert!(
+        t.contains("on another file system, left in place") && t.contains("precious"),
+        "{t}"
+    );
+    assert!(!t.contains("status 0"), "it is not complete: {t}");
+    // The rest went as usual.
+    assert!(!e.store().join("apps").join(A).exists() && !home.join(".state").exists());
+    assert!(DOCUMENTS.iter().all(|d| home.join(d).exists()), "{t}");
+}
+
+#[test]
+fn without_the_runtime_folder_nothing_is_deleted() {
+    let e = env("no-runtime");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    let before = files(&home);
+    for args in [
+        &["remove", "--yes", A][..],
+        &["remove", "--purge-data", "--yes", A],
+    ] {
+        let o = cmd(&e.home, args)
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .unwrap();
+        let t = text(&o);
+        assert!(
+            !o.status.success() && t.contains("PANPAK-E2002") && t.contains("XDG_RUNTIME_DIR"),
+            "{t}"
+        );
+        assert!(e.launcher(A).exists() && e.cache(A).join("file").exists());
+        assert_eq!(files(&home), before);
+    }
+}
+
+#[test]
+fn the_data_of_an_app_that_is_gone_stay_half_deleted_until_they_are_asked_for_again() {
+    let e = env("data-only-kill");
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    assert!(e.remove(&["--yes", A]).status.success());
+    let o = cmd(&e.home, &["remove", "--purge-data", "--yes", A])
+        .env("PANPAK_TEST_KILL_AT", "data")
+        .output()
+        .unwrap();
+    assert!(!o.status.success(), "the process was killed");
+    // There is no app, so no journal: another command finishes nothing, and says nothing that is not true.
+    let t = text(&cli(&e.home, &["list"]));
+    assert!(!t.contains("finished an interrupted removal"), "{t}");
+    assert!(e.cache(A).exists(), "the stop was not half way");
+    let o = e.remove(&["--purge-data", "--yes", A]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!e.cache(A).exists());
+    assert_eq!(files(&home), DOCUMENTS);
+}
+
+#[test]
+fn a_start_between_the_two_looks_at_the_data_keeps_them() {
+    let (e, home, before) = stopped_before_the_data("start-between");
+    let o = cmd(&e.home, &["list"])
+        .env("PANPAK_TEST_START_BETWEEN", "1")
+        .output()
+        .unwrap();
+    assert!(
+        text(&o).contains("the app was used again meanwhile"),
+        "{}",
+        text(&o)
+    );
+    assert!(files(&home) == before && e.cache(A).join("file").exists());
+}
+
 /// The app with documents, and its removal with the data stopped when the app was gone and the data were not.
 fn stopped_before_the_data(name: &str) -> (Env, PathBuf, Vec<String>) {
     let e = env(name);

@@ -5,6 +5,7 @@
 - **The lists of the archives of the build images are kept with the packages** (`PANPAK_BUILD_DEBS`): the CI no longer asks the archive of Ubuntu and Debian for them at each run. apt checks their signature and hashes every time; a list that changed stops the build and is not downloaded again in silence (docs/CI.md).
 - **`panpak ask-remove --json <id>`** asks the person in a window of its own whether an app goes, and whether its data go too, and does only that (docs/JSON.md). The window is another start of the Panpak app and reads no folder that
   the main one can write; for a removal, the channel of the main one can only have the question asked (PANPAK-FORMAT.md §9.11, THREAT-MODEL.md KL-51).
+- **Removing an app takes back what the desktop remembered that it may do** (notifications, camera, screen), also when its data stay: installed again, it asks again. Before, the permissions stayed with the data.
 - **"Remove…" in the page of an app**, in the Panpak app. Panpak asks in a window of its own, which says the id of the app when another one has the same name. When files that look like yours stay, "Show them" opens their folder.
 - **With a screen reader**, the question of a removal says which app it is about, the buttons of the Panpak app say the name of the app ("Open Example"), and the end of a removal is read.
 - On a desktop that was dark already, the windows of the Panpak app opened without their style (other buttons and corners). Now they have it there too.

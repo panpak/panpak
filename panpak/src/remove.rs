@@ -1135,10 +1135,13 @@ fn finish_one(
     let used = || !matches!(entry.lstat(OsStr::new(DATA_USED)), Ok(None));
     let _copies = match back || used() {
         true => None,
-        false => match lock_no_copies_of(space, "the deletion of its data") {
-            Ok(l) => Some(l),
-            Err(_) => return Ok(false),
-        },
+        false => {
+            test_start_between(entry);
+            match lock_no_copies_of(space, "the deletion of its data") {
+                Ok(l) => Some(l),
+                Err(_) => return Ok(false),
+            }
+        }
     };
     // Looked at again with the lock: a start can have marked the data, used them and ended just before. From here on none can.
     if back || used() {
@@ -1303,6 +1306,16 @@ fn test_kill(point: &str) {
 }
 #[cfg(not(debug_assertions))]
 fn test_kill(_point: &str) {}
+
+/// Test builds only: a start that marks the data and ends between the two looks of `finish_one`.
+#[cfg(debug_assertions)]
+fn test_start_between(entry: &Dir) {
+    if std::env::var_os("PANPAK_TEST_START_BETWEEN").is_some() {
+        entry.create_file(OsStr::new(DATA_USED)).unwrap();
+    }
+}
+#[cfg(not(debug_assertions))]
+fn test_start_between(_entry: &Dir) {}
 
 /// Test builds only: make the removal slow by waiting `PANPAK_TEST_PAUSE_MS` milliseconds once the lock is held.
 #[cfg(debug_assertions)]
@@ -1804,6 +1817,14 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>) -
                 ),
             ));
         }
+    }
+
+    // And what the desktop remembers that the person allowed it (notifications, camera, screen), also when the data stay. A desktop that cannot forget does not keep a person from removing an app: it is said. The next
+    // owner of the name does not get them in any case (`owners::free_name`).
+    match panpak_core::permstore::clear(&space.desktop_id()) {
+        Ok(true) => removed.push("what your desktop remembered that it may do".to_string()),
+        Ok(false) => {}
+        Err(e) => kept.push(format!("what your desktop remembers that it may do: it could not be taken back ({e:#}), so the app will have it if you install it again")),
     }
 
     // The key of the app and the warnings of its author, which go with the store folder: beside the data first. Trouble does not keep a person from removing an app.

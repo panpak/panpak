@@ -3512,7 +3512,8 @@ error; an id with nothing at all is `PANPAK-E2004` ("not installed: nothing to r
 `--purge-data`, the data and cache but for the documents that stay; the shared blobs are not counted. It then lists what went (launcher, entry, icons, store
 folder), what was kept and where the data is. Not done yet (step 8): the removal of unused entries of the resolution cache and of blobs and chunks that no tree
 uses (garbage collection of the store). `panpak remove` takes back the documents that the document portal of the desktop gave the app, and
-leaves its permissions in the permission store with the data (§6.11; THREAT-MODEL.md, "Removal").
+what the permission store remembers that it may do, from every table that names it, also when the data stay (§6.11; THREAT-MODEL.md, "Removal"): an app that is installed again asks again. When the
+store cannot forget it the app is removed all the same, and the person is told.
 
 ### 9.7 The resident stub in two pieces [NORMATIVE for the policy and the frames; the mechanism is INFORMATIVE]
 

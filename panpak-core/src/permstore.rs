@@ -2,7 +2,7 @@
 //! What the desktop keeps by the id of an app (notifications, camera, screen cast, shortcuts...), in the permission store of the session.
 //!
 //! It is of the app that had the id when the person gave it. Before the name of an app on the desktop goes to another owner it goes away: else that one would have it without a
-//! question (PANPAK-FORMAT.md 6.11). It stays at a removal, as the data do.
+//! question (PANPAK-FORMAT.md 6.11). It goes at every removal too, also when the data stay: an app that is installed again asks again.
 //!
 //! The tables are those that are there, never a list of our own: the portals and the desktops add new ones.
 use crate::dbus::{Connection, DbusError, Value};
@@ -60,8 +60,8 @@ fn tables(dir: &Path, names: &[String]) -> Result<Vec<String>> {
 }
 
 /// Take away everything that the desktop keeps for `app` (`panpak.<id>`), and look again. An error when something is left or the store cannot say, also because there is no session bus:
-/// it is on the disk, and would be there at the next session.
-pub fn clear(app: &str) -> Result<()> {
+/// it is on the disk, and would be there at the next session. Whether a table named the app.
+pub fn clear(app: &str) -> Result<bool> {
     let dir = dirs::data_dir()
         .context("no data folder")?
         .join("flatpak/db");
@@ -69,7 +69,7 @@ pub fn clear(app: &str) -> Result<()> {
     let names = [app.to_string(), format!("{app}.desktop")];
     let tables = tables(&dir, &names)?;
     let mut conn = match Connection::session(std::time::Duration::from_secs(10)) {
-        Err(_) if tables.is_empty() => return Ok(()),
+        Err(_) if tables.is_empty() => return Ok(false),
         r => r?,
     };
     conn.allow_long_lists();
@@ -106,7 +106,7 @@ pub fn clear(app: &str) -> Result<()> {
         };
         forget(&mut conn, t, names).with_context(|| format!("the permissions `{t}`"))?;
     }
-    Ok(())
+    Ok(!tables.is_empty())
 }
 
 /// Take `names` out of every entry of a table whose file has one of them. The store answers a deletion once its file is written, with an error when it could not write it, but it
