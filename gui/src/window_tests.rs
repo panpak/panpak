@@ -1285,11 +1285,12 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait("the start", || row(ui, "b").0.unwrap().is_sensitive());
     assert_eq!(row(ui, "b").2, tr("Opening…"));
     shot(&ui.window, "opening");
-    // It closes soon after: nobody touches the window, and the list says it in its place.
+    // The list says now that it does not start: that takes its place.
     let now = fs::read_to_string(fake.dir.join("list")).unwrap();
     let mut died = after_a.clone();
     died[1]["waiting"] = starts_not.clone();
     file("list", &list(died));
+    ui.refresh();
     ui.wait("the start that failed", || {
         row(ui, "b").2 == "It does not start"
     });

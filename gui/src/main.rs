@@ -37,8 +37,6 @@ const LIST: &str = "list";
 
 /// A window that comes in front reads the list again, unless it did just now: an app was closed or opened meanwhile.
 const FRESH: Duration = Duration::from_secs(2);
-/// How often the list is read while an app opens.
-const LOOKS_AGAIN: Duration = Duration::from_secs(3);
 /// The least width of the window.
 const NARROWEST: i32 = 360;
 /// How long "Opening…" is said of an app whose window does not come to the front.
@@ -782,16 +780,11 @@ impl Ui {
         self.tell(&format!("{}: {}", called(app), tr("Opening…")));
         // An app may have no window, or one that does not come to the front.
         let (ui, of) = (self.clone(), id.clone());
-        // One that closes soon after is in the list as an app that does not start: nobody else says it here.
-        glib::timeout_add_local(LOOKS_AGAIN, move || {
-            if ui.coming.borrow().get(&of) != Some(&since) {
-                return glib::ControlFlow::Break;
-            }
-            if since.elapsed() >= OPENS_WITHIN {
+        glib::timeout_add_local_once(OPENS_WITHIN, move || {
+            if ui.coming.borrow().get(&of) == Some(&since) {
                 ui.opened(Some(&of));
+                ui.refresh();
             }
-            ui.refresh();
-            glib::ControlFlow::Continue
         });
         let (ui, panpak, app, of) = (self.clone(), self.panpak.clone(), app.clone(), id.clone());
         away(
