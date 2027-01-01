@@ -12,6 +12,7 @@ The tables are the ones that are on the disk: the shortcuts of GNOME, which writ
 """
 import os
 from pathlib import Path
+import signal
 import sys
 import tempfile
 import time
@@ -40,7 +41,10 @@ def deaf_store():
     bus = Gio.DBusConnection.new_for_address_sync(sys.argv[3], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
     bus.register_object('/org/freedesktop/impl/portal/PermissionStore', iface, lambda *a: a[6].return_value(said[a[4]]), None, None)
     Gio.bus_own_name_on_connection(bus, STORE, Gio.BusNameOwnerFlags.NONE, None, None)
-    GLib.MainLoop().run()
+    # Stopped as a program that ends by itself, so that its runtime folder goes (tests/isolation.py).
+    loop = GLib.MainLoop()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)
+    loop.run()
 
 
 def main():
