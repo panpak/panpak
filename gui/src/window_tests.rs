@@ -109,6 +109,12 @@ fn shot(w: &adw::ApplicationWindow, name: &str) {
     let Some(dir) = std::env::var_os("PANPAK_TEST_PICTURES") else {
         return;
     };
+    // After what moves has stopped.
+    let end = Instant::now() + Duration::from_millis(700);
+    while Instant::now() < end {
+        glib::MainContext::default().iteration(false);
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let of = gtk::WidgetPaintable::new(Some(w));
     let s = gtk::Snapshot::new();
     of.snapshot(&s, w.width() as f64, w.height() as f64);

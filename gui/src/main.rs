@@ -55,8 +55,12 @@ fn away<T: Send + 'static>(
 
 /// A label that shows a text as it is: a text of a package is never read as markup.
 fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    // A long id or name goes on in the next line as it is: a hyphen there would look like a part of it.
+    let whole = pango::AttrList::new();
+    whole.insert(pango::AttrInt::new_insert_hyphens(false));
     gtk::Label::builder()
         .label(text)
+        .attributes(&whole)
         .use_markup(false)
         .css_classes(classes)
         .wrap(true)
