@@ -11,6 +11,7 @@ The server speaks TLS with a certificate that a test authority signed; the setti
    and does not wait (the app runs), and the repair is made when the last copy ends.
 """
 import datetime
+import fcntl
 import ipaddress
 import os
 from pathlib import Path
@@ -100,6 +101,14 @@ def wait_for(cond, seconds=20):
             pass  # a file that the work in the background is replacing right now: look again
         time.sleep(0.2)
     return False
+
+
+def free(lock):
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
 
 
 def main():
@@ -196,6 +205,9 @@ def main():
             out, err = copy.communicate(timeout=30)
             assert 'do not match the signed index' in err and f'panpak repair {ID}' in err, 'the start names the damage and the command: ' + err
             assert wait_for(lambda: victim.read_bytes() == good and 'damaged=0' in (appdir / 'update-state').read_text()), 'repaired when the last copy ended'
+            # The job writes its state before it ends, and holds this lock to its end: without the wait the folder goes while it still writes.
+            with open(store / 'locks' / f'{ID}.bg', 'a') as lock:
+                assert wait_for(lambda: free(lock)), 'the work at the end of the last copy does not end'
             print('damage the job could not repair: named at the start (with the command), nothing downloaded, the app opens, repaired at the end PASS')
         finally:
             server.terminate()

@@ -15,3 +15,4 @@ ignored | apt_and_a_server_that_sends_nearly_nothing | needs the image that `pan
 ignored | builds_the_patched_packages | about 15 minutes of build and the network | the weekly workflow apps-harness builds the same packages cold
 ignored | registry_manifest_and_layer_download | needs the network and a registry that others run | the weekly workflow apps-harness downloads the same image
 ignored | seeds_for_the_fuzz_target | writes the seeds of a fuzz target when asked, checks nothing | by hand, when the format of the seeds changes
+ignored | kept_lists_are_checked_again_and_become_the_ones_of_the_archive | needs the image that `panpak build` makes | in the job floor, on the two images that it makes, where a run without it fails

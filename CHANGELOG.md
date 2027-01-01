@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The lists of the archives of the build images are kept with the packages** (`PANPAK_BUILD_DEBS`): the CI no longer asks the archive of Ubuntu and Debian for them at each run. apt checks their signature and hashes every time; a list that changed stops the build and is not downloaded again in silence (docs/CI.md).
 - **`panpak ask-remove --json <id>`** asks the person in a window of its own whether an app goes, and whether its data go too, and does only that (docs/JSON.md). The window is another start of the Panpak app and reads no folder that
   the main one can write; for a removal, the channel of the main one can only have the question asked (PANPAK-FORMAT.md §9.11, THREAT-MODEL.md KL-51).
 - **"Remove…" in the page of an app**, in the Panpak app. Panpak asks in a window of its own, which says the id of the app when another one has the same name. When files that look like yours stay, "Show them" opens their folder.
