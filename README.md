@@ -13,8 +13,8 @@ built from kernel features, with its own private D-Bus bus; starting an app thro
 
 > **Status: pre-beta.** The format is not stable yet and there are no releases.
 > Please do not publish packages made with this code: there is no registry, no key policy and no review process yet.
-> Do not use it for important data or for software you do not trust. Source builds work for three example
-> programs only. Known limits are listed in [THREAT-MODEL.md](THREAT-MODEL.md#5-known-limitations); the plan is in
+> Do not use it for important data or for software you do not trust. Source builds are tested
+> with a few programs only. Known limits are listed in [THREAT-MODEL.md](THREAT-MODEL.md#5-known-limitations); the plan is in
 > [Roadmap](#roadmap).
 
 ## Why Panpak
@@ -124,8 +124,8 @@ first build makes the image: several minutes). See [docs/SOURCE-BUILD.md](docs/S
 Panpak never touches the system: apps, their data and the runtime live in your home folder. The same
 package runs on distributions with a recent enough kernel and glibc. The CI starts the runtime in containers of Debian 12,
 Ubuntu 24.04, Fedora 43 and Alpine; test packages were run by hand on the first three (on Alpine only packages that carry
-their own glibc run, see [distro-matrix.md](distro-matrix.md)); real apps are tested on Ubuntu, on Fedora with KDE and on
-Bluefin.
+their own glibc run, see [distro-matrix.md](distro-matrix.md)); real apps are tested on Ubuntu, on Fedora with GNOME and with KDE, on
+Fedora Silverblue and on Bluefin.
 
 On atomic, image-based systems (Fedora Silverblue and Kinoite, Bluefin and Aurora, openSUSE Aeon) this
 matters even more:
@@ -263,7 +263,12 @@ start after a reboot and exit as earlier measures on two machines with older cod
 Panpak is pre-beta. What works today: verified install and start (the app is ready when `install` ends), the layered sandbox, the private
 D-Bus bus per app, the file window of the desktop through the document portal, desktop integration (menu entry, icon, uninstall action),
 delta updates that are downloaded in the background and applied when the app is closed, one copy of each file in the store, the release table
-(revision, floor, channel, history) with protected mode, and source builds for the example recipes. Main limits now (all listed in
+(revision, floor, channel, history) with protected mode, terminals with full access to the computer when you give it, and source builds for the example recipes.
+
+There is also the **Panpak app**, a window for the apps that are installed. It lists them, and the page of each one shows what it can do. It opens them, looks for updates and puts them in, says when an app is in
+protected mode, and removes an app after a question in a window of its own. There is no version of it to download yet.
+
+Main limits now (all listed in
 [THREAT-MODEL.md](THREAT-MODEL.md#5-known-limitations)):
 
 - GNOME's compositor does not offer a Wayland security context yet; there the app has the normal
@@ -294,20 +299,21 @@ What is done:
 - **Trust.** The signed manifest and index, the release table with protected mode, the author's signing key and recovery key, the confirmation of the author's domain at the first
   install and at a change of key, what a package needs of the system, and its software bill of materials.
 - **Browsers and Electron apps built on Chromium**, with their own sandbox kept on inside the one of Panpak.
+- **The Panpak app, first part**: a window that shows the installed apps and what each one can do, opens them, updates them and removes them.
+- **Terminals.** A terminal has to run the shell, the settings and the programs of the person. Its package can ask to run with full access to the computer; the person decides, and
+  No is the default answer ([decision 0012](docs/decisions/0012-outside-the-isolation-phase-a.md)).
 
 What comes before the beta, in this order:
 
-1. **The Panpak app, first part**: a window that shows the installed apps, what each one can do and how it is updated, opens them and updates them.
-2. **Terminals.** A terminal has to run the shell, the settings and the programs of the person. Its package can ask to run with full access to the computer; the person decides, and
-   No is the default answer ([decision 0012](docs/decisions/0012-outside-the-isolation-phase-a.md)).
-3. **The Panpak app, the rest**: remove, install and convert with a few clicks, with every question that matters asked in a window of its own.
-4. **`panpak build` for everyone**: a package from the sources of a project, beyond the example recipes.
-5. **More kinds of apps**: the wider permissions of decision 0012 (the home folder, processes, files of the system, the SSH agent), packages with more than one command and command-line
+1. **The Panpak app, the rest**: install and convert with a few clicks, switches for the permissions, and packages `.deb` and `.rpm` to install Panpak itself. Every question that matters is asked in a
+   window of its own.
+2. **`panpak build` for everyone**: a package from the sources of a project, beyond the example recipes.
+3. **More kinds of apps**: the wider permissions of decision 0012 (the home folder, processes, files of the system, the SSH agent), packages with more than one command and command-line
    programs that work in the folder where they are started, browsers built on the engine of Firefox, and a browser installed with Panpak as the default one.
-6. **Trials and speed**: one app of each kind through its whole life on every supported distribution, and every measure that a person notices (first and later starts, disk, size of an
+4. **Trials and speed**: one app of each kind through its whole life on every supported distribution, and every measure that a person notices (first and later starts, disk, size of an
    update, memory) as good as Flatpak or better.
-7. **The format is frozen** ([decision 0004](docs/decisions/0004-freeze-after-steps-12-14-and-9h.md)): packages made after this keep working.
-8. **Protected keys**: a password on the key of an author, a release key apart from the main key of the project, and the official key. Then the beta.
+5. **The format is frozen** ([decision 0004](docs/decisions/0004-freeze-after-steps-12-14-and-9h.md)): packages made after this keep working.
+6. **Protected keys**: a password on the key of an author, a release key apart from the main key of the project, and the official key. Then the beta.
 
 ## Measured numbers
 
