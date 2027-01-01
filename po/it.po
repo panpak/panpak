@@ -1943,8 +1943,14 @@ msgstr "{name} è aggiornata alla versione {version}."
 msgid "{name} was updated."
 msgstr "{name} è stata aggiornata."
 
-msgid "{name} was removed. Its settings and data stay on this computer."
-msgstr "{name} è stata rimossa. Le sue impostazioni e i suoi dati restano su questo computer."
+msgid "You removed {name}."
+msgstr "Hai rimosso {name}."
+
+msgid "The files that you saved were kept."
+msgstr "I file che hai salvato sono stati mantenuti."
+
+msgid "You removed {name}. Its data stays on this computer."
+msgstr "Hai rimosso {name}. I suoi dati restano su questo computer."
 
 msgid "Opening the confirmation…"
 msgstr "Sto aprendo la conferma…"
@@ -1958,23 +1964,71 @@ msgstr "Elimina anche i suoi dati e le impostazioni ({size})"
 msgid "Also delete its data and settings"
 msgstr "Elimina anche i suoi dati e le impostazioni"
 
-msgid "Otherwise they stay here, and you can use them again."
-msgstr "Altrimenti restano qui e potrai riusarli."
-
 msgid "Remove"
 msgstr "Rimuovi"
 
 msgid "The data stays: Panpak does not know whose it is."
 msgstr "I dati restano: Panpak non sa di chi sono."
 
-msgid "{name} was removed, data included."
-msgstr "{name} è stata rimossa, dati compresi."
+msgid "You removed {name} and its data."
+msgstr "Hai rimosso {name} e i suoi dati."
 
 msgid "{name} changed in the meantime. Nothing was removed."
 msgstr "{name} è cambiata nel frattempo. Non è stato rimosso niente."
 
-msgid "You have more than one app with this name. This one is {id}."
-msgstr "Hai più app con questo nome. Questa è {id}."
+msgid "from {place}"
+msgstr "da {place}"
+
+msgid "installed on {month} {day}"
+msgstr "Installazione: {day} {month}"
+
+msgid "installed on {month} {day}, {year}"
+msgstr "Installazione: {day} {month} {year}"
+
+msgid "installed on {month} {day} at {time}"
+msgstr "Installazione: {day} {month}, {time}"
+
+msgid "installed today"
+msgstr "Installazione: oggi"
+
+msgid "installed today at {time}"
+msgstr "Installazione: oggi, {time}"
+
+msgid "January"
+msgstr "gennaio"
+
+msgid "February"
+msgstr "febbraio"
+
+msgid "March"
+msgstr "marzo"
+
+msgid "April"
+msgstr "aprile"
+
+msgid "May"
+msgstr "maggio"
+
+msgid "June"
+msgstr "giugno"
+
+msgid "July"
+msgstr "luglio"
+
+msgid "August"
+msgstr "agosto"
+
+msgid "September"
+msgstr "settembre"
+
+msgid "October"
+msgstr "ottobre"
+
+msgid "November"
+msgstr "novembre"
+
+msgid "December"
+msgstr "dicembre"
 
 msgid "There is another new version now. Nothing was changed."
 msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."

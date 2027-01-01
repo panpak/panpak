@@ -76,5 +76,8 @@ button.destructive-action { background-color: #b3261e; color: #ffffff; }
 /* "Remove…", in the page of an app. */
 button.small.removes:not(.suggested-action) { color: #a3180f; }
 .dark button.small.removes:not(.suggested-action) { color: #ffa79c; }
-/* While a sentence at the bottom stays until it is closed. */
-.said .column:not(.head) { padding-bottom: 92px; }
+/* A message at the bottom: it goes on in the next lines, whole. */
+toast { border-radius: 22px; }
+toast > widget { padding-top: 4px; padding-bottom: 4px; }
+/* (in points: it follows the size of the text of the desktop) */
+.message { font-size: 11.25pt; }

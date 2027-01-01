@@ -37,6 +37,8 @@ const LIST: &str = "list";
 
 /// A window that comes in front reads the list again, unless it did just now: an app was closed or opened meanwhile.
 const FRESH: Duration = Duration::from_secs(2);
+/// How long "Opening…" is said of an app whose window does not come to the front.
+const OPENS_WITHIN: Duration = Duration::from_secs(20);
 
 /// From this try on, the page of a trouble has "Copy the details".
 const TRIES: u32 = 3;
@@ -237,7 +239,8 @@ enum Work {
     /// Its update waits for the one before.
     Waiting,
     Updating,
-    Updated,
+    /// To this version; empty when nobody said which.
+    Updated(String),
     Staged(String),
     Failed(Failure),
     /// "Check for updates": it is asked for, it comes, or it was not possible to know.
@@ -251,6 +254,11 @@ impl Work {
     fn is_trouble(&self) -> bool {
         use Work::*;
         matches!(self, NotOpened { .. } | Failed(_) | NotChecked(_))
+    }
+
+    /// What a search that finds nothing new leaves as it was.
+    fn is_to_keep(&self) -> bool {
+        self.is_trouble() || matches!(self, Work::Updated(_))
     }
 }
 
@@ -310,6 +318,8 @@ struct Ui {
     works: Rc<RefCell<HashMap<String, Work>>>,
     /// The apps that are being opened: an update of the same app has its own work.
     opening: Rc<RefCell<HashSet<String>>>,
+    /// The apps whose window is not seen yet, since when: what stands for it is that this window is no longer in front.
+    coming: Rc<RefCell<HashMap<String, Instant>>>,
     /// The removals that were asked for, and how far they are.
     removals: Rc<RefCell<HashMap<String, removal::Removal>>>,
     /// How many sentences wait until the person closes them.
@@ -421,6 +431,13 @@ impl Ui {
             move || panpak.list(),
             move |r| match r {
                 Ok(list) => {
+                    ui.works.borrow_mut().retain(|id, w| match w {
+                        Work::Updated(v) => {
+                            let now = list.apps.iter().find(|a| a.id == *id);
+                            now.is_some_and(|a| still_updated(a, v))
+                        }
+                        _ => true,
+                    });
                     ui.clear();
                     ui.show_list(&list);
                 }
@@ -476,9 +493,9 @@ impl Ui {
                 let old = before.as_ref().and_then(|l| of(l, id));
                 old.is_some_and(|old| old.updates == new.updates)
             }),
+            Work::Updated(v) => of(list, id).is_some_and(|new| still_updated(&new, v)),
             Work::Waiting
             | Work::Updating
-            | Work::Updated
             | Work::Staged(_)
             | Work::Checking
             | Work::Downloading(_) => false,
@@ -577,6 +594,7 @@ impl Ui {
         }
         self.works.borrow_mut().clear();
         self.opening.borrow_mut().clear();
+        self.coming.borrow_mut().clear();
         self.removals.borrow_mut().clear();
         self.shown.replace(None);
         self.nav.pop_to_tag(LIST);
@@ -591,7 +609,7 @@ impl Ui {
         self.paint(id);
         // The line changes where the focus is not: a screen reader is told.
         let told = match self.works.borrow().get(id) {
-            Some(Work::Updated) => tr("Updated").to_string(),
+            Some(Work::Updated(v)) => updated(v),
             Some(Work::Staged(text)) => text.clone(),
             Some(Work::Failed(f) | Work::NotChecked(f)) => f.said().to_string(),
             Some(Work::NotOpened { text, .. }) => text.clone(),
@@ -650,7 +668,7 @@ impl Ui {
         let shown = match work {
             Some(Work::Downloading(_)) => true,
             Some(Work::NotChecked(f)) => p.app.updates.now || f.retry,
-            Some(Work::Updated | Work::Staged(_) | Work::Checking) => false,
+            Some(Work::Updated(_) | Work::Staged(_) | Work::Checking) => false,
             _ => p.app.updates.now && failed.is_none_or(|f| f.retry),
         };
         p.update.set_visible(shown);
@@ -719,32 +737,48 @@ impl Ui {
         if !self.opening.borrow_mut().insert(id.clone()) {
             return;
         }
-        // What was said of the start before. An update keeps its line: only "Open" waits.
-        let not_opened = matches!(self.works.borrow().get(&id), Some(Work::NotOpened { .. }));
-        if not_opened {
+        // What was said of the start before, and of an update that is done: the app is opened now.
+        let over = matches!(
+            self.works.borrow().get(&id),
+            Some(Work::NotOpened { .. } | Work::Updated(_))
+        );
+        if over {
             self.works.borrow_mut().remove(&id);
         }
+        let since = Instant::now();
+        self.coming.borrow_mut().insert(id.clone(), since);
         self.paint(&id);
+        self.tell(&format!("{}: {}", called(app), tr("Opening…")));
+        // An app may have no window, or one that does not come to the front.
+        let (ui, of) = (self.clone(), id.clone());
+        glib::timeout_add_local_once(OPENS_WITHIN, move || {
+            if ui.coming.borrow().get(&of) == Some(&since) {
+                ui.opened(Some(&of));
+            }
+        });
         let (ui, panpak, app, of) = (self.clone(), self.panpak.clone(), app.clone(), id.clone());
         away(
             move || panpak.operation(&["start", &of]),
             move |end| {
                 ui.opening.borrow_mut().remove(&id);
+                if !matches!(end, End::Result(_) | End::Staged(_)) {
+                    ui.coming.borrow_mut().remove(&id);
+                }
                 ui.paint(&id);
                 match end {
                     End::Trouble(t) => ui.lost(&t),
                     End::Failed(f) if f.code == "PANPAK-E2004" => ui.no_longer(&app),
                     // Its question may still be on the screen: to wait is not enough.
-                    End::Failed(f) if f.class == "opening" => {
-                        ui.toast(&tr("{name} is already opening.").replace("{name}", &app.name))
-                    }
+                    End::Failed(f) if f.class == "opening" => ui.toast(
+                        &tr("{name} is already opening.").replace("{name}", &short(&app.name)),
+                    ),
                     // Said, and gone: it is over in a few seconds.
                     End::Failed(f) if f.class == "busy" => ui.toast(&f.text),
                     End::Failed(f) => {
                         let text = tr("It did not start").to_string();
                         if ui.works.borrow().contains_key(&id) {
                             // The line is of its update.
-                            return ui.toast(&format!("{}: {text}", app.name));
+                            return ui.toast(&format!("{}: {text}", short(&app.name)));
                         }
                         let details = f.detail;
                         ui.work(&id, Some(Work::NotOpened { text, details }));
@@ -756,9 +790,18 @@ impl Ui {
         );
     }
 
+    /// Nothing more is said of the opening of `id`, or of any app.
+    fn opened(&self, id: Option<&str>) {
+        let all: Vec<String> = self.coming.borrow().keys().cloned().collect();
+        for of in all.iter().filter(|a| id.is_none_or(|id| id == *a)) {
+            self.coming.borrow_mut().remove(of);
+            self.paint(of);
+        }
+    }
+
     /// The app went away while the window was open: it is said, and the list is read again.
     fn no_longer(&self, app: &App) {
-        let text = tr("{name} is no longer installed.").replace("{name}", &app.name);
+        let text = tr("{name} is no longer installed.").replace("{name}", &short(&app.name));
         self.toast(&text);
         // The page of another app stays.
         if (self.page.borrow().as_ref()).is_none_or(|p| p.app.id == app.id) {
@@ -770,11 +813,7 @@ impl Ui {
 
     /// Said for a few seconds, before what still waits: one that stays until it is closed (`say_removed`) comes back after it.
     fn toast(&self, text: &str) {
-        let toast = adw::Toast::builder()
-            .title(text)
-            .use_markup(false)
-            .priority(adw::ToastPriority::High)
-            .build();
+        let toast = message(&self.toasts, text);
         self.tell(text);
         self.toasts.add_toast(toast);
     }
@@ -803,6 +842,7 @@ impl Ui {
             return self.refresh();
         };
         let (id, offer) = (app.id.clone(), app.updates.offer.clone());
+        let version = app.updates.ready.clone().unwrap_or_default();
         self.work(&id, Some(Work::Updating));
         let (ui, panpak, of) = (self.clone(), self.panpak.clone(), id.clone());
         away(
@@ -812,7 +852,7 @@ impl Ui {
                     End::Trouble(t) => return ui.lost(&t),
                     End::Failed(f) if f.code == "PANPAK-E2004" => None,
                     End::Failed(f) => Some(Work::Failed(f)),
-                    End::Result(r) if r == "done" => Some(Work::Updated),
+                    End::Result(r) if r == "done" => Some(Work::Updated(version)),
                     // The list says the same, when the others are done too.
                     End::Staged(text) => Some(Work::Staged(text)),
                     // The app was opened meanwhile, the offer changed, or nobody knows: the list says it.
@@ -1100,8 +1140,8 @@ impl Ui {
                 names.append(&beside(&name, &both));
             }
         }
-        if app.same_name {
-            names.append(&label(&app.id, &["secondary"]));
+        if let Some(apart) = &app.apart {
+            names.append(&label(apart, &["secondary"]));
         }
         let says = boxed(gtk::Orientation::Vertical, 2);
         names.append(&says);
@@ -1191,6 +1231,10 @@ impl Ui {
             names.append(&l);
             l
         };
+        if self.coming.borrow().contains_key(&app.id) {
+            below(tr("Opening…"), false);
+            return;
+        }
         match work {
             Some(Work::Updating) => {
                 below(&updating(app), false);
@@ -1200,8 +1244,8 @@ impl Ui {
                 below(tr("Waiting"), false);
                 return;
             }
-            Some(Work::Updated) => {
-                below(tr("Updated"), false);
+            Some(Work::Updated(v)) => {
+                below(&updated(v), false);
                 return;
             }
             Some(Work::Staged(text)) => {
@@ -1509,8 +1553,8 @@ impl Ui {
         let size = label(version, &["head-text"]);
         size.set_visible(!version.is_empty());
         names.append(&size);
-        if app.same_name {
-            names.append(&label(&app.id, &["head-text"]));
+        if let Some(apart) = &app.apart {
+            names.append(&label(apart, &["head-text"]));
         }
         let p = &permissions.protection;
         let open = ["off", "asks", "does_not_open"].contains(&p.key.as_str());
@@ -1621,6 +1665,9 @@ impl Ui {
                     words.append(&label(text, &["secondary"]));
                 }
             }
+            // For who asks for help: nothing here has to be understood.
+            let id = tr("Id: {id}").replace("{id}", &app.id);
+            expander(&words, tr("Show details"), &id).add_css_class("secondary");
             last.append(&row(&line, false));
         }
         if let Some(r) = &remove {
@@ -1679,10 +1726,12 @@ impl Ui {
             }
             content.append(&alone(&line, &[]));
         }
+        let coming = self.coming.borrow().contains_key(&app.id);
         let going = match work {
+            _ if coming => Some(tr("Opening…").to_string()),
             Some(Work::Updating) => Some(updating(app)),
             Some(Work::Waiting) => Some(tr("Waiting").to_string()),
-            Some(Work::Updated) => Some(tr("Updated").to_string()),
+            Some(Work::Updated(v)) => Some(updated(v)),
             Some(Work::Staged(text)) => Some(text.clone()),
             Some(w @ (Work::Checking | Work::Downloading(_))) => Some(search::said(w)),
             _ => None,
@@ -1719,12 +1768,106 @@ impl Ui {
     }
 }
 
+/// A message at the bottom of `over`. Its text goes on in the next lines: the title of a toast is one line, and is cut.
+fn message(over: &adw::ToastOverlay, text: &str) -> adw::Toast {
+    let words = label(text, &["message"]);
+    words.set_natural_wrap_mode(gtk::NaturalWrapMode::Inherit);
+    let (of, at) = (over.downgrade(), words.downgrade());
+    let fit = move || {
+        if let (Some(over), Some(words)) = (of.upgrade(), at.upgrade()) {
+            fit(&over, &words);
+        }
+    };
+    words.connect_map(move |w| {
+        fit();
+        // Again each time the window gets another width.
+        let (fit, was) = (fit.clone(), RefCell::new(None));
+        let surface = w.native().and_then(|n| n.surface());
+        // (the widgets have their new width only after this)
+        was.replace(surface.as_ref().map(|s| {
+            s.connect_width_notify(move |_| {
+                glib::idle_add_local_once(fit.clone());
+            })
+        }));
+        w.connect_unmap(move |_| {
+            if let (Some(s), Some(h)) = (&surface, was.take()) {
+                s.disconnect(h);
+            }
+        });
+    });
+    // (the title is for what reads the toast without drawing it)
+    adw::Toast::builder()
+        .title(text.replace('\n', " "))
+        .use_markup(false)
+        .custom_title(&words)
+        .priority(adw::ToastPriority::High)
+        .build()
+}
+
+/// The library makes a message as high as its text is in the width that it would like, also where there is less. So the text likes what is left beside the buttons.
+fn fit(over: &adw::ToastOverlay, words: &gtk::Label) {
+    let wants = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).1;
+    let up = std::iter::successors(words.parent(), |w| w.parent());
+    let Some(toast) = up.into_iter().find(|w| w.css_name() == "toast") else {
+        return;
+    };
+    let others = wants(&toast) - wants(words.upcast_ref());
+    let m = words.pango_context().metrics(None, None);
+    let one = m.approximate_char_width().max(m.approximate_digit_width()) / pango::SCALE;
+    // (the margins around a message)
+    let room = over.width() - 24 - others;
+    words.set_max_width_chars((room / one.max(1)).clamp(8, 44));
+    // While a message stays until it is closed, a page can be scrolled so far that nothing is below it.
+    thread_local!(static ROOM: gtk::CssProvider = {
+        let p = gtk::CssProvider::new();
+        let display = gtk::gdk::Display::default().expect("a display");
+        gtk::style_context_add_provider_for_display(&display, &p, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        p
+    });
+    let width = wants(&toast).min(over.width() - 24);
+    let height = toast.measure(gtk::Orientation::Vertical, width).1;
+    let css = format!(
+        ".said .column:not(.head) {{ padding-bottom: {}px; }}",
+        height + 48
+    );
+    ROOM.with(|p| p.load_from_string(&css));
+}
+
+/// "Updated to version 2.0" is said until the window is closed or the app is opened, unless the app is at another version or there is something else to say of it.
+fn still_updated(app: &App, version: &str) -> bool {
+    (version.is_empty() || version == app.version)
+        && !app.updates.now
+        && !["ready", "needs_newer_panpak"].contains(&app.updates.state.as_str())
+        && app.updates.refused.is_none()
+        && app.waiting.is_empty()
+        && app.status == "ok"
+        && app.problems.is_empty()
+        && must_update(app).is_none()
+        && others(app).next().is_none()
+}
+
+/// A name in a message: one with no end is cut, not the sentence.
+fn short(name: &str) -> String {
+    const MOST: usize = 40;
+    if name.chars().count() <= MOST {
+        return name.to_string();
+    }
+    let cut: String = name.chars().take(MOST - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+fn updated(version: &str) -> String {
+    if version.is_empty() {
+        return tr("Updated").to_string();
+    }
+    tr("Updated to version {version}").replace("{version}", version)
+}
+
 /// How an app is named where nothing else tells it from another one: for a screen reader, which hears one thing at a time.
 fn called(app: &App) -> String {
-    if app.same_name {
-        format!("{}, {}", app.name, app.id)
-    } else {
-        app.name.clone()
+    match &app.apart {
+        Some(a) => format!("{}, {a}", app.name),
+        None => app.name.clone(),
     }
 }
 
@@ -1971,6 +2114,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         .default_width(744)
         .default_height(694)
         .width_request(360)
+        .height_request(360)
         .content(&toasts)
         .build();
     let about = gio::ActionEntry::builder("about")
@@ -2033,6 +2177,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         page: Rc::default(),
         works: Rc::default(),
         opening: Rc::default(),
+        coming: Rc::default(),
         removals: Rc::default(),
         stays: Rc::default(),
         queue: Rc::default(),
@@ -2050,6 +2195,10 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     app.add_action(&check);
     let of = ui.clone();
     ui.window.connect_is_active_notify(move |w| {
+        if !w.is_active() {
+            // Another window is in front: that of the app, or a question about it.
+            of.opened(None);
+        }
         if w.is_active() && of.read.get().is_some_and(|t| t.elapsed() > FRESH) {
             of.refresh();
         }

@@ -43,7 +43,7 @@ struct Question {
     #[allow(dead_code)]
     app_id: String,
     title: String,
-    same_name: Option<String>,
+    apart: Option<String>,
     icon: Option<String>,
     data: Option<Data>,
     data_stays: Option<String>,
@@ -55,8 +55,6 @@ struct Question {
 #[serde(deny_unknown_fields)]
 struct Data {
     label: String,
-    text: String,
-    stays: Option<String>,
 }
 
 pub fn read(line: &[u8]) -> Option<Asked> {
@@ -138,7 +136,7 @@ pub fn build(
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_tooltip_text(Some(&q.title));
     titles.append(&title);
-    let which = q.same_name.as_ref().map(|s| label(s, &["head-text"]));
+    let which = q.apart.as_ref().map(|s| label(s, &["head-text"]));
     if let Some(w) = &which {
         titles.append(w);
     }
@@ -152,34 +150,12 @@ pub fn build(
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         line.add_css_class("box");
         line.add_css_class("choice");
-        let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let first = label(&d.label, &["strong"]);
-        let then = label(&d.text, &["secondary"]);
-        words.append(&first);
-        words.append(&then);
+        let words = label(&d.label, &["strong"]);
         choice.set_child(Some(&words));
+        choice.update_relation(&[gtk::accessible::Relation::LabelledBy(&[words.upcast_ref()])]);
         choice.set_hexpand(true);
-        choice.update_relation(&[
-            gtk::accessible::Relation::LabelledBy(&[first.upcast_ref()]),
-            gtk::accessible::Relation::DescribedBy(&[then.upcast_ref()]),
-        ]);
         line.append(&choice);
         body.append(&line);
-        if let Some(s) = &d.stays {
-            // Its room is there from the beginning: nothing moves below the pointer. Hidden, it is not read aloud either.
-            let stays = gtk::Stack::builder().vhomogeneous(true).build();
-            stays.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("off"));
-            stays.add_named(&label(s, &["secondary"]), Some("on"));
-            let of = stays.clone();
-            let said = s.clone();
-            choice.connect_toggled(move |c| {
-                if c.is_active() {
-                    crate::say(c, &said);
-                }
-                of.set_visible_child_name(if c.is_active() { "on" } else { "off" });
-            });
-            body.append(&stays);
-        }
     }
     if let Some(s) = &q.data_stays {
         body.append(&label(s, &["plain"]));
@@ -227,6 +203,7 @@ pub fn build(
         .icon_name(crate::APP_ID)
         .default_width(544)
         .width_request(360)
+        .height_request(300)
         .content(&view)
         .build();
     follow_scheme(&window);

@@ -12042,6 +12042,7 @@ fn install(
             }
             st.forced_host = host_forced;
             st.confirmed = by_domain.clone();
+            st.installed = panpak_core::bgstate::now();
         })?;
         panpak_core::release::note_release(
             &appdir,

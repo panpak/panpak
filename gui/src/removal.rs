@@ -217,17 +217,13 @@ impl Ui {
     }
 
     /// What is left is said until the person closes it: there is no other place that shows those files.
-    fn say_removed(&self, id: &str, removed: &Removed) {
+    pub fn say_removed(&self, id: &str, removed: &Removed) {
         if !removed.documents {
             return self.toast(&removed.text);
         }
-        let toast = adw::Toast::builder()
-            .title(&removed.text)
-            .use_markup(false)
-            .button_label(tr("Show them"))
-            .priority(adw::ToastPriority::High)
-            .timeout(0)
-            .build();
+        let toast = message(&self.toasts, &removed.text);
+        toast.set_button_label(Some(tr("Show")));
+        toast.set_timeout(0);
         self.tell(&removed.text);
         // It covers the end of a page, where "Remove…" of another app is: there is room to scroll it away from there.
         self.window.add_css_class("said");

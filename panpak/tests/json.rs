@@ -522,7 +522,7 @@ fn an_update_that_asks_over_the_version_of_now_has_no_button() {
     );
 }
 
-/// Two apps with one name, whatever the case, the spaces and what nobody sees: both are marked, in the list and alone, until one goes. The data of one that is gone count for nothing.
+/// Two apps with one name, whatever the case, the spaces and what nobody sees: both say what tells them apart, in the list and alone, until one goes. The data of one that is gone count for nothing.
 #[test]
 fn two_apps_with_one_name_are_marked() {
     let l = Lab::new("same-name");
@@ -531,12 +531,24 @@ fn two_apps_with_one_name_are_marked() {
     let marked = |id: &str| {
         let list = l.doc("C", &["list", "--json"])["data"]["apps"].clone();
         let of = |a: &&Value| a["id"] == id;
-        let in_list = list.as_array().unwrap().iter().find(of).unwrap()["same_name"].clone();
-        let alone = l.doc("C", &["inspect", "--json", id])["data"]["app"]["same_name"].clone();
+        let in_list = list.as_array().unwrap().iter().find(of).unwrap()["apart"].clone();
+        let alone = l.doc("C", &["inspect", "--json", id])["data"]["app"]["apart"].clone();
         assert_eq!(in_list, alone, "{id}");
-        alone == true
+        alone
+            .as_str()
+            .is_some_and(|a| a.starts_with("installed today at "))
     };
     assert!(!marked(ID));
+    // The day is written at the first install, and an update does not change it.
+    let day = || {
+        let trust = fs::read_to_string(l.appdir(ID).join("trust")).unwrap();
+        let line = trust.lines().find(|l| l.starts_with("installed="));
+        line.expect("no day of the install").to_string()
+    };
+    let first = day();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    l.install(&l.package("2.0", 2));
+    assert_eq!(day(), first);
     let tree = l.home.join("tree-1.0/panpak.toml");
     let text = fs::read_to_string(&tree).unwrap();
     let twin = "org.example.twin";
@@ -561,6 +573,8 @@ fn two_apps_with_one_name_are_marked() {
     assert!(o.status.success(), "{o:?}");
     l.install(&out);
     assert!(marked(ID) && marked(twin));
+    let line = |id: &str| l.doc("C", &["inspect", "--json", id])["data"]["app"]["apart"].clone();
+    assert_ne!(line(ID), line(twin));
     // The twin lost its version, and has no page: the list and the page of the other one still agree (`marked` compares them), and the question does not see a twin either.
     let current = l.appdir(twin).join("current");
     let to = fs::read_link(&current).unwrap();

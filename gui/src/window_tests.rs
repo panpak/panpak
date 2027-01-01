@@ -104,25 +104,29 @@ fn a_picture_is_of_a_known_type_and_has_its_bytes() {
     assert!(!of("image/png", &large));
 }
 
-/// A picture of the window in the folder `PANPAK_TEST_PICTURES`, when it is asked for.
+/// Two pictures of the window, light and dark, in the folder `PANPAK_TEST_PICTURES`, when they are asked for.
 fn shot(w: &adw::ApplicationWindow, name: &str) {
     let Some(dir) = std::env::var_os("PANPAK_TEST_PICTURES") else {
         return;
     };
-    // After what moves has stopped.
-    let end = Instant::now() + Duration::from_millis(700);
-    while Instant::now() < end {
-        glib::MainContext::default().iteration(false);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let of = gtk::WidgetPaintable::new(Some(w));
-    let s = gtk::Snapshot::new();
-    of.snapshot(&s, w.width() as f64, w.height() as f64);
     let n = SHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let node = s.to_node().unwrap();
-    let t = w.renderer().unwrap().render_texture(node, None);
-    t.save_to_png(PathBuf::from(dir).join(format!("{name}-{}-{n}.png", w.width())))
-        .unwrap();
+    let style = adw::StyleManager::default();
+    for (how, scheme) in [
+        ("light", adw::ColorScheme::ForceLight),
+        ("dark", adw::ColorScheme::ForceDark),
+    ] {
+        style.set_color_scheme(scheme);
+        // After what moves has stopped.
+        spin(700);
+        let of = gtk::WidgetPaintable::new(Some(w));
+        let s = gtk::Snapshot::new();
+        of.snapshot(&s, w.width() as f64, w.height() as f64);
+        let node = s.to_node().unwrap();
+        let t = w.renderer().unwrap().render_texture(node, None);
+        let file = format!("{how}-{name}-{}-{n}.png", w.width());
+        t.save_to_png(PathBuf::from(&dir).join(file)).unwrap();
+    }
+    style.set_color_scheme(adw::ColorScheme::Default);
 }
 
 /// `tr` for a text that is not written in its call.
@@ -164,6 +168,7 @@ fn every_page() {
         );
     };
 
+    messages_at_the_bottom(&app, narrow, &fake);
     the_question(&app, narrow);
     the_process_of_a_question();
     // No program at all.
@@ -625,12 +630,13 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
         l.any(|l| l.text() == t)
     };
 
-    // Two apps with one name: the id is below it, whole, in the list and in the page; the others have none.
-    let long = "io.github.a_person_with_a_long_name.an_app_with_a_longer_one.nightly";
-    let (mut c, mut d) = (app("org.example.twin"), app(long));
-    for x in [&mut c, &mut d] {
+    // Two apps with one name: what tells them apart is below it, whole, in the list and in the page; the others have none.
+    let long = "da codeberg.org/una-persona-con-un-nome-lungo-e-un-progetto-ancora-piu-lungo";
+    let short = "da github.com/autore";
+    let (mut c, mut d) = (app("org.example.twin"), app("org.example.other"));
+    for (x, apart) in [(&mut c, short), (&mut d, long)] {
         x["name"] = json!("Twin");
-        x["same_name"] = json!(true);
+        x["apart"] = json!(apart);
     }
     file(
         "list",
@@ -638,18 +644,16 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     );
     ui.load();
     ui.wait_for(long);
-    assert!(has(ui, "org.example.twin") && !has(ui, "org.example.a"));
+    assert!(has(ui, short) && !has(ui, "org.example.twin"));
     fits(ui);
     shot(&ui.window, "twins");
-    // The search finds the id that is shown.
-    ui.search.set_text("nightly");
-    ui.wait("the search", || {
-        has(ui, long) && !has(ui, "org.example.twin")
-    });
+    // The search finds what is shown.
+    ui.search.set_text("codeberg");
+    ui.wait("the search", || has(ui, long) && !has(ui, short));
     ui.search.set_text("");
-    ui.wait_for("org.example.twin");
+    ui.wait_for(short);
     file("inspect", &page(&d));
-    ui.open_app(long);
+    ui.open_app("org.example.other");
     ui.wait("the page of a twin", || ui.page.borrow().is_some());
     assert!(has(ui, long));
     fits(ui);
@@ -810,7 +814,7 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
         let mut b = toast(ui)
             .into_iter()
             .filter_map(|w| w.downcast::<gtk::Button>().ok());
-        b.find(|b| b.label().as_deref() == Some(tr("Show them")))
+        b.find(|b| b.label().as_deref() == Some(tr("Show")))
     };
     // It is said before the one that stays, which comes back.
     ui.wait("the other sentence again", || {
@@ -843,6 +847,185 @@ fn removals(app: &adw::Application, narrow: bool, fake: &Fake, fits: &dyn Fn(&Ui
     ui.window.close();
 }
 
+/// The messages at the bottom are read whole, over a long list wherever it was scrolled, in the smallest window and with larger text; their button can be pressed and the last app reached.
+fn messages_at_the_bottom(app: &adw::Application, narrow: bool, fake: &Fake) {
+    let mut l = example("list");
+    let base = l["data"]["apps"][0].clone();
+    let apps: Vec<Value> = (10..60)
+        .map(|n| {
+            let mut a = base.clone();
+            a["id"] = json!(format!("org.example.n{n}"));
+            a["name"] = json!(format!("App {n}"));
+            a["waiting"] = json!([]);
+            a
+        })
+        .collect();
+    l["data"]["apps"] = json!(apps);
+    let way = contract::Way::Program(fake.says(&[("version", example("version")), ("list", l)]));
+    let patience = Duration::from_secs(5);
+    let ui = &build(app, Panpak { way, patience });
+    let settings = gtk::Settings::default().unwrap();
+    let dpi = settings.gtk_xft_dpi();
+    ui.wait_for("App 59");
+    let says = |ui: &Ui, text: &str| {
+        let mut w = Vec::new();
+        all(ui.toasts.upcast_ref(), &mut w);
+        let mut l = w
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Label>().ok());
+        l.any(|l| l.text() == text && l.is_mapped())
+    };
+    // The button that closes a message.
+    let close = |ui: &Ui| {
+        let mut w = Vec::new();
+        all(ui.toasts.upcast_ref(), &mut w);
+        let mut b = w
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Button>().ok());
+        let b = b.find(|b| b.is_mapped() && b.has_css_class("circular"));
+        b.expect("no button to close").emit_clicked();
+    };
+    let long = "W".repeat(39) + "…";
+    let texts = [
+        format!("Hai rimosso {long} e i suoi dati.\nI file che hai salvato sono stati mantenuti."),
+        format!("Hai rimosso {long}. I suoi dati restano su questo computer."),
+    ];
+    for (size, height) in [(1, 694), (1, 360), (2, 360)] {
+        // (half as large again)
+        settings.set_gtk_xft_dpi(if size == 2 {
+            dpi.max(96 * 1024) * 3 / 2
+        } else {
+            dpi
+        });
+        ui.window
+            .set_default_size(if narrow { 360 } else { 744 }, height);
+        spin(300);
+        for text in &texts {
+            let documents = text.contains('\n');
+            let removed = contract::Removed {
+                text: text.clone(),
+                documents,
+            };
+            ui.say_removed("org.example.gone", &removed);
+            let words = |ui: &Ui| {
+                let mut w = Vec::new();
+                all(ui.toasts.upcast_ref(), &mut w);
+                let mut l = w
+                    .into_iter()
+                    .filter_map(|w| w.downcast::<gtk::Label>().ok());
+                l.find(|l| l.text() == text.as_str() && l.is_mapped())
+            };
+            ui.wait("the message", || words(ui).is_some());
+            spin(600);
+            let l = words(ui).unwrap();
+            shot(&ui.window, &format!("message-{size}-{height}-{documents}"));
+            let within = |w: &gtk::Widget| {
+                let r = w.compute_bounds(&ui.window).unwrap();
+                let (right, down) = (r.x() + r.width(), r.y() + r.height());
+                assert!(
+                    r.x() >= 0.0
+                        && r.y() >= 0.0
+                        && right <= ui.window.width() as f32
+                        && down <= ui.window.height() as f32,
+                    "{r:?} in {}x{}",
+                    ui.window.width(),
+                    ui.window.height()
+                );
+                r
+            };
+            let at = within(l.upcast_ref());
+            let (_, needs, _, _) = l.measure(gtk::Orientation::Vertical, l.width());
+            assert!(l.height() >= needs && !l.layout().is_ellipsized(), "{text}");
+            let list = ui.groups.borrow()[0].whole.clone();
+            let scroll = list
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+                .unwrap()
+                .vadjustment();
+            for part in [0.0, 0.5, 1.0] {
+                scroll.set_value((scroll.upper() - scroll.page_size()) * part);
+                spin(50);
+                let name = format!(
+                    "message-{size}-{height}-{documents}-{}",
+                    (part * 10.0) as i32
+                );
+                if part == 1.0 {
+                    shot(&ui.window, &name);
+                }
+            }
+            if documents {
+                // The last app is above the message when the list is at its end.
+                let row = ui.rows.borrow()["org.example.n59"].row.clone().unwrap();
+                ui.wait("the last app above the message", || {
+                    scroll.set_value(scroll.upper());
+                    let r = row.compute_bounds(&ui.window).unwrap();
+                    r.y() + r.height() <= at.y()
+                });
+                let mut w = Vec::new();
+                all(ui.toasts.upcast_ref(), &mut w);
+                let mut b = w
+                    .into_iter()
+                    .filter_map(|w| w.downcast::<gtk::Button>().ok());
+                let b = b
+                    .find(|b| b.label().as_deref() == Some(tr("Show")))
+                    .unwrap();
+                within(b.upcast_ref());
+            }
+            close(ui);
+            ui.wait("no message", || words(ui).is_none());
+            spin(300);
+        }
+    }
+    settings.set_gtk_xft_dpi(dpi);
+    // A window that gets narrow while a message is there.
+    if !narrow {
+        ui.window.set_default_size(744, 694);
+        spin(300);
+        let removed = contract::Removed {
+            text: texts[0].clone(),
+            documents: true,
+        };
+        ui.say_removed("org.example.gone", &removed);
+        ui.wait("the message", || says(ui, &texts[0]));
+        spin(600);
+        ui.window.set_default_size(360, 694);
+        ui.wait("the whole message in a narrow window", || {
+            let mut w = Vec::new();
+            all(ui.toasts.upcast_ref(), &mut w);
+            let mut l = w.into_iter().filter(|w| w.css_name() == "toast");
+            let r = l.next().and_then(|t| t.compute_bounds(&ui.window));
+            let mut l = Vec::new();
+            all(ui.toasts.upcast_ref(), &mut l);
+            let mut l = l
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Label>().ok());
+            let whole = l
+                .find(|l| l.text() == texts[0].as_str())
+                .is_some_and(|l| l.height() >= l.measure(gtk::Orientation::Vertical, l.width()).1);
+            ui.window.width() == 360
+                && whole
+                && r.is_some_and(|r| r.x() >= 0.0 && r.x() + r.width() <= 360.0)
+        });
+        shot(&ui.window, "message-narrowed");
+        close(ui);
+        spin(300);
+    }
+    // Two removals, both with files that were kept: the last one is said first, and the other comes back after it.
+    for n in ["first", "second"] {
+        let removed = contract::Removed {
+            text: n.to_string(),
+            documents: true,
+        };
+        ui.say_removed(&format!("org.example.{n}"), &removed);
+    }
+    ui.wait("the last one", || says(ui, "second"));
+    spin(400);
+    close(ui);
+    ui.wait("the one before", || says(ui, "first"));
+    assert!(ui.window.has_css_class("said"));
+    ui.window.close();
+}
+
 /// The buttons, with a `panpak` that notes what it is asked and whose list changes with it.
 fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     let base = example("list")["data"]["apps"][0].clone();
@@ -870,7 +1053,7 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     let done = |id: &str| {
         app(
             id,
-            json!({ "version_text": format!("Version 2.0 of {id}") }),
+            json!({ "version": "2.0", "version_text": format!("Version 2.0 of {id}") }),
         )
     };
     let must = |text: &str, now: bool| {
@@ -989,13 +1172,45 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     file("hold", "");
     all_button(ui).unwrap().emit_clicked();
     let going = tr("Updating to {version}").replace("{version}", "2.0");
+    let version_2 = updated("2.0");
     ui.wait("the first update", || row(ui, "a").2 == going);
     assert_eq!(row(ui, "b").2, tr("Waiting"));
     assert!(!row(ui, "a").1.is_sensitive() && !all_button(ui).unwrap().is_sensitive());
     // "Open" stays for an app that is being updated.
     assert!(row(ui, "a").0.unwrap().is_sensitive());
     fs::remove_file(fake.dir.join("hold")).unwrap();
-    ui.wait("the end of the updates", || {
+    ui.wait("the end of the updates", || row(ui, "must").2 == version_2);
+    ui.refresh();
+    spin(300);
+    assert_eq!(
+        row(ui, "must").2,
+        version_2,
+        "it went away with the next list"
+    );
+    shot(&ui.window, "updated");
+    // It hides nothing that there is to say of the app.
+    for (key, value) in [
+        ("problems", json!(["A file is missing"])),
+        ("version", json!("3.0")),
+        (
+            "updates",
+            json!({"state": "ready", "text": "Version 3.0 starts the next time"}),
+        ),
+    ] {
+        let mut other = after_must.clone();
+        match value {
+            Value::Object(o) => o.into_iter().for_each(|(k, v)| other[3][key][k] = v),
+            v => other[3][key] = v,
+        }
+        file("list", &list(other));
+        ui.work("org.example.must", Some(Work::Updated("2.0".into())));
+        assert_eq!(row(ui, "must").2, version_2);
+        ui.refresh();
+        ui.wait(key, || row(ui, "must").2 != version_2);
+    }
+    file("list", &list(after_must.clone()));
+    ui.refresh();
+    ui.wait("the list as it was", || {
         row(ui, "must").2 == "Version 2.0 of must"
     });
     let want = "update --json=1 org.example.a a:1\nupdate --json=1 org.example.b b:1\nupdate --json=1 org.example.must must:1\n";
@@ -1054,9 +1269,14 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     file("hold", "");
     row(ui, "b").0.unwrap().emit_clicked();
     assert!(!row(ui, "b").0.unwrap().is_sensitive());
+    // At once, and until its window is there; what was said of its update is over.
+    assert_eq!(row(ui, "b").2, tr("Opening…"));
     assert!(row(ui, "a").0.unwrap().is_sensitive());
     fs::remove_file(fake.dir.join("hold")).unwrap();
     ui.wait("the start", || row(ui, "b").0.unwrap().is_sensitive());
+    assert_eq!(row(ui, "b").2, tr("Opening…"));
+    shot(&ui.window, "opening");
+    ui.opened(None);
     assert_eq!(row(ui, "b").2, "Version 2.0 of b");
     file(
         "start-org.example.b",
@@ -1358,9 +1578,22 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
         ui.wait("the click that was meant", || {
             asked().contains("update --json=1 org.example.a")
         });
-        ui.wait("its end", || {
-            !ui.updating.get() && ui.works.borrow().is_empty()
-        });
+        let done = |ui: &Ui| {
+            matches!(
+                ui.works.borrow().get("org.example.a"),
+                Some(Work::Updated(_))
+            )
+        };
+        ui.wait("its end", || !ui.updating.get() && done(ui));
+        if !on_the_page {
+            // A search that finds nothing new leaves what was said.
+            fs::remove_file(fake.dir.join("then-org.example.a")).unwrap();
+            file("check-org.example.a", &end("current"));
+            let app = ui.rows.borrow()["org.example.a"].app.clone();
+            ui.check(vec![app], true);
+            ui.wait("the search", || !ui.updating.get());
+            assert!(done(ui), "the search took the line away");
+        }
         if on_the_page {
             ui.nav.pop();
             ui.wait("the list", || ui.page.borrow().is_none());
@@ -1394,10 +1627,13 @@ fn open_and_update(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
     ui.wait("both", || {
         !ui.updating.get()
             && ui.rows.borrow().contains_key("org.example.b")
-            && row(ui, "b").2 == "Version 2.0 of b"
+            && row(ui, "b").2 == version_2
     });
     assert!(asked().contains("org.example.a") && asked().contains("org.example.b"));
-    assert!(row(ui, "a").2.contains("a starts the next time") && !row(ui, "a").1.is_visible());
+    ui.wait("the list of then", || {
+        row(ui, "a").2.contains("a starts the next time")
+    });
+    assert!(!row(ui, "a").1.is_visible());
     fs::remove_file(fake.dir.join("after-update-org.example.b")).unwrap();
     // The rows change places: "Open" of an app may be where the one of another was. The same list again changes nothing.
     file("start-org.example.b", &end("started"));
@@ -1564,7 +1800,7 @@ fn asked(data: serde_json::Value) -> serde_json::Value {
 #[test]
 fn a_question_with_anything_unknown_is_not_one() {
     let read = |v: &serde_json::Value| question::read(v.to_string().as_bytes()).is_some();
-    let whole = asked(json!({"data": {"label": "a", "text": "b", "stays": "c"}, "same_name": "d"}));
+    let whole = asked(json!({"data": {"label": "a"}, "apart": "d"}));
     assert!(read(&whole) && read(&asked(json!({"data_stays": "a"}))));
     for (at, v) in [
         ("/warning", json!("x")),
@@ -1790,7 +2026,7 @@ fn what_is_announced_is_heard_and_ends_nothing() {
     // The box of the data, in the question of a removal; then the answer comes.
     let said = Rc::new(RefCell::new(Vec::<String>::new()));
     let of = said.clone();
-    let data = json!({"data": {"label": "a", "text": "b", "stays": "1 file stays"}});
+    let data = json!({"data": {"label": "a"}});
     let q = question::read(asked(data).to_string().as_bytes()).unwrap();
     let (w, front) = question::build(&app, &q, move |word| of.borrow_mut().push(word.into()));
     w.present();
@@ -1813,7 +2049,6 @@ fn what_is_announced_is_heard_and_ends_nothing() {
         .filter_map(|x| x.downcast::<gtk::Button>().ok())
         .find(|b| b.label().as_deref() == Some("Rimuovi"))
         .unwrap();
-    heard_by(&["1 file stays"]);
     press(&w, &yes);
     until("the question is answered", || !said.borrow().is_empty());
     assert_eq!(*said.borrow(), ["remove-data"]);
@@ -1922,7 +2157,7 @@ fn the_question(app: &adw::Application, narrow: bool) {
         all(w, &mut c);
         c.pop()
     };
-    let data = json!({"data": {"label": "Elimina anche i suoi dati e le impostazioni (240 MB)", "text": "Altrimenti restano qui e potrai riusarli.", "stays": "3 file che sembrano tuoi resteranno qui."}});
+    let data = json!({"data": {"label": "Elimina anche i suoi dati e le impostazioni (240 MB)"}});
 
     // At the beginning only "Cancel" can be pressed, and it has the focus; the data stay unless the person says so.
     let (w, front) = open(data.clone());
@@ -1961,16 +2196,7 @@ fn the_question(app: &adw::Application, narrow: bool) {
     assert!(!yes.is_sensitive() && !choice.is_sensitive() && no.is_sensitive());
     front(true);
     spin(1100);
-    let mut labels: Vec<gtk::Label> = Vec::new();
-    all(&w, &mut labels);
-    let stays = labels
-        .into_iter()
-        .find(|l| l.text().starts_with("3 file"))
-        .unwrap();
-    assert!(!stays.is_child_visible());
     choice.set_active(true);
-    spin(50);
-    assert!(stays.is_child_visible() && stays.is_mapped());
     yes.emit_clicked();
     // One answer, whatever comes after it.
     no.emit_clicked();
@@ -1982,7 +2208,7 @@ fn the_question(app: &adw::Application, narrow: bool) {
     button(&w, "Rimuovi").emit_clicked();
     assert_eq!(*said.borrow(), ["remove"]);
     let (w, _) = open(
-        json!({"data_stays": "I dati restano: Panpak non sa di chi sono.", "same_name": "Hai un'altra app con questo nome: org.example.app."}),
+        json!({"data_stays": "I dati restano: Panpak non sa di chi sono.", "apart": "da github.com/autore"}),
     );
     assert!(check(&w).is_none());
     w.close();

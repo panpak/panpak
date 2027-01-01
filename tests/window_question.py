@@ -57,10 +57,10 @@ if mark.startswith('question:') and not sys.argv[1:]:
         about = q['question']
         if how == 'same':
             # It says yes only to a question that names this app, and no other.
-            how = 'yes' if about.get('same_name') == f"You have more than one app with this name. This one is {about['app_id']}." else 'no'
+            how = 'yes' if (about.get('apart') or '').startswith('installed today at ') else 'no'
         if how == 'many':
             # And here only to one that gives no size.
-            how = 'data' if about['data']['label'] == 'Also delete its data and settings' and about['data']['stays'] == 'The files that look like yours will stay here.' else 'no'
+            how = 'data' if about['data']['label'] == 'Also delete its data and settings' else 'no'
         words = {'yes': 'remove', 'data': 'remove-data', 'uncertain': 'remove-data', 'later': 'remove-data', 'meanwhile': 'remove', 'no': 'cancel', 'wrong': 'remove'}
         if how in words:
             s.sendall(f"answer {'0' * 32 if how == 'wrong' else q['id']} {words[how]}\n".encode())
@@ -232,12 +232,12 @@ def asks(h, key, tmp):
 
     name = install('yes')
     end, = ask(name)
-    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. Its settings and data stay on this computer.', end
+    assert end['result'] == 'done' and end['text'] == 'You removed Panpak. Its data stays on this computer.', end
     assert not there(name) and (homes / name / '.config/set').exists()
 
     name = install('data')
     end, = ask(name)
-    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. 1 file that looks like yours is still here.' and end['documents'] is True, end
+    assert end['result'] == 'done' and end['text'] == 'You removed Panpak and its data.\nThe files that you saved were kept.' and end['documents'] is True, end
     assert not there(name) and not (homes / name / '.config').exists() and (homes / name / 'letter.odt').exists()
     print('a yes removes the app; the data only when the person said so there, and never what looks like a document PASS')
 
@@ -347,7 +347,7 @@ def asks(h, key, tmp):
     end, = ask(name)
     # `remove-data` was no word of that question.
     assert end['result'] == 'unanswered' and there(name) and (homes / name / '.config/set').exists(), end
-    stays = 'Panpak was removed. The data stays: Panpak does not know whose it is.'
+    stays = 'You removed Panpak.\nThe data stays: Panpak does not know whose it is.'
     name, change = uncertain('two.yes')
     change()
     end, = ask(name)

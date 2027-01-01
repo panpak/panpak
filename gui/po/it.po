@@ -222,5 +222,14 @@ msgstr "Non ti serve più {name}?"
 msgid "You can keep its settings"
 msgstr "Puoi tenere le sue impostazioni"
 
-msgid "Show them"
-msgstr "Mostrali"
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Opening…"
+msgstr "Si sta aprendo…"
+
+msgid "Updated to version {version}"
+msgstr "Aggiornata alla versione {version}"
+
+msgid "Id: {id}"
+msgstr "Id: {id}"

@@ -517,20 +517,41 @@ pub const OPERATION_CANCELLED: &str = "Cancelled. The version that you have stay
 pub const OPERATION_CURRENT: &str = "{name} is up to date.";
 pub const OPERATION_UPDATED: &str = "{name} was updated to version {version}.";
 pub const OPERATION_UPDATED_UNKNOWN: &str = "{name} was updated.";
-pub const OPERATION_REMOVED: &str =
-    "{name} was removed. Its settings and data stay on this computer.";
-// The question of the removal, in a window of its own (REMOVE_ASK, REMOVE_CANCEL_LABEL and DOCUMENTS_STAY are of it too), and how it ended.
+// How a removal ended; what stayed besides is said on a line of its own.
+pub const OPERATION_REMOVED_ONLY: &str = "You removed {name}.";
+pub const DOCUMENTS_KEPT: &str = "The files that you saved were kept.";
+pub const OPERATION_REMOVED: &str = "You removed {name}. Its data stays on this computer.";
+// The question of the removal, in a window of its own (REMOVE_ASK and REMOVE_CANCEL_LABEL are of it too), and how it ended.
 pub const STEP_ASK: &str = "Opening the confirmation…";
 pub const ASK_NOT_SHOWN: &str = "The confirmation window did not open. Nothing was changed.";
 pub const ASK_REMOVE_DATA: &str = "Also delete its data and settings ({size})";
 /// The same when it was not possible to count what stays: a number would be of that too.
 pub const ASK_REMOVE_DATA_UNCOUNTED: &str = "Also delete its data and settings";
-pub const ASK_REMOVE_DATA_ELSE: &str = "Otherwise they stay here, and you can use them again.";
 pub const ASK_REMOVE_OK: &str = "Remove";
 pub const DATA_STAYS_WHOSE: &str = "The data stays: Panpak does not know whose it is.";
-pub const OPERATION_REMOVED_DATA: &str = "{name} was removed, data included.";
+pub const OPERATION_REMOVED_DATA: &str = "You removed {name} and its data.";
 pub const REMOVE_CHANGED: &str = "{name} changed in the meantime. Nothing was removed.";
-pub const SAME_NAME: &str = "You have more than one app with this name. This one is {id}.";
+/// What tells two apps with one name apart: where its updates come from, or else when it was installed.
+pub const APART_FROM: &str = "from {place}";
+pub const APART_DAY: &str = "installed on {month} {day}";
+pub const APART_DAY_YEAR: &str = "installed on {month} {day}, {year}";
+pub const APART_DAY_TIME: &str = "installed on {month} {day} at {time}";
+pub const APART_TODAY: &str = "installed today";
+pub const APART_TODAY_TIME: &str = "installed today at {time}";
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const ALREADY_DOWNLOADING: &str =
@@ -1316,16 +1337,34 @@ pub const ALL: &[&str] = &[
     OPERATION_UPDATED,
     OPERATION_UPDATED_UNKNOWN,
     OPERATION_REMOVED,
+    OPERATION_REMOVED_ONLY,
+    DOCUMENTS_KEPT,
     STEP_ASK,
     ASK_NOT_SHOWN,
     ASK_REMOVE_DATA,
     ASK_REMOVE_DATA_UNCOUNTED,
-    ASK_REMOVE_DATA_ELSE,
     ASK_REMOVE_OK,
     DATA_STAYS_WHOSE,
     OPERATION_REMOVED_DATA,
     REMOVE_CHANGED,
-    SAME_NAME,
+    APART_FROM,
+    APART_DAY,
+    APART_DAY_YEAR,
+    APART_DAY_TIME,
+    APART_TODAY,
+    APART_TODAY_TIME,
+    MONTHS[0],
+    MONTHS[1],
+    MONTHS[2],
+    MONTHS[3],
+    MONTHS[4],
+    MONTHS[5],
+    MONTHS[6],
+    MONTHS[7],
+    MONTHS[8],
+    MONTHS[9],
+    MONTHS[10],
+    MONTHS[11],
     OPERATION_OFFER_CHANGED,
     WINDOW_WAIT,
     ALREADY_DOWNLOADING,

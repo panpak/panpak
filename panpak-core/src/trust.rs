@@ -425,6 +425,8 @@ pub struct State {
     pub key_changed: u64,
     /// The last time that the updates began to come from another place: when, the host of before and the new one.
     pub host_changed: Option<(u64, String, String)>,
+    /// When the app was installed here first (seconds since 1970); 0 when an earlier panpak did it.
+    pub installed: u64,
     extra: Vec<String>,
 }
 
@@ -462,6 +464,7 @@ impl State {
                 "hold" if !v.is_empty() => s.hold = Some(v.to_string()),
                 "confirmed" if !v.is_empty() => s.confirmed = Some(v.to_string()),
                 "key_changed" => s.key_changed = v.parse().unwrap_or(0),
+                "installed" => s.installed = v.parse().unwrap_or(0),
                 "host_changed" => {
                     let mut parts = v.split(' ');
                     if let (Some(Ok(when)), Some(old), Some(new), None) = (
@@ -515,6 +518,9 @@ impl State {
         }
         if self.key_changed > 0 {
             out.push_str(&format!("key_changed={}\n", self.key_changed));
+        }
+        if self.installed > 0 {
+            out.push_str(&format!("installed={}\n", self.installed));
         }
         if let Some((when, old, new)) = &self.host_changed {
             out.push_str(&format!("host_changed={when} {old} {new}\n"));
@@ -1342,8 +1348,9 @@ mod tests {
 
     #[test]
     fn the_state_round_trips_and_keeps_what_it_does_not_know() {
-        let text = "# x\nroot=ed25519:aa\nroot=ed25519:bb\nrecovery=blake3:cc\nfloor=4\nseen_revision=9\nfuture=1\nswitch_note=rev 3\n";
+        let text = "# x\nroot=ed25519:aa\nroot=ed25519:bb\nrecovery=blake3:cc\nfloor=4\nseen_revision=9\ninstalled=7\nfuture=1\nswitch_note=rev 3\n";
         let s = State::parse(text);
+        assert_eq!(s.installed, 7);
         assert_eq!(s.roots.len(), 2);
         assert_eq!(
             (s.floor, s.seen_revision, s.source.as_str()),

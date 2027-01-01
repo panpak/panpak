@@ -116,7 +116,7 @@ impl Ui {
         let id = app.id.clone();
         if let Some(s) = self.checking.borrow_mut().as_mut() {
             let works = self.works.borrow();
-            s.before = works.get(&id).filter(|w| w.is_trouble()).cloned();
+            s.before = works.get(&id).filter(|w| w.is_to_keep()).cloned();
         }
         self.work(&id, Some(Work::Checking));
         let told = Arc::new(Mutex::new(None::<Progress>));
@@ -192,8 +192,9 @@ impl Ui {
                         End::Failed(f) if f.code == "PANPAK-E2004" => {}
                         End::Failed(f) => shown.push((app.id.clone(), f)),
                         End::Result(r) if r == "current" => {
-                            let of_start = |w: &Work| matches!(w, Work::NotOpened { .. });
-                            again = s.before.take().filter(of_start);
+                            let holds =
+                                |w: &Work| matches!(w, Work::NotOpened { .. } | Work::Updated(_));
+                            again = s.before.take().filter(holds);
                         }
                         End::Result(_) | End::Staged(_) => s.news = true,
                         End::Trouble(_) => unreachable!("seen above"),

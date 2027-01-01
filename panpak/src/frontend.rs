@@ -211,8 +211,8 @@ fn full_access(man: Option<&Manifest>, id: &str, name: &str, tree: &str) -> Opti
 pub struct App {
     pub id: String,
     pub name: String,
-    /// Another installed app has the same name: only the id tells them apart.
-    pub same_name: bool,
+    /// What tells the app from another installed one with the same name, in words; none when no other has it.
+    pub apart: Option<String>,
     pub version: String,
     pub version_text: String,
     /// Whether the app has a window (the others are programs of the terminal).
@@ -688,7 +688,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         full_access: full_access(man, &f.id, &name, &tree),
         id: f.id.clone(),
         name,
-        same_name: false,
+        apart: None,
         version,
         version_text,
         window: man.is_some_and(panpak_core::release::is_graphical),
@@ -725,8 +725,10 @@ pub fn list(facts: &[remove::Facts]) -> Result<()> {
         *names.entry(plain(&a.name)).or_insert(0) += 1;
     }
     for a in apps.iter_mut().filter(|a| a.status != "data-only") {
-        // The rule of `inspect` and of the question, asked only where it may say yes: it reads the other apps.
-        a.same_name = names[&plain(&a.name)] > 1 && same_name(&a.id, &a.name);
+        // The rule of `inspect` and of the question, asked only where there may be another one: it reads the other apps.
+        if names[&plain(&a.name)] > 1 {
+            a.apart = apart(&a.id, &a.name);
+        }
     }
     let n = apps.iter().filter(|a| a.status != "data-only").count() as u64;
     json::print(List {
@@ -837,7 +839,9 @@ pub fn one(id: &str) -> Result<Option<App>> {
     let checks_on = panpak_core::config::load().updates;
     Ok(remove::facts_of(id, false)?.map(|f| {
         let mut a = app(&f, checks_on);
-        a.same_name = a.status != "data-only" && same_name(id, &a.name);
+        if a.status != "data-only" {
+            a.apart = apart(id, &a.name);
+        }
         a
     }))
 }
@@ -1329,9 +1333,9 @@ struct AskRemove {
     kind: &'static str,
     app_id: String,
     title: String,
-    /// Another app has the same name: the id of this one.
+    /// Another app has the same name: what tells this one from it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    same_name: Option<String>,
+    apart: Option<String>,
     /// A PNG that was checked, in base64; none for an app without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
@@ -1348,10 +1352,6 @@ struct AskRemove {
 #[derive(Serialize)]
 struct AskData {
     label: String,
-    text: String,
-    /// Said only while the choice is on: the files that stay all the same.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stays: Option<String>,
 }
 
 /// A name as it is compared with others: neither the case nor the spaces tell two apps apart. Of a name that is shown, so without the characters that nobody sees.
@@ -1359,16 +1359,124 @@ fn plain(shown: &str) -> String {
     shown.to_lowercase().split_whitespace().collect()
 }
 
-/// Whether another installed app has the name of `id`.
-fn same_name(id: &str, name: &str) -> bool {
+/// An installed app, as far as it is told from another one with its name.
+struct Twin {
+    id: String,
+    /// Where its updates come from, or the site that confirms its author.
+    place: Option<String>,
+    installed: Option<u64>,
+}
+
+/// Every installed app with the name `name`.
+fn twins(name: &str) -> Vec<Twin> {
     let Ok(apps) = store_dir().and_then(|s| Ok(fs::read_dir(s.join("apps"))?)) else {
-        return false;
+        return Vec::new();
     };
-    apps.flatten().any(|a| {
-        a.file_name() != id
-            && manifest_of(&a.path())
-                .is_some_and(|m| plain(&shown_name(Some(&m.app.name), &m.app.id)) == plain(name))
+    apps.flatten()
+        .filter_map(|a| {
+            let man = manifest_of(&a.path())?;
+            if plain(&shown_name(Some(&man.app.name), &man.app.id)) != plain(name) {
+                return None;
+            }
+            let state = panpak_core::trust::read(&a.path()).unwrap_or_default();
+            let place = match state.confirmed {
+                Some(d) => Some(fill(
+                    &tr(m::MADE_CONFIRMED),
+                    &[("domain", json::third_party(&d))],
+                )),
+                None => man
+                    .update
+                    .and_then(|u| u.url)
+                    .and_then(|u| place_of(&u))
+                    .map(|p| fill(&tr(m::APART_FROM), &[("place", p)])),
+            };
+            // An earlier panpak did not write the day down: the folder of the app is as old as its first install here.
+            let folder = || {
+                let made = a.metadata().ok()?;
+                let t = made.created().or_else(|_| made.modified()).ok()?;
+                Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
+            };
+            Some(Twin {
+                id: a.file_name().to_string_lossy().into_owned(),
+                place,
+                installed: Some(state.installed).filter(|s| *s > 0).or_else(folder),
+            })
+        })
+        .collect()
+}
+
+/// The site of an address and its first folder, where many authors share a site by their folders: `github.com/author`. The site alone when there is no folder, or one that is more than a
+/// plain name: the address is of the package, and may not say anything else here.
+fn place_of(url: &str) -> Option<String> {
+    let host = crate::update_host(url)?.to_lowercase();
+    let plain = |s: &str| {
+        let fine = |c: char| c.is_ascii_alphanumeric() || "-._~".contains(c);
+        !s.is_empty() && s.len() <= 100 && s.chars().all(fine)
+    };
+    if !plain(&host) {
+        return None;
+    }
+    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    let path = url.split_once("://")?.1.split(['?', '#']).next()?;
+    // (the first part is the site, the last one the file)
+    let folders: Vec<&str> = path.split('/').skip(1).filter(|p| !p.is_empty()).collect();
+    Some(match folders.as_slice() {
+        [first, _, ..] if plain(first) => format!("{host}/{first}"),
+        _ => host,
     })
+}
+
+/// What tells `id` from the other apps with its name; none when it is the only one.
+fn apart(id: &str, name: &str) -> Option<String> {
+    tell_apart(id, &twins(name), panpak_core::bgstate::now())
+}
+
+fn tell_apart(id: &str, all: &[Twin], now: u64) -> Option<String> {
+    let me = all.iter().find(|t| t.id == id)?;
+    let others = || all.iter().filter(|t| t.id != id);
+    others().next()?;
+    if let Some(p) = &me.place {
+        if others().all(|t| t.place.as_ref() != Some(p)) {
+            return Some(p.clone());
+        }
+    }
+    let day = |t: &Twin| panpak_core::outside::local_day(t.installed?);
+    let ([year, month, d], [hour, minute, second]) = day(me)?;
+    let same_day = || {
+        let of = others().filter_map(day);
+        of.filter(|x| x.0 == [year, month, d]).map(|x| x.1)
+    };
+    let alone = same_day().next().is_none();
+    // The seconds only when the minute does not tell them apart.
+    let time = match same_day().any(|t| t[..2] == [hour, minute]) {
+        true => format!("{hour:02}:{minute:02}:{second:02}"),
+        false => format!("{hour:02}:{minute:02}"),
+    };
+    let today = panpak_core::outside::local_day(now).map(|x| x.0);
+    let vals = [
+        ("year", year.to_string()),
+        ("month", tr(m::MONTHS[(month - 1) as usize]).into_owned()),
+        ("day", d.to_string()),
+        ("time", time),
+    ];
+    let text = match (today == Some([year, month, d]), alone) {
+        (true, true) => m::APART_TODAY,
+        (true, false) => m::APART_TODAY_TIME,
+        (false, false) => m::APART_DAY_TIME,
+        (false, true) if today.is_some_and(|t| t[0] != year) => m::APART_DAY_YEAR,
+        (false, true) => m::APART_DAY,
+    };
+    Some(fill(&tr(text), &vals))
+}
+
+/// A name in a sentence of a message at the bottom of the window: one with no end is cut, not the sentence.
+fn short(name: &str) -> String {
+    const MOST: usize = 40;
+    if name.chars().count() <= MOST {
+        return name.to_string();
+    }
+    let cut: String = name.chars().take(MOST - 1).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// `panpak ask-remove --json <id>`: asks the person in a window of its own, always, and removes the app after a yes. Whether the data go too is said there, never by who asks.
@@ -1404,20 +1512,12 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
         kind: "remove",
         app_id: id.to_string(),
         title: fill(&tr(m::REMOVE_ASK), &vals),
-        same_name: same_name(id, &a.name)
-            .then(|| fill(&tr(m::SAME_NAME), &[("id", id.to_string())])),
+        apart: apart(id, &a.name),
         icon: (icon.is_ok() && panpak_icon::check(&png).is_ok()).then(|| base64(&png)),
         data: look.bytes.filter(|_| look.certain).map(|b| AskData {
             label: match look.documents {
                 Some(_) => fill(&tr(m::ASK_REMOVE_DATA), &[("size", size(b).text)]),
                 None => tr(m::ASK_REMOVE_DATA_UNCOUNTED).into_owned(),
-            },
-            text: tr(m::ASK_REMOVE_DATA_ELSE).into_owned(),
-            stays: match look.documents {
-                Some(0) => None,
-                Some(1) => Some(tr(m::DOCUMENTS_STAY_ONE).into_owned()),
-                Some(n) => Some(fill(&tr(m::DOCUMENTS_STAY), &[("n", n.to_string())])),
-                None => Some(tr(m::DOCUMENTS_STAY_MANY).into_owned()),
             },
         }),
         data_stays: (look.bytes.is_some() && !look.certain)
@@ -1442,18 +1542,22 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
     let _one = only_one()?;
     json::last_chance_to_stop()?;
     let done = remove::remove_as_said(id, purge, true, Some(&agreed))?;
-    let removed = |then: String| format!("{} {then}", fill(&tr(m::REMOVED), &vals));
-    let text = match (done.deleted, done.documents) {
-        (true, 0) => fill(&tr(m::OPERATION_REMOVED_DATA), &vals),
-        (true, 1) => removed(tr(m::DOCUMENTS_STAYED_ONE).into_owned()),
-        (true, n) => removed(fill(&tr(m::DOCUMENTS_STAYED), &[("n", n.to_string())])),
+    let vals = [("name", short(&a.name))];
+    let mut text = match done.deleted {
+        true => fill(&tr(m::OPERATION_REMOVED_DATA), &vals),
         // The person wanted them gone, and meanwhile it is no longer certain whose they are.
-        (false, _) if purge || (look.bytes.is_some() && !look.certain) => {
-            removed(tr(m::DATA_STAYS_WHOSE).into_owned())
-        }
-        (false, _) if look.bytes.is_some() => fill(&tr(m::OPERATION_REMOVED), &vals),
-        _ => fill(&tr(m::REMOVED), &vals),
+        false if purge || (look.bytes.is_some() && !look.certain) => format!(
+            "{}\n{}",
+            fill(&tr(m::OPERATION_REMOVED_ONLY), &vals),
+            tr(m::DATA_STAYS_WHOSE)
+        ),
+        false if look.bytes.is_some() => fill(&tr(m::OPERATION_REMOVED), &vals),
+        false => fill(&tr(m::OPERATION_REMOVED_ONLY), &vals),
     };
+    if done.documents > 0 {
+        text.push('\n');
+        text.push_str(&tr(m::DOCUMENTS_KEPT));
+    }
     json::end_with("done", text, done.documents > 0 && remove::left(id).is_ok());
     Ok(())
 }
@@ -1863,5 +1967,78 @@ mod tests {
             "author",
         );
         assert_eq!((asks.state, asks.ready), ("waits_for_you", None));
+    }
+
+    /// The place first, when it is of one app only; then the day, and the time when the day is of another one too.
+    #[test]
+    fn two_apps_with_one_name_are_told_apart() {
+        let twin = |id: &str, place: Option<&str>, at: u64| Twin {
+            id: id.into(),
+            place: place.map(str::to_string),
+            installed: (at > 0).then_some(at),
+        };
+        // Noon, so that no time zone that is in use changes the order of the days.
+        const DAY: u64 = 86400;
+        let noon = 20_000 * DAY + DAY / 2;
+        let of = |all: &[Twin], now: u64| tell_apart("a", all, now);
+        let (here, there) = (Some("from github.com/a"), Some("from github.com/b"));
+        assert_eq!(of(&[twin("a", here, noon)], noon), None);
+        let two = [twin("a", here, noon), twin("b", there, noon)];
+        assert_eq!(of(&two, noon).as_deref(), here);
+        let two = [twin("a", here, noon), twin("b", None, noon)];
+        assert_eq!(of(&two, noon).as_deref(), here);
+        for place in [here, None] {
+            let two = |b: u64| [twin("a", place, noon), twin("b", place, b)];
+            let said = |b: u64, now: u64| of(&two(b), now).unwrap();
+            assert_eq!(said(noon + 9 * DAY, noon), "installed today");
+            assert!(said(noon + 60, noon).starts_with("installed today at "));
+            let later = said(noon + 9 * DAY, noon + 20 * DAY);
+            assert!(
+                later.starts_with("installed on ") && !later.contains(['{', ':', ',']),
+                "{later}"
+            );
+            assert!(said(noon + 60, noon + 20 * DAY).contains(" at "));
+            assert!(said(noon + 9 * DAY, noon + 800 * DAY).contains(", 20"));
+        }
+        // In one minute the seconds too.
+        let at = noon + 10;
+        let two = |b: u64| [twin("a", None, at), twin("b", None, b)];
+        let said = |me: &str, b: u64| tell_apart(me, &two(b), at).unwrap();
+        assert!(said("a", at + 20).ends_with(":10") && said("b", at + 20).ends_with(":30"));
+        assert_eq!(said("a", at + 1800).matches(':').count(), 1, "no seconds");
+        // An app whose day nobody knows says nothing that is not true.
+        assert_eq!(of(&[twin("a", None, 0), twin("b", None, noon)], noon), None);
+    }
+
+    #[test]
+    fn the_place_of_an_address() {
+        for (url, place) in [
+            (
+                "https://github.com/author/app/releases/latest/a.panpak",
+                "github.com/author",
+            ),
+            (
+                "https://www.Example.org:8443/files/a.panpak?x=1",
+                "example.org/files",
+            ),
+            ("https://example.org/a.panpak", "example.org"),
+            ("https://example.org", "example.org"),
+            ("https://github.com@evil.example/a/b", "evil.example/a"),
+            // Words in the address are not shown as words of Panpak.
+            (
+                "https://evil.example/\u{a0}–\u{a0}Confirmed\u{a0}by\u{a0}example.org/a.panpak",
+                "evil.example",
+            ),
+            (
+                "https://evil.example/Confirmed%20by/a.panpak",
+                "evil.example",
+            ),
+        ] {
+            assert_eq!(place_of(url).as_deref(), Some(place), "{url}");
+        }
+        assert_eq!(place_of("nothing"), None);
+        assert_eq!(place_of("https://g\u{456}thub.com/author/a.panpak"), None);
+        assert_eq!(short(&"W".repeat(300)).chars().count(), 40);
+        assert_eq!(short("Example"), "Example");
     }
 }

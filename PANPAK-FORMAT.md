@@ -1376,7 +1376,7 @@ Reference-implementation layout (paths under
   apps/<id>/own-programs      # the person allowed this converted app to start the programs that it wrote (§3.1.8)
   apps/<id>/pending -> ...    # a staged update (§6.6), with apps/<id>/pending-state
   apps/<id>/update-state      # the background job's schedule and findings (§6.7)
-  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), key_changed (when the author last changed the key, in seconds since 1970) and host_changed (the last time that the address of the updates changed host: when, the old host, the new one), which are only shown, space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
+  apps/<id>/trust           # `key=value` lines: format, root (two while a key is replaced), recovery, source, floor, seen_revision, switch_note, forced_host, floor_version, waived_floor, confirmed (the domain that confirmed the key at the first install; none after a change of the key), key_changed (when the author last changed the key, in seconds since 1970) and host_changed (the last time that the address of the updates changed host: when, the old host, the new one) and installed (when the app was first installed here, in seconds since 1970; missing when an earlier panpak did it), which are only shown, space (§6.11; with another one than the first, the format is 2), and reserved hold (§3.2)
   apps/<id>/full-access     # what the person answered to an app that asks for full access to the computer (§3.1.14)
   apps/<id>/full-access-told  # a notification that was shown said that the app stays protected in spite of a yes; goes with a new answer
   apps/<id>/update.url      # a copy of the update URL of the installed version, or of the one that `install` left waiting for an open app (empty or missing: none)
@@ -3500,8 +3500,8 @@ gives for one app.
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.
    **The files that look like documents MUST stay where they are**, with the folders that lead to them and the note on whose the data are (§6.11): the private home is seen by the app at the path of the real one, so a person can have saved there what they believe to be in their home.
-   Such a file is a regular file that is not empty, in the private home, with no part of its path below it that begins with a dot. It is never known by its name or by the app. Links are removed and not followed. How many they are is said before and after; the count MAY give up (then no number is said),
-   and what stays does not depend on it. `panpak data clear` deletes them too, and says so first;
+   Such a file is a regular file that is not empty, in the private home, with no part of its path below it that begins with a dot. It is never known by its name or by the app. Links are removed and not followed. That some of them stayed is said after, with a way to them; how many MAY be said too, and a count that gives up says no number.
+   What stays does not depend on it. `panpak data clear` deletes them too, and says so first;
 
 *Menu action.* The desktop entry of an app has the action `Uninstall` (`Actions=Uninstall;` and a group
 `[Desktop Action Uninstall]`, with at least the names in English and Italian) whose `Exec` is `<store>/bin/panpak remove --ask <id>` (the stable copy of §6, never the path of the `panpak` that

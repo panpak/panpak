@@ -67,14 +67,7 @@ pub fn local_date(secs: u64) -> String {
 
 /// The local date as [`local_date`], and the time as `14:05`.
 fn local(secs: u64) -> Option<(String, String)> {
-    // The type of `t` comes from `localtime_r` (64 bits on the targets of Panpak); naming the alias of libc is deprecated on musl.
-    let t = secs.try_into().ok()?;
-    // SAFETY: a plain C struct of integers; localtime_r writes only into it.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the call.
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return None;
-    }
+    let tm = local_time(secs)?;
     let date = crate::i18n::fill(
         &crate::i18n::tr(crate::messages::DATE),
         &[
@@ -84,6 +77,25 @@ fn local(secs: u64) -> Option<(String, String)> {
         ],
     );
     Some((date, format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)))
+}
+
+fn local_time(secs: u64) -> Option<libc::tm> {
+    // The type of `t` comes from `localtime_r` (64 bits on the targets of Panpak); naming the alias of libc is deprecated on musl.
+    let t = secs.try_into().ok()?;
+    // SAFETY: a plain C struct of integers; localtime_r writes only into it.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: both pointers are valid for the call.
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return None;
+    }
+    Some(tm)
+}
+
+/// The local day of a time, as year, month from 1 and day, and the hour, the minute and the second.
+pub fn local_day(secs: u64) -> Option<([i32; 3], [i32; 3])> {
+    let tm = local_time(secs)?;
+    let day = [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday];
+    Some((day, [tm.tm_hour, tm.tm_min, tm.tm_sec]))
 }
 
 /// The names of two builds of a program: their versions, and when these are the same also the date and the time of each build.

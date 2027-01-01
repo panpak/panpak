@@ -2,6 +2,7 @@
   "data": {
     "apps": [
       {
+        "apart": null,
         "converted": false,
         "full_access": null,
         "id": "org.example.contract",
@@ -16,7 +17,6 @@
         "previous": null,
         "problems": [],
         "protected": null,
-        "same_name": false,
         "status": "ok",
         "updates": {
           "changes": [],
