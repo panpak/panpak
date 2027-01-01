@@ -1635,9 +1635,13 @@ fn question_process() {
     };
     // SAFETY: the test that started this process put its end of the socket there.
     let panpak = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd.parse().unwrap()) };
+    own_style();
     glib::set_prgname(Some(APP_ID));
     gio::resources_register_include!("panpak.gresource").unwrap();
     question::run(panpak);
+    // With a theme of GTK in its place, libadwaita has no style: the corners and the buttons are others.
+    let theme = gtk::Settings::default().unwrap().gtk_theme_name();
+    assert_eq!(theme.as_deref(), Some("Adwaita-empty"));
 }
 
 /// The real program, while somebody else has its name on the bus, as the main window does: it opens by itself, only when it is told to, and ends with `panpak`.
@@ -1675,7 +1679,8 @@ fn the_process_of_a_question() {
         let fd = theirs.as_raw_fd();
         let mut c = std::process::Command::new(std::env::current_exe().unwrap());
         c.args(["--ignored", "--exact", "window_tests::question_process"])
-            .env("PANPAK_TEST_QUESTION", fd.to_string());
+            .env("PANPAK_TEST_QUESTION", fd.to_string())
+            .env("GTK_THEME", "Adwaita:dark");
         // SAFETY: only fcntl.
         unsafe {
             c.pre_exec(move || {
@@ -1697,10 +1702,14 @@ fn the_process_of_a_question() {
     };
     let ends = |mut child: std::process::Child| {
         let until = Instant::now() + Duration::from_secs(5);
-        while child.try_wait().unwrap().is_none() {
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
             assert!(Instant::now() < until, "it is still there");
             std::thread::sleep(Duration::from_millis(20));
-        }
+        };
+        assert!(status.success(), "{status}");
     };
     // Told to appear; then `panpak` goes away.
     let (child, mut r) = start();

@@ -2010,9 +2010,15 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
     ui
 }
 
+/// On a dark desktop the runtime sets `GTK_THEME`, for the apps of GTK 3, and with it libadwaita leaves its own style out. This window follows the desktop by itself. Called before any thread is started.
+fn own_style() {
+    std::env::remove_var("GTK_THEME");
+}
+
 fn main() -> glib::ExitCode {
     // First of all: no thread and no other program may see the channel.
     let given = channel::given();
+    own_style();
     gio::resources_register_include!("panpak.gresource").expect("the resources of the program");
     // The desktop finds the menu entry, and the icon, by this name. GTK takes the one of the program when there is no bus.
     glib::set_prgname(Some(APP_ID));
