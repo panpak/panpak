@@ -363,7 +363,7 @@ def main():
         _, last = events(run('rollback', '--json', ID))
         assert last['data']['result'] == 'done' and '6.0' in last['data']['text'] and app()['version'] == '6.0', last
         _, last = events(run('remove', '--json', ID))
-        assert last['data']['result'] == 'done' and 'settings and data stay' in last['data']['text'], last
+        assert last['data']['result'] == 'done' and last['data']['text'] == 'You removed Operations. Its data stays on this computer.', last
         assert not (appdir / 'current').exists()
         _, last = events(run('remove', '--json', ID + 'x', ok=False))
         assert last['error']['class'] == 'not_installed', last

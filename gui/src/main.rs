@@ -37,6 +37,8 @@ const LIST: &str = "list";
 
 /// A window that comes in front reads the list again, unless it did just now: an app was closed or opened meanwhile.
 const FRESH: Duration = Duration::from_secs(2);
+/// How often the list is read while an app opens.
+const LOOKS_AGAIN: Duration = Duration::from_secs(3);
 /// The least width of the window.
 const NARROWEST: i32 = 360;
 /// How long "Opening…" is said of an app whose window does not come to the front.
@@ -151,8 +153,11 @@ fn column(child: &gtk::Box) -> adw::Clamp {
 /// would have in their least width, one letter in each line, and the window could not be made low.
 fn words_have_room(band: &gtk::Box) {
     fn down(w: &gtk::Widget) {
+        if w.is::<gtk::Button>() {
+            return;
+        }
         if let Some(l) = w.downcast_ref::<gtk::Label>() {
-            l.set_width_chars(12);
+            l.set_width_chars(8);
         }
         let next = |c: &gtk::Widget| c.next_sibling();
         std::iter::successors(w.first_child(), next).for_each(|c| down(&c));
@@ -491,6 +496,16 @@ impl Ui {
     fn show_again(&self, list: &List) {
         let of = |l: &List, id: &str| l.apps.iter().find(|a| a.id == id).cloned();
         let before = self.shown.borrow().clone();
+        // A start that failed meanwhile takes the place of "Opening…".
+        let fails = |a: &App| a.waiting.iter().any(|w| w.kind == "does_not_start");
+        let failed = |id: &str| {
+            of(list, id).is_some_and(|a| fails(&a))
+                && !before
+                    .as_ref()
+                    .and_then(|l| of(l, id))
+                    .is_some_and(|a| fails(&a))
+        };
+        self.coming.borrow_mut().retain(|id, _| !failed(id));
         // What was said of an update holds until the app has another version, or can have one. A failure may have taken the offer away: it is still said.
         let works = self.works.borrow().clone();
         self.works.borrow_mut().retain(|id, w| match w {
@@ -767,10 +782,16 @@ impl Ui {
         self.tell(&format!("{}: {}", called(app), tr("Opening…")));
         // An app may have no window, or one that does not come to the front.
         let (ui, of) = (self.clone(), id.clone());
-        glib::timeout_add_local_once(OPENS_WITHIN, move || {
-            if ui.coming.borrow().get(&of) == Some(&since) {
+        // One that closes soon after is in the list as an app that does not start: nobody else says it here.
+        glib::timeout_add_local(LOOKS_AGAIN, move || {
+            if ui.coming.borrow().get(&of) != Some(&since) {
+                return glib::ControlFlow::Break;
+            }
+            if since.elapsed() >= OPENS_WITHIN {
                 ui.opened(Some(&of));
             }
+            ui.refresh();
+            glib::ControlFlow::Continue
         });
         let (ui, panpak, app, of) = (self.clone(), self.panpak.clone(), app.clone(), id.clone());
         away(
@@ -804,12 +825,6 @@ impl Ui {
                 }
             },
         );
-    }
-
-    /// "Opening…" is said of it: not of an app of which the list says already that it does not start.
-    fn is_opening(&self, app: &App) -> bool {
-        let fails = |w: &contract::Waiting| w.kind == "does_not_start";
-        self.coming.borrow().contains_key(&app.id) && !app.waiting.iter().any(fails)
     }
 
     /// Nothing more is said of the opening of `id`, or of any app.
@@ -1253,7 +1268,7 @@ impl Ui {
             names.append(&l);
             l
         };
-        if self.is_opening(app) {
+        if self.coming.borrow().contains_key(&app.id) {
             below(tr("Opening…"), false);
             return;
         }
@@ -1748,7 +1763,7 @@ impl Ui {
             }
             content.append(&alone(&line, &[]));
         }
-        let coming = self.is_opening(app);
+        let coming = self.coming.borrow().contains_key(&app.id);
         let going = match work {
             _ if coming => Some(tr("Opening…").to_string()),
             Some(Work::Updating) => Some(updating(app)),
