@@ -520,12 +520,14 @@ pub const OPERATION_REMOVED: &str =
 pub const STEP_ASK: &str = "Opening the confirmation…";
 pub const ASK_NOT_SHOWN: &str = "The confirmation window did not open. Nothing was changed.";
 pub const ASK_REMOVE_DATA: &str = "Also delete its data and settings ({size})";
+/// The same when it was not possible to count what stays: a number would be of that too.
+pub const ASK_REMOVE_DATA_UNCOUNTED: &str = "Also delete its data and settings";
 pub const ASK_REMOVE_DATA_ELSE: &str = "Otherwise they stay here, and you can use them again.";
 pub const ASK_REMOVE_OK: &str = "Remove";
 pub const DATA_STAYS_WHOSE: &str = "The data stays: Panpak does not know whose it is.";
 pub const OPERATION_REMOVED_DATA: &str = "{name} was removed, data included.";
 pub const REMOVE_CHANGED: &str = "{name} changed in the meantime. Nothing was removed.";
-pub const SAME_NAME: &str = "You have another app with this name: {id}.";
+pub const SAME_NAME: &str = "You have more than one app with this name. This one is {id}.";
 pub const OPERATION_OFFER_CHANGED: &str = "There is another new version now. Nothing was changed.";
 pub const WINDOW_WAIT: &str = "Wait a few seconds and try again.";
 pub const ALREADY_DOWNLOADING: &str =
@@ -1314,6 +1316,7 @@ pub const ALL: &[&str] = &[
     STEP_ASK,
     ASK_NOT_SHOWN,
     ASK_REMOVE_DATA,
+    ASK_REMOVE_DATA_UNCOUNTED,
     ASK_REMOVE_DATA_ELSE,
     ASK_REMOVE_OK,
     DATA_STAYS_WHOSE,

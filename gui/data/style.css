@@ -73,3 +73,6 @@ toolbarview > .bottom-bar { background: none; box-shadow: none; }
 .choice checkbutton > check { min-width: 20px; min-height: 20px; margin-right: 14px; border-radius: 7px; -gtk-icon-size: 16px; }
 .choice check:checked { background-color: #0b5cd5; color: #ffffff; }
 button.destructive-action { background-color: #b3261e; color: #ffffff; }
+/* "Remove…", in the page of an app. */
+button.small.removes:not(.suggested-action) { color: #a3180f; }
+.dark button.small.removes:not(.suggested-action) { color: #ffa79c; }

@@ -210,6 +210,10 @@ struct Problem {
 struct Event {
     event: String,
     #[serde(default)]
+    phase: String,
+    #[serde(default)]
+    documents: bool,
+    #[serde(default)]
     result: String,
     #[serde(default)]
     text: String,
@@ -237,6 +241,23 @@ pub struct Progress {
     /// None for a version that says no number.
     #[serde(default)]
     pub version: Option<String>,
+}
+
+/// What a removal says while it goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// The question is being opened, in the words for the person.
+    Opens(String),
+    /// It is on the screen.
+    Asked,
+}
+
+/// What is said of an app that was removed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Removed {
+    pub text: String,
+    /// Files of the person stayed, and `panpak` can show them.
+    pub documents: bool,
 }
 
 /// Why an operation did not do its work, in the words for the person.
@@ -567,6 +588,40 @@ impl Panpak {
         self.lines(words, |_| {})
     }
 
+    /// Has `panpak` ask the person whether the app goes, in a window of its own. `Result("unanswered")` is a no.
+    pub fn remove(&self, id: &str, mut step: impl FnMut(Step)) -> (End, Removed) {
+        let mut removed = Removed::default();
+        let end = self.lines(&["remove", id], |line| {
+            let doc = serde_json::from_slice::<Envelope<Event>>(line).ok();
+            let Some(e) = doc.and_then(|d| d.data) else {
+                return;
+            };
+            match (e.event.as_str(), e.phase.as_str()) {
+                ("progress", "ask") => step(Step::Opens(e.text)),
+                ("progress", "asked") => step(Step::Asked),
+                ("end", _) => {
+                    removed = Removed {
+                        text: e.text,
+                        documents: e.documents,
+                    }
+                }
+                _ => {}
+            }
+        });
+        (end, removed)
+    }
+
+    /// Opens the folder of the files that stayed; the sentence when it does not.
+    pub fn show_documents(&self, id: &str) -> Result<(), String> {
+        #[derive(Deserialize)]
+        struct Done {}
+        match self.ask::<Done>("show-documents", &[id], "", self.end()) {
+            Ok(Done {}) => Ok(()),
+            Err(Trouble::Said { text, .. }) => Err(text),
+            Err(_) => Err(String::new()),
+        }
+    }
+
     fn lines(&self, words: &[&str], mut each: impl FnMut(&[u8])) -> End {
         let mut last = Vec::new();
         match &self.way {
@@ -589,7 +644,13 @@ impl Panpak {
                 }
             }
             Way::Program(p) => {
-                let args = [&[words[0], "--json=1"], &words[1..]].concat();
+                // As the runtime does it: never the command that does not ask.
+                let command = if words[0] == "remove" {
+                    "ask-remove"
+                } else {
+                    words[0]
+                };
+                let args = [&[command, "--json=1"], &words[1..]].concat();
                 let out = Command::new(p)
                     .args(args)
                     .stdin(Stdio::null())

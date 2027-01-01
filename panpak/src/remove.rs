@@ -1499,6 +1499,37 @@ pub fn is_open(id: &str) -> Result<bool> {
     }
 }
 
+/// The folder with the documents that a removal of `id` left. An error for an app that is installed, when nothing is there, and when there is more than one place: nobody knows then which one is meant.
+pub fn left(id: &str) -> Result<PathBuf> {
+    let store = crate::store_dir()?;
+    ensure_code!(
+        !panpak_core::owners::installed(&store, id),
+        ErrorCode::E5001,
+        "{id} is installed"
+    );
+    let root = panpak_core::app_dirs(&crate::data_space(&store, id, None)?)?.root;
+    // (`Dir` follows no link in its place.)
+    ensure_code!(
+        documents_in(&root).is_none_or(|d| d.0 > 0) && Dir::open_path(&root).is_ok(),
+        ErrorCode::E2004,
+        "{id} left no files"
+    );
+    Ok(root)
+}
+
+/// Opens a folder with a program of the desktop, which goes on by itself.
+pub fn open_folder(mut with: std::process::Command, folder: &Path) -> Result<()> {
+    use std::{os::unix::process::CommandExt, process::Stdio};
+    with.arg(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .context("open the folder")?;
+    Ok(())
+}
+
 pub fn look(id: &str) -> Result<Look> {
     let store = crate::store_dir()?;
     let facts = Ctx::open()?.facts(id);
@@ -1702,9 +1733,15 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool, agreed: Option<&Agreed>) -
         // The weight of what goes, not of what stays.
         let stays = documents.map_or(0, |d| d.1);
         let data = facts.data_bytes.map(|b| b.saturating_sub(stays));
-        for (p, b) in [(&dirs.root, data), (&dirs.cache, facts.cache_bytes)] {
-            if let Some(b) = b {
-                println!("  {} ({})", p.display(), human(b));
+        for (p, b, known) in [
+            (&dirs.root, data, documents.is_some()),
+            (&dirs.cache, facts.cache_bytes, true),
+        ] {
+            match b {
+                Some(b) if known => println!("  {} ({})", p.display(), human(b)),
+                // What stays was not counted: a number would be of that too.
+                Some(_) => println!("  {}", p.display()),
+                None => {}
             }
         }
         if facts.data_bytes.is_none() && facts.cache_bytes.is_none() {

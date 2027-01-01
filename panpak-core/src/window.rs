@@ -56,6 +56,8 @@ const ASKS: &[(&str, Takes)] = &[
     ("update", Takes::AppAndOffer),
     // Asks the person, in a window of its own, whether an app goes. The answer is not given here.
     ("remove", Takes::App),
+    // Opens the folder of the files that stayed when an app was removed. `panpak` finds it, and the window does not learn where it is.
+    ("show-documents", Takes::App),
     ("link", Takes::Link),
 ];
 
@@ -172,6 +174,10 @@ mod tests {
                 "ask-remove --json=1 org.example.app",
             ),
             (
+                "1 7 show-documents org.example.app",
+                "show-documents --json=1 org.example.app",
+            ),
+            (
                 "1 7 protected org.example.app",
                 "protected --json=1 org.example.app",
             ),
@@ -228,6 +234,9 @@ mod tests {
             "1 7 remove org.example.app --purge-data",
             "1 7 remove org.example.app 0a:1b",
             "1 7 ask-remove org.example.app",
+            "1 7 show-documents",
+            "1 7 show-documents /etc",
+            "1 7 show-documents org.example.app /etc",
             // Commands of panpak that are not for the window, or not yet.
             "1 7 rollback org.example.app",
             "1 7 verify org.example.app",

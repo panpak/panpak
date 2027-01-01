@@ -42,7 +42,8 @@ read that as "too old".
 | `update <id> [<offer>]` | an operation: the new version is looked for, downloaded and installed. With an `offer` (`updates.offer` of the list) that version enters and no other, and nothing is asked of the network | |
 | `rollback <id>` | an operation: back to the version of `previous`. **It does not ask**: a front end MUST ask the person first | |
 | `remove <id>` | an operation: the app goes, its settings and data stay. **It does not ask**: a front end MUST ask the person first | |
-| `ask-remove <id>` | an operation: asks the person in a window of the installed Panpak app, always, and removes the app after a yes; whether the data go too is said there. `asked` is the phase after the window appeared, `unanswered` the end of a no | |
+| `ask-remove <id>` | an operation: asks the person in a window of the installed Panpak app, always, and removes the app after a yes; whether the data go too is said there. `asked` is the phase after the window appeared, `unanswered` the end of a no. `documents` is true beside a `done` when files of the person stayed and `show-documents` opens their folder | |
+| `show-documents <id>` | opens the folder of the files that stayed when the app was removed, in the file manager of the desktop, and says nothing of where it is. An error for an app that is installed, when there are no such files, and when there is data of that id in more than one place | |
 | `verify <id>` | `ok`, `files`, `bytes`, `modified`, `extra`; the exit status is 1 when `ok` is false | [verify](../conformance/json/verify.json) |
 | `protected [<id>]` | `protected` for one app (`null`: not in protected mode; an app that is not here is an error), or `apps` and `unreadable`: the ids whose record cannot be read, so the answer is not known | [protected](../conformance/json/protected.json), [an app in the mode](../conformance/json/protected-app.json) |
 

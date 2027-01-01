@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "rollback",
     "remove",
     "ask-remove",
+    "show-documents",
     "verify",
     "protected",
 ];
@@ -367,6 +368,9 @@ enum Event<'a> {
     End {
         result: &'a str,
         text: String,
+        /// Files of the person stayed, and `show-documents` opens their folder.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        documents: bool,
     },
 }
 
@@ -428,10 +432,15 @@ pub fn downloaded(done: u64, total: u64) {
 
 /// The last line of an operation that did not fail.
 pub fn end(result: &str, text: String) {
+    end_with(result, text, false);
+}
+
+pub fn end_with(result: &str, text: String, documents: bool) {
     if OPERATION.get().is_some() {
         let _ = print(Event::End {
             result,
             text: own_text(&text),
+            documents,
         });
     }
 }

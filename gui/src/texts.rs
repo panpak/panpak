@@ -61,7 +61,11 @@ mod tests {
     #[test]
     fn no_text_is_without_its_translation() {
         let plain = |s: &str| s.split_whitespace().collect::<String>();
-        let whole = plain(concat!(include_str!("main.rs"), include_str!("search.rs")));
+        let whole = plain(concat!(
+            include_str!("main.rs"),
+            include_str!("search.rs"),
+            include_str!("removal.rs")
+        ));
         let used: std::collections::BTreeSet<&str> = whole
             .split("tr(\"")
             .skip(1)

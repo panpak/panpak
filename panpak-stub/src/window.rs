@@ -233,16 +233,22 @@ impl Actor {
         }
     }
 
-    fn open_page(&self, address: &str) {
-        {
-            // Let go before the page opens: a browser can take longer than `LINK_EVERY` to start, and the requests that waited would each open one more.
-            let Ok(mut linked) = self.linked.lock() else {
-                return;
-            };
-            if linked.is_some_and(|t| t.elapsed() < LINK_EVERY) {
-                return;
-            }
+    /// Whether a page or a folder may open now: one in `LINK_EVERY`.
+    fn may_open(&self) -> bool {
+        // Let go before it opens: a browser can take longer than `LINK_EVERY` to start, and the requests that waited would each open one more.
+        let Ok(mut linked) = self.linked.lock() else {
+            return false;
+        };
+        let may = linked.is_none_or(|t| t.elapsed() >= LINK_EVERY);
+        if may {
             *linked = Some(Instant::now());
+        }
+        may
+    }
+
+    fn open_page(&self, address: &str) {
+        if !self.may_open() {
+            return;
         }
         let system = || panpak_core::hostprog::find("xdg-open");
         if let Some(program) = self.opener.clone().or_else(system) {
@@ -278,6 +284,11 @@ impl Actor {
             },
             ("check", Some(id)) if !may_check(&self.store, &self.limits, id)? => {
                 let text = tr(panpak_core::messages::WINDOW_CHECKED);
+                self.say(r.number, &refusal("busy", &text));
+                return Ok(());
+            }
+            ("show-documents", _) if !self.may_open() => {
+                let text = tr(panpak_core::messages::WINDOW_WAIT);
                 self.say(r.number, &refusal("busy", &text));
                 return Ok(());
             }

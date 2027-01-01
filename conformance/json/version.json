@@ -12,6 +12,7 @@
       "rollback",
       "remove",
       "ask-remove",
+      "show-documents",
       "verify",
       "protected"
     ],

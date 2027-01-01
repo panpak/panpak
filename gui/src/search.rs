@@ -52,7 +52,7 @@ impl Ui {
         let here = apps.into_iter().filter(|a| a.status != "data-only");
         let (left, others): (Vec<App>, Vec<App>) = here.partition(|a| a.updates.host.is_some());
         if left.is_empty() {
-            return self.say_now(tr("No app updates itself."));
+            return self.toast(tr("No app updates itself."));
         }
         self.updating.set(true);
         self.others_wait(true);
@@ -86,16 +86,6 @@ impl Ui {
         };
         self.menu.remove(0);
         self.menu.insert(0, Some(text), Some("app.check"));
-    }
-
-    /// The answer to what the person just asked: before what still waits to be said.
-    fn say_now(&self, text: &str) {
-        let toast = adw::Toast::builder()
-            .title(text)
-            .use_markup(false)
-            .priority(adw::ToastPriority::High)
-            .build();
-        self.toasts.add_toast(toast);
     }
 
     fn next_check(&self) {
@@ -269,7 +259,7 @@ impl Ui {
             }));
         }
         if let Some(text) = said {
-            self.say_now(&text);
+            self.toast(&text);
         }
         // The updates that were asked for meanwhile, and then the list again.
         self.next_update();

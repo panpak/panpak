@@ -54,6 +54,13 @@ if mark.startswith('question:') and not sys.argv[1:]:
         if how in ('meanwhile', 'later'):
             # The test does something else now. (Nothing that it writes is seen in here, so it is a time.)
             time.sleep(5)
+        about = q['question']
+        if how == 'same':
+            # It says yes only to a question that names this app, and no other.
+            how = 'yes' if about.get('same_name') == f"You have more than one app with this name. This one is {about['app_id']}." else 'no'
+        if how == 'many':
+            # And here only to one that gives no size.
+            how = 'data' if about['data']['label'] == 'Also delete its data and settings' and about['data']['stays'] == 'The files that look like yours will stay here.' else 'no'
         words = {'yes': 'remove', 'data': 'remove-data', 'uncertain': 'remove-data', 'later': 'remove-data', 'meanwhile': 'remove', 'no': 'cancel', 'wrong': 'remove'}
         if how in words:
             s.sendall(f"answer {'0' * 32 if how == 'wrong' else q['id']} {words[how]}\n".encode())
@@ -230,9 +237,27 @@ def asks(h, key, tmp):
 
     name = install('data')
     end, = ask(name)
-    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. 1 file that looks like yours is still here.', end
+    assert end['result'] == 'done' and end['text'] == 'Panpak was removed. 1 file that looks like yours is still here.' and end['documents'] is True, end
     assert not there(name) and not (homes / name / '.config').exists() and (homes / name / 'letter.odt').exists()
     print('a yes removes the app; the data only when the person said so there, and never what looks like a document PASS')
+
+    # Two apps with one name: the question says the id of the one that goes, and the other one stays with its data.
+    name, twin = install('same'), install('two.same')
+    end, = ask(name)
+    assert end['result'] == 'done' and 'documents' not in end and not there(name) and there(twin) and (homes / twin / '.config/set').exists(), end
+    end, = ask(twin)
+    assert end['result'] == 'done' and not there(twin), end
+    print('with two apps of one name the question names the one that goes, and only that one goes PASS')
+
+    # More files than can be counted while a person waits: no size, and they stay.
+    name = install('many')
+    photos = homes / name / 'Photos'
+    photos.mkdir()
+    for n in range(5001):
+        (photos / str(n)).write_text('x')
+    end, = ask(name)
+    assert end['result'] == 'done' and not there(name) and len(list(photos.iterdir())) == 5001 and not (homes / name / '.config').exists(), end
+    print('files that could not be counted are in no size, and stay PASS')
 
     for how in ('no', 'wrong', 'dead'):
         name = install(how)

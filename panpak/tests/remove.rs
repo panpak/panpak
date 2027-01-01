@@ -665,6 +665,14 @@ fn more_documents_than_can_be_counted_are_said_without_a_number_and_stay() {
         t.contains("The files that look like yours will stay here."),
         "{t}"
     );
+    // The size of the folder would be of what stays too: it is not said. The one of the cache, which goes whole, is.
+    let line = |p: PathBuf| {
+        let p = p.display().to_string();
+        let l = t.lines().find(|l| l.trim_start().starts_with(&p));
+        l.unwrap_or_else(|| panic!("{p}: {t}")).trim().to_string()
+    };
+    assert_eq!(line(e.userdata(A)), e.userdata(A).display().to_string());
+    assert!(line(e.cache(A)).ends_with(')'), "{t}");
     assert_eq!(names(&many).len(), 5001);
     assert_eq!(names(&e.userdata(A)), ["Photos"]);
 }
@@ -1288,6 +1296,53 @@ macro_rules! only_with_fake_tools {
             "this build does not read PANPAK_TEST_TOOLS_DIR (the feature test-fake-programs)"
         );
     };
+}
+
+#[test]
+fn the_folder_of_the_files_that_stayed_opens_only_after_the_removal_and_is_never_a_link() {
+    only_with_fake_tools!();
+    let e = env("show-documents");
+    let tools = fake_tools(&e.home, &[("xdg-open", 0)]);
+    let opened = tools.join("xdg-open.args");
+    let show = |ok: bool| {
+        let _ = fs::remove_file(&opened);
+        let o = cmd(&e.home, &["show-documents", "--json", A])
+            .env("PANPAK_TEST_TOOLS_DIR", &tools)
+            .output()
+            .unwrap();
+        let t = text(&o);
+        assert_eq!(o.status.success(), ok, "{t}");
+        // Who asks does not learn where it is. (The technical line of an error has the home as `~`.)
+        assert!(!t.contains(e.home.to_str().unwrap()), "{t}");
+        for _ in 0..if ok { 200 } else { 20 } {
+            if fs::read_to_string(&opened).is_ok_and(|s| s.ends_with('\n')) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        fs::read_to_string(&opened).ok()
+    };
+    e.install(A, "1", "a");
+    let home = fake_documents(&e);
+    assert_eq!(show(false), None, "the app is installed");
+    assert!(e.remove(&["--purge-data", "--yes", A]).status.success());
+    assert_eq!(show(true), Some(format!("{}\n", home.display())));
+    // A link in its place, and data in two places: nobody knows which one is meant.
+    let aside = e.home.join("aside");
+    fs::rename(&home, &aside).unwrap();
+    std::os::unix::fs::symlink(&aside, &home).unwrap();
+    assert_eq!(show(false), None, "a link");
+    fs::remove_file(&home).unwrap();
+    fs::rename(&aside, &home).unwrap();
+    let other = home.with_file_name(format!("{A}@00000000000000aa"));
+    fs::create_dir_all(other.join("Notes")).unwrap();
+    fs::write(other.join("Notes/x"), "x").unwrap();
+    assert_eq!(show(false), None, "two places");
+    fs::remove_dir_all(&other).unwrap();
+    // Nothing that looks like a document.
+    fs::remove_dir_all(home.join("Notes")).unwrap();
+    fs::write(home.join(".state"), "x").unwrap();
+    assert_eq!(show(false), None, "no documents");
 }
 
 fn ask(e: &Env, tools: &Path, id: &str) -> Output {

@@ -14500,6 +14500,10 @@ fn real_main() -> Result<()> {
         },
         Some("check") => frontend::check(&args[2..]),
         Some("ask-remove") => frontend::ask_remove(&args[2..]),
+        Some("show-documents") => match &args[2..] {
+            [a, id] | [id, a] if a == "--json" => frontend::show_documents(id),
+            _ => bail_code!(ErrorCode::E5001, "show-documents --json <app-id>"),
+        },
         Some("list") => {
             let mut json = false;
             for a in &args[2..] {

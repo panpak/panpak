@@ -1387,7 +1387,10 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
             .then(|| fill(&tr(m::SAME_NAME), &[("id", id.to_string())])),
         icon: (icon.is_ok() && panpak_icon::check(&png).is_ok()).then(|| base64(&png)),
         data: look.bytes.filter(|_| look.certain).map(|b| AskData {
-            label: fill(&tr(m::ASK_REMOVE_DATA), &[("size", size(b).text)]),
+            label: match look.documents {
+                Some(_) => fill(&tr(m::ASK_REMOVE_DATA), &[("size", size(b).text)]),
+                None => tr(m::ASK_REMOVE_DATA_UNCOUNTED).into_owned(),
+            },
             text: tr(m::ASK_REMOVE_DATA_ELSE).into_owned(),
             stays: match look.documents {
                 Some(0) => None,
@@ -1430,8 +1433,17 @@ pub fn ask_remove(args: &[String]) -> Result<()> {
         (false, _) if look.bytes.is_some() => fill(&tr(m::OPERATION_REMOVED), &vals),
         _ => fill(&tr(m::REMOVED), &vals),
     };
-    json::end("done", text);
+    json::end_with("done", text, done.documents > 0 && remove::left(id).is_ok());
     Ok(())
+}
+
+/// `panpak show-documents --json <id>`: opens the folder with the files that stayed when the app was removed, in the file manager of the desktop. The folder is the one that Panpak finds, never one
+/// that somebody names, and nothing is said of where it is.
+pub fn show_documents(id: &str) -> Result<()> {
+    let folder = remove::left(id)?;
+    let open = panpak_core::hostprog::command("xdg-open").context("there is no xdg-open")?;
+    remove::open_folder(open, &folder)?;
+    json::print(serde_json::json!({}))
 }
 
 #[cfg(test)]

@@ -106,6 +106,9 @@ msgstr ""
 msgid "Allow it always, on this system? [y/N]"
 msgstr ""
 
+msgid "Also delete its data and settings"
+msgstr ""
+
 msgid "Also delete its data and settings ({size})"
 msgstr ""
 
@@ -1492,7 +1495,7 @@ msgstr ""
 msgid "You gave it full access."
 msgstr ""
 
-msgid "You have another app with this name: {id}."
+msgid "You have more than one app with this name. This one is {id}."
 msgstr ""
 
 msgid "You just checked. Try again in a minute."

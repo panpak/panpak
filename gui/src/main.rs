@@ -5,6 +5,7 @@ mod beside;
 mod channel;
 mod contract;
 mod question;
+mod removal;
 mod search;
 mod texts;
 
@@ -236,6 +237,8 @@ struct Parts {
     ring: Option<(gtk::DrawingArea, Rc<Cell<f64>>)>,
     /// The words of a download, while it goes on.
     coming: glib::WeakRef<gtk::Label>,
+    /// Only in the page: "Remove…".
+    remove: Option<removal::Line>,
 }
 
 /// Something that is seen, and since when it is another one than before.
@@ -276,6 +279,8 @@ struct Ui {
     works: Rc<RefCell<HashMap<String, Work>>>,
     /// The apps that are being opened: an update of the same app has its own work.
     opening: Rc<RefCell<HashSet<String>>>,
+    /// The removals that were asked for, and how far they are.
+    removals: Rc<RefCell<HashMap<String, removal::Removal>>>,
     /// The updates to do, one at a time, and whether one is being done.
     queue: Rc<RefCell<VecDeque<App>>>,
     updating: Rc<Cell<bool>>,
@@ -393,7 +398,7 @@ impl Ui {
 
     /// Reads the list again and shows what changed, in the place where the person is. Nothing while an update is being done: a row stays where it is until the end.
     fn refresh(&self) {
-        if self.updating.get() || self.shown.borrow().is_none() {
+        if self.updating.get() || self.removing() || self.shown.borrow().is_none() {
             return;
         }
         self.read.set(Some(Instant::now()));
@@ -401,7 +406,7 @@ impl Ui {
         away(
             move || panpak.list(),
             move |r| {
-                if ui.updating.get() || ui.shown.borrow().is_none() {
+                if ui.updating.get() || ui.removing() || ui.shown.borrow().is_none() {
                     return;
                 }
                 match r {
@@ -539,6 +544,7 @@ impl Ui {
         }
         self.works.borrow_mut().clear();
         self.opening.borrow_mut().clear();
+        self.removals.borrow_mut().clear();
         self.shown.replace(None);
         self.nav.pop_to_tag(LIST);
         self.show_trouble(t);
@@ -721,8 +727,13 @@ impl Ui {
         self.refresh();
     }
 
+    /// Said for a few seconds, before what still waits: one that stays until it is closed (`say_removed`) comes back after it.
     fn toast(&self, text: &str) {
-        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+        let toast = adw::Toast::builder()
+            .title(text)
+            .use_markup(false)
+            .priority(adw::ToastPriority::High)
+            .build();
         self.toasts.add_toast(toast);
     }
 
@@ -1070,6 +1081,7 @@ impl Ui {
             row: Some(row.clone()),
             ring: Some((ring, part)),
             coming: glib::WeakRef::new(),
+            remove: None,
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
         self.rows.borrow_mut().insert(app.id.clone(), parts);
@@ -1385,6 +1397,10 @@ impl Ui {
     }
 
     fn show_app(&self, app: &App, permissions: &Permissions) {
+        // What did not work before was said then.
+        if !self.removing() {
+            self.removals.borrow_mut().remove(&app.id);
+        }
         let page = self.app_page(app, permissions);
         self.nav.push(&page);
     }
@@ -1494,9 +1510,12 @@ impl Ui {
             row: None,
             ring: None,
             coming: glib::WeakRef::new(),
+            remove: (app.id != APP_ID).then(|| self.remove_line(app)),
         };
         self.paint_parts(&parts, self.works.borrow().get(&app.id));
+        let remove = parts.remove.as_ref().map(|r| r.row.clone());
         self.page.replace(Some(parts));
+        self.paint_removal();
         if let Some(f) = &app.full_access {
             let line = boxed(gtk::Orientation::Horizontal, 0);
             line.add_css_class("line");
@@ -1544,6 +1563,7 @@ impl Ui {
             }
             content.append(&section(tr("Good to know"), &group));
         }
+        let last = rows();
         if !app.made.text.is_empty() {
             let (line, words) = notice(
                 "org.panpak.Panpak-avatar-default-symbolic",
@@ -1557,9 +1577,13 @@ impl Ui {
                     words.append(&label(text, &["secondary"]));
                 }
             }
-            let group = rows();
-            group.append(&row(&line, false));
-            content.append(&group);
+            last.append(&row(&line, false));
+        }
+        if let Some(r) = &remove {
+            last.append(r);
+        }
+        if last.first_child().is_some() {
+            content.append(&last);
         }
         page(&app.name, &head, &content, &adw::HeaderBar::new())
     }
@@ -1956,6 +1980,7 @@ fn build(app: &adw::Application, panpak: Panpak) -> Ui {
         page: Rc::default(),
         works: Rc::default(),
         opening: Rc::default(),
+        removals: Rc::default(),
         queue: Rc::default(),
         updating: Rc::default(),
         all: Rc::default(),

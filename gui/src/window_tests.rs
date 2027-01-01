@@ -535,8 +535,172 @@ fn every_page() {
         ui.wait_for("<b>Two</b>");
     }
     open_and_update(&mut ui, &fake, &fits);
+    removals(&mut ui, &fake, &fits);
     ui.window.close();
     let _ = fs::remove_dir_all(&fake.dir);
+}
+
+/// "Remove…": with a `panpak` that asks when the test lets it, and ends as the test says.
+fn removals(ui: &mut Ui, fake: &Fake, fits: &dyn Fn(&Ui)) {
+    let file = |name: &str, text: &str| fs::write(fake.dir.join(name), text).unwrap();
+    let gone = |name: &str| fs::remove_file(fake.dir.join(name)).unwrap();
+    let line = |data: Value| json!({ "panpak_json": 1, "data": data }).to_string() + "\n";
+    let app = |id: &str| {
+        let mut a = example("list")["data"]["apps"][0].clone();
+        a["id"] = json!(id);
+        a["name"] = json!(format!("<b>{id}</b>"));
+        a["waiting"] = json!([]);
+        a
+    };
+    let list = |apps: &[Value]| {
+        let mut l = example("list");
+        l["data"]["apps"] = json!(apps);
+        l.to_string()
+    };
+    let page = |a: &Value| {
+        let mut p = example("inspect-app");
+        p["data"]["app"] = a.clone();
+        p.to_string()
+    };
+    let (a, b, own) = (app("org.example.a"), app("org.example.b"), app(APP_ID));
+    file("list", &list(&[a.clone(), b.clone(), own.clone()]));
+    file("inspect", &page(&a));
+    file("asked", "");
+    file(
+        "ask",
+        &line(json!({ "event": "progress", "phase": "ask", "text": "It is being opened" })),
+    );
+    file(
+        "ask-2",
+        &line(json!({ "event": "progress", "phase": "asked", "text": "" })),
+    );
+    let d = fake.dir.display();
+    let program = fake.program(&format!(
+        "case $1 in ask-remove)\n echo \"$@\" >> '{d}/asked'\n cat '{d}/ask'\n while [ -e '{d}/late' ]; do sleep 0.05; done\n cat '{d}/ask-2'\n while [ -e '{d}/reads' ]; do sleep 0.05; done\n cat '{d}/end' ;;\nshow-documents) echo \"$@\" >> '{d}/asked'\n cat '{d}/shown' ;;\n*) cat '{d}/'$1 ;; esac"
+    ));
+    ui.panpak.way = contract::Way::Program(program);
+    ui.works.borrow_mut().clear();
+    ui.load();
+    ui.wait_for("<b>org.example.b</b>");
+    let question = tr("No longer need {name}?").replace("{name}", "<b>org.example.a</b>");
+    let asked = || fs::read_to_string(fake.dir.join("asked")).unwrap();
+    let has = |ui: &Ui, t: &str| ui.texts().iter().any(|x| x == t);
+    let remove = |ui: &Ui| ui.button(tr("Remove…")).expect("no button");
+
+    // This app does not take itself away.
+    file("inspect", &page(&own));
+    ui.open_app(APP_ID);
+    ui.wait("its page", || ui.page.borrow().is_some());
+    assert!(ui.button(tr("Remove…")).is_none());
+    ui.nav.pop();
+    ui.wait("the list", || ui.page.borrow().is_none());
+
+    // The question comes at once: nothing is said of it, and the button waits. Then a no: everything as before.
+    file("inspect", &page(&a));
+    file("reads", "");
+    file(
+        "end",
+        &line(json!({ "event": "end", "result": "unanswered", "text": "" })),
+    );
+    ui.open_app("org.example.a");
+    ui.wait_for(&question);
+    assert!(has(ui, tr("You can keep its settings")));
+    fits(ui);
+    remove(ui).emit_clicked();
+    remove(ui).emit_clicked();
+    let began = Instant::now();
+    ui.wait("more than two seconds", || {
+        assert!(!has(ui, "It is being opened") && !remove(ui).is_sensitive());
+        began.elapsed() > removal::SLOW + Duration::from_millis(500)
+    });
+    assert_eq!(asked(), "ask-remove --json=1 org.example.a\n");
+    // The list is not read while the person answers.
+    file("list", &list(&[]));
+    ui.refresh();
+    std::thread::sleep(Duration::from_millis(300));
+    while glib::MainContext::default().iteration(false) {}
+    assert!(ui.page.borrow().is_some());
+    file("list", &list(&[a.clone(), b.clone(), own.clone()]));
+    gone("reads");
+    ui.wait("the no", || remove(ui).is_sensitive());
+    assert!(has(ui, &question) && has(ui, tr("You can keep its settings")));
+
+    // It is late: it is said after two seconds, and no more once it is there. Then it did not work, and may be tried again.
+    file("late", "");
+    file("reads", "");
+    file(
+        "end",
+        &(json!({ "panpak_json": 1, "error": { "code": "PANPAK-E5004", "class": "internal", "title": "<b>A</b> was not removed", "text": "It did not open.", "technical": "late", "retry": true } }).to_string() + "\n"),
+    );
+    let began = Instant::now();
+    remove(ui).emit_clicked();
+    ui.wait_for("It is being opened");
+    assert!(began.elapsed() >= removal::SLOW);
+    fits(ui);
+    gone("late");
+    ui.wait("the question", || !has(ui, "It is being opened"));
+    gone("reads");
+    ui.wait_for("It did not open.");
+    assert!(has(ui, "<b>A</b> was not removed"));
+    fits(ui);
+
+    // A yes, with files that stay: the page closes, and the sentence has its button until it is closed.
+    file(
+        "end",
+        &line(
+            json!({ "event": "end", "result": "done", "text": "<b>A</b> was removed. 2 files stay.", "documents": true }),
+        ),
+    );
+    file("list", &list(&[b.clone(), own.clone()]));
+    file(
+        "shown",
+        &json!({ "panpak_json": 1, "data": {} }).to_string(),
+    );
+    ui.button(tr("Try again")).unwrap().emit_clicked();
+    ui.wait("the list without it", || {
+        ui.page.borrow().is_none() && !ui.rows.borrow().contains_key("org.example.a")
+    });
+    let toast = |ui: &Ui| {
+        let mut w = Vec::new();
+        all(ui.toasts.upcast_ref(), &mut w);
+        w
+    };
+    let says = |ui: &Ui, t: &str| {
+        let w = toast(ui);
+        let mut l = w.iter().filter_map(|w| w.downcast_ref::<gtk::Label>());
+        l.any(|l| l.text() == t)
+    };
+    ui.wait("what stays", || {
+        says(ui, "<b>A</b> was removed. 2 files stay.")
+    });
+    // Another one, of which nothing stays.
+    file("inspect", &page(&b));
+    file(
+        "end",
+        &line(json!({ "event": "end", "result": "done", "text": "B is gone" })),
+    );
+    file("list", &list(std::slice::from_ref(&own)));
+    ui.open_app("org.example.b");
+    ui.wait("the page", || ui.page.borrow().is_some());
+    remove(ui).emit_clicked();
+    ui.wait("the end", || says(ui, "B is gone"));
+    let shows = |ui: &Ui| {
+        let mut b = toast(ui)
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Button>().ok());
+        b.find(|b| b.label().as_deref() == Some(tr("Show them")))
+    };
+    // It is said before the one that stays, which comes back.
+    ui.wait("the other sentence again", || {
+        shows(ui).is_some() && !says(ui, "B is gone")
+    });
+    shows(ui).unwrap().emit_clicked();
+    ui.wait("the folder", || {
+        asked().ends_with("show-documents --json=1 org.example.a\n")
+    });
+    ui.wait("no sentence left", || {
+        !says(ui, "<b>A</b> was removed. 2 files stay.")
+    });
 }
 
 /// The buttons, with a `panpak` that notes what it is asked and whose list changes with it.

@@ -1949,6 +1949,9 @@ msgstr "La finestra di conferma non si è aperta. Non è cambiato niente."
 msgid "Also delete its data and settings ({size})"
 msgstr "Elimina anche i suoi dati e le impostazioni ({size})"
 
+msgid "Also delete its data and settings"
+msgstr "Elimina anche i suoi dati e le impostazioni"
+
 msgid "Otherwise they stay here, and you can use them again."
 msgstr "Altrimenti restano qui e potrai riusarli."
 
@@ -1964,8 +1967,8 @@ msgstr "{name} è stata rimossa, dati compresi."
 msgid "{name} changed in the meantime. Nothing was removed."
 msgstr "{name} è cambiata nel frattempo. Non è stato rimosso niente."
 
-msgid "You have another app with this name: {id}."
-msgstr "Hai un'altra app con questo nome: {id}."
+msgid "You have more than one app with this name. This one is {id}."
+msgstr "Hai più app con questo nome. Questa è {id}."
 
 msgid "There is another new version now. Nothing was changed."
 msgstr "Ora c'è un'altra nuova versione. Non è cambiato niente."
