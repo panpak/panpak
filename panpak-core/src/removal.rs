@@ -141,8 +141,11 @@ impl Journal {
                         return Err(bad("two data lines"));
                     }
                 }
-                // Only compared, never used as a key.
+                // Only compared, never used as a key. Panpak writes none with a control character: the file is damaged.
                 "owner" => {
+                    if val.chars().any(char::is_control) {
+                        return Err(bad("invalid owner"));
+                    }
                     if j.owner.replace(val.to_string()).is_some() {
                         return Err(bad("two owner lines"));
                     }
@@ -172,6 +175,17 @@ mod tests {
             data: None,
             owner: None,
         }
+    }
+
+    #[test]
+    fn an_owner_with_a_control_character_is_a_damaged_journal() {
+        // The last line has no end, so its `\r` is a part of the value; found by the fuzz target.
+        for end in ["\r", "\u{1}", "x\u{7f}\n"] {
+            let text = format!("{JOURNAL_MAGIC}\napp org.example.app\nowner c{end}");
+            assert!(Journal::parse(text.as_bytes()).is_err(), "{end:?}");
+        }
+        let j = sample();
+        assert_eq!(Journal::parse(j.render().as_bytes()).unwrap(), j);
     }
 
     #[test]
