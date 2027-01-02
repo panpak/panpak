@@ -33,6 +33,8 @@ const PIECE: usize = 64 << 10;
 const HOLD: Duration = Duration::from_millis(900);
 /// How often the server is tried while connections wait.
 const TRY: Duration = Duration::from_millis(10);
+/// A connection that finds no server so long after the first one that did not waits again: a server may have come and gone with nobody asking.
+const COUNT: Duration = Duration::from_secs(60);
 /// The server is asked to start at most this often by one copy.
 const WAKE_EVERY: Duration = Duration::from_secs(2);
 
@@ -265,7 +267,11 @@ fn serve(
             return; // the filter writes nothing: this is its end
         }
         let mut left = on[2..].iter().map(|p| p.revents != 0);
+        let asked = held.len();
         held.retain(|_| !left.next().unwrap_or_default());
+        if held.len() < asked {
+            mute(true); // it gave up: it has no sound
+        }
         if on[1].revents != 0 {
             match listener.accept() {
                 Ok((app, _)) => held.push_back(app),
@@ -277,7 +283,7 @@ fn serve(
             let Some(to) = connect_now(server) else {
                 break;
             };
-            (since, woken) = (None, None);
+            since = None;
             if let Some(app) = held.pop_front() {
                 // A filter that is gone is seen above.
                 let given = app.set_nonblocking(true).and_then(|()| {
@@ -293,6 +299,7 @@ fn serve(
             woken = Some(Instant::now());
             wake();
         }
+        since = since.filter(|s: &Instant| s.elapsed() < COUNT);
         if since.get_or_insert_with(Instant::now).elapsed() >= HOLD {
             mute(true);
             held.clear();
@@ -427,6 +434,11 @@ mod tests {
         let late = lab.ask();
         std::thread::sleep(HOLD / 3);
         assert!(!lab.mute.load(SeqCst));
+        assert_eq!(
+            lab.woken.load(SeqCst),
+            woken + 1,
+            "a server that comes and goes does not have it started more often"
+        );
         assert!(closed_after(&late, began) >= HOLD);
         assert!(lab.mute.load(SeqCst));
     }
@@ -437,6 +449,7 @@ mod tests {
         let (gone, stays) = (lab.ask(), lab.ask());
         drop(gone);
         std::thread::sleep(Duration::from_millis(200));
+        assert!(lab.mute.load(SeqCst));
         let _server = lab.server();
         let app = lab.given().pop_front().unwrap();
         // The one that stays: what it is told arrives there.

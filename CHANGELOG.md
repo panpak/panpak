@@ -197,8 +197,8 @@
 - **`panpak rollback` is refused while the app is open** (`PANPAK-E2002`, with what to do): two versions could run at once on the same data. The question "doesn't start" then
   comes back at the next start, and its answer never changes a version that it was not about. Without `XDG_RUNTIME_DIR` Panpak cannot tell whether the app is open, and a rollback is refused too.
 - **An app with `audio` cannot make the sound server load modules on Ubuntu 24.04 any more**, nor on any system with PipeWire older than 1.1.81, which has no setting for it (or whose version cannot be read). A small process of the runtime, one for
-  each copy of an app and with no rights, stands before the sound server of Panpak and changes the two commands into one that the server refuses; the rest passes. When it stops, the app has no sound and a
-  notification says so. It holds for the apps started after the update; a module that was loaded before stays until the next login. `inspect` and `doctor` say the same there as with a newer PipeWire (THREAT-MODEL.md KL-30).
+  each copy of an app and with no rights, stands before the sound server of Panpak and changes the two commands into one that the server refuses; the rest passes. When it stops, the app has no sound and its
+  page says so. It holds for the apps started after the update; a module that was loaded before stays until the next login. `inspect` and `doctor` say the same there as with a newer PipeWire (THREAT-MODEL.md KL-30).
 - **`panpak install` over an installed app is an update in full.** The version that it replaces stays, and `panpak rollback` goes back to it: it was lost before, also with "keep the previous version". As after
   an update, the versions that nothing names any more are removed and the cache of the app is emptied. **With a copy of the app open the installed version stays**, and the new one enters at the next start when no
   copy is open: two versions could run at once on the same data. The yes to the new permissions of a version that waits is kept, for `install` and for `update` (before, the next start left that version
@@ -327,13 +327,8 @@
   without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before, and so has a system without a user systemd: no
   `$XDG_RUNTIME_DIR/systemd/private`, and no bus there or a bus where the bus daemon says that nobody has the name of systemd. With
   `systemd/private` systemd is there, also at login before it is on its bus: the server is then expected.
-  - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
-    at a time waits for the server (a lock in its folder): about two seconds for the question to systemd, five for its bus, ten for
-    `pw-config` and five for the socket (each a limit on one step); after that the app starts with the folder of the socket in the view,
-    where the socket appears when the server answers, and one process of the runtime keeps starting it for about a minute after the last app that came. Once the first
-    start has made the folder of the server, a start while either is at work does not wait. If the server does not answer by then, each
-    app that started meanwhile gets a notification that it has no sound, and `doctor` shows it until a later start of the app gets sound; when the
-    server answers before that, their list and notes go.
+  - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. The start does not wait for the server: a process of the
+    runtime starts it, one at a time.
   - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
     others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
     `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.
@@ -348,7 +343,7 @@
     your other apps or the services of your desktop." never.
   - `doctor`: an OK line where the apps have the server of Panpak; a NOTE with PulseAudio, without the
     user's systemd, without `pw-config` (with the packages that hold it) or `pipewire` among the programs of the system, and for an app
-    whose last start had no sound because the server or the filter did not start or stopped.
+    that is open and asked for sound without getting it.
     The LADSPA note of CVE-2026-5674 stays only where module loading stays open.
 
 - **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with

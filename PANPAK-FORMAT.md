@@ -3052,7 +3052,7 @@ not the socket of the session:
 
 - one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
   of the user's systemd (the name keeps it to one; where `$XDG_RUNTIME_DIR` is not the folder of the login, `/run/user/<uid>`, the name has the hash of its path too,
-  `panpak-sound-<16 hex>.service`; systemd restarts it after a failure, at most five times a minute), with
+  `panpak-sound-<16 hex>.service`; systemd restarts it after a failure, at most five times a minute, and the runtime makes the service at most once a minute), with
   `PIPEWIRE_CONFIG_NAME` set to its configuration (PipeWire reads that variable before its option `-c`) and the protections of systemd of
   the user's `pipewire-pulse.service`, read from the user's systemd, each at least as strict as in the unit that PipeWire ships (1.0.5 to
   1.6.11): `LockPersonality`, `MemoryDenyWriteExecute`, `NoNewPrivileges`, `RestrictNamespaces`, `SystemCallArchitectures=native` and
@@ -3087,13 +3087,15 @@ not the socket of the session:
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
 - the start of an app does not wait for the server. It decides once whether this system has the server of Panpak (the next paragraph); when the server does not answer, a process of
   the runtime starts it: it holds a lock in the folder of the state, so that one works at a time, opens the bus of the user's systemd, runs `pw-config` once for each section, all at
-  the same time, for at most ten seconds in all, and waits for the socket for at most five. The decision asks the bus only when no sound server runs yet, for about half a second, or when
-  there is no `$XDG_RUNTIME_DIR/systemd/private`; an error or no answer there means that the server is expected, and never gives the app the socket of the session;
+  the same time, for at most ten seconds in all, and waits for the socket for at most five. It asks once more which sound server the session has, and starts nothing when that is PulseAudio. The decision asks the bus only when no sound server runs yet, with half a second for each answer (a limit on each, not on the whole), or when
+  there is no `$XDG_RUNTIME_DIR/systemd/private`; an error or no answer there means that the server is expected, and never gives the app the socket of the session. So does a session with no
+  sound server while the one of Panpak is being started or tried again: the one of the session is restarting;
 - a start that prepares the view before the server answers puts the filter there, with any PipeWire, for the whole life of the copy. The filter holds what the app asks for at most
   0.9 seconds from the first connection that found no server, 64 connections at once, has the server started again, and then closes them; until the server is there it closes
-  each new one at once. The count starts again after a connection that reached the server, so a server that stopped is started again by the next one. (Many apps open no window until
+  each new one at once. The count starts again after a connection that reached the server, and after a minute, so a server that stopped is started again by the next one, unless the service was made less than a minute before: then it comes back
+  after that minute. (Many apps open no window until
   the sound server answers, and take a closed connection as an answer.) A copy without the filter talks to the server itself, and nobody starts it again for it;
-- a copy whose last connection was closed this way, or whose filter did not start or ended, has a mark in the folder of the state, locked while the copy lives. While it is there, the page of
+- a copy whose last connection was closed this way, or that gave it up while it waited, or whose filter did not start or ended, has a mark in the folder of the state, locked while the copy lives. While it is there, the page of
   the app in the Panpak app says "Sound not available", or, once the server answers, "To hear sound, close the app and open it again.", and `panpak doctor` names the app with the
   reason. There is no notification. While there is such a copy, one process for each runtime folder tries to start the server again, after 2, 5 and 10 seconds and then every 30. When the
   folder of the server itself cannot be made, the app has no sound, and only the standard error says so.

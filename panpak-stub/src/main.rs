@@ -1874,26 +1874,50 @@ fn sound_start_main(args: &[String]) -> Result<()> {
     let Ok(paths) = ss::make_dirs(rt) else {
         return Ok(());
     };
+    let pauses = [2, 5, 10].into_iter().chain(std::iter::repeat(30));
+    try_again(
+        &paths.state_dir,
+        pauses.map(std::time::Duration::from_secs),
+        || match ss::find_server_to_start() {
+            Ok(Some(ss::Server::PulseAudio)) => true,
+            // No sound server at all: the one of the session may be restarting.
+            Ok(None) => false,
+            _ => ss::start_server(rt).is_ok(),
+        },
+        || !ss::mute_spaces(rt).is_empty(),
+    );
+    Ok(())
+}
+
+/// Calls `attempt`, one process at a time, until it says that there is nothing more to do; after one that failed, again after each of `pauses` while `wanted`.
+fn try_again(
+    state: &Path,
+    pauses: impl Iterator<Item = std::time::Duration>,
+    mut attempt: impl FnMut() -> bool,
+    wanted: impl Fn() -> bool,
+) {
+    use panpak_core::soundserver as ss;
+    let ms = std::time::Duration::from_millis;
     let mut again = None;
-    for pause in [2, 5, 10].into_iter().chain(std::iter::repeat(30)) {
-        match ss::hold(&paths.state_dir, ss::STARTING_LOCK) {
-            Ok(Some(_starting)) if ss::start_server(rt).is_ok() => return Ok(()),
-            Ok(None) if again.is_none() => return Ok(()),
-            Err(_) => return Ok(()),
+    for pause in pauses {
+        // A start of an app looks at this lock by taking it for an instant: that is not another one at work.
+        match ss::hold_within(state, ss::STARTING_LOCK, ms(200)) {
+            Some(_starting) if attempt() => return,
+            None if again.is_none() => return,
             _ => {}
         }
         if again.is_none() {
-            again = ss::hold(&paths.state_dir, ss::WAITING_LOCK).ok().flatten();
+            // The one that tries again may be about to leave, before the app that had this one started has its mark (`soundfilter::HOLD`): wait for its place for longer.
+            again = ss::hold_within(state, ss::WAITING_LOCK, ms(3000));
         }
         if again.is_none() {
-            return Ok(());
+            return;
         }
-        std::thread::sleep(std::time::Duration::from_secs(pause));
-        if ss::mute_spaces(rt).is_empty() {
-            return Ok(());
+        std::thread::sleep(pause);
+        if !wanted() {
+            return;
         }
     }
-    Ok(())
 }
 
 /// Closes every descriptor above the standard three that the process that starts the sound server got from the stub that started it: it can live for long,
@@ -10804,6 +10828,45 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         assert!(sock);
         assert!(!folder && !link && !link_sock && !absent);
+    }
+
+    #[test]
+    fn the_sound_server_is_tried_again_while_an_app_is_mute() {
+        use panpak_core::soundserver::{hold, STARTING_LOCK, WAITING_LOCK};
+        use std::cell::Cell;
+        let d = std::env::temp_dir().join(format!("panpak-again-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let ms = std::time::Duration::from_millis;
+        let run = |done_at: u32, wanted_for: u32| {
+            let (tries, looks) = (Cell::new(0), Cell::new(0));
+            let attempt = || {
+                tries.set(tries.get() + 1);
+                tries.get() == done_at
+            };
+            let wanted = || {
+                looks.set(looks.get() + 1);
+                looks.get() <= wanted_for
+            };
+            try_again(&d, std::iter::repeat_n(ms(1), 50), attempt, wanted);
+            tries.get()
+        };
+        assert_eq!(run(1, 9), 1, "it is there at once");
+        assert_eq!(run(4, 9), 4, "until it is there");
+        assert_eq!(run(99, 3), 4, "until no app is mute");
+        // Another one is starting the server.
+        let held = hold(&d, STARTING_LOCK).unwrap();
+        assert_eq!(run(99, 9), 0);
+        drop(held);
+        // Another one tries again already; then one that is about to leave, whose place is taken.
+        let held = hold(&d, WAITING_LOCK).unwrap();
+        assert_eq!(run(99, 9), 1);
+        let leaves = std::thread::spawn(move || {
+            std::thread::sleep(ms(300));
+            drop(held);
+        });
+        assert_eq!(run(3, 9), 3);
+        leaves.join().unwrap();
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

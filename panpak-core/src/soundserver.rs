@@ -121,8 +121,8 @@ pub fn user_systemd(rt: &Path) -> bool {
 
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
 /// systemd to ask; `None` when it is there and did not answer, so the answer is not known. `start`: for a start, which asks the bus also
-/// without `systemd/private`; else for what is shown, which never asks it then (the text says the socket of the session, which is wider).
-fn socket_unit_listening(start: bool) -> Option<bool> {
+/// without `systemd/private`, and with it waits this long for each answer; else for what is shown, which never asks it then (the text says the socket of the session, which is wider).
+fn socket_unit_listening(start: Option<Duration>) -> Option<bool> {
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -133,20 +133,19 @@ fn socket_unit_listening(start: bool) -> Option<bool> {
 }
 
 /// `socket_unit_listening` for the runtime folder `rt`.
-fn socket_unit_listening_in(rt: &Path, start: bool) -> Option<bool> {
+fn socket_unit_listening_in(rt: &Path, start: Option<Duration>) -> Option<bool> {
     // For what is shown, without `systemd/private` there is no user systemd (as for `user_systemd`), and the bus is not asked. For a start,
     // no user systemd is neither that socket nor the name of systemd on the bus; a systemd that is there and not on its bus yet cannot say:
     // not known.
     let private = systemd_private(rt);
-    if !private && !start {
+    if !private && start.is_none() {
         return Some(false);
     }
     let bus = rt.join("bus");
     if !bus.exists() {
         return (!private).then_some(false);
     }
-    // A start does not wait for a slow bus: the server is then not known, and expected.
-    let wait = Duration::from_millis(if private && start { 500 } else { 2000 });
+    let wait = start.filter(|_| private).unwrap_or(ASK_WAIT);
     let mut c = crate::dbus::Connection::open(&bus, wait).ok()?;
     if !crate::dbus::manager_on_bus(&mut c).ok()? {
         return (!private).then_some(false);
@@ -156,6 +155,11 @@ fn socket_unit_listening_in(rt: &Path, start: bool) -> Option<bool> {
         .map(|s| s.as_deref() == Some("active"))
 }
 
+/// The limit of each answer of the bus to the question above, and the one for the start of an app, which does not wait for a slow bus: the server is then not known, and
+/// expected.
+const ASK_WAIT: Duration = Duration::from_secs(2);
+const ASK_WAIT_AT_START: Duration = Duration::from_millis(500);
+
 /// The socket unit of the user's systemd that starts pipewire-pulse at the first connection to the PulseAudio socket.
 pub const SESSION_SOCKET_UNIT: &str = "pipewire-pulse.socket";
 
@@ -164,17 +168,22 @@ pub const SESSION_SOCKET_UNIT: &str = "pipewire-pulse.socket";
 /// process of that name runs. The version of PipeWire comes from the libpipewire loaded by any PipeWire process of the user. For what is shown
 /// (doctor, the explanation of `audio`): a systemd that does not answer counts as no server, so the text says the socket of the session.
 pub fn find_server() -> Option<Server> {
-    server_of_session(false).unwrap_or(None)
+    server_of_session(None).unwrap_or(None)
 }
 
 /// `find_server`, with an error when the user's systemd had to be asked and did not answer: the server is not known, which never gives the
 /// socket of the session to a start.
 pub fn find_server_checked() -> Result<Option<Server>, String> {
-    server_of_session(true)
+    server_of_session(Some(ASK_WAIT_AT_START))
+}
+
+/// The same question before the server of Panpak is started, with more time for each answer: a start expects the server also when the answer did not come.
+pub fn find_server_to_start() -> Result<Option<Server>, String> {
+    server_of_session(Some(ASK_WAIT))
 }
 
 /// The two above: `start` as for `socket_unit_listening`.
-fn server_of_session(start: bool) -> Result<Option<Server>, String> {
+fn server_of_session(start: Option<Duration>) -> Result<Option<Server>, String> {
     from_processes(
         &user_processes(),
         || socket_unit_listening(start),
@@ -970,6 +979,10 @@ pub const START_WAIT: Duration = Duration::from_secs(5);
 pub const STARTING_LOCK: &str = "starting.lock";
 /// Held by the process that tries again while a copy of an app is without sound: one such process for each runtime folder.
 pub const WAITING_LOCK: &str = "waiting.lock";
+/// Written when the service is made. systemd starts it again by itself after a failure, five times in a minute, and then forgets it: a new one is not made before `MADE_EVERY`,
+/// so that an app that makes the server crash and asks again has no more tries than that.
+const MADE: &str = "made";
+const MADE_EVERY: Duration = Duration::from_secs(60);
 /// Why the last try to start the server failed, for doctor; gone when one succeeds.
 const WHY: &str = "why";
 /// A copy without sound: `mute-<its process>-<its space>`, locked while the copy lives (`Mute`).
@@ -993,6 +1006,17 @@ pub fn hold(state_dir: &Path, name: &str) -> Result<Option<std::fs::File>, Strin
         Ok(Some(f))
     } else {
         Ok(None)
+    }
+}
+
+/// `hold`, tried for `wait`.
+pub fn hold_within(state_dir: &Path, name: &str, wait: Duration) -> Option<std::fs::File> {
+    let until = Instant::now() + wait;
+    loop {
+        match hold(state_dir, name) {
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+            got => return got.ok().flatten(),
+        }
     }
 }
 
@@ -1091,7 +1115,7 @@ pub fn make_dirs(runtime_dir: &Path) -> Result<SoundPaths, String> {
 }
 
 /// The places of the server of Panpak when this system has one, decided once for each start of an app: it is there already, or expected. It starts nothing, and where the
-/// user's systemd has made its private socket the bus is asked only when no sound server runs yet, for half a second at most. `server` is called only when the server does
+/// user's systemd has made its private socket the bus is asked only when no sound server runs yet, with half a second for each answer. `server` is called only when the server does
 /// not answer. An error or a delay is never an answer that gives the socket of the session: only "there is no systemd" is.
 pub fn expected(
     runtime_dir: &Path,
@@ -1101,16 +1125,20 @@ pub fn expected(
     if answers(&p.socket) {
         return Ok(p);
     }
-    if !matches!(server(), Ok(Some(Server::PipewirePulse { .. })) | Err(_)) {
-        return Err(NotUsed::NotPipewire);
-    }
+    let known = match server() {
+        Ok(Some(Server::PipewirePulse { .. })) => true,
+        // While the server of Panpak is being started, the one of the session was there a moment ago: it is restarting.
+        Ok(None) if being_started(&p) => true,
+        Ok(_) => return Err(NotUsed::NotPipewire),
+        Err(_) => false,
+    };
     // What the system lacks by design comes before what is not ready: a system without the programs gets the socket of the session.
     pipewire_program().ok_or(NotUsed::NoPipewire)?;
     pw_config_here().ok_or(NotUsed::NoPwConfig)?;
     if !systemd_private(runtime_dir) {
         let bus = runtime_dir.join("bus");
         // A bus without the name of systemd: a system without it, that starts a bus there.
-        let none = !bus.exists()
+        let none = (known && !bus.exists())
             || crate::dbus::Connection::open(&bus, Duration::from_secs(5))
                 .and_then(|mut c| crate::dbus::manager_on_bus(&mut c))
                 .is_ok_and(|there| !there);
@@ -1119,6 +1147,14 @@ pub fn expected(
         }
     }
     make_dirs(runtime_dir).map_err(NotUsed::Failed)
+}
+
+/// Whether a process is starting the server now, or tries again.
+fn being_started(p: &SoundPaths) -> bool {
+    p.state_dir.is_dir()
+        && [STARTING_LOCK, WAITING_LOCK]
+            .iter()
+            .any(|l| matches!(hold(&p.state_dir, l), Ok(None)))
 }
 
 /// Starts the server and waits until it answers; the caller holds `STARTING_LOCK`. What went wrong is kept for doctor (`last_failure`).
@@ -1150,6 +1186,10 @@ fn start(runtime_dir: &Path) -> Result<(), String> {
     if answers(&p.socket) {
         return Ok(());
     }
+    let made = p.state_dir.join(MADE);
+    if made_lately(&made) {
+        return wait_for_it(&p);
+    }
     let exe = pipewire_program().ok_or_else(|| NotUsed::NoPipewire.text())?;
     let pw_config = pw_config_here().ok_or_else(|| NotUsed::NoPwConfig.text())?;
     let of_bus = |e| format!("the bus of the user's systemd: {}", crate::err_text(&e));
@@ -1180,13 +1220,23 @@ fn start(runtime_dir: &Path) -> Result<(), String> {
         ],
         &hardening(&installed),
     ) {
-        Ok(()) => {}
+        Ok(()) => write_new(&made, "")?,
         // It was made a moment ago (or it is restarting): its socket comes.
         Err(e)
             if e.downcast_ref::<crate::dbus::DbusError>()
                 .is_some_and(|d| d.name == crate::dbus::UNIT_EXISTS) => {}
         Err(e) => return Err(crate::err_text(&e)),
     }
+    wait_for_it(&p)
+}
+
+fn made_lately(made: &Path) -> bool {
+    std::fs::symlink_metadata(made)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|e| e < MADE_EVERY))
+}
+
+fn wait_for_it(p: &SoundPaths) -> Result<(), String> {
     let until = Instant::now() + START_WAIT;
     while Instant::now() < until {
         if answers(&p.socket) {
@@ -1956,12 +2006,26 @@ mod tests {
         std::fs::create_dir_all(d.join("systemd")).unwrap();
         std::fs::write(d.join("systemd/private"), "").unwrap();
         is_expected(&d, expected(&d, || Err("did not say".into())));
-        // A bus that takes the connection and says nothing stops no start: with the private socket of systemd there, it is not asked.
+        // Not known, and the bus is gone meanwhile: no answer either.
+        std::fs::remove_file(d.join("systemd/private")).unwrap();
         std::fs::remove_file(d.join("bus")).unwrap();
+        is_expected(&d, expected(&d, || Err("did not say".into())));
+        std::fs::write(d.join("systemd/private"), "").unwrap();
+        // The sound server of the session is away for a moment while the one of Panpak is being started.
+        assert_eq!(expected(&d, || Ok(None)), Err(NotUsed::NotPipewire));
+        let state = make_dirs(&d).unwrap().state_dir;
+        let held = hold(&state, WAITING_LOCK).unwrap();
+        is_expected(&d, expected(&d, || Ok(None)));
+        assert_eq!(
+            expected(&d, || Ok(Some(Server::PulseAudio))),
+            Err(NotUsed::NotPipewire)
+        );
+        drop(held);
+        // A bus that takes the connection and says nothing stops no start: with the private socket of systemd there, it is not asked.
         let _bus = std::os::unix::net::UnixListener::bind(d.join("bus")).unwrap();
         let began = Instant::now();
         is_expected(&d, expected(&d, || Ok(pw(Some(1611)))));
-        assert_eq!(socket_unit_listening_in(&d, true), None);
+        assert_eq!(socket_unit_listening_in(&d, Some(ASK_WAIT_AT_START)), None);
         assert!(
             began.elapsed() < Duration::from_secs(2),
             "{:?}",
@@ -2025,12 +2089,12 @@ mod tests {
         let mut owner =
             crate::dbus::Connection::open(&d.join("bus"), Duration::from_secs(5)).unwrap();
         crate::dbus::own_manager_name(&mut owner).unwrap();
-        assert_eq!(socket_unit_listening_in(d.as_path(), false), Some(false));
+        assert_eq!(socket_unit_listening_in(d.as_path(), None), Some(false));
         is_expected(&d, expected(&d, || Ok(pw(Some(1611)))));
         let (tx, rx) = std::sync::mpsc::channel();
         let rt = d.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(socket_unit_listening_in(rt.as_path(), true));
+            let _ = tx.send(socket_unit_listening_in(rt.as_path(), Some(ASK_WAIT)));
         });
         // The owner never answers the question of the unit: the call ends with its time limit, or with an error.
         assert_eq!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), None);
@@ -2039,8 +2103,8 @@ mod tests {
         std::fs::create_dir_all(d.join("systemd")).unwrap();
         std::fs::write(d.join("systemd/private"), "").unwrap();
         assert!(user_systemd(d.as_path()));
-        assert_eq!(socket_unit_listening_in(d.as_path(), true), None);
-        assert_eq!(socket_unit_listening_in(d.as_path(), false), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), Some(ASK_WAIT)), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), None), None);
         is_expected(&d, expected(&d, || Ok(pw(Some(1611)))));
         if pipewire_program().is_some() && pw_config_here().is_some() {
             let why = start_server(&d).unwrap_err();
@@ -2052,8 +2116,8 @@ mod tests {
         // And without the bus at all.
         std::fs::remove_file(d.join("bus")).unwrap();
         assert!(user_systemd(d.as_path()));
-        assert_eq!(socket_unit_listening_in(d.as_path(), true), None);
-        assert_eq!(socket_unit_listening_in(d.as_path(), false), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), Some(ASK_WAIT)), None);
+        assert_eq!(socket_unit_listening_in(d.as_path(), None), None);
         is_expected(&d, expected(&d, || Ok(pw(Some(1611)))));
         let _ = child.kill();
         let _ = child.wait();
@@ -2067,7 +2131,7 @@ mod tests {
         let d = scratch("nobusask");
         let l = std::os::unix::net::UnixListener::bind(d.join("bus")).unwrap();
         l.set_nonblocking(true).unwrap();
-        assert_eq!(socket_unit_listening_in(d.as_path(), false), Some(false));
+        assert_eq!(socket_unit_listening_in(d.as_path(), None), Some(false));
         assert!(
             matches!(l.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
             "the bus was asked"
@@ -2088,6 +2152,25 @@ mod tests {
         assert!(hold(&p.state_dir, STARTING_LOCK).unwrap().is_some());
         let m = std::fs::metadata(p.state_dir.join(STARTING_LOCK)).unwrap();
         assert_eq!(m.mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn the_service_is_not_made_twice_in_a_minute() {
+        let d = scratch("made");
+        let made = make_dirs(&d).unwrap().state_dir.join(MADE);
+        assert!(!made_lately(&made));
+        write_new(&made, "").unwrap();
+        assert!(made_lately(&made));
+        // No bus is here: the refusal comes before it, after the time that systemd has to start the service again.
+        let why = start_server(&d).unwrap_err();
+        assert!(why.contains("did not answer"), "{why}");
+        let old = std::time::SystemTime::now() - MADE_EVERY;
+        let f = std::fs::File::options().write(true).open(&made).unwrap();
+        f.set_modified(old).unwrap();
+        assert!(!made_lately(&made));
+        // A clock that went back does not keep the sound away.
+        f.set_modified(old + MADE_EVERY * 10).unwrap();
+        assert!(!made_lately(&made));
     }
 
     #[test]

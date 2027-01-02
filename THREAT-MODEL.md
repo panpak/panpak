@@ -1492,7 +1492,7 @@ Status of the project: pre-beta.
   the socket of the session (8192/44100, and 941/44100 at 20 ms), and one stream through the server of Panpak, with another program
   playing on the socket of the session, cost 0.23% (Silverblue) and 0.40% (Ubuntu 24.04) of one core more than both streams on the
   socket of the session. An app with audio took 52 to 74 ms to start when the server had to start too (72 to 98 ms on Ubuntu 24.04),
-  against 24 to 48 ms when the server was already running.
+  against 24 to 48 ms when the server was already running; since 2027-01 the start does not wait for it.
 
   **The filter where PipeWire cannot turn module loading off.** Below 1.1.81, or when the version cannot be read (a server that is not
   ready when the view is prepared, with any PipeWire), each copy of an app with `audio` has a process of the runtime
@@ -1515,7 +1515,8 @@ Status of the project: pre-beta.
   the time from a write in the app to the sound at the output, with a buffer of 20 ms, was 61.6 to 62.3 ms and 61.5 to 61.6 without
   (medians of 100, three rounds), the process used 0.2 to 0.7% of one core with one stream of `pacat`, and 3.0 MB. Chrome (started with
   `--no-sandbox`), Firefox and VLC played, the browsers with the microphone, without interruptions; so did a Chromium converted from its
-  AppImage, with its own sandbox on. On Ubuntu 26.04 (PipeWire 1.6.2) no filter runs and the server refuses the modules by its own setting.
+  AppImage, with its own sandbox on. On Ubuntu 26.04 (PipeWire 1.6.2) no filter runs when the server was there at the start, and the server
+  refuses the modules by its own setting; a filter that is there because the server was still starting changes nothing of that.
 
   What stays:
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the server of Panpak still takes the commands that load and unload a module, from any
@@ -1532,7 +1533,10 @@ Status of the project: pre-beta.
     2026-12-20);
   - a start whose server is not ready, or whose user systemd does not answer, never gets the socket of the session: the app has the filter, where what it asks waits for the server
     for 0.9 seconds and is then closed (PANPAK-FORMAT.md §9.2). The connections are held by the process of that copy, 64 at most, so an app that opens many stops only itself. An app
-    can have the server of Panpak started again by asking, once every two seconds for each copy; the server is the same one for every app, and nothing of its start comes from the app;
+    can have the server of Panpak started again by asking: systemd starts the service again at most five times in a minute after a failure, and the runtime makes a new one at most once a minute, for all
+    the apps together, so an app that makes the server crash has no more tries than that. The server is the same one for every app, and nothing of its start comes from the app. So after
+    repeated failures every app can be without sound for a minute or more. While any copy is without sound a process of the runtime keeps trying, in the systemd unit of the app that had it started; it
+    stays there for about half a minute, and the try that is going on, after the last such copy is closed;
   - a copy that started with a recent PipeWire and the server already there has no filter: when the server stops, the app finds no sound until a start of an app brings the server back;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
     server of the session either (measured 2026-12-20); an app that connects again does;
@@ -1554,7 +1558,7 @@ Status of the project: pre-beta.
   that the app can also change the volume and the output of other apps and make the sound system add components that run outside the
   protection of Panpak and use the network for it; with the server of Panpak, that it can stop the sound of other apps. The list of what an app cannot do never says "It cannot control your other apps or the services of your
   desktop." for an app with `audio`, and is there only where the app gets the server of Panpak (elsewhere the app is "Limited", §2.2): pipewire-pulse,
-  `pw-config`, and the bus of the user's systemd, seen when `install` or `inspect` runs (a start whose server is not ready has no sound, as above). `panpak doctor` names the sound server of the
+  `pw-config`, and the bus of the user's systemd, seen when `install` or `inspect` runs (while the server is not ready the app waits for it a moment, as above). `panpak doctor` names the sound server of the
   session (a process `pipewire-pulse` or `pulseaudio` of the user in its own mount namespace, so not one in the view, or `pipewire-pulse.socket` listening in the user's systemd, which it
   asks without starting anything): an OK line where the apps have the server of Panpak; a NOTE where the apps have the socket of the session (PulseAudio, no user
   systemd, no `pw-config`, with the packages that hold it, no `pipewire` among the programs of the system), and for each app that is

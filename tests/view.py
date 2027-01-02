@@ -76,7 +76,11 @@ if '--sound-ends' in sys.argv:
         if conn(rt + '/pulse/native') != 'ok':
             break
         time.sleep(0.1)
-    time.sleep(0.5)
+    # Open and without sound until the test has read what Panpak says of it.
+    for _ in range(300):
+        if os.path.exists(os.environ['XDG_DATA_HOME'] + '/seen'):
+            break
+        time.sleep(0.1)
     out['pulse_after_the_end'] = conn(rt + '/pulse/native')
     out['pulse_folder'] = ' '.join(sorted(os.listdir(rt + '/pulse')))
 out['sock_journal'] = conn('/run/systemd/journal/socket', socket.SOCK_DGRAM)
@@ -950,13 +954,25 @@ def main():
                     time.sleep(0.05)
                 assert filter_pid, f'no filter below the launcher (exit {app.poll()}): {err.read_text()}'
                 time.sleep(0.5)
+                def said():
+                    return json.loads(masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout)['data']['app']['sound']
+                assert said() is None, 'the app has its sound'
                 os.kill(filter_pid, signal.SIGKILL)
+                until = time.monotonic() + 10
+                while (now := said()) is None and time.monotonic() < until:
+                    time.sleep(0.05)
+                # The server answers all the time: what it takes is a new start.
+                assert now == 'To hear sound, close the app and open it again.', now
+                d = masked(lab, BIN_PANPAK(), 'doctor').stdout
+                assert ': the app is open and has no sound' in d, d
+                (h / f'.local/share/panpak/userdata/{app_dirs.ID}/.local/share/seen').write_text('')
                 assert app.wait(timeout=60) == 0, err.read_text()
                 rep = dict(l.partition('=')[::2] for l in (h / f'.local/share/panpak/userdata/{app_dirs.ID}/.local/share/report.txt').read_text().splitlines())
                 check(rep, pulse_after_the_end='err111', pulse_folder='native', panpak_sound_dir='absent')
                 assert 'the sound filter of the app is not there (it ended): the app has no sound' in err.read_text(), err.read_text()
                 assert not list((sound / 'state').glob('mute-*')), 'the mark of a copy that ended stayed'
-                print('the filter ends while the app runs: no sound, no other socket: ok')
+                assert said() is None, 'the app is closed'
+                print('the filter ends while the app runs: no sound, its page and doctor say so, no other socket: ok')
             shutil.rmtree(sound)
 
         # 3b. Home paths come back into the empty home, as declared.
