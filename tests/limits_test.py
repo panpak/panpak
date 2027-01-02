@@ -57,6 +57,18 @@ def main():
                 (s / 'pids.current').write_text('0\n' if s == gone else '1\n')
             run.look()
             limits.kill(run.groups())
+            # A name that is taken: nothing starts, and nothing is killed.
+            limits.one_at_a_time = lambda wait: None
+            limited, limits.limited = limits.limited, lambda: False
+            limits.kill = lambda groups: (_ for _ in ()).throw(AssertionError(groups))
+            sys.argv = ['limits.py', '--unit', person.name, '--', 'true']
+            try:
+                limits.main()
+            except SystemExit as e:
+                assert 'is there already' in str(e), e
+            else:
+                raise AssertionError('started')
+            limits.limited = limited
             assert killed == [test] and run.left() == [person.name, mixed.name], (killed, run.left())
         finally:
             for pid in (child, orphan, nap.pid):

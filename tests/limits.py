@@ -14,6 +14,8 @@ Panpak may put a protected app in a scope of its own, beside this one (it asks t
 programs were all started by the command are watched too, and count in the same total. That is known from the parents of a program, never from its name, its home or its path: a
 program whose parents ended has this script as its parent (`adopt`). Nothing else outside the scope is ever touched, also an app of Panpak that the person opens meanwhile with
 another home. A scope of Panpak that came meanwhile, and is not surely of the command, is left open and named at the end.
+What the command asks the systemd of the person to start (a service, `systemd-run` without `--scope`) is a child of that one, and a scope with another name is not looked at: they do
+not count, are not killed and are not named, so a command can leave something running that way.
 A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
 `--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
@@ -219,6 +221,8 @@ def main():
         print(f'limits: {available_mb()} MB of memory are free, and {a.reserve} stay for the programs of the person: not started', file=sys.stderr)
         sys.exit(BUSY)
     adopt()
+    if next(MANAGER.glob(f'**/{a.unit}'), None):
+        sys.exit(f'limits: {a.unit} is there already, and is not of this command: not started')
     run = Run(a.unit)
     # The systemd of the person, whatever runtime folder the command is given; the command gets the one it had.
     names = ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
