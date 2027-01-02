@@ -3087,7 +3087,7 @@ not the socket of the session:
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
 - the start of an app does not wait for the server. It decides once whether this system has the server of Panpak (the next paragraph); when the server does not answer, a process of
   the runtime starts it: it holds a lock in the folder of the state, so that one works at a time, opens the bus of the user's systemd, runs `pw-config` once for each section, all at
-  the same time, for at most ten seconds in all, and waits for the socket for at most five. It asks once more which sound server the session has, and starts nothing when that is PulseAudio. The decision asks the bus only when no sound server runs yet, with half a second for each answer (a limit on each, not on the whole), or when
+  the same time, for at most ten seconds in all, and waits for the socket for at most five. It asks once more which sound server the session has, and starts nothing when that is PulseAudio, or while there is none. The decision asks the bus only when no sound server runs yet, with half a second for each answer (a limit on each, not on the whole), or when
   there is no `$XDG_RUNTIME_DIR/systemd/private`; an error or no answer there means that the server is expected, and never gives the app the socket of the session. So does a session with no
   sound server while the one of Panpak is being started or tried again: the one of the session is restarting;
 - a start that prepares the view before the server answers puts the filter there, with any PipeWire, for the whole life of the copy. The filter holds what the app asks for at most

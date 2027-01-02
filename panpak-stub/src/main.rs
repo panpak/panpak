@@ -1878,15 +1878,23 @@ fn sound_start_main(args: &[String]) -> Result<()> {
     try_again(
         &paths.state_dir,
         pauses.map(std::time::Duration::from_secs),
-        || match ss::find_server_to_start() {
-            Ok(Some(ss::Server::PulseAudio)) => true,
-            // No sound server at all: the one of the session may be restarting.
-            Ok(None) => false,
-            _ => ss::start_server(rt).is_ok(),
-        },
+        || one_try(ss::find_server_to_start(), || ss::start_server(rt).is_ok()),
         || !ss::mute_spaces(rt).is_empty(),
     );
     Ok(())
+}
+
+/// One try, from the sound server that the session has: whether there is nothing more to do.
+fn one_try(
+    session: std::result::Result<Option<panpak_core::soundserver::Server>, String>,
+    start: impl FnOnce() -> bool,
+) -> bool {
+    match session {
+        Ok(Some(panpak_core::soundserver::Server::PulseAudio)) => true,
+        // No sound server at all: the one of the session may be restarting.
+        Ok(None) => false,
+        _ => start(),
+    }
 }
 
 /// Calls `attempt`, one process at a time, until it says that there is nothing more to do; after one that failed, again after each of `pauses` while `wanted`.
@@ -10831,7 +10839,26 @@ mod tests {
     }
 
     #[test]
+    fn a_try_ends_with_pulseaudio_and_waits_for_a_session_that_restarts() {
+        use panpak_core::soundserver::Server::{PipewirePulse, PulseAudio};
+        let never = || panic!("started");
+        assert!(one_try(Ok(Some(PulseAudio)), never));
+        assert!(!one_try(Ok(None), never));
+        for expected in [
+            Ok(Some(PipewirePulse { version: None })),
+            Err("no answer".into()),
+        ] {
+            assert!(one_try(expected.clone(), || true));
+            assert!(!one_try(expected, || false));
+        }
+    }
+
+    #[test]
     fn the_sound_server_is_tried_again_while_an_app_is_mute() {
+        // A child that another test forks meanwhile holds a copy of a lock until its exec.
+        if !crate::testutil::alone() {
+            return;
+        }
         use panpak_core::soundserver::{hold, STARTING_LOCK, WAITING_LOCK};
         use std::cell::Cell;
         let d = std::env::temp_dir().join(format!("panpak-again-{}", std::process::id()));
