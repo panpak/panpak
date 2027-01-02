@@ -58,17 +58,22 @@ def main():
             run.look()
             limits.kill(run.groups())
             # A name that is taken: nothing starts, and nothing is killed.
-            limits.one_at_a_time = lambda wait: None
-            limited, limits.limited = limits.limited, lambda: False
+            real = limits.one_at_a_time, limits.limited, limits.available_mb, limits.kill
+            limits.one_at_a_time, limits.limited, limits.available_mb = lambda wait: None, lambda: False, lambda: 1 << 20
             limits.kill = lambda groups: (_ for _ in ()).throw(AssertionError(groups))
             sys.argv = ['limits.py', '--unit', person.name, '--', 'true']
             try:
                 limits.main()
             except SystemExit as e:
-                assert 'is there already' in str(e), e
+                assert e.code == limits.BUSY, e
             else:
                 raise AssertionError('started')
-            limits.limited = limited
+            limits.one_at_a_time, limits.limited, limits.available_mb, limits.kill = real
+            # One that somebody takes a moment later: it is not the scope of this command, whatever its name.
+            late = limits.Run(mixed.name)
+            late.before = {empty}
+            late.look()
+            assert late.own is None and mixed not in late.groups(), late.groups()
             assert killed == [test] and run.left() == [person.name, mixed.name], (killed, run.left())
         finally:
             for pid in (child, orphan, nap.pid):

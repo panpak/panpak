@@ -165,7 +165,8 @@ class Run:
     def look(self):
         """Find what is new; how much memory and how many processes everything has now."""
         reap(self.child)
-        self.own = self.own or next(MANAGER.glob(f'**/{self.unit}'), None)
+        # By its name, and only when it has what this script started: another one may have taken the name.
+        self.own = self.own or next((s for s in MANAGER.glob(f'**/{self.unit}') if of_ours(s, os.getpid())), None)
         new = {s for s in scopes() - self.before - self.beside - {self.own} if s.name != self.unit and of_ours(s, os.getpid())}
         self.beside |= new
         groups = self.groups()
@@ -222,7 +223,8 @@ def main():
         sys.exit(BUSY)
     adopt()
     if next(MANAGER.glob(f'**/{a.unit}'), None):
-        sys.exit(f'limits: {a.unit} is there already, and is not of this command: not started')
+        print(f'limits: {a.unit} is there already, and is not of this command: not started', file=sys.stderr)
+        sys.exit(BUSY)
     run = Run(a.unit)
     # The systemd of the person, whatever runtime folder the command is given; the command gets the one it had.
     names = ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
@@ -265,12 +267,13 @@ def main():
             child.kill()
             child.wait()
         lock.close()
-    for name in run.left():
-        print(f'limits: left open, not surely started by this command: {name}', file=sys.stderr)
+        # Also when this script was told to end.
+        for name in run.left():
+            print(f'limits: left open, not surely started by this command: {name}', file=sys.stderr)
     if not why and status in (REACHED, -signal.SIGKILL):
         why = f'{memory} MB of memory or {a.tasks} processes'
     if why:
-        print(f'limits: LIMIT REACHED: {why}. Everything it started was killed. Highest seen: {run}', file=sys.stderr)
+        print(f'limits: LIMIT REACHED: {why}. What it started was killed. Highest seen: {run}', file=sys.stderr)
         sys.exit(REACHED)
     if os.environ.get('PANPAK_LIMITS_SAY'):
         print(f'limits: {run}', file=sys.stderr)
