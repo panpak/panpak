@@ -106,6 +106,9 @@ pub struct App {
     pub status: String,
     pub problems: Vec<String>,
     pub lines: Vec<Keyed>,
+    /// Said in the page only.
+    #[serde(default)]
+    pub sound: Option<String>,
     pub updates: Updates,
     pub made: Made,
     pub full_access: Option<FullAccess>,

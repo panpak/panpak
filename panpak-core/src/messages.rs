@@ -476,11 +476,9 @@ pub const DOCTOR_GLIBC_FAMILY_MANY: &str = "{n} apps use the C library that they
 // `panpak doctor` and `panpak inspect` when the isolated view does not work: how to get it (`view::ViewProblem`).
 pub const VIEW_TO_GET_IT: &str = "to get it: {remedy}";
 pub const VIEW_REMEDY_MISSING: &str = "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)";
-/// The notification when the sound server of Panpak did not start for an app with `audio` (PANPAK-FORMAT.md §9.2).
-pub const SOUND_LATE_TITLE: &str = "Panpak: no sound for {name}";
-pub const SOUND_LATE_BODY: &str =
-    "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again.";
-pub const SOUND_FILTER_BODY: &str = "The sound of {name} stopped. Close the app and open it again.";
+// The page of an app that is open and asked for sound without getting it (`soundserver::mute_text`): while the server of Panpak is not there, and once it is.
+pub const SOUND_NOT_AVAILABLE: &str = "Sound not available";
+pub const SOUND_OPEN_AGAIN: &str = "To hear sound, close the app and open it again.";
 pub const PROXY_REMEDY_MISSING: &str = "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)";
 pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
 // A bwrap of the system that Panpak does not run (others can change it): the fix is in the file, not in running it.
@@ -1266,9 +1264,8 @@ pub const ALL: &[&str] = &[
     VIEW_TO_GET_IT,
     VIEW_REMEDY_MISSING,
     PROXY_REMEDY_MISSING,
-    SOUND_LATE_TITLE,
-    SOUND_LATE_BODY,
-    SOUND_FILTER_BODY,
+    SOUND_NOT_AVAILABLE,
+    SOUND_OPEN_AGAIN,
     DROP_REFUSED_TITLE,
     DROP_SYSTEM,
     DROP_HIDDEN,

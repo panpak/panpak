@@ -1495,7 +1495,7 @@ Status of the project: pre-beta.
   against 24 to 48 ms when the server was already running.
 
   **The filter where PipeWire cannot turn module loading off.** Below 1.1.81, or when the version cannot be read (a server that is not
-  ready at the start), each copy of an app with `audio` has a process of the runtime
+  ready when the view is prepared, with any PipeWire), each copy of an app with `audio` has a process of the runtime
   between it and the server of Panpak (`panpak_core::pulsefilter`, `soundfilter.rs` of the stub). The app sees a folder with the socket of
   that process; the socket of the server is not in its view. In what the app sends the process reads the head of each packet (20 bytes)
   and, in a command, the type and the number that follow (5 bytes). It changes `LOAD_MODULE` and `UNLOAD_MODULE` into `TIMEOUT`, a number
@@ -1505,7 +1505,7 @@ Status of the project: pre-beta.
   process has no rights: Landlock with no rule, a short list of system calls, no way to open a file or make a connection (the stub makes
   them and hands them over). It takes 64 connections and holds at most 128 KiB for each. Descriptors and credentials that the app sends
   stop there. The server sees the stub as its client, and its clients have the access `restricted` by its configuration, as before. When
-  the process does not start or ends, the app has no sound, a notification says so, and it never gets the socket of the server or of the
+  the process does not start or ends, the app has no sound, its page says so, and it never gets the socket of the server or of the
   session. Whether the filter is needed comes from the libpipewire that the process behind the socket has loaded, read at each start of an
   app with `audio` (one connection and one file of `/proc`);
   when it cannot be read, the filter is there. What this layer does not do: it does not look at the other commands, and a process of it
@@ -1530,10 +1530,10 @@ Status of the project: pre-beta.
     `pipewire-utils`, which `pipewire-pulseaudio` does not pull in, but Fedora Workstation, Silverblue and Kinoite 45, Bluefin, Aurora
     and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
     2026-12-20);
-  - a start whose server is not ready, or whose user systemd does not answer, has no sound until the server answers, never the socket of
-    the session: the view shows the folder of the socket, one process of the runtime keeps starting the server for about a minute after the last such start, then
-    tells each app that started meanwhile that it has no sound; one start at a time waits for the server before the app starts (about 22
-    seconds at most, each step with its own limit), and a start while it or that process is at work does not wait;
+  - a start whose server is not ready, or whose user systemd does not answer, never gets the socket of the session: the app has the filter, where what it asks waits for the server
+    for 0.9 seconds and is then closed (PANPAK-FORMAT.md §9.2). The connections are held by the process of that copy, 64 at most, so an app that opens many stops only itself. An app
+    can have the server of Panpak started again by asking, once every two seconds for each copy; the server is the same one for every app, and nothing of its start comes from the app;
+  - a copy that started with a recent PipeWire and the server already there has no filter: when the server stops, the app finds no sound until a start of an app brings the server back;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
     server of the session either (measured 2026-12-20); an app that connects again does;
   - the clients of the server of Panpak can end the streams of other programs and disconnect them from the sound server, as a Flatpak
@@ -1557,8 +1557,8 @@ Status of the project: pre-beta.
   `pw-config`, and the bus of the user's systemd, seen when `install` or `inspect` runs (a start whose server is not ready has no sound, as above). `panpak doctor` names the sound server of the
   session (a process `pipewire-pulse` or `pulseaudio` of the user in its own mount namespace, so not one in the view, or `pipewire-pulse.socket` listening in the user's systemd, which it
   asks without starting anything): an OK line where the apps have the server of Panpak; a NOTE where the apps have the socket of the session (PulseAudio, no user
-  systemd, no `pw-config`, with the packages that hold it, no `pipewire` among the programs of the system), and for each app whose last
-  start had no sound because the server or the filter did not start or stopped, with the reason. Doctor does not
+  systemd, no `pw-config`, with the packages that hold it, no `pipewire` among the programs of the system), and for each app that is
+  open and asked for sound without getting it, with the reason. Doctor does not
   read the configuration of the server of the session. Where module loading stays open and PipeWire is below 1.6.3 it adds that the
   LADSPA route may be open, since a fix carried by a distribution cannot be seen from the version, which comes from the libpipewire loaded
   by any PipeWire process of the user. When none of these is there, doctor says nothing about the sound server.

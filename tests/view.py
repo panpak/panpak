@@ -937,7 +937,7 @@ def main():
                 assert not list(Path(lab.runtime).glob('panpak/*/snd-*')), 'the folder of the filter stayed'
                 print('the command that loads a module never reaches the sound server of Panpak: ok')
 
-                # The filter ends while the app runs: no sound, a note for doctor, and never the socket of the server or of the session.
+                # The filter ends while the app runs: no sound, a mark for its page, and never the socket of the server or of the session.
                 err = work / 'sound-ends.err'
                 with err.open('wb') as e:
                     app = subprocess.Popen([str(lab.home / '.local/bin' / app_dirs.ID), '--sound-ends'], env=lab.env, stdin=subprocess.DEVNULL,
@@ -955,10 +955,8 @@ def main():
                 rep = dict(l.partition('=')[::2] for l in (h / f'.local/share/panpak/userdata/{app_dirs.ID}/.local/share/report.txt').read_text().splitlines())
                 check(rep, pulse_after_the_end='err111', pulse_folder='native', panpak_sound_dir='absent')
                 assert 'the sound filter of the app is not there (it ended): the app has no sound' in err.read_text(), err.read_text()
-                note = isolation.app_runtime_dir(lab.runtime, app_dirs.ID) / 'sound-late'
-                assert 'it ended' in note.read_text(), note.read_text()
-                note.unlink()
-                print('the filter ends while the app runs: no sound, a note, no other socket: ok')
+                assert not list((sound / 'state').glob('mute-*')), 'the mark of a copy that ended stayed'
+                print('the filter ends while the app runs: no sound, no other socket: ok')
             shutil.rmtree(sound)
 
         # 3b. Home paths come back into the empty home, as declared.

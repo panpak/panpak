@@ -1790,7 +1790,8 @@ impl Ui {
             }
             content.append(&alone(&line, classes));
         }
-        for text in others(app).map(|l| &l.text).chain(&app.problems) {
+        let more = app.problems.iter().chain(&app.sound);
+        for text in others(app).map(|l| &l.text).chain(more) {
             let (line, _) = notice("org.panpak.Panpak-dialog-warning-symbolic", text, "");
             content.append(&alone(&line, &["refused"]));
         }

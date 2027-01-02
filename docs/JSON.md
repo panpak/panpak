@@ -74,6 +74,7 @@ read that as "too old".
 - `status`: `ok`, `incomplete` (`problems` says why: one sentence for the person when all that is wrong is that parts of the app are missing; else the messages of the command line, for example that it was made with a newer Panpak), `data-only` (only the data of an app that was removed: no version, no lines, and it is not counted in `summary`).
 - `lines`: what to show under the name, in order, each with a `key` and a `text`. "Up to date" (`current`) is there only when Panpak checked, and "Manual update" (`by_hand`) when it cannot
   check this app.
+- `sound`: for an app that is open and asked for sound without getting it, a sentence to show in its page, not in the list: that there is no sound here now, or that the app has to be closed and opened again to have it. Else `null`.
 - `updates`: `state` is `current`, `ready` (it starts the next time the app is opened), `waits_for_you`, `needs_newer_panpak`, `not_checked`, `off`, `older` (a newer version was seen on this computer: the
   person went back to this one, for example), `unknown` (the last checks failed or refused a package, the version cannot be read, or its author reported a problem in it), `none`; `text` says how the
   app is updated, or for `ready` which version is ready (`now`) or starts the next time.

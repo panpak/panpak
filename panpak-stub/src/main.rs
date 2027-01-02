@@ -1757,60 +1757,34 @@ enum SoundPlace {
     Off,
 }
 
-/// The sound server of Panpak for a start in `space` (`name` for the notification) in the view, started if it was not running
-/// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
-/// socket comes when the server answers. The app is added to the apps that the process that waits tells; the start that did the wait starts
-/// that process, which keeps trying until `soundserver::LATE_WAIT` has passed since its start and since the last app
-/// that came, then tells them.
-fn sound_server(rt: &Path, space: &Space, name: &str) -> SoundPlace {
+/// The sound server of Panpak for a start in the view (PANPAK-FORMAT.md §9.2). One that is not there yet is started by a process of its own, and the start goes on: the
+/// filter of the copy holds what the app asks meanwhile (`soundfilter`). A server that is expected never gives the socket of the session.
+fn sound_server(rt: &Path) -> SoundPlace {
     use panpak_core::soundserver as ss;
-    let note = ss::late_note(rt, space);
-    let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server_checked), || {
-        ss::make_dirs(rt)
-    });
-    match (&place, late) {
-        (SoundPlace::Ours(_), Some((why, waited))) => {
-            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app will get sound when the server starts");
-            if let Err(e) = ss::add_late_app(rt, space.name(), name) {
-                eprintln!("panpak: cannot add the app to the notification list: {e}");
-            }
-            if waited {
-                spawn_sound_wait(rt);
-            }
-        }
-        (SoundPlace::Off, Some((why, _))) => {
-            eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be created ({why}): the app has no sound");
-            sound_late(&note, &why, name);
-        }
-        _ => {
-            let _ = fs::remove_file(&note);
-        }
+    let got = ss::expected(rt, ss::find_server_checked);
+    if got.as_ref().is_ok_and(|p| !ss::answers(&p.socket)) {
+        spawn_sound_start(rt);
     }
-    place
+    sound_place(got)
 }
 
-/// The place for sound from what `soundserver::ensure_server` gave, and, when the server is expected and not ready, the reason and whether
-/// this start did the wait (then it starts the process that waits after it). Only the system as it is gives the socket of the session; a
-/// server that is not ready gives its folder (made by `dirs`), or no sound at all.
+/// The place for sound from what `soundserver::expected` gave. Only the system as it is gives the socket of the session.
 fn sound_place(
     got: std::result::Result<
         panpak_core::soundserver::SoundPaths,
         panpak_core::soundserver::NotUsed,
     >,
-    dirs: impl FnOnce() -> std::result::Result<panpak_core::soundserver::SoundPaths, String>,
-) -> (SoundPlace, Option<(String, bool)>) {
+) -> SoundPlace {
     use panpak_core::soundserver::NotUsed;
-    let (why, waited) = match got {
-        Ok(p) => return (SoundPlace::Ours(p.socket_dir), None),
-        Err(NotUsed::Failed(why)) => (why, true),
-        Err(NotUsed::Waiting) => (NotUsed::Waiting.text(), false),
+    match got {
+        Ok(p) => SoundPlace::Ours(p.socket_dir),
+        Err(NotUsed::Failed(why)) => {
+            eprintln!("panpak: the folder of Panpak's sound server cannot be created ({why}): the app has no sound");
+            SoundPlace::Off
+        }
         Err(
             NotUsed::NotPipewire | NotUsed::NoSystemd | NotUsed::NoPwConfig | NotUsed::NoPipewire,
-        ) => return (SoundPlace::Session, None),
-    };
-    match dirs() {
-        Ok(p) => (SoundPlace::Ours(p.socket_dir), Some((why, waited))),
-        Err(e) => (SoundPlace::Off, Some((format!("{why}; {e}"), waited))),
+        ) => SoundPlace::Session,
     }
 }
 
@@ -1832,17 +1806,17 @@ fn no_session_sound(access: &Access) -> bool {
     access.sound_dir.is_some() || access.sound_off
 }
 
-/// The first argument of the process that waits for a sound server that was not ready at a start (`sound_wait_main`).
-const SOUND_WAIT_FLAG: &str = "--panpak-sound-wait";
+/// The first argument of the process that starts the sound server (`sound_start_main`).
+const SOUND_START_FLAG: &str = "--panpak-sound-start";
 
-/// Starts the process that keeps trying to have the sound server of Panpak, in a session of its own: the start does not wait for it.
-fn spawn_sound_wait(rt: &Path) {
+/// Starts the process that has the sound server of Panpak started, in a session of its own, and waits for nothing else.
+fn spawn_sound_start(rt: &Path) {
     use std::os::unix::process::CommandExt as _;
     let Ok(me) = std::env::current_exe() else {
         return;
     };
     let mut c = Command::new(me);
-    c.arg(SOUND_WAIT_FLAG)
+    c.arg(SOUND_START_FLAG)
         .arg(rt)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -1859,59 +1833,34 @@ fn spawn_sound_wait(rt: &Path) {
         Ok(mut child) => {
             let _ = child.wait();
         }
-        Err(e) => eprintln!("panpak: could not start waiting for the sound server: {e}"),
+        Err(e) => eprintln!("panpak: could not start the sound server: {e}"),
     }
 }
 
-/// The note for doctor and the notification: the app has no sound because the server of Panpak did not start.
-fn sound_late(note: &Path, why: &str, name: &str) {
-    tell_no_sound(note, why, name, panpak_core::messages::SOUND_LATE_BODY);
-}
-
-/// Starts the filter of this copy in front of the sound server. When it does not start, or ends before the app, the person is told and the app has no sound: it never sees
-/// the socket of the server or of the session.
+/// Starts the filter of this copy in front of the sound server. When it does not start, or ends before the app, the app has no sound, and its page says so: it never sees the
+/// socket of the server or of the session.
 fn start_sound_filter(ctx: &ViewStart, f: &mut soundfilter::SoundFilter) {
     let Some((server, rt)) = ctx.access.sound_dir.as_ref().zip(ctx.runtime_dir) else {
         return;
     };
-    let app = &ctx.man.app;
-    let note = panpak_core::soundserver::late_note(rt, ctx.space);
-    let name = app.name.clone();
-    let tell = move |why: &str| {
+    let tell = |why: &str| {
         eprintln!("panpak: the sound filter of the app is not there ({why}): the app has no sound");
-        tell_no_sound(&note, why, &name, panpak_core::messages::SOUND_FILTER_BODY);
     };
-    let gone = tell.clone();
-    if let Err(e) = f.start(server.join("native"), move || gone("it ended")) {
+    let rt = rt.to_path_buf();
+    let wake = move || spawn_sound_start(&rt);
+    if let Err(e) = f.start(server.join("native"), wake, move || tell("it ended")) {
         tell(&panpak_core::err_text(&e));
     }
 }
 
-/// The note for doctor and a notification: the app has no sound.
-fn tell_no_sound(note: &Path, why: &str, name: &str, body: &'static str) {
-    use panpak_core::{i18n, messages};
-    if let Err(e) = dbus_layer::write_note(note, why) {
-        eprintln!("panpak: the note for doctor was not written: {e}");
-    }
-    let vals = [(
-        "name",
-        name.chars().filter(|c| !c.is_control()).collect::<String>(),
-    )];
-    panpak_core::chooserhost::notify(
-        &i18n::fill(&i18n::tr(messages::SOUND_LATE_TITLE), &vals),
-        &i18n::fill(&i18n::tr(body), &vals),
-    );
-}
-
-/// `panpak-stub --panpak-sound-wait <runtime dir>`: tries to have the sound server of Panpak until it answers or `soundserver::LATE_WAIT` has
-/// passed since its start and since the last app that came late, then tells the apps that started meanwhile (`soundserver::take_late_apps`): a note for doctor and a notification for each. One such
-/// process a session (`soundserver::WAITING_LOCK`); a second one leaves at once.
-fn sound_wait_main(args: &[String]) -> Result<()> {
+/// `panpak-stub --panpak-sound-start <runtime dir>`: starts the sound server of Panpak, unless another process is doing it (`soundserver::STARTING_LOCK`). When that fails it
+/// tries again, more and more rarely, while a copy of an app is open and without sound: one such process for each runtime folder (`soundserver::WAITING_LOCK`).
+fn sound_start_main(args: &[String]) -> Result<()> {
     use panpak_core::soundserver as ss;
     let Some(rt) = args.first() else {
         return Err(coded(
             ErrorCode::E5002,
-            "usage: panpak-stub --panpak-sound-wait <runtime dir>",
+            "usage: panpak-stub --panpak-sound-start <runtime dir>",
         ));
     };
     // SAFETY: this process has one thread here (the mode is chosen before anything else starts).
@@ -1922,48 +1871,32 @@ fn sound_wait_main(args: &[String]) -> Result<()> {
     }
     close_inherited_fds();
     let rt = Path::new(rt);
-    let state = ss::sound_paths(rt).state_dir;
-    // A start checks this lock by taking it for a moment: try a few times before leaving to the process that holds it.
-    let mut waiting = None;
-    for _ in 0..20 {
-        match ss::hold(&state, ss::WAITING_LOCK) {
-            Ok(Some(l)) => {
-                waiting = Some(l);
-                break;
-            }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Err(_) => return Ok(()),
-        }
-    }
-    let Some(_waiting) = waiting else {
+    let Ok(paths) = ss::make_dirs(rt) else {
         return Ok(());
     };
-    let until = std::time::Instant::now() + ss::LATE_WAIT;
-    let mut why = String::from("it did not answer");
-    loop {
-        // The list and the notes go when the server answers (`soundserver::ensure_server_for_waiter`).
-        match ss::ensure_server_for_waiter(rt, ss::find_server_checked) {
-            Ok(_) => return Ok(()),
-            Err(ss::NotUsed::Failed(w)) => why = w,
-            // A start holds the lock and is starting it: try again after it.
-            Err(ss::NotUsed::Waiting) => {}
-            // The sound of the session changed meanwhile (pipewire-pulse restarting, for example): try again until the end.
-            Err(other) => why = other.text(),
+    let mut again = None;
+    for pause in [2, 5, 10].into_iter().chain(std::iter::repeat(30)) {
+        match ss::hold(&paths.state_dir, ss::STARTING_LOCK) {
+            Ok(Some(_starting)) if ss::start_server(rt).is_ok() => return Ok(()),
+            Ok(None) if again.is_none() => return Ok(()),
+            Err(_) => return Ok(()),
+            _ => {}
         }
-        // An app that came late gets its own minute: the end moves while apps keep coming.
-        if std::time::Instant::now() >= until && !ss::late_app_added_within(rt, ss::LATE_WAIT) {
-            for (id, name) in ss::take_late_apps(rt) {
-                if let Some(space) = Space::parse(&id) {
-                    sound_late(&ss::late_note(rt, &space), &why, &name);
-                }
-            }
+        if again.is_none() {
+            again = ss::hold(&paths.state_dir, ss::WAITING_LOCK).ok().flatten();
+        }
+        if again.is_none() {
             return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(std::time::Duration::from_secs(pause));
+        if ss::mute_spaces(rt).is_empty() {
+            return Ok(());
+        }
     }
+    Ok(())
 }
 
-/// Closes every descriptor above the standard three that the process that waits got from the stub that started it: it lives up to a minute,
+/// Closes every descriptor above the standard three that the process that starts the sound server got from the stub that started it: it can live for long,
 /// and holds nothing of the app.
 fn close_inherited_fds() {
     let Ok(dir) = fs::read_dir("/proc/self/fd") else {
@@ -3784,9 +3717,9 @@ fn real_main() -> Result<()> {
     if args.get(1).map(|s| s.as_str()) == Some(soundfilter::FLAG) {
         return soundfilter::main_filter();
     }
-    // The wait for a sound server that was not ready at a start (see `sound_server`).
-    if args.get(1).map(|s| s.as_str()) == Some(SOUND_WAIT_FLAG) {
-        return sound_wait_main(&args[2..]);
+    // The start of the sound server of Panpak (see `sound_server`).
+    if args.get(1).map(|s| s.as_str()) == Some(SOUND_START_FLAG) {
+        return sound_start_main(&args[2..]);
     }
     // Inside the isolated view: the outer stub already verified the package (see view.rs).
     if args.get(1).map(|s| s.as_str()) == Some("--panpak-inner") {
@@ -4256,7 +4189,7 @@ fn real_main() -> Result<()> {
             .is_some_and(|p| p.audio == Some(true))
     {
         if let Some(rt) = runtime_dir.as_deref() {
-            set_sound(&mut access, rt, sound_server(rt, &space, &man.app.name));
+            set_sound(&mut access, rt, sound_server(rt));
         }
     }
     let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
@@ -5645,12 +5578,15 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     }
     // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.2). Its
     // configuration and its pid file are in another folder, which the view does not show.
-    // Where the server lets its clients load modules, or its version is not known, the folder of the filter of this copy is there instead.
+    // Where the server lets its clients load modules, or its version is not known, as while it is still starting, the folder of the filter of this copy is there instead.
     let ours = ctx.access.sound_dir.as_ref().zip(ctx.runtime_dir);
     let mut sound_filter = ours
         .filter(|(d, _)| panpak_core::soundserver::needs_filter(&d.join("native")))
-        .map(|(_, rt)| panpak_core::stalelocks::app_runtime_dir(rt, ctx.space))
-        .map(|d| soundfilter::SoundFilter::new(d.join(format!("snd-{}", std::process::id()))));
+        .map(|(_, rt)| {
+            let d = panpak_core::stalelocks::app_runtime_dir(rt, ctx.space);
+            let d = d.join(format!("snd-{}", std::process::id()));
+            soundfilter::SoundFilter::new(d, panpak_core::soundserver::Mute::new(rt, ctx.space))
+        });
     let sound_dir = ours.map(|(d, rt)| {
         let src = sound_filter.as_ref().map_or(d, |f| &f.dir);
         (src.clone(), rt.join("pulse"))
@@ -10875,32 +10811,11 @@ mod tests {
         use panpak_core::soundserver::{sound_paths, NotUsed};
         let rt = Path::new("/run/user/1000");
         let p = sound_paths(rt);
-        let ok = || Ok(sound_paths(rt));
-        assert_eq!(
-            sound_place(Ok(p.clone()), ok),
-            (SoundPlace::Ours(p.socket_dir.clone()), None)
-        );
-        // Expected and not ready: the folder, where the socket comes later, and the reason; the start that waited starts the process that
-        // waits after it, a later start does not.
-        assert_eq!(
-            sound_place(Err(NotUsed::Failed("slow".into())), ok),
-            (
-                SoundPlace::Ours(p.socket_dir.clone()),
-                Some(("slow".into(), true))
-            )
-        );
-        assert_eq!(
-            sound_place(Err(NotUsed::Waiting), ok),
-            (
-                SoundPlace::Ours(p.socket_dir.clone()),
-                Some(("it is starting".into(), false))
-            )
-        );
+        let ours = SoundPlace::Ours(p.socket_dir.clone());
+        assert_eq!(sound_place(Ok(p.clone())), ours);
         // Its folder cannot be made: no sound at all, never the session's.
-        assert_eq!(
-            sound_place(Err(NotUsed::Failed("slow".into())), || Err("a link".into())),
-            (SoundPlace::Off, Some(("slow; a link".into(), true)))
-        );
+        let failed = Err(NotUsed::Failed("a link".into()));
+        assert_eq!(sound_place(failed), SoundPlace::Off);
         // The system as it is: the socket of the session, which doctor names.
         for n in [
             NotUsed::NotPipewire,
@@ -10908,10 +10823,7 @@ mod tests {
             NotUsed::NoPwConfig,
             NotUsed::NoPipewire,
         ] {
-            assert_eq!(
-                sound_place(Err(n), || panic!("no folder")),
-                (SoundPlace::Session, None)
-            );
+            assert_eq!(sound_place(Err(n)), SoundPlace::Session);
         }
         // The socket of the session leaves the view with the server of Panpak and with no sound; it stays only for the session.
         let session = rt.join(panpak_core::PULSE_SOCKET);

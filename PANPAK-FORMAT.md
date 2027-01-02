@@ -3051,7 +3051,8 @@ KL-30). In the view, when the sound server of the session is pipewire-pulse, the
 not the socket of the session:
 
 - one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
-  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute), with
+  of the user's systemd (the name keeps it to one; where `$XDG_RUNTIME_DIR` is not the folder of the login, `/run/user/<uid>`, the name has the hash of its path too,
+  `panpak-sound-<16 hex>.service`; systemd restarts it after a failure, at most five times a minute), with
   `PIPEWIRE_CONFIG_NAME` set to its configuration (PipeWire reads that variable before its option `-c`) and the protections of systemd of
   the user's `pipewire-pulse.service`, read from the user's systemd, each at least as strict as in the unit that PipeWire ships (1.0.5 to
   1.6.11): `LockPersonality`, `MemoryDenyWriteExecute`, `NoNewPrivileges`, `RestrictNamespaces`, `SystemCallArchitectures=native` and
@@ -3074,27 +3075,28 @@ not the socket of the session:
   WirePlumber gives a client the access it names there. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
   configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other
   programs see. Nothing is written in the configuration of PipeWire, of the user or of the system;
-- when the process that listens on that socket has a libpipewire below 1.1.81, or its version cannot be read, the app MUST NOT reach that
+- when the process that listens on that socket has a libpipewire below 1.1.81, or its version cannot be read, as while the server is still starting, the app MUST NOT reach that
   socket: the view shows instead the folder of a filter, one process of the runtime for each copy of the app, with no rights of its own. The
   commands of the protocol that load and unload a module (51 and 52) MUST NOT reach the server with those numbers: the filter changes them
   into one that the server has nothing to run for (1), so the server answers with an error and the connection goes on. A command that does
   not begin with the type `L` and a number MUST end its connection. Everything else passes unchanged, except descriptors and credentials,
-  which are dropped. When the filter does not start or ends, the app has no sound and a notification of the desktop says so; it MUST NOT get
+  which are dropped. When the filter does not start or ends, the app has no sound and its page says so (below); it MUST NOT get
   the socket of the server or of the session;
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
-- a start that has to start the server holds a lock in the folder of its state, asks the user's systemd (about two seconds) and opens its
-  bus (about five), runs `pw-config` once for each section, all at the same time, for at most ten seconds in all, then waits for the socket
-  for at most five seconds; the times of the bus are limits on each read, not on the whole. A start that finds the lock held, or the
-  process that waits (below) alive, does not wait and asks the system nothing. A check of the socket does not wait (a server whose queue of connections is full counts as not answering). A start whose server is
-  not ready then never gets the socket of the session, also when the user's systemd did not answer whether `pipewire-pulse.socket` listens:
-  the view shows the folder of the socket all the same, where the socket appears when the server answers, and the runtime says so on the
-  standard error. One process of the runtime a session keeps starting the server for about a minute after its start and after the last app that
-  came meanwhile; if it does not answer by then, each
-  app that started meanwhile gets a notification of the desktop that it has no sound and that a new start tries again, and `panpak doctor`
-  shows it for the app until a later start of the app gets sound; when the server answers before the process gives up, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
-  the user is told the same way.
+- the start of an app does not wait for the server. It decides once whether this system has the server of Panpak (the next paragraph); when the server does not answer, a process of
+  the runtime starts it: it holds a lock in the folder of the state, so that one works at a time, opens the bus of the user's systemd, runs `pw-config` once for each section, all at
+  the same time, for at most ten seconds in all, and waits for the socket for at most five. The decision asks the bus only when no sound server runs yet, for about half a second, or when
+  there is no `$XDG_RUNTIME_DIR/systemd/private`; an error or no answer there means that the server is expected, and never gives the app the socket of the session;
+- a start that prepares the view before the server answers puts the filter there, with any PipeWire, for the whole life of the copy. The filter holds what the app asks for at most
+  0.9 seconds from the first connection that found no server, 64 connections at once, has the server started again, and then closes them; until the server is there it closes
+  each new one at once. The count starts again after a connection that reached the server, so a server that stopped is started again by the next one. (Many apps open no window until
+  the sound server answers, and take a closed connection as an answer.) A copy without the filter talks to the server itself, and nobody starts it again for it;
+- a copy whose last connection was closed this way, or whose filter did not start or ended, has a mark in the folder of the state, locked while the copy lives. While it is there, the page of
+  the app in the Panpak app says "Sound not available", or, once the server answers, "To hear sound, close the app and open it again.", and `panpak doctor` names the app with the
+  reason. There is no notification. While there is such a copy, one process for each runtime folder tries to start the server again, after 2, 5 and 10 seconds and then every 30. When the
+  folder of the server itself cannot be made, the app has no sound, and only the standard error says so.
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the
 daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process

@@ -222,6 +222,8 @@ pub struct App {
     pub problems: Vec<String>,
     /// What to show under the name, in this order; empty for an app with nothing to say.
     pub lines: Vec<Keyed>,
+    /// For an app that is open and asked for sound without getting it, what to say in its page.
+    pub sound: Option<String>,
     pub updates: Updates,
     pub made: Made,
     pub full_access: Option<FullAccess>,
@@ -429,6 +431,14 @@ fn copy_open(id: &str) -> bool {
         (Some(r), Ok(s)) => panpak_core::stalelocks::copies_open(Path::new(&r), &s),
         _ => true,
     }
+}
+
+/// What to say of an app that is open and asked for sound without getting it.
+fn sound(id: &str) -> Option<String> {
+    let space = store_dir().and_then(|s| panpak_core::owners::space_of_app(&s, id));
+    let rt = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let text = panpak_core::soundserver::mute_text(Path::new(&rt), &space.ok()?)?;
+    Some(tr(text).into_owned())
 }
 
 /// Whether an app in protected mode is really without the internet: Panpak can take it away, and the person did not turn it back on.
@@ -695,6 +705,7 @@ fn app(f: &remove::Facts, checks_on: bool) -> App {
         status: f.status(),
         problems,
         lines,
+        sound: sound(&f.id),
         updates: up,
         previous: back,
         own_programs,

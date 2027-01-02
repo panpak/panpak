@@ -12737,22 +12737,14 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("     {more}");
                 }
             }
-            // Its last start had no sound: the sound server of Panpak did not start within a minute (PANPAK-FORMAT.md §9.2); the note goes when
-            // the server answers.
-            let sound = panpak_core::stalelocks::app_runtime_dir(
-                &rt,
-                &app_space(&id).or_else(|_| Space::first(&id))?,
-            )
-            .join(panpak_core::soundserver::LATE_NOTE);
-            if let Some(why) = read_note(&sound) {
+            // It is open and asked for sound without getting it (PANPAK-FORMAT.md §9.2).
+            let space = app_space(&id).or_else(|_| Space::first(&id))?;
+            if panpak_core::soundserver::mute_text(&rt, &space).is_some() {
                 let name = background::installed_name_version(&store.join("apps").join(&id))
                     .map(|(n, _)| n)
                     .unwrap_or_else(|| id.clone());
                 let name: String = name.chars().filter(|c| !c.is_control()).collect();
-                println!(
-                    "{}",
-                    panpak_core::soundserver::late_line(&name, &clean_note(why.trim_end()))
-                );
+                println!("{}", panpak_core::soundserver::mute_line(&rt, &name));
             }
         }
     }

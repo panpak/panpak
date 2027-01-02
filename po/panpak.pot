@@ -787,13 +787,7 @@ msgstr ""
 msgid "Panpak will download the fixed version as soon as it can, and the mode will end by itself."
 msgstr ""
 
-msgid "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again."
-msgstr ""
-
 msgid "Panpak: app removed"
-msgstr ""
-
-msgid "Panpak: no sound for {name}"
 msgstr ""
 
 msgid "Panpak: nothing was removed"
@@ -944,6 +938,9 @@ msgid "Something in it belongs to another account."
 msgstr ""
 
 msgid "Sound and microphone"
+msgstr ""
+
+msgid "Sound not available"
 msgstr ""
 
 msgid "Start from scratch"
@@ -1138,9 +1135,6 @@ msgstr ""
 msgid "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long."
 msgstr ""
 
-msgid "The sound of {name} stopped. Close the app and open it again."
-msgstr ""
-
 msgid "The update failed"
 msgstr ""
 
@@ -1292,6 +1286,9 @@ msgid "To give it, in a terminal: panpak allow {id}"
 msgstr ""
 
 msgid "To give it: panpak allow {id}"
+msgstr ""
+
+msgid "To hear sound, close the app and open it again."
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
