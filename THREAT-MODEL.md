@@ -1532,7 +1532,7 @@ Status of the project: pre-beta.
     and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
     2026-12-20);
   - a start whose server is not ready, or whose user systemd does not answer, never gets the socket of the session: the app has the filter, where what it asks waits for the server
-    for 0.9 seconds and is then closed (PANPAK-FORMAT.md §9.2). The connections are held by the process of that copy, 64 at most, so an app that opens many stops only itself. An app
+    for 0.9 seconds at most and is then closed (PANPAK-FORMAT.md §9.2). The connections are held by the process of that copy, 64 at most, so an app that opens many stops only itself. An app
     can have the server of Panpak started again by asking: systemd starts the service again at most five times in a minute after a failure, and the runtime makes a new one at most once a minute, for all
     the apps together, so an app that makes the server crash has no more tries than that. The server is the same one for every app, and nothing of its start comes from the app. So after
     repeated failures every app can be without sound for a minute or more. While any copy is without sound a process of the runtime keeps trying, in the systemd unit of the app that had it started; it

@@ -3093,7 +3093,9 @@ not the socket of the session:
 - a start that prepares the view before the server answers puts the filter there, with any PipeWire, for the whole life of the copy. The filter holds what the app asks for at most
   0.9 seconds from the first connection that found no server, 64 connections at once, has the server started again, and then closes them; until the server is there it closes
   each new one at once. The count starts again after a connection that reached the server, and after a minute, so a server that stopped is started again by the next one, unless the service was made less than a minute before: then it comes back
-  after that minute. (Many apps open no window until
+  after that minute. Nothing waits
+  when the server is known not to come: the last try that ended failed in a way that the next moment does not change (its configuration cannot be made, or its service stopped), and no other one has begun. A
+  slow bus, a login that is not complete or a slow computer is not such a failure, and neither is anything that is not known. (Many apps open no window until
   the sound server answers, and take a closed connection as an answer.) A copy without the filter talks to the server itself, and nobody starts it again for it;
 - a copy whose last connection was closed this way, or that gave it up while it waited, or whose filter did not start or ended, has a mark in the folder of the state, locked while the copy lives. While it is there, the page of
   the app in the Panpak app says "Sound not available", or, once the server answers, "To hear sound, close the app and open it again.", and `panpak doctor` names the app with the

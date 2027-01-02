@@ -195,14 +195,15 @@ impl SoundFilter {
         }
     }
 
-    /// Starts the filter in front of the socket `server`. `wake` has the server started, and returns at once; `gone` is called when the filter ends before the stub does.
+    /// Starts the filter in front of the socket `server`. `wake` has the server started, and returns at once; `broken` says that it is known not to come; `gone` is called when the filter ends before the stub does.
     pub fn start(
         &mut self,
         server: PathBuf,
         wake: impl Fn() + Send + 'static,
+        broken: impl Fn() -> bool + Send + 'static,
         gone: impl FnOnce() + Send + 'static,
     ) -> Result<()> {
-        let done = self.start_it(server, wake, gone);
+        let done = self.start_it(server, wake, broken, gone);
         if done.is_err() {
             set(&self.mute, true);
         }
@@ -213,6 +214,7 @@ impl SoundFilter {
         &mut self,
         server: PathBuf,
         wake: impl Fn() + Send + 'static,
+        broken: impl Fn() -> bool + Send + 'static,
         gone: impl FnOnce() + Send + 'static,
     ) -> Result<()> {
         use std::process::{Command, Stdio};
@@ -226,7 +228,9 @@ impl SoundFilter {
             .spawn()?;
         let mute = self.mute.clone();
         std::thread::Builder::new().spawn(move || {
-            serve(&listener, &server, &mine, &wake, &|on| set(&mute, on));
+            serve(&listener, &server, &mine, &wake, &broken, &|on| {
+                set(&mute, on)
+            });
             drop(listener);
             let _ = child.wait();
             set(&mute, true);
@@ -237,13 +241,15 @@ impl SoundFilter {
 }
 
 /// Takes the connections of the app, makes one to the server for each and gives both to the filter, until the filter ends. Without the server it has it started, and the
-/// connections wait together, for `HOLD` from the first one; then they are closed, and so is each new one, until the server is there. `mute` says whether the last thing that
+/// connections wait together, for `HOLD` from the first one, or until it is known that the server does not come (`broken`); then they are closed, and so is each new one, until
+/// the server is there. `mute` says whether the last thing that
 /// the app asked was refused.
 fn serve(
     listener: &UnixListener,
     server: &Path,
     filter: &UnixStream,
     wake: &dyn Fn(),
+    broken: &dyn Fn() -> bool,
     mute: &dyn Fn(bool),
 ) {
     let (mut held, mut since, mut woken) = (VecDeque::<UnixStream>::new(), None, None::<Instant>);
@@ -300,9 +306,14 @@ fn serve(
             wake();
         }
         since = since.filter(|s: &Instant| s.elapsed() < COUNT);
-        if since.get_or_insert_with(Instant::now).elapsed() >= HOLD {
+        let known = broken();
+        if since.get_or_insert_with(Instant::now).elapsed() >= HOLD || known {
             mute(true);
             held.clear();
+        }
+        if known {
+            // Nothing waited: when it may come again, the time is whole.
+            since = None;
         }
     }
 }
@@ -318,6 +329,7 @@ mod tests {
         filter: Option<UnixStream>,
         woken: Arc<AtomicUsize>,
         mute: Arc<AtomicBool>,
+        broken: Arc<AtomicBool>,
         serve: Option<std::thread::JoinHandle<()>>,
     }
 
@@ -334,11 +346,14 @@ mod tests {
                 Arc::new(AtomicBool::new(false)),
             );
             let (w, m, server) = (woken.clone(), mute.clone(), dir.join("server"));
+            let broken = Arc::new(AtomicBool::new(false));
+            let b = broken.clone();
             let serve = std::thread::spawn(move || {
                 let wake = || {
                     w.fetch_add(1, SeqCst);
                 };
-                serve(&listener, &server, &mine, &wake, &|on| m.store(on, SeqCst));
+                let (known, mute) = (|| b.load(SeqCst), |on| m.store(on, SeqCst));
+                serve(&listener, &server, &mine, &wake, &known, &mute);
             });
             filter
                 .set_read_timeout(Some(Duration::from_secs(10)))
@@ -348,6 +363,7 @@ mod tests {
                 filter: Some(filter),
                 woken,
                 mute,
+                broken,
                 serve: Some(serve),
             }
         }
@@ -441,6 +457,28 @@ mod tests {
         );
         assert!(closed_after(&late, began) >= HOLD);
         assert!(lab.mute.load(SeqCst));
+    }
+
+    #[test]
+    fn a_server_that_is_known_not_to_come_is_not_waited_for() {
+        let lab = Lab::new("broken");
+        lab.broken.store(true, SeqCst);
+        let began = Instant::now();
+        assert!(closed_after(&lab.ask(), began) < HOLD / 3);
+        assert!(lab.mute.load(SeqCst) && lab.woken.load(SeqCst) == 1);
+        // A new try has begun: the next one waits the whole time, and no longer once that try failed too.
+        lab.broken.store(false, SeqCst);
+        let began = Instant::now();
+        let asked = lab.ask();
+        std::thread::sleep(HOLD / 3);
+        lab.broken.store(true, SeqCst);
+        let after = closed_after(&asked, began);
+        assert!(after >= HOLD / 3 && after < HOLD, "{after:?}");
+        // The server is there after all.
+        let _server = lab.server();
+        let _app = lab.ask();
+        assert_eq!(lab.given().len(), 2);
+        assert!(!lab.mute.load(SeqCst));
     }
 
     #[test]

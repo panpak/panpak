@@ -589,6 +589,29 @@ const PW_CONFIG_WAIT: Duration = Duration::from_secs(10);
 /// A run of `pw-config` for one section of the configuration of pipewire-pulse of this user, started and not yet waited for. `pw-config`
 /// merges the section as pipewire-pulse merges it (the same loader of libpipewire: the shipped file, then the folders
 /// `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user).
+/// Why a try to start the server failed. `lasting`: another try a moment later ends the same way, so nobody needs to wait for it. Only what is sure is lasting: a configuration
+/// that cannot be made, a service that is not there any more. What can depend on the moment (the bus, the login, a busy computer) is not.
+#[derive(Debug)]
+pub struct Failure {
+    pub why: String,
+    pub lasting: bool,
+}
+
+impl Failure {
+    fn lasting(why: String) -> Failure {
+        Failure { why, lasting: true }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Failure {
+        Failure {
+            why,
+            lasting: false,
+        }
+    }
+}
+
 struct PwConfigRun {
     section: &'static str,
     child: std::process::Child,
@@ -619,7 +642,7 @@ fn start_pw_config(pw_config: &Path, section: &'static str) -> Result<PwConfigRu
 
 impl PwConfigRun {
     /// Waits for the run until `until`, and stops it past that.
-    fn finish(mut self, until: Instant, wait: Duration) -> Result<Json, String> {
+    fn finish(mut self, until: Instant, wait: Duration) -> Result<Json, Failure> {
         let section = self.section;
         let status = loop {
             match self.child.try_wait() {
@@ -631,33 +654,40 @@ impl PwConfigRun {
                     return Err(match other {
                         Err(e) => format!("pw-config: {e}"),
                         _ => format!("pw-config did not finish within {}", duration_text(wait)),
-                    });
+                    }
+                    .into());
                 }
             }
         };
         let bytes = self.reader.join().unwrap_or_default();
         if !status.success() {
-            return Err(format!("pw-config merge {section}: {status}"));
+            let why = format!("pw-config merge {section}: {status}");
+            // Ended by a signal: not by itself.
+            let lasting = status.code().is_some();
+            return Err(Failure { why, lasting });
         }
         if bytes.len() as u64 > PW_CONFIG_MAX {
-            return Err(format!(
-                "pw-config merge {section}: more than {PW_CONFIG_MAX} bytes"
-            ));
+            return Err(
+                format!("pw-config merge {section}: more than {PW_CONFIG_MAX} bytes").into(),
+            );
         }
         let text = String::from_utf8(bytes)
-            .map_err(|_| format!("pw-config merge {section}: not UTF-8"))?;
-        parse_json(&text).map_err(|e| format!("pw-config merge {section}: {e}"))
+            .map_err(|_| Failure::lasting(format!("pw-config merge {section}: not UTF-8")))?;
+        parse_json(&text).map_err(|e| Failure::lasting(format!("pw-config merge {section}: {e}")))
     }
 }
 
 /// The sections of `SECTIONS`, merged by `pw-config`. The runs go at the same time and all must end within `PW_CONFIG_WAIT`; after a
 /// failure the runs still going are stopped, and every run is waited for.
-pub fn merged_sections(pw_config: &Path) -> Result<Vec<(String, Json)>, String> {
+pub fn merged_sections(pw_config: &Path) -> Result<Vec<(String, Json)>, Failure> {
     merged_sections_within(pw_config, PW_CONFIG_WAIT)
 }
 
 /// `merged_sections` with the wait as a parameter, for the tests.
-fn merged_sections_within(pw_config: &Path, wait: Duration) -> Result<Vec<(String, Json)>, String> {
+fn merged_sections_within(
+    pw_config: &Path,
+    wait: Duration,
+) -> Result<Vec<(String, Json)>, Failure> {
     let until = Instant::now() + wait;
     let mut runs = Vec::new();
     let mut failed = None;
@@ -665,7 +695,7 @@ fn merged_sections_within(pw_config: &Path, wait: Duration) -> Result<Vec<(Strin
         match start_pw_config(pw_config, section) {
             Ok(r) => runs.push(r),
             Err(e) => {
-                failed = Some(e);
+                failed = Some(e.into());
                 break;
             }
         }
@@ -985,6 +1015,8 @@ const MADE: &str = "made";
 const MADE_EVERY: Duration = Duration::from_secs(60);
 /// Why the last try to start the server failed, for doctor; gone when one succeeds.
 const WHY: &str = "why";
+/// There while the last try that ended failed in a lasting way (`Failure`) and none is going on: what an app asks is then refused at once.
+const BROKEN: &str = "broken";
 /// A copy without sound: `mute-<its process>-<its space>`, locked while the copy lives (`Mute`).
 const MUTE: &str = "mute-";
 
@@ -1157,15 +1189,39 @@ fn being_started(p: &SoundPaths) -> bool {
             .any(|l| matches!(hold(&p.state_dir, l), Ok(None)))
 }
 
-/// Starts the server and waits until it answers; the caller holds `STARTING_LOCK`. What went wrong is kept for doctor (`last_failure`).
-pub fn start_server(runtime_dir: &Path) -> Result<(), String> {
-    let why = sound_paths(runtime_dir).state_dir.join(WHY);
+/// Starts the server and waits until it answers; the caller holds `STARTING_LOCK`. What went wrong is kept for doctor (`last_failure`) and for the filters (`is_broken`).
+pub fn start_server(runtime_dir: &Path) -> Result<(), Failure> {
+    let state = sound_paths(runtime_dir).state_dir;
+    let _ = std::fs::remove_file(state.join(BROKEN));
     let done = start(runtime_dir);
-    match &done {
-        Ok(()) => drop(std::fs::remove_file(why)),
-        Err(e) => drop(write_new(&why, e)),
-    }
+    keep(&state, &done);
     done
+}
+
+fn keep(state: &Path, done: &Result<(), Failure>) {
+    match done {
+        Ok(()) => drop(std::fs::remove_file(state.join(WHY))),
+        Err(e) => {
+            let _ = write_new(&state.join(WHY), &e.why);
+            if e.lasting {
+                let _ = write_new(&state.join(BROKEN), "");
+            }
+        }
+    }
+}
+
+/// Whether the server is known not to come: the last try failed in a lasting way, and no other one has begun.
+pub fn is_broken(runtime_dir: &Path) -> bool {
+    std::fs::symlink_metadata(sound_paths(runtime_dir).state_dir.join(BROKEN)).is_ok()
+}
+
+/// An app starts, and has the server tried again: what the last try found does not count for it, since the sound may have been repaired. A try that is going on has done it
+/// already, and may have written its own result: with the lock held there is nothing to do.
+pub fn forget_failure(runtime_dir: &Path) {
+    let state = sound_paths(runtime_dir).state_dir;
+    if let Ok(Some(_starting)) = hold(&state, STARTING_LOCK) {
+        let _ = std::fs::remove_file(state.join(BROKEN));
+    }
 }
 
 /// Why the last try to start the server failed.
@@ -1181,14 +1237,10 @@ fn last_failure(runtime_dir: &Path) -> Option<String> {
     Some(text)
 }
 
-fn start(runtime_dir: &Path) -> Result<(), String> {
+fn start(runtime_dir: &Path) -> Result<(), Failure> {
     let p = sound_paths(runtime_dir);
     if answers(&p.socket) {
         return Ok(());
-    }
-    let made = p.state_dir.join(MADE);
-    if made_lately(&made) {
-        return wait_for_it(&p);
     }
     let exe = pipewire_program().ok_or_else(|| NotUsed::NoPipewire.text())?;
     let pw_config = pw_config_here().ok_or_else(|| NotUsed::NoPwConfig.text())?;
@@ -1196,21 +1248,27 @@ fn start(runtime_dir: &Path) -> Result<(), String> {
     let mut conn = crate::dbus::Connection::open(&runtime_dir.join("bus"), Duration::from_secs(5))
         .map_err(of_bus)?;
     if !crate::dbus::manager_on_bus(&mut conn).map_err(of_bus)? {
-        return Err("the user's systemd is not on the bus yet".into());
+        return Err("the user's systemd is not on the bus yet"
+            .to_string()
+            .into());
+    }
+    let (made, unit) = (p.state_dir.join(MADE), sound_unit(runtime_dir));
+    if made_lately(&made) {
+        return wait_for_it(&p, &mut conn, &unit);
     }
     let sections = merged_sections(&pw_config)?;
-    let conf = compose_config(&sections, &p.socket)?;
+    let conf = compose_config(&sections, &p.socket).map_err(Failure::lasting)?;
     write_new(&p.config, &conf)?;
     let (Some(exe), Some(config), Some(state)) =
         (exe.to_str(), p.config.to_str(), p.state_dir.to_str())
     else {
-        return Err("a path is not text".into());
+        return Err("a path is not text".to_string().into());
     };
     let installed = crate::dbus::service_properties(&mut conn, SESSION_SERVICE).unwrap_or_default();
     // The environment of the user's systemd could name another configuration, which PipeWire reads before `-c`.
     match crate::dbus::start_service(
         &mut conn,
-        &sound_unit(runtime_dir),
+        &unit,
         "Panpak: sound server of the isolated apps",
         exe,
         &["pipewire", "-c", config],
@@ -1225,9 +1283,9 @@ fn start(runtime_dir: &Path) -> Result<(), String> {
         Err(e)
             if e.downcast_ref::<crate::dbus::DbusError>()
                 .is_some_and(|d| d.name == crate::dbus::UNIT_EXISTS) => {}
-        Err(e) => return Err(crate::err_text(&e)),
+        Err(e) => return Err(crate::err_text(&e).into()),
     }
-    wait_for_it(&p)
+    wait_for_it(&p, &mut conn, &unit)
 }
 
 fn made_lately(made: &Path) -> bool {
@@ -1236,18 +1294,42 @@ fn made_lately(made: &Path) -> bool {
         .is_ok_and(|t| t.elapsed().is_ok_and(|e| e < MADE_EVERY))
 }
 
-fn wait_for_it(p: &SoundPaths) -> Result<(), String> {
+/// How often systemd is asked whether the service is still there.
+const LOOK_EVERY: Duration = Duration::from_millis(200);
+
+/// Waits for the socket of the service, for `START_WAIT`, or until the service is not there any more.
+fn wait_for_it(
+    p: &SoundPaths,
+    conn: &mut crate::dbus::Connection,
+    unit: &str,
+) -> Result<(), Failure> {
     let until = Instant::now() + START_WAIT;
+    let (mut look, mut gone) = (Instant::now() + LOOK_EVERY, 0);
     while Instant::now() < until {
         if answers(&p.socket) {
             return Ok(());
+        }
+        if Instant::now() >= look {
+            if is_gone(&crate::dbus::unit_active_state(conn, unit), &mut gone) {
+                return Err(Failure::lasting("its service stopped".into()));
+            }
+            look = Instant::now() + LOOK_EVERY;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     Err(format!(
         "its socket did not answer within {} ms",
         START_WAIT.as_millis()
-    ))
+    )
+    .into())
+}
+
+/// Is the service gone? Only when two answers in a row say so: a service that was just made, or that systemd is starting again, can look stopped for a moment. `gone` counts them.
+fn is_gone(state: &anyhow::Result<Option<String>>, gone: &mut u32) -> bool {
+    let stopped =
+        matches!(state, Ok(s) if matches!(s.as_deref(), None | Some("failed" | "inactive")));
+    *gone = if stopped { *gone + 1 } else { 0 };
+    *gone >= 2
 }
 
 /// The unit of the user's systemd whose protections the server of Panpak takes.
@@ -1600,6 +1682,8 @@ mod tests {
         );
         let t = Instant::now();
         let e = merged_sections_within(&stuck, wait).unwrap_err();
+        assert!(!e.lasting, "a slow computer: {e:?}");
+        let e = e.why;
         assert!(e.contains("did not finish within 2 s"), "{e}");
         assert!(
             t.elapsed() < Duration::from_millis(2900),
@@ -1611,19 +1695,23 @@ mod tests {
             "bad",
             r#"[ "$6" = stream.rules ] && echo 'stream.rules = [' && exit 0; echo '{}'"#,
         );
-        assert!(merged_sections_within(&bad, wait)
-            .unwrap_err()
-            .contains("pw-config merge stream.rules"));
+        let e = merged_sections_within(&bad, wait).unwrap_err();
+        assert!(
+            e.lasting && e.why.contains("pw-config merge stream.rules"),
+            "{e:?}"
+        );
+        let killed = fake_pw_config("killed", "kill -TERM $$");
+        let e = merged_sections_within(&killed, wait).unwrap_err();
+        assert!(!e.lasting && e.why.contains("signal"), "{e:?}");
         let fails = fake_pw_config("fails", "exit 3");
-        assert!(merged_sections_within(&fails, wait)
-            .unwrap_err()
-            .contains("exit status: 3"));
+        let e = merged_sections_within(&fails, wait).unwrap_err();
+        assert!(e.lasting && e.why.contains("exit status: 3"), "{e:?}");
         // Output past the cap is refused, not read to its end.
         let big = fake_pw_config(
             "big",
             r#"[ "$6" = pulse.rules ] && exec head -c 1048577 /dev/zero; echo '{}'"#,
         );
-        let e = merged_sections_within(&big, wait).unwrap_err();
+        let e = merged_sections_within(&big, wait).unwrap_err().why;
         assert!(
             e.contains("pw-config merge pulse.rules: more than 1048576 bytes"),
             "{e}"
@@ -2107,7 +2195,9 @@ mod tests {
         assert_eq!(socket_unit_listening_in(d.as_path(), None), None);
         is_expected(&d, expected(&d, || Ok(pw(Some(1611)))));
         if pipewire_program().is_some() && pw_config_here().is_some() {
-            let why = start_server(&d).unwrap_err();
+            let e = start_server(&d).unwrap_err();
+            assert!(!e.lasting && !is_broken(&d), "{e:?}");
+            let why = e.why;
             assert!(why.contains("not on the bus yet"), "{why}");
             assert!(mute_line(&d, "App").contains(&format!("({why})")));
         }
@@ -2161,9 +2251,6 @@ mod tests {
         assert!(!made_lately(&made));
         write_new(&made, "").unwrap();
         assert!(made_lately(&made));
-        // No bus is here: the refusal comes before it, after the time that systemd has to start the service again.
-        let why = start_server(&d).unwrap_err();
-        assert!(why.contains("did not answer"), "{why}");
         let old = std::time::SystemTime::now() - MADE_EVERY;
         let f = std::fs::File::options().write(true).open(&made).unwrap();
         f.set_modified(old).unwrap();
@@ -2171,6 +2258,64 @@ mod tests {
         // A clock that went back does not keep the sound away.
         f.set_modified(old + MADE_EVERY * 10).unwrap();
         assert!(!made_lately(&made));
+    }
+
+    #[test]
+    fn only_a_service_that_looks_stopped_twice_in_a_row_is_gone() {
+        let says = |s: &str| Ok(Some(s.to_string()));
+        let gone = |states: Vec<anyhow::Result<Option<String>>>| {
+            let mut n = 0;
+            states.iter().position(|s| is_gone(s, &mut n))
+        };
+        assert_eq!(gone(vec![Ok(None), Ok(None)]), Some(1));
+        assert_eq!(gone(vec![says("inactive"), says("failed")]), Some(1));
+        // Just made, or between two tries of systemd.
+        for between in [
+            says("activating"),
+            says("active"),
+            says("something new"),
+            Err(anyhow::anyhow!("slow bus")),
+        ] {
+            let states = vec![says("inactive"), between, says("failed"), Ok(None)];
+            assert_eq!(gone(states), Some(3));
+        }
+    }
+
+    #[test]
+    fn only_a_lasting_failure_is_known_and_until_the_next_try() {
+        // A child that another test forks meanwhile holds a copy of a lock until its exec (see `testutil::alone`).
+        if !crate::testutil::alone() {
+            return;
+        }
+        let d = scratch("broken");
+        let state = make_dirs(&d).unwrap().state_dir;
+        let fails = |lasting| {
+            Err(Failure {
+                why: "x".into(),
+                lasting,
+            })
+        };
+        keep(&state, &fails(false));
+        assert!(!is_broken(&d) && last_failure(&d).as_deref() == Some("x"));
+        keep(&state, &fails(true));
+        assert!(is_broken(&d));
+        // A try is going on, and may have written it just now: an app that starts leaves it there.
+        let trying = hold(&state, STARTING_LOCK).unwrap();
+        forget_failure(&d);
+        assert!(is_broken(&d));
+        drop(trying);
+        forget_failure(&d);
+        assert!(!is_broken(&d));
+        // A new try takes it away first: here it fails for the moment only (no bus).
+        keep(&state, &fails(true));
+        assert!(!start_server(&d).unwrap_err().lasting);
+        assert!(!is_broken(&d) && last_failure(&d).as_deref() != Some("x"));
+        // The server is there.
+        let p = sound_paths(&d);
+        let _l = std::os::unix::net::UnixListener::bind(&p.socket).unwrap();
+        keep(&state, &fails(true));
+        start_server(&d).unwrap();
+        assert!(!is_broken(&d) && last_failure(&d).is_none());
     }
 
     #[test]

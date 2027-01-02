@@ -1763,6 +1763,7 @@ fn sound_server(rt: &Path) -> SoundPlace {
     use panpak_core::soundserver as ss;
     let got = ss::expected(rt, ss::find_server_checked);
     if got.as_ref().is_ok_and(|p| !ss::answers(&p.socket)) {
+        ss::forget_failure(rt);
         spawn_sound_start(rt);
     }
     sound_place(got)
@@ -1846,9 +1847,12 @@ fn start_sound_filter(ctx: &ViewStart, f: &mut soundfilter::SoundFilter) {
     let tell = |why: &str| {
         eprintln!("panpak: the sound filter of the app is not there ({why}): the app has no sound");
     };
-    let rt = rt.to_path_buf();
+    let (rt, at) = (rt.to_path_buf(), rt.to_path_buf());
     let wake = move || spawn_sound_start(&rt);
-    if let Err(e) = f.start(server.join("native"), wake, move || tell("it ended")) {
+    let broken = move || panpak_core::soundserver::is_broken(&at);
+    if let Err(e) = f.start(server.join("native"), wake, broken, move || {
+        tell("it ended")
+    }) {
         tell(&panpak_core::err_text(&e));
     }
 }
