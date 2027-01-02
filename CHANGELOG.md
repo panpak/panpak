@@ -3,7 +3,6 @@
 ## Unreleased
 
 - `tests/limits.py` no longer closes an app of Panpak that the person opened with another home while a test ran: it ends only what the test started, and names what it is not sure of.
-- **The window of an app no longer waits for the sound.** When the sound server of Panpak was not running, the first app with `audio` waited for it before it started, up to 5 seconds and more; now it starts at once, and what it asks of the sound waits for at most 0.9 seconds.
 - **The window of an app no longer waits for the sound.** When the sound server of Panpak was not running, the first app with `audio` waited for it before it started, up to 5 seconds and more; now it starts at once, and what it asks of the sound waits for at most 0.9 seconds, and not at all when the sound is known to be broken.
   An app that stays without sound says so in its page in the Panpak app ("Sound not available", "To hear sound, close the app and open it again."); the notification is gone. Two Panpaks with runtime folders of their own no longer want the same sound service.
 - **An app changes and closes only its own notifications.** With the permission for notifications it reached those of other programs too, on the desktops that allow it (KDE Plasma). There, a question of Panpak shown as a notification (only
