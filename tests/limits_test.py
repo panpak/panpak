@@ -74,6 +74,12 @@ def main():
             late.before = {empty}
             late.look()
             assert late.own is None and mixed not in late.groups(), late.groups()
+            assert mixed.name in late.left(), 'it is named'
+            # The scope of the command, where programs come and go all the time: one ends while the list is read.
+            busy = limits.Run(gone.name)
+            busy.child = child
+            busy.look()
+            assert busy.own == gone and gone.name not in busy.left(), busy.own
             assert killed == [test] and run.left() == [person.name, mixed.name], (killed, run.left())
         finally:
             for pid in (child, orphan, nap.pid):

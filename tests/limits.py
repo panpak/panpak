@@ -20,6 +20,7 @@ A second heavy command waits (`--wait`), or is refused with the status 75, as on
 `--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
 import argparse
+import contextlib
 import ctypes
 import fcntl
 import os
@@ -108,12 +109,16 @@ def started_by(pid, root):
     return False
 
 
+def programs(scope):
+    try:
+        return [int(p) for p in (scope / 'cgroup.procs').read_text().split()]
+    except OSError:
+        return []
+
+
 def of_ours(scope, root):
     """Whether a scope has programs, and `root` started every one. A program that ends meanwhile makes it a no: the scope is looked at again."""
-    try:
-        pids = [int(p) for p in (scope / 'cgroup.procs').read_text().split()]
-    except OSError:
-        return False
+    pids = programs(scope)
     return bool(pids) and all(started_by(p, root) for p in pids)
 
 
@@ -162,11 +167,15 @@ class Run:
         self.unit, self.own, self.before, self.beside = unit, None, scopes(), set()
         self.memory = self.tasks = self.child = 0
 
+    def named(self):
+        """What has the name of the scope of the command. It is that one when the command is in it: `systemd-run --scope` becomes the command, so it is there from the start, however
+        many others come and go. Another one may have taken the name."""
+        return list(MANAGER.glob(f'**/{self.unit}'))
+
     def look(self):
         """Find what is new; how much memory and how many processes everything has now."""
         reap(self.child)
-        # By its name, and only when it has what this script started: another one may have taken the name.
-        self.own = self.own or next((s for s in MANAGER.glob(f'**/{self.unit}') if of_ours(s, os.getpid())), None)
+        self.own = self.own or next((s for s in self.named() if self.child in programs(s) or of_ours(s, os.getpid())), None)
         new = {s for s in scopes() - self.before - self.beside - {self.own} if s.name != self.unit and of_ours(s, os.getpid())}
         self.beside |= new
         groups = self.groups()
@@ -197,7 +206,8 @@ class Run:
 
     def left(self):
         """The scopes of Panpak that came during the run and are not surely of the command: they are left open."""
-        return sorted(s.name for s in scopes() - self.before - self.beside if s.name != self.unit and value(s / 'pids.current'))
+        beside = {s for s in scopes() - self.before - self.beside if s.name != self.unit}
+        return sorted(s.name for s in beside.union([] if self.own else self.named()) if value(s / 'pids.current'))
 
     def __str__(self):
         return f'memory {self.memory} MB, processes {self.tasks}, scopes beside {len(self.beside)}'
@@ -269,7 +279,8 @@ def main():
         lock.close()
         # Also when this script was told to end.
         for name in run.left():
-            print(f'limits: left open, not surely started by this command: {name}', file=sys.stderr)
+            with contextlib.suppress(OSError):  # the terminal may be gone
+                print(f'limits: left open, not surely started by this command: {name}', file=sys.stderr)
     if not why and status in (REACHED, -signal.SIGKILL):
         why = f'{memory} MB of memory or {a.tasks} processes'
     if why:
