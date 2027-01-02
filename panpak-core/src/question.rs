@@ -134,6 +134,10 @@ mod tests {
 
     #[test]
     fn a_question_that_ended_leaves_nothing_and_an_open_one_stays() {
+        // A child that another test forks meanwhile holds a copy of a lock until its exec.
+        if !crate::testutil::alone() {
+            return;
+        }
         let rt = std::env::temp_dir().join(format!("question-sweep-{}", std::process::id()));
         let space = |tag: &str| Space::parse(&format!("org.panpak.Panpak@{tag}")).unwrap();
         let (gone, open, app) = (
