@@ -11,15 +11,17 @@ The command gets a scope of its own from the user's systemd, with the limits on 
 them, everything in the scope is killed and the exit status is 125. So it is when this script is told to end, with the status of that signal; and what the command leaves running
 is killed when it ends. Otherwise the status is the one of the command.
 Panpak may put a protected app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, one scope for each start): those whose
-programs all have a home that is not the person's, nor one that their Panpak gave to an app, are watched too, and count in the same total. Nothing else outside the scope is ever touched.
+programs were all started by the command are watched too, and count in the same total. That is known from the parents of a program, never from its name, its home or its path: a
+program whose parents ended has this script as its parent (`adopt`). Nothing else outside the scope is ever touched, also an app of Panpak that the person opens meanwhile with
+another home.
 A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
 `--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
 import argparse
+import ctypes
 import fcntl
 import os
 from pathlib import Path
-import pwd
 import shutil
 import signal
 import subprocess
@@ -66,29 +68,51 @@ def scopes():
     return set((MANAGER / 'app.slice').glob('app-panpak.*.scope'))
 
 
-def of_the_person(home):
-    """Whether a home is the one of the person, or one that their Panpak gave to an app: without the isolated view an app has its private folder as its home. Not every folder
-    below the home of the person: the home of a test is often there."""
-    real = pwd.getpwuid(os.getuid()).pw_dir
-    data = {os.path.join(real, '.local/share'), os.environ.get('XDG_DATA_HOME') or os.path.join(real, '.local/share')}
-    home = os.path.realpath(home)
-    return home == os.path.realpath(real) or any(Path(os.path.realpath(os.path.join(d, 'panpak/userdata'))) in Path(home).parents for d in data)
+def adopt():
+    """From now on a program started below this process, whose parents ended, becomes a child of this process and not of the systemd of the person: it stays known as ours."""
+    PR_SET_CHILD_SUBREAPER = 36
+    if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        sys.exit('limits: this process cannot know what it started: the command is not started')
 
 
-def of_a_test(scope):
-    """Whether every program of a scope of Panpak that can be read has a home, and none has one of the person."""
-    homes = []
+def reap(but):
+    """Take the end of the programs that came here by `adopt`; the one of `but` is for its Popen."""
+    while True:
+        try:
+            done = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            return
+        if done is None or done.si_pid == but:
+            return
+        os.waitpid(done.si_pid, 0)
+
+
+def parent(pid):
+    """The parent of a process; 0 when it ended."""
     try:
-        pids = (scope / 'cgroup.procs').read_text().split()
+        return int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
+def started_by(pid, root):
+    """Whether the process `root` started `pid`, by way of any others."""
+    seen = set()
+    while pid > 1 and pid not in seen:
+        if pid == root:
+            return True
+        seen.add(pid)
+        pid = parent(pid)
+    return False
+
+
+def of_ours(scope, root):
+    """Whether a scope has programs, and `root` started every one. A program that ends meanwhile makes it a no: the scope is looked at again."""
+    try:
+        pids = [int(p) for p in (scope / 'cgroup.procs').read_text().split()]
     except OSError:
         return False
-    for pid in pids:
-        try:
-            env = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
-        except OSError:
-            continue
-        homes += [os.fsdecode(e[5:]) for e in env if e.startswith(b'HOME=')]
-    return bool(homes) and not any(of_the_person(h) for h in homes)
+    return bool(pids) and all(started_by(p, root) for p in pids)
 
 
 def kill(groups):
@@ -134,12 +158,13 @@ class Run:
 
     def __init__(self, unit):
         self.unit, self.own, self.before, self.beside = unit, None, scopes(), set()
-        self.memory = self.tasks = 0
+        self.memory = self.tasks = self.child = 0
 
     def look(self):
         """Find what is new; how much memory and how many processes everything has now."""
+        reap(self.child)
         self.own = self.own or next(MANAGER.glob(f'**/{self.unit}'), None)
-        new = {s for s in scopes() - self.before - self.beside - {self.own} if s.name != self.unit and of_a_test(s)}
+        new = {s for s in scopes() - self.before - self.beside - {self.own} if s.name != self.unit and of_ours(s, os.getpid())}
         self.beside |= new
         groups = self.groups()
         used = sum(value(g / 'memory.stat', 'anon') + value(g / 'memory.stat', 'shmem') + value(g / 'memory.swap.current') for g in groups) >> 20
@@ -150,10 +175,12 @@ class Run:
     def groups(self):
         return [g for g in [self.own, *self.beside] if g]
 
-    def end(self):
-        """Kill everything. A program that dies may have started another in a scope of its own a moment before: look again until nothing new came for a second."""
+    def end(self, ended):
+        """Kill everything; `ended` says whether the command has. A program that dies may have started another in a scope of its own a moment before: look again until nothing new came for a second."""
         quiet, last = time.monotonic() + (1 if self.beside else 0), time.monotonic() + 10
         while True:
+            if ended():
+                self.child = 0
             _, tasks, new = self.look()
             kill(self.groups())
             now = time.monotonic()
@@ -187,6 +214,7 @@ def main():
     if memory < min(a.memory, 512):
         print(f'limits: {available_mb()} MB of memory are free, and {a.reserve} stay for the programs of the person: not started', file=sys.stderr)
         sys.exit(BUSY)
+    adopt()
     run = Run(a.unit)
     # The systemd of the person, whatever runtime folder the command is given; the command gets the one it had.
     names = ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
@@ -201,6 +229,7 @@ def main():
     try:
         child = subprocess.Popen(['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--unit={run.unit}', '-p', f'MemoryMax={memory}M', '-p', f'MemorySwapMax={a.swap}M',
                                   '-p', f'TasksMax={a.tasks}', '-p', 'OOMPolicy=kill', '--', 'env', *back, sys.executable, '-I', os.path.abspath(__file__), '--inside', *a.command], env=env)
+        run.child = child.pid
         began = time.monotonic()
         while child.poll() is None and not why:
             time.sleep(0.05)
@@ -223,7 +252,7 @@ def main():
     finally:
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, signal.SIG_IGN)
-        run.end()
+        run.end(lambda: not child or child.poll() is not None)
         if child and child.poll() is None:
             child.kill()
             child.wait()

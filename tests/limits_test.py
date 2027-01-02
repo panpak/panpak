@@ -7,15 +7,14 @@ Usage: python3 tests/limits_test.py
 """
 import os
 from pathlib import Path
-import pwd
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import limits  # noqa: E402
-
-REAL = pwd.getpwuid(os.getuid()).pw_dir
 
 
 def main():
@@ -23,38 +22,43 @@ def main():
         limits.MANAGER = Path(d)
         slice = Path(d) / 'app.slice'
 
-        def scope(name, *homes):
-            """A scope with a program for each home."""
+        def scope(name, *pids):
+            """A scope with these processes."""
             (slice / name).mkdir(parents=True)
-            procs = [subprocess.Popen(['sleep', '60'], env={'PATH': os.environ['PATH'], 'HOME': h}) for h in homes]
-            started.extend(procs)
-            (slice / name / 'cgroup.procs').write_text(''.join(f'{p.pid}\n' for p in procs))
+            (slice / name / 'cgroup.procs').write_text(''.join(f'{p}\n' for p in pids))
             return slice / name
-        started = []
+        # A program of this test, one that it starts, and one whose parent ended at once; the programs of somebody else are this test and what started it.
+        limits.adopt()
+        nap = subprocess.Popen(['sh', '-c', 'sleep 60 & echo $!; (sleep 60 & echo $!); wait'], stdout=subprocess.PIPE, text=True)
+        child, orphan = int(nap.stdout.readline()), int(nap.stdout.readline())
         try:
-            test = scope('app-panpak.org.example.a-0a1b2c3d.scope', '/tmp/x/home', '/tmp/x/home')
-            person = scope('app-panpak.org.example.b-0a1b2c3d.scope', REAL)
-            mixed = scope('app-panpak.org.example.c-0a1b2c3d.scope', '/tmp/x/home', REAL)
-            # A snap has a home of its own, and a terminal may hold a command with another home: they are the person's.
-            scope('snap.firefox.firefox-1.scope', REAL + '/snap/firefox/1')
-            scope('app-ghostty-surface-transient-1.scope', REAL, '/tmp/x/home')
+            me, above = os.getpid(), os.getppid()
+            until = time.monotonic() + 10
+            while limits.parent(orphan) != me and time.monotonic() < until:
+                time.sleep(0.01)
+            assert limits.parent(orphan) == me and limits.parent(child) == nap.pid
+            test = scope('app-panpak.org.example.a-0a1b2c3d.scope', nap.pid, child, orphan)
+            # An app of Panpak that the person opens meanwhile, whatever its home: it has the same name and the same user.
+            person = scope('app-panpak.org.example.b-0a1b2c3d.scope', above)
+            mixed = scope('app-panpak.org.example.c-0a1b2c3d.scope', child, above)
+            scope('app-ghostty-surface-transient-1.scope', child)
             empty = scope('app-panpak.org.example.d-0a1b2c3d.scope')
-            # Without the isolated view the home of an app is its private folder: in the data of the person it is an app that they opened, in those of a test it is of the test.
-            private = '.local/share/panpak/userdata/org.example.e'
-            opened = scope('app-panpak.org.example.e-4242.scope', f'{REAL}/{private}')
-            moved = scope('app-panpak.org.example.f-4242.scope', f'{d}/elsewhere/panpak/userdata/org.example.f')
-            below = scope('app-panpak.org.example.g-0a1b2c3d.scope', f'{REAL}/project/target/x/home')
-            nested = scope('app-panpak.org.example.h-0a1b2c3d.scope', f'{REAL}/project/target/x/home/{private}')
-            assert limits.scopes() == {test, person, mixed, empty, opened, moved, below, nested}, limits.scopes()
-            os.environ.pop('XDG_DATA_HOME', None)
-            assert [limits.of_a_test(s) for s in (test, person, mixed, empty, slice / 'gone.scope')] == [True, False, False, False, False]
-            assert [limits.of_a_test(s) for s in (opened, moved, below, nested)] == [False, True, True, True]
-            os.environ['XDG_DATA_HOME'] = f'{d}/elsewhere'
-            assert [limits.of_a_test(s) for s in (opened, moved, below, nested)] == [False, False, True, True]
+            ended = subprocess.Popen(['true'])
+            ended.wait()
+            gone = scope('app-panpak.org.example.e-0a1b2c3d.scope', child, ended.pid)
+            assert limits.scopes() == {test, person, mixed, empty, gone}, limits.scopes()
+            assert [limits.of_ours(s, me) for s in (test, person, mixed, empty, gone, slice / 'none.scope')] == [True, False, False, False, False, False]
+            assert not limits.of_ours(test, nap.pid), 'the one that was left is not below it'
         finally:
-            for p in started:
-                p.kill()
-                p.wait()
+            for pid in (child, orphan, nap.pid):
+                os.kill(pid, signal.SIGKILL)
+        # Each end is taken, and the one of a Popen is left to it.
+        until = time.monotonic() + 10
+        while limits.parent(orphan) and time.monotonic() < until:
+            limits.reap(nap.pid)
+            nap.poll()
+            time.sleep(0.01)
+        assert limits.parent(orphan) == 0 and nap.wait() == -signal.SIGKILL
         (test / 'pids.events').write_text('max 3\n')
         assert limits.value(test / 'pids.events', 'max') == 3 and limits.value(test / 'gone', 'max') == 0 and limits.value(slice / 'gone' / 'pids.current') == 0
         # The status of the command, as a shell gives it; then with a cgroup that says that a process was refused, or killed for the memory.
