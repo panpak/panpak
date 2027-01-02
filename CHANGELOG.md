@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tests/limits.py` no longer closes an app of Panpak that the person opened with another home while a test ran: it ends only what the test started, and names what it is not sure of.
 - **An app changes and closes only its own notifications.** With the permission for notifications it reached those of other programs too, on the desktops that allow it (KDE Plasma). There, a question of Panpak shown as a notification (only
   where neither `zenity` nor `kdialog` can be used) could be written over, and a click on the new text counted as the answer. Now only the buttons of that very question count, too. Full access was never asked this way.
 - When an app is removed, its name is kept beside its data, so that the files that stay can be listed by name.

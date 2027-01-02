@@ -85,7 +85,8 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
 - On your computer a script that imports `tests/isolation.py` runs inside limits of memory (6 GB), swap, processes and time (2 hours), and it is
   stopped when less than 4 GB of the computer are free (`tests/limits.py`; it needs the user's systemd). A second one is refused at once. Put `python3 tests/limits.py --` in
   front of a build or of `cargo test` for the same, and with its options in front of a script that needs others. Status 125: a limit was reached; 75: another heavy command runs,
-  or there is too little free memory. The app of a test never starts itself or its own launcher: each copy would start another.
+  there is too little free memory, or the name of `--unit` is taken. When it ends, also by Ctrl-C, what it started is killed, known by the parents of each program (not what it asked the user's systemd to start); an app of Panpak that came meanwhile and is not surely of it, such as one that
+  you opened, is left open and named. The app of a test never starts itself or its own launcher: each copy would start another.
 - `scripts/ci-local.sh` gives the whole run a home of its own (`HOME` and the `XDG_*` folders point to an empty folder `panpak-ci-home.XXXXXX` in
   your cache folder, on disk), so a test that forgets its own home cannot reach your installation: every panpak command that changes the installation brings a newer panpak and its runtime into
   the store of its home. Cargo, rustup, your Python packages, your git settings and the cache of the double build are given to the steps by name.
