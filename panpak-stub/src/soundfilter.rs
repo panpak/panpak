@@ -371,7 +371,8 @@ mod tests {
         /// A client that has written something, as every client of sound does at once.
         fn ask(&self) -> UnixStream {
             let mut c = UnixStream::connect(self.dir.join("app")).unwrap();
-            c.write_all(b"hello").unwrap();
+            // One that is refused at once may be closed before this.
+            let _ = c.write_all(b"hello");
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c
         }
