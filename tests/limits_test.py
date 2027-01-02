@@ -49,6 +49,15 @@ def main():
             assert limits.scopes() == {test, person, mixed, empty, gone}, limits.scopes()
             assert [limits.of_ours(s, me) for s in (test, person, mixed, empty, gone, slice / 'none.scope')] == [True, False, False, False, False, False]
             assert not limits.of_ours(test, nap.pid), 'the one that was left is not below it'
+            # What is not surely of the command is left, and named; one with nothing in it has ended.
+            limits.kill = lambda groups: killed.extend(groups)
+            killed, run = [], limits.Run('panpak-heavy-1.scope')
+            run.before = {empty}
+            for s in (test, person, mixed, gone):
+                (s / 'pids.current').write_text('0\n' if s == gone else '1\n')
+            run.look()
+            limits.kill(run.groups())
+            assert killed == [test] and run.left() == [person.name, mixed.name], (killed, run.left())
         finally:
             for pid in (child, orphan, nap.pid):
                 os.kill(pid, signal.SIGKILL)

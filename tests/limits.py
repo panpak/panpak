@@ -13,7 +13,7 @@ is killed when it ends. Otherwise the status is the one of the command.
 Panpak may put a protected app in a scope of its own, beside this one (it asks the systemd that answers on `$XDG_RUNTIME_DIR/bus`, one scope for each start): those whose
 programs were all started by the command are watched too, and count in the same total. That is known from the parents of a program, never from its name, its home or its path: a
 program whose parents ended has this script as its parent (`adopt`). Nothing else outside the scope is ever touched, also an app of Panpak that the person opens meanwhile with
-another home.
+another home. A scope of Panpak that came meanwhile, and is not surely of the command, is left open and named at the end.
 A second heavy command waits (`--wait`), or is refused with the status 75, as one for which there is too little memory. Inside a run the options of another one do nothing.
 `--unit` names the scope of the command, for a measurement that has to run in one that the portals read as the app (tests/startup_budget.py).
 """
@@ -192,6 +192,10 @@ class Run:
                 return
             time.sleep(0.02)
 
+    def left(self):
+        """The scopes of Panpak that came during the run and are not surely of the command: they are left open."""
+        return sorted(s.name for s in scopes() - self.before - self.beside if s.name != self.unit and value(s / 'pids.current'))
+
     def __str__(self):
         return f'memory {self.memory} MB, processes {self.tasks}, scopes beside {len(self.beside)}'
 
@@ -257,6 +261,8 @@ def main():
             child.kill()
             child.wait()
         lock.close()
+    for name in run.left():
+        print(f'limits: left open, not surely started by this command: {name}', file=sys.stderr)
     if not why and status in (REACHED, -signal.SIGKILL):
         why = f'{memory} MB of memory or {a.tasks} processes'
     if why:
